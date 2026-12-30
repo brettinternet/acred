@@ -1,0 +1,24 @@
+# acred
+
+[![CI](https://github.com/brettinternet/acred/actions/workflows/ci.yaml/badge.svg)](https://github.com/brettinternet/acred/actions/workflows/ci.yaml)
+
+Local Go CLI and thin MCP server that fills saved credentials and time-based one-time passwords
+(TOTP) in Chrome over the Chrome DevTools Protocol (CDP), without a browser extension, keyboard
+shortcut, or separate vault unlock.
+
+See [docs/design.md](docs/design.md) for the architecture, trust boundaries, and first milestone.
+
+## Install
+
+macOS or Linux, arm64 or amd64:
+
+```sh
+brew install brettinternet/tap/acred                      # Homebrew (after first release)
+mise use -g github:brettinternet/acred@latest             # mise (pin with @0.1.0)
+mise trust && mise exec -- task init && task cli:build    # from source → bin/acred
+```
+
+## Documentation
+
+- [Design](docs/design.md)
+- [Development and releases](docs/development.md)
