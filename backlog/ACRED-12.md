@@ -1,7 +1,7 @@
 ---
 id: ACRED-12
 title: Build First Milestone E2E test app and Chrome/MCP verification suite
-status: todo
+status: in-progress
 type: test
 priority: high
 labels: [cdp, mcp, totp, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-8, ACRED-9]
 refs: [docs/design.md]
 files: [internal/e2e/, .taskfiles/cli.yaml, mise.toml]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T19:41:08Z
+updated: 2026-12-30T21:49:34Z
 ---
 
 Build the self-contained First Milestone test web application and automated end-to-end verification suite exercising `acred` via CLI and MCP alongside Chrome DevTools MCP and headless Playwright MCP.
