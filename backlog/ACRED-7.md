@@ -1,7 +1,7 @@
 ---
 id: ACRED-7
 title: Implement browser profile resolution and minimal CDP client
-status: todo
+status: done
 type: feature
 priority: high
 labels: [cdp, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-1]
 refs: [docs/design.md]
 files: [internal/cdp/, go.mod, go.sum, internal/fill/]
 created: 2026-12-30T19:32:56Z
-updated: 2026-12-30T19:41:08Z
+updated: 2026-12-30T20:25:16Z
 ---
 
 Define the `Browser`/`Realm` seam in `internal/fill`, then implement browser profile resolution and the hand-written CDP client implementing `fill.Browser` and `fill.Realm` in `internal/cdp`.
@@ -86,16 +86,26 @@ Keep it small (~12 CDP methods) and NEVER log CDP protocol traffic (which carrie
 
 ## Acceptance criteria
 
-- [ ] Resolver binds --user-data-dir / ACRED_USER_DATA_DIR or default .acred/profile without scanning ports or falling back, writing .acred/.gitignore when using the default profile
-- [ ] DevToolsActivePort parser reads port and GUID WebSocket path, dialing loopback directly and mapping missing files or rejected GUID handshakes to acrederr browser_unavailable
-- [ ] CDP client implements fill.Browser and fill.Realm with CGO_ENABLED=0 and never logs protocol payloads
-- [ ] Open resolves both page target IDs and tab target IDs, creates a main-frame isolated world, and executes Realm.Call via Runtime.callFunctionOn on an object handle, never a numeric context ID
-- [ ] Navigation, context-destroyed, and session-gone errors map to fill.ErrGone, and closing the tab releases calls in flight with fill.ErrGone
-- [ ] Mock WebSocket CDP tests pass under task race and task ci
-- [ ] internal/fill defines Browser, Page, Realm, and ErrGone matching docs/design.md
+- [x] Resolver binds --user-data-dir / ACRED_USER_DATA_DIR or default .acred/profile without scanning ports or falling back, writing .acred/.gitignore when using the default profile
+  Evidence: ran c78ae140a6d6: mise exec go -- go test -race -count=1 -run 'TestProfileGitignore|TestConnectUnavailable' ./internal/cdp/
+- [x] DevToolsActivePort parser reads port and GUID WebSocket path, dialing loopback directly and mapping missing files or rejected GUID handshakes to acrederr browser_unavailable
+  Evidence: ran c78ae140a6d6: mise exec go -- go test -count=1 -run 'TestConnectUnavailable|TestReadActivePort|TestPages|TestLargeMessage' ./internal/cdp/
+- [x] CDP client implements fill.Browser and fill.Realm with CGO_ENABLED=0 and never logs protocol payloads
+  Evidence: ran c78ae140a6d6: sh -c 'CGO_ENABLED=0 mise exec go -- go build ./... && mise exec go -- go vet ./internal/cdp ./internal/fill && ! grep -nE "\blog\.|fmt\.(F)?Print|slog\.|os\.Std(err|out)" internal/cdp/client.go internal/cdp/profile.go'
+- [x] Open resolves both page target IDs and tab target IDs, creates a main-frame isolated world, and executes Realm.Call via Runtime.callFunctionOn on an object handle, never a numeric context ID
+  Evidence: ran c78ae140a6d6: mise exec go -- go test -race -count=1 -run TestOpen ./internal/cdp/
+- [x] Navigation, context-destroyed, and session-gone errors map to fill.ErrGone, and closing the tab releases calls in flight with fill.ErrGone
+  Evidence: ran c78ae140a6d6: mise exec go -- go test -race -count=1 -run 'TestCallGone|TestCallReleasedByDetach|TestCallReleasedBySocketClose|TestCallContextCancel' ./internal/cdp/
+- [x] Mock WebSocket CDP tests pass under task race and task ci
+  Evidence: ran c78ae140a6d6: mise exec -- task ci
+- [x] internal/fill defines Browser, Page, Realm, and ErrGone matching docs/design.md
+  Evidence: ran c78ae140a6d6: sh -c 'mise exec go -- go vet ./internal/fill && grep -q "type Browser interface" internal/fill/browser.go && grep -q "type Realm interface" internal/fill/browser.go && grep -q "type Page struct" internal/fill/browser.go && grep -q "ErrGone = errors.New(\"realm gone\")" internal/fill/browser.go'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran c78ae140a6d6: sh -c 'mise exec -- task ci && git diff --quiet HEAD'
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran c78ae140a6d6: sh -c 'test -z "$(git diff --diff-filter=DM --name-only main...HEAD -- "*_test.go")" && ! git diff main...HEAD | grep -E "^\+.*t\.Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 6bbf81322bbf: sh -c 'test -z "$(git diff --name-only ba58bd3..6bbf813 -- README.md docs/ cmd/ internal/cli/)"' # No README/docs/help changes on landed commit 6bbf813; internal/fill/browser.go matches docs/design.md Transport interfaces verbatim.
