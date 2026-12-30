@@ -265,9 +265,11 @@ macOS and Linux are release targets. Linux needs a running keyring, which headle
 
 ### Linux
 
-acred talks to `org.freedesktop.secrets` on the D-Bus session bus named by `DBUS_SESSION_BUS_ADDRESS`, and never starts a bus itself. Each account is one item in the default collection, labelled `acred: <alias>`, with the attributes `application` (`acred`), `alias`, and `metadata`, and the secret JSON as its `application/json` body. Items are searched by `application` and `alias` only. Every operation unlocks the collection first, which may show the keyring's prompt; a dismissed prompt is `store_denied`, and a missing bus, provider, or default collection is `store_unavailable`.
+acred talks to `org.freedesktop.secrets` on the D-Bus session bus named by `DBUS_SESSION_BUS_ADDRESS`, and never starts a bus itself. Each account is one item in the default collection, labelled `acred: <alias>`, with the attributes `application` (`acred`), `alias`, and `metadata`, and the secret JSON as its `application/json` body. Items are searched by `application` and `alias` only. Every operation unlocks the collection first, which may show the keyring's prompt; a dismissed prompt, or one unanswered for two minutes, is `store_denied`, and a missing bus, provider, or default collection is `store_unavailable`.
 
 The Secret Service cannot change an item's attributes and secret in one step when the attributes differ, so a replacement creates the new item and then deletes the ones that were there before. An interruption in between, or two concurrent saves, can leave more than one complete item. Reads take the one with the newest `saved_at`, and the next save or removal of the alias deletes the rest.
+
+gnome-keyring registers a new D-Bus connection from an idle callback, which the connection's first calls can overtake: looking up the default alias then finds nothing, and opening a session aborts the daemon. acred therefore looks up the alias first, retrying briefly while it finds nothing, and opens a session only when a secret has to move.
 
 Secrets cross the local, per-user bus socket in a `plain` session. The protocol's only encrypted transport is 1024-bit Diffie-Hellman with AES-128, which acred does not use.
 
@@ -353,7 +355,7 @@ Checked with a plain CDP client against headless Chrome 159:
 
 Checked with `scripts/test-linux-keyring.sh`, against gnome-keyring 48.0 under `dbus-run-session` with a throwaway keyring in a Debian 13 container (linux/arm64):
 
-- Save, read, list, replace with the same and with changed metadata, and removal work through the backend, and a replacement leaves one item.
+- Save, read, list, replace with the same and with changed metadata, and removal work through the backend, and a replacement leaves one item. Concurrent saves and reads of one alias all succeed. Without the alias-first ordering above, the same load crashed the daemon.
 
 Checked once by hand in the same container:
 

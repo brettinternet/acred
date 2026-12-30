@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/godbus/dbus/v5"
@@ -23,23 +26,33 @@ type fakeItem struct {
 
 // fakeSecretService stands in for the default collection.
 type fakeSecretService struct {
+	mu          sync.Mutex // held while a client is open
 	items       map[dbus.ObjectPath]fakeItem
 	next        int
 	secretReads int
 	open        int
 
 	unlockErr, searchErr, deleteErr error
+	afterSearch                     func() // runs once, as another process would
 }
+
+// gnome-keyring's answer for a deleted item's path.
+var errGone = dbus.Error{Name: "org.freedesktop.DBus.Error.UnknownMethod"}
 
 func (f *fakeSecretService) store() *secretServiceStore {
 	return &secretServiceStore{dial: func(context.Context) (secretClient, error) {
+		f.mu.Lock()
 		f.open++
 		return f, nil
 	}}
 }
 
 func (f *fakeSecretService) unlock(context.Context) error { return f.unlockErr }
-func (f *fakeSecretService) close()                       { f.open-- }
+
+func (f *fakeSecretService) close() {
+	f.open--
+	f.mu.Unlock()
+}
 
 func (f *fakeSecretService) search(_ context.Context, attrs map[string]string) ([]dbus.ObjectPath, error) {
 	var found []dbus.ObjectPath
@@ -52,20 +65,28 @@ next:
 		}
 		found = append(found, path)
 	}
+	if hook := f.afterSearch; hook != nil {
+		f.afterSearch = nil
+		hook()
+	}
 	return found, f.searchErr
 }
 
 func (f *fakeSecretService) attributes(_ context.Context, path dbus.ObjectPath) (map[string]string, error) {
 	it, ok := f.items[path]
 	if !ok {
-		return nil, dbus.Error{Name: "org.freedesktop.DBus.Error.UnknownObject"}
+		return nil, errGone
 	}
 	return maps.Clone(it.attrs), nil
 }
 
 func (f *fakeSecretService) secret(_ context.Context, path dbus.ObjectPath) ([]byte, error) {
 	f.secretReads++
-	return f.items[path].secret, nil
+	it, ok := f.items[path]
+	if !ok {
+		return nil, errGone
+	}
+	return it.secret, nil
 }
 
 func (f *fakeSecretService) create(_ context.Context, label string, attrs map[string]string, secret []byte) (dbus.ObjectPath, error) {
@@ -87,6 +108,9 @@ func (f *fakeSecretService) create(_ context.Context, label string, attrs map[st
 func (f *fakeSecretService) delete(_ context.Context, path dbus.ObjectPath) error {
 	if f.deleteErr != nil {
 		return f.deleteErr
+	}
+	if _, ok := f.items[path]; !ok {
+		return errGone
 	}
 	delete(f.items, path)
 	return nil
@@ -150,6 +174,26 @@ func exerciseStore(t *testing.T, store Store, alias string) {
 		}
 	}
 	must(store.Delete(ctx, other))
+
+	// Concurrent saves and reads of one alias all succeed, though items vanish under them.
+	var wg sync.WaitGroup
+	for writer := range 2 {
+		wg.Go(func() {
+			for i := range 20 {
+				if err := store.Put(ctx, alias, meta(writer*20+i), []byte(`{}`)); err != nil {
+					t.Errorf("concurrent Put: %v: %v", err, errors.Unwrap(err))
+				}
+				if _, _, err := store.Get(ctx, alias); err != nil {
+					t.Errorf("concurrent Get: %v: %v", err, errors.Unwrap(err))
+				}
+				if _, err := store.List(ctx); err != nil {
+					t.Errorf("concurrent List: %v: %v", err, errors.Unwrap(err))
+				}
+			}
+		})
+	}
+	wg.Wait()
+	must(store.Delete(ctx, alias))
 }
 
 func TestSecretServiceStore(t *testing.T) {
@@ -235,6 +279,57 @@ func TestSecretServiceInterruptedPut(t *testing.T) {
 	}
 	if len(f.items) != 0 {
 		t.Fatalf("Delete left %d items", len(f.items))
+	}
+}
+
+// Another process replaces or removes the item between a search and its use.
+func TestSecretServiceConcurrentChange(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeSecretService{}
+	s := f.store()
+	replace := func(second int) {
+		f.afterSearch = func() {
+			f.items = nil
+			if _, err := f.create(ctx, "acred: github", map[string]string{
+				"application": "acred", "alias": "github", "metadata": string(meta(second)),
+			}, []byte("new")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := s.Put(ctx, "github", meta(1), []byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	replace(2)
+	if m, sec, err := s.Get(ctx, "github"); err != nil || string(m) != string(meta(2)) || string(sec) != "new" {
+		t.Fatalf("Get = %s, %s, %v", m, sec, err)
+	}
+	replace(3)
+	if records, err := s.List(ctx); err != nil || len(records) != 1 || string(records[0].Metadata) != string(meta(3)) {
+		t.Fatalf("List = %+v, %v", records, err)
+	}
+	f.afterSearch = func() { f.items = nil }
+	if err := s.Put(ctx, "github", meta(4), []byte("v4")); err != nil {
+		t.Fatalf("Put = %v", err)
+	}
+}
+
+func TestSecretServiceUnresponsiveBus(t *testing.T) {
+	socket := t.TempDir() + "/bus"
+	listener, err := net.Listen("unix", socket) // accepts into its backlog, never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+socket)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	store, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.List(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("List = %v, want deadline exceeded", err)
 	}
 }
 

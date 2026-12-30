@@ -34,6 +34,13 @@ const (
 	// searchAttempts bounds how often a read starts over because another acred
 	// removed an item between the search and the read.
 	searchAttempts = 4
+	// promptTimeout bounds a prompt that is never answered: gnome-keyring can
+	// leave a queued one without a Completed signal, as can a provider that exits.
+	promptTimeout = 2 * time.Minute
+	// aliasAttempts and aliasDelay bound the wait for gnome-keyring to register
+	// a new connection; see unlock.
+	aliasAttempts = 10
+	aliasDelay    = 20 * time.Millisecond
 )
 
 var (
@@ -177,6 +184,9 @@ func (s *secretServiceStore) with(ctx context.Context, fn func(secretClient) err
 	}
 	c, err := s.dial(ctx)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return storeError(ctx, err)
 	}
 	defer c.close()
@@ -251,7 +261,9 @@ func dbusErrorName(err error) string {
 // isGone reports that an item no longer exists.
 func isGone(err error) bool {
 	switch dbusErrorName(err) {
-	case "org.freedesktop.Secret.Error.NoSuchObject", "org.freedesktop.DBus.Error.UnknownObject":
+	// gnome-keyring answers UnknownMethod for a deleted item's path.
+	case "org.freedesktop.Secret.Error.NoSuchObject", "org.freedesktop.DBus.Error.UnknownObject",
+		"org.freedesktop.DBus.Error.UnknownMethod":
 		return true
 	}
 	return false
@@ -306,18 +318,42 @@ func dialSecretService(ctx context.Context) (secretClient, error) {
 	if address == "" {
 		return nil, unavailable(errors.New("DBUS_SESSION_BUS_ADDRESS is not set"))
 	}
-	conn, err := dbus.Connect(address)
+	conn, err := connectBus(ctx, address)
 	if err != nil {
 		return nil, unavailable(err)
 	}
-	c := &dbusClient{conn: conn}
+	return &dbusClient{conn: conn}, nil
+}
+
+// openSession opens the session that secrets travel in, on first use.
+func (c *dbusClient) openSession(ctx context.Context) error {
+	if c.session != "" {
+		return nil
+	}
 	var output dbus.Variant
-	err = c.call(ctx, ssPath, ssService+".OpenSession", "plain", dbus.MakeVariant("")).Store(&output, &c.session)
+	return c.call(ctx, ssPath, ssService+".OpenSession", "plain", dbus.MakeVariant("")).Store(&output, &c.session)
+}
+
+// connectBus is dbus.Connect bounded by ctx. dbus.WithContext would instead
+// close the connection on cancellation, before a prompt could be dismissed.
+func connectBus(ctx context.Context, address string) (*dbus.Conn, error) {
+	conn, err := dbus.Dial(address)
 	if err != nil {
-		c.close()
 		return nil, err
 	}
-	return c, nil
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	err = conn.Auth(nil)
+	if err == nil {
+		err = conn.Hello()
+	}
+	if !stop() {
+		err = ctx.Err()
+	}
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
 func (c *dbusClient) call(ctx context.Context, path dbus.ObjectPath, method string, args ...any) *dbus.Call {
@@ -333,12 +369,26 @@ func (c *dbusClient) close() {
 	_ = c.conn.Close()
 }
 
+// unlock finds and unlocks the default collection. It must come first:
+// gnome-keyring registers a new connection from an idle callback that the
+// connection's first calls can overtake. Until then ReadAlias finds nothing, and
+// OpenSession aborts the daemon. Finding the collection proves registration.
 func (c *dbusClient) unlock(ctx context.Context) error {
-	if err := c.call(ctx, ssPath, ssService+".ReadAlias", "default").Store(&c.collection); err != nil {
-		return err
-	}
-	if c.collection == noPrompt {
-		return errNoCollection
+	for attempt := 1; ; attempt++ {
+		if err := c.call(ctx, ssPath, ssService+".ReadAlias", "default").Store(&c.collection); err != nil {
+			return err
+		}
+		if c.collection != noPrompt {
+			break
+		}
+		if attempt == aliasAttempts {
+			return errNoCollection
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(aliasDelay):
+		}
 	}
 	var unlocked []dbus.ObjectPath
 	var prompt dbus.ObjectPath
@@ -355,6 +405,8 @@ func (c *dbusClient) prompt(ctx context.Context, path dbus.ObjectPath) (dbus.Var
 	if path == noPrompt {
 		return result, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, promptTimeout)
+	defer cancel()
 	match := []dbus.MatchOption{dbus.WithMatchObjectPath(path), dbus.WithMatchInterface(ssPrompt), dbus.WithMatchMember("Completed")}
 	if err := c.conn.AddMatchSignalContext(ctx, match...); err != nil {
 		return result, err
@@ -408,12 +460,18 @@ func (c *dbusClient) attributes(ctx context.Context, item dbus.ObjectPath) (map[
 }
 
 func (c *dbusClient) secret(ctx context.Context, item dbus.ObjectPath) ([]byte, error) {
+	if err := c.openSession(ctx); err != nil {
+		return nil, err
+	}
 	var secret dbusSecret
 	err := c.call(ctx, item, ssItem+".GetSecret", c.session).Store(&secret)
 	return secret.Value, err
 }
 
 func (c *dbusClient) create(ctx context.Context, label string, attrs map[string]string, value []byte) (dbus.ObjectPath, error) {
+	if err := c.openSession(ctx); err != nil {
+		return "", err
+	}
 	properties := map[string]dbus.Variant{
 		ssItem + ".Label":      dbus.MakeVariant(label),
 		ssItem + ".Attributes": dbus.MakeVariant(attrs),
