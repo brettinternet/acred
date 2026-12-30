@@ -158,7 +158,9 @@ An origin is an exact serialized origin such as `https://github.com`: a scheme, 
 - Hosts the browser itself pins to loopback, which are `localhost`, any name under `.localhost`, `127.0.0.0/8`, and `[::1]`, may use `http`, may use `*` as the port, and may begin with a `*.` label: `http://localhost:*`, `http://*.myapp.localhost:*`. A `*` port also matches the default port, and a `*.` label matches one or more labels but not the name after it. Everything such a pattern matches is served from this machine. A loopback port can still be a tunnel, so name the port where that matters.
 - Any other `http` origin, such as a custom development domain mapped in the hosts file, must be exact and registered with `--allow-http`, because nothing in the name says it stays on the machine. Custom domains served over `https` need nothing special.
 
-An account changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP seed in particular, cannot be pointed at a new origin without supplying it again.
+Not implemented yet (ACRED-29): an `https` origin on any other host may begin with a `*.` label, such as `https://*.preview.example.com`, for subdomains that cannot be listed ahead of time. It never covers the bare host, and never reaches across a domain shared by strangers, such as `*.github.io`. Origins otherwise stay exact. Matching by path is not offered because a path is no boundary between pages of one origin, nor by regular expression because a small mistake can match an attacker's domain.
+
+An account may have several origins, but it changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP seed in particular, cannot be pointed at a new origin without supplying it again.
 
 `account add` with an existing alias replaces the account, after confirmation; declining exits with status 1 and changes nothing. It needs a terminal, where secrets are entered at a prompt without echo, and is a usage error (status 2) without one, even when every field is a command and nothing is left to prompt for. TOTP accepts an `otpauth://` URI or a bare base32 secret.
 
