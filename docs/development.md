@@ -10,7 +10,7 @@ task cli:build                         # writes bin/acred
 task cli:run -- --help                 # run from source
 ```
 
-`mise.toml` pins Go, Staticcheck, `govulncheck`, Task, Lefthook, Betterleaks, git-cliff, Prettier,
+`mise.toml` pins Go, Bun, Staticcheck, `govulncheck`, Task, Lefthook, Betterleaks, git-cliff, Prettier,
 ShellCheck, and Worktrunk. `task init` is safe to rerun and starts no services.
 
 On macOS, `task cli:build` assembles and signs `acred.app` and links `bin/acred` into it when
@@ -35,7 +35,7 @@ which on macOS reports `store_unavailable` when it opens the store.
 | `task fix`                      | Format Go, YAML, and Markdown files                                               |
 | `task test`                     | Run Go tests (`task cli:test PKG=./internal/cli -- -count=1 -v` for focused runs) |
 | `task race`                     | Run Go tests with `-race`                                                         |
-| `task test:browser`             | Run the page script tests in headless Chrome (`CHROME_PATH` overrides discovery)  |
+| `task test:browser`             | Run the page script and end-to-end tests in headless Chrome                       |
 | `task smoke`                    | Exercise `bin/acred` in an isolated temp directory                                |
 | `task security`                 | Betterleaks over Git history and `govulncheck ./...`                              |
 | `task ci`                       | Full gate: security, check, race, smoke                                           |
@@ -47,6 +47,8 @@ which on macOS reports `store_unavailable` when it opens the store.
 ## Structure
 
 - `cmd/acred`: process entry point, signal handling, and `-ldflags` build metadata.
+- `internal/e2e`: the end-to-end tests and their test application (`testapp` serves it).
+- `internal/chrometest`: headless Chrome for tests.
 - `internal/cli`: `urfave/cli/v3` command tree, flags, human/JSON output, and exit codes (`0` ok,
   `1` runtime error, `2` usage error).
 
@@ -59,9 +61,19 @@ handling, parsing, state transitions, CLI contracts, and regressions). Prefer pu
 tests over heavy mocking, isolate tests from real user config/keychain/browser state, and never
 weaken or skip a test to pass CI.
 
-The page script (`internal/fill/page.js`) only runs in a browser. Its tests carry the `browser` build
-tag, so `task test` and `task ci` leave them out; `task test:browser` runs them, locally and in
-`ci.yaml`, and fails when Chrome is missing.
+The page script (`internal/fill/page.js`) only runs in a browser. Its tests and the end-to-end tests
+in `internal/e2e` carry the `browser` build tag, so `task test` and `task ci` leave them out;
+`task test:browser` runs them, locally and in `ci.yaml`, and fails when Chrome is missing
+(`CHROME_PATH` overrides discovery).
+
+The end-to-end tests run the CLI and `acred mcp` in process with an in-memory store, while Chrome
+DevTools MCP and Playwright MCP drive headless Chrome with temporary profiles. Both are pinned in
+`internal/e2e/testdata/mcp`, which the task installs with Bun. The application they sign in to also
+runs on its own, on two loopback ports, and prints its fake account:
+
+```sh
+mise exec -- go run ./internal/e2e/testapp
+```
 
 ## Build metadata
 

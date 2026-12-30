@@ -1,0 +1,8 @@
+{
+  "name": "acred-e2e-browser-tools",
+  "private": true,
+  "dependencies": {
+    "@playwright/mcp": "0.0.88",
+    "chrome-devtools-mcp": "1.17.0"
+  }
+}

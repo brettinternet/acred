@@ -1,0 +1,150 @@
+// Package chrometest runs headless Chrome with a temporary profile for tests.
+package chrometest
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brettinternet/acred/internal/cdp"
+)
+
+// Chrome is a running headless Chrome.
+type Chrome struct {
+	Client *cdp.Client
+	Dir    string // its profile directory
+	http   string // the debugging port's HTTP endpoint
+}
+
+// Values returns the value of every input, including those in shadow roots.
+const Values = `function () {
+	const all = (root) => [...root.querySelectorAll("*")].flatMap((el) =>
+		[...(el.tagName === "INPUT" && el.type !== "submit" ? [el.value] : []), ...(el.shadowRoot ? all(el.shadowRoot) : [])]);
+	return all(document);
+}`
+
+// Binary returns the path of the installed Chrome, or of CHROME_PATH.
+func Binary(t *testing.T) string {
+	t.Helper()
+	bin := os.Getenv("CHROME_PATH")
+	for _, name := range []string{
+		"google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+	} {
+		if bin != "" {
+			break
+		}
+		bin, _ = exec.LookPath(name)
+	}
+	if bin == "" {
+		t.Fatal("Chrome not found: install it or set CHROME_PATH")
+	}
+	return bin
+}
+
+// Start runs Chrome until the test ends.
+func Start(t *testing.T) Chrome {
+	t.Helper()
+	bin := Binary(t)
+	// Not t.TempDir: Chrome's children may still be writing when it is removed.
+	dir, err := os.MkdirTemp("", "acred-chrome-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{
+		"--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir,
+		"--no-first-run", "--no-default-browser-check", "--use-mock-keychain",
+	}
+	if runtime.GOOS == "linux" {
+		args = append(args, "--no-sandbox")
+	}
+	cmd := exec.Command(bin, append(args, "about:blank")...)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Signal(os.Interrupt)
+		timer := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
+		_ = cmd.Wait()
+		timer.Stop()
+		_ = os.RemoveAll(dir)
+	})
+
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		client, err := cdp.Connect(t.Context(), cdp.Profile{Dir: dir})
+		if err == nil {
+			t.Cleanup(func() { _ = client.Close() })
+			data, err := os.ReadFile(filepath.Join(dir, "DevToolsActivePort"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			port, _, _ := strings.Cut(string(data), "\n")
+			return Chrome{Client: client, Dir: dir, http: "http://" + net.JoinHostPort("127.0.0.1", port)}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("Chrome did not start: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// OpenTab opens address in a new tab, waits for it to load, and closes it when
+// the test ends. It returns the page target ID.
+func (c Chrome) OpenTab(t *testing.T, address string) string {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPut, c.http+"/json/new?"+url.QueryEscape(address), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var target struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&target); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if res, err := http.Get(c.http + "/json/close/" + target.ID); err == nil {
+			res.Body.Close()
+		}
+	})
+	deadline := time.Now().Add(10 * time.Second)
+	for c.Eval(t, target.ID, `function () { return location.href !== "about:blank" && document.readyState }`) != `"complete"` {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not load", address)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return target.ID
+}
+
+// Eval runs function in the tab and returns its JSON, or "" while it cannot run.
+func (c Chrome) Eval(t *testing.T, id, function string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	realm, err := c.Client.Open(ctx, id)
+	if err != nil {
+		return ""
+	}
+	defer realm.Close()
+	raw, err := realm.Call(ctx, function)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}

@@ -41,8 +41,8 @@ jobs:
         with:
           install_args: >-
             ${{ runner.os == 'Linux'
-              && 'go task betterleaks git-cliff prettier shellcheck staticcheck go:golang.org/x/vuln/cmd/govulncheck'
-              || 'go task' }}
+              && 'go task bun betterleaks git-cliff prettier shellcheck staticcheck go:golang.org/x/vuln/cmd/govulncheck'
+              || 'go task bun' }}
 
       - name: Resolve Go caches
         id: go-cache
@@ -73,5 +73,5 @@ jobs:
           task race
           task smoke
 
-      - name: Run page script tests in headless Chrome
+      - name: Run browser tests in headless Chrome
         run: task test:browser

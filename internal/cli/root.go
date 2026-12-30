@@ -137,7 +137,7 @@ func handleUsage(cmd *urfave.Command) {
 func Run(ctx context.Context, args []string, build BuildInfo, in io.Reader, out, errOut io.Writer) int {
 	return RunWithDeps(ctx, args, build, Dependencies{
 		OpenStore:    vault.Open,
-		OpenBrowser:  openBrowser,
+		OpenBrowser:  OpenBrowser,
 		Queue:        &totp.Queue{},
 		Prompter:     &terminal{in: in, errOut: errOut},
 		MCPTransport: stdioTransport(os.Stdin, os.Stdout),
