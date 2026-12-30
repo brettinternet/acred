@@ -10,7 +10,7 @@ blocked_by: [ACRED-10, ACRED-11, ACRED-12]
 refs: [docs/design.md]
 files: [docs/design.md]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T19:58:58Z
+updated: 2026-12-30T22:47:57Z
 ---
 
 Exercise the signed macOS `acred.app` bundle end-to-end against the real macOS Data Protection keychain once Apple Developer provisioning (ACRED-10) is in place.
@@ -20,7 +20,7 @@ See `docs/design.md` sections **Platforms → macOS**, **First milestone**, and 
 
 ### Requirements
 1. Run `task cli:build` on macOS with the committed `packaging/macos/embedded.provisionprofile` and Developer ID Application certificate; verify `bin/acred` is a symlink to `../acred.app/Contents/MacOS/acred` and passes `codesign --verify --deep --strict`.
-2. Using a dedicated temporary test alias (cleaned up via `acred account rm` afterward), verify `bin/acred account add`, `bin/acred account list`, `bin/acred fill login` / `fill totp` against the E2E test app, one login through `bin/acred mcp`, and `bin/acred account rm` store, read, and delete items in the Data Protection keychain with zero OS access prompt. Replace the account with different origins and confirm that `account list` shows the new ones and a single entry.
+2. Using a dedicated temporary test alias (cleaned up via `acred account rm` afterward), verify `bin/acred account add`, `bin/acred account list`, filling the password and the code with `bin/acred fill` against the E2E test app, one login through `bin/acred mcp`, and `bin/acred account rm` store, read, and delete items in the Data Protection keychain with zero OS access prompt. Replace the account with different origins and confirm that `account list` shows the new ones and a single entry.
 3. Verify a plain unsigned `go build -o /tmp/acred-unsigned ./cmd/acred` reports `store_unavailable` and never touches or falls back to the legacy login keychain.
 4. Verify copying `acred.app/Contents/MacOS/acred` outside the bundle is refused by macOS.
 5. Update the **Verified** / **Not verified** section of `docs/design.md` to record the verified macOS Data Protection keychain behavior.

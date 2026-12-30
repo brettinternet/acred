@@ -1,0 +1,83 @@
+---
+id: ACRED-25
+title: Replace fill login and fill totp with one fill command
+status: todo
+type: feature
+priority: high
+labels: [cli, mcp, security]
+milestone: m2
+blocked_by: [ACRED-12, ACRED-16, ACRED-23]
+refs: [docs/design.md]
+files:
+  - internal/fill/
+  - internal/vault/
+  - internal/cli/
+  - internal/acrederr/
+  - internal/e2e/
+  - scripts/smoke.sh
+  - README.md
+  - docs/design.md
+created: 2026-12-30T22:47:56Z
+updated: 2026-12-30T22:47:57Z
+---
+
+Replace `acred fill login` and `acred fill totp`, and the MCP tools `fill_login` and `fill_totp`, with one `fill` in which the username, password, and code are fields.
+
+### Intent
+acred is mainly for credentials, but the forms that need them are not only sign-in forms: confirming a password, pasting an API key into settings, registering a development user. "Login" is too narrow a name and would need a new command per scenario. Nothing has been released, so replace the old commands outright, with no aliases, before the first release.
+
+The boundary: acred fills values that belong to an account, on any form at that account's origins. The agent handles ordinary form data.
+
+### Design reference
+`docs/design.md`, **Planned: one fill command**. Fold that section into the sections it changes as part of this task, leaving only what ACRED-26 still has to do.
+
+### Requirements
+
+#### 1. Command and tool
+- `acred fill <alias> [field...] [--target <id>] [--submit | --no-submit]`, with the browser binding flags. Both submit flags together is a usage error.
+- MCP `fill`: `alias`, optional `fields`, `target`, and `submit`. An empty `fields` list means the same as none. The tool description states both submit defaults.
+- Remove the old commands and tools. `filled`, `submitted`, `target`, and `origin` keep their meaning.
+- Field names here are `username`, `password`, and `totp`. ACRED-20 adds named fields and ACRED-26 adds `new-password`.
+
+#### 2. No field names: sign in, and submit by default
+- Password and username detection stay as they are.
+- A form may ask for a password and a code together: fill both in one call, after waiting for the code's turn.
+- Beside a password or a username candidate in the same form, only an unmistakable code field counts: `autocomplete="one-time-code"`, a name or label containing `otp`, `2fa`, or `mfa`, or a row of single-character boxes. The broader match on `code` and `token` applies only when the page has neither, so an invite or company code never receives a TOTP code or uses up a step.
+- A code field and a username candidate in different forms, with no password field, is `ambiguous_field`. The caller names the field it wants.
+- **Bug in the current page script:** `findLogin` ignores `new-password` inputs, so a sign-up page with an email field looks like an identifier-first sign-in, and acred fills the username and submits it. If the page has new-password inputs and no current password input, refuse with `no_field` and say that the page asks for a new password.
+
+#### 3. Field names: fill exactly those, and do not submit by default
+- Locate every listed field before anything is filled. If one is missing, refuse with `no_field` naming it, and fill nothing.
+- Detection of each field is unchanged. A listed `totp` may use the broader match.
+- The fields need to share one form only when submitting.
+- A repeated name counts once.
+
+#### 4. Accounts with only some values
+- The username and password become optional in `account add` (empty input skips) and `save_account`. An account needs at least one value or command.
+- Store the names of the fields an account can fill in its metadata, because the page is checked before the secret is read. No migration: nothing has been released, so an account saved by an earlier build is refused and must be added again.
+- Listings, `account add`, and `save_account` return `fields`, such as `["username","password","totp"]`, in place of `has_totp`.
+- Replace the error code `no_totp` with `no_value`, for a field the account has no value for, with `details.field`. When signing in, a password field without a value is `no_value`. A username or code field without one is skipped if anything else can be filled, and is `no_value` otherwise.
+
+### Verification
+- Unit tests for both submit defaults and their overrides in the CLI and MCP, the usage error, a missing listed field that fills nothing, `no_value`, and accounts with only some values.
+- `task test:browser`: password and code on one form, a sign-up page that is refused, an invite code beside a username, a code form beside an email form, and a password confirmation filled by name without submitting.
+- Move the existing CLI, MCP, smoke, and end-to-end tests to the new command without dropping a case.
+- Update `README.md` and all help text.
+
+## Acceptance criteria
+
+- [ ] acred fill <alias> [field...] and one MCP fill tool replace fill login, fill totp, fill_login, and fill_totp, with no aliases left
+- [ ] Without field names a fill signs in and submits; with field names it fills exactly those and does not submit; --submit, --no-submit, and MCP submit override both
+- [ ] A form asking for a password and a code is filled in one call
+- [ ] Signing in refuses a sign-up page without filling or submitting anything, and a test in Chrome covers it
+- [ ] An invite or company code field beside a username or password never receives a TOTP code or uses up a step
+- [ ] A listed field that is missing from the page is refused before anything is filled
+- [ ] Username and password are optional, an account needs at least one value, and listings return the names of its fields in place of has_totp
+- [ ] no_value replaces no_totp and names the field
+- [ ] docs/design.md describes the new command in its main sections, and README.md and help text match it
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
