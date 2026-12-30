@@ -10,7 +10,7 @@ blocked_by: [ACRED-1, ACRED-2, ACRED-3, ACRED-6, ACRED-7]
 refs: [docs/design.md]
 files: [internal/cli/, scripts/smoke.sh, go.mod, go.sum]
 created: 2026-12-30T19:32:56Z
-updated: 2026-12-30T21:05:06Z
+updated: 2026-12-30T21:08:52Z
 ---
 
 Implement the `acred account` and `acred fill` command trees in `internal/cli` using `urfave/cli/v3`.
@@ -56,25 +56,25 @@ See `docs/design.md` sections **Interface**, **Accounts and secrets**, **Browser
 ## Acceptance criteria
 
 - [x] acred account add prompts without echo for password and optional TOTP (never accepting secrets via flags/args) and stores whole accounts with created_via=cli
-  Evidence: ran 1ac50e058558: mise exec go -- go test -count=1 ./internal/cli -run 'TestAccountCommands|TestRefusedCommandLines' # Manual pty run of the real prompter (temporary harness, memory store): password and TOTP never echoed, including all input typed ahead at the username prompt; Ctrl-Z ignored; Ctrl-C exits 1 and restores echo and canonical mode.
+  Evidence: ran 239c9b7291b4: mise exec go -- go test -count=1 ./internal/cli -run 'TestAccountCommands|TestRefusedCommandLines' # Manual pty run of the real prompter (temporary harness, memory store; internal/cli unchanged since): password and TOTP never echoed, including input typed ahead at the username prompt; Ctrl-Z ignored; Ctrl-C exits 1 and restores echo and canonical mode.
 - [x] acred account list prints alias, origins, has_totp, and created_via in human and --json formats with zero secret output, and --url keeps only accounts whose origins match
-  Evidence: ran 1ac50e058558: mise exec go -- go test -count=1 ./internal/cli -run TestAccountCommands
+  Evidence: ran 239c9b7291b4: mise exec go -- go test -count=1 ./internal/cli -run TestAccountCommands
 - [x] acred account rm deletes an account or returns unknown_account
-  Evidence: ran 1ac50e058558: mise exec go -- go test -count=1 ./internal/cli -run TestAccountCommands
+  Evidence: ran 239c9b7291b4: mise exec go -- go test -count=1 ./internal/cli -run TestAccountCommands
 - [x] acred fill login and acred fill totp support --target, --no-submit, and --user-data-dir / ACRED_USER_DATA_DIR, outputting structured status or stable error codes with recovery details
-  Evidence: ran 1ac50e058558: mise exec go -- go test -count=1 ./internal/cli -run 'TestFill|TestFillRefusals|TestRefusedCommandLines'
+  Evidence: ran 239c9b7291b4: mise exec go -- go test -count=1 ./internal/cli -run 'TestFill|TestFillRefusals|TestRefusedCommandLines'
 - [x] CLI tests cover human/JSON output, exit codes 0/1/2, and secret non-leakage without touching real OS keychain or Chrome
-  Evidence: ran 1ac50e058558: mise exec go -- go test -count=1 ./internal/cli
+  Evidence: ran 239c9b7291b4: mise exec go -- go test -count=1 ./internal/cli
 - [x] scripts/smoke.sh and task ci pass
-  Evidence: ran 1ac50e058558: mise exec -- task ci
+  Evidence: ran 239c9b7291b4: mise exec -- task ci
 - [x] acred account add refuses when stdin is not a terminal, and replaces an existing alias only after confirmation
-  Evidence: ran 1ac50e058558: mise exec go -- go test -count=1 ./internal/cli -run 'TestAccountCommands|TestRefusedCommandLines'
+  Evidence: ran 239c9b7291b4: mise exec go -- go test -count=1 ./internal/cli -run 'TestAccountCommands|TestRefusedCommandLines'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 1ac50e058558: mise exec -- task ci
+  Evidence: ran 239c9b7291b4: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed 1ac50e058558: git diff main -- '*_test.go': no test deleted or skipped. One ACRED-1 assertion in root_test.go updated because human errors now also print the code and details, so it asserts more.
+  Evidence: claimed 239c9b7291b4: git diff main -- '*_test.go': no test deleted or skipped. One ACRED-1 assertion in root_test.go updated because human errors now also print the code and details, so it asserts more.
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 1ac50e058558: README states account/fill are wired but report store_unavailable; design.md records the JSON success shapes, declined/non-tty exit codes and human error output; help lists only implemented flags.
+  Evidence: claimed 239c9b7291b4: README states the only store is the macOS Data Protection keychain from a signed acred.app, not yet run against a live keychain, and that unsigned macOS and Linux builds report store_unavailable (observed on an unsigned build: exit 1, and add fails before any prompt). design.md records the CLI output contract; help lists only implemented flags.
