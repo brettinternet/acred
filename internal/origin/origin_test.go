@@ -239,3 +239,31 @@ func TestRuleMatches(t *testing.T) {
 		t.Error("zero Rule matched")
 	}
 }
+
+// A wildcard directly under a shared domain would reach strangers' sites.
+func TestValidateNew(t *testing.T) {
+	t.Parallel()
+
+	for raw, refused := range map[string]bool{
+		"https://*.com":                 true,
+		"https://*.co.uk":               true,
+		"https://*.github.io":           true,
+		"https://*.vercel.app":          true,
+		"https://*.s3.amazonaws.com":    true,
+		"https://*.amazonaws.com":       false, // the match check covers what is under it
+		"https://*.myapp.vercel.app":    false,
+		"https://*.preview.example.com": false,
+		"https://github.io":             false,
+		"http://*.localhost:*":          false,
+		"https://*.myapp.localhost":     false,
+	} {
+		r, err := ParseAccountOrigin(raw, false)
+		if err != nil {
+			t.Fatalf("ParseAccountOrigin(%q): %v", raw, err)
+		}
+		err = r.ValidateNew()
+		if (err != nil) != refused || (refused && !strings.Contains(err.Error(), "public suffix")) {
+			t.Errorf("ValidateNew(%q) = %v, want refused %v", raw, err, refused)
+		}
+	}
+}
