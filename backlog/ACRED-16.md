@@ -10,7 +10,7 @@ blocked_by: [ACRED-9]
 refs: [docs/design.md]
 files: [internal/cli/mcp.go, internal/cli/mcp_test.go, internal/origin/]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T22:50:23Z
+updated: 2026-12-30T22:59:45Z
 ---
 
 Add opt-in account creation/replacement over MCP via the `save_account` tool, gated by strict origin, alias, and overwrite policy flags on `acred mcp`.
