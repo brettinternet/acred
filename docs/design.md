@@ -164,12 +164,12 @@ An account changes only as a whole. Nothing edits origins in place, so a stored 
 
 ### Named fields
 
-Some login forms ask for more than a username and password, such as an account ID, a company, or a PIN. An account can hold any number of named fields for them, as a password manager does:
+Not implemented yet (ACRED-20). Some forms ask for more than a username and password, such as an account ID, a company, or a PIN. An account can hold any number of named fields for them, as a password manager does:
 
 - `--field account=123456789012` stores a value that is not secret. It is metadata, so account listings show it, to agents as well.
 - `--secret-field pin` prompts for the value without echo and treats it like a password. Listings show only its name, which is metadata because fields are located before the secret is read.
 
-Named fields are for signing in, not for filling forms in general.
+acred fills values that belong to an account, on any form at that account's origins. Ordinary form data, dropdowns, and checkboxes are left to the agent. [One fill command](#planned-one-fill-command) describes how forms other than sign-in are filled.
 
 ### Other credential managers
 
@@ -370,6 +370,27 @@ Checked once by hand in the same container:
 
 Not verified: the signed app against the live Data Protection keychain, whose design follows Apple's documentation (TN3137 and "Signing a daemon with a restricted entitlement"); the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome; Playwright's bundled Chromium; and the commands of real credential managers.
 
+## Planned: one fill command
+
+Not implemented yet. The sections above describe `fill login` and `fill totp`, which this replaces before the first release (ACRED-25, then ACRED-26 for registration). "Login" is too narrow a name: the same mechanism can confirm a password, paste an API key into a settings page, or register a development user. The username, the password, and the code become fields like any other, and one command fills them:
+
+```
+acred fill <alias> [field...] [--target <id>] [--submit | --no-submit]
+```
+
+| Scenario                    | Command                                             |
+| --------------------------- | --------------------------------------------------- |
+| Any step of a sign-in       | `acred fill github`                                 |
+| Confirm the password        | `acred fill github password --submit`               |
+| Paste an API key            | `acred fill stripe api-key`                         |
+| Register a development user | `acred fill dev-user username new-password company` |
+
+Without field names acred signs in: it fills whichever sign-in fields the page shows, including a password and a code on one form, and submits. With field names it fills exactly those, or nothing if one is missing, and does not submit, because the caller may be filling part of a larger form. Until that form is submitted a secret stays in the page, where a snapshot can show it. `--submit` and `--no-submit` override either default.
+
+Over MCP one `fill` tool, with an optional `fields` list, replaces `fill_login` and `fill_totp`. The username and password become optional, so an account can hold only an API key, but it needs at least one value. Account listings name the fields an account can fill.
+
+Signing in never fills a field for a new password, and refuses a page that asks only for one, so it cannot submit a sign-up form. Registration names the field: `new-password` writes the account's password into the new password input and its confirmation. acred can generate that password when the account is saved, so an agent can register a user without the password passing through the model. An agent saving an account still needs `--allow-save`.
+
 ## Deferred
 
-Forms inside cross-origin iframes or closed shadow roots, passkeys, a transport other than CDP, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, and a secret store for headless Linux.
+Capturing a TOTP seed while enrolling, changing the password of an existing account, forms inside cross-origin iframes or closed shadow roots, passkeys, a transport other than CDP, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, and a secret store for headless Linux.
