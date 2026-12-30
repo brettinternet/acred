@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -27,6 +28,12 @@ func TestHangup(t *testing.T) {
 		fmt.Println(errors.Is(err, context.Canceled))
 		os.Exit(0)
 	}
+
+	// Caught here, so SIGHUP starts at its default in the children even when the
+	// test run itself ignores it.
+	hangups := make(chan os.Signal, 1)
+	signal.Notify(hangups, syscall.SIGHUP)
+	defer signal.Stop(hangups)
 
 	for _, tc := range []struct {
 		name, shell string
