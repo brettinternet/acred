@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ErrNotFound is returned by a Store when no item has the alias.
@@ -25,7 +26,13 @@ type Store interface {
 	Get(ctx context.Context, alias string) (metadata, secret []byte, err error) // one read of one item
 	Put(ctx context.Context, alias string, metadata, secret []byte) error       // creates or replaces the whole item
 	Delete(ctx context.Context, alias string) error
+	// Lock waits to be the only saver among all who share the store, so that a
+	// read stays true until the write it decides. It does not block other calls.
+	Lock(ctx context.Context) (unlock func(), err error)
 }
+
+// lockWait is how long a save waits for another process's save to finish.
+const lockWait = 10 * time.Second
 
 // Open opens the operating system's secret store.
 func Open() (Store, error) { return newPlatformStore() }
@@ -33,11 +40,22 @@ func Open() (Store, error) { return newPlatformStore() }
 // MemoryStore is a Store in memory for tests. It is safe for concurrent use.
 // The zero value is ready to use.
 type MemoryStore struct {
+	saves sync.Mutex // held from Lock to unlock
 	mu    sync.Mutex
 	items map[string]memoryItem
 }
 
 type memoryItem struct{ metadata, secret []byte }
+
+// Lock waits for the other savers of this MemoryStore.
+func (m *MemoryStore) Lock(ctx context.Context) (func(), error) {
+	m.saves.Lock()
+	if err := ctx.Err(); err != nil {
+		m.saves.Unlock()
+		return nil, err
+	}
+	return m.saves.Unlock, nil
+}
 
 // List returns every item's metadata, sorted by alias.
 func (m *MemoryStore) List(ctx context.Context) ([]Record, error) {

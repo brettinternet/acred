@@ -129,6 +129,20 @@ func ValidateAlias(alias string) error {
 	return nil
 }
 
+// ValidateNewAlias is ValidateAlias for an account being saved. It also rejects
+// format characters, such as zero-width and bidirectional controls, which can
+// make one alias look like another. An account already stored under such a name
+// can still be read and removed.
+func ValidateNewAlias(alias string) error {
+	if err := ValidateAlias(alias); err != nil {
+		return err
+	}
+	if strings.ContainsFunc(alias, func(c rune) bool { return unicode.Is(unicode.Cf, c) }) {
+		return fmt.Errorf("alias %q: invisible format characters are not allowed", alias)
+	}
+	return nil
+}
+
 // parseOrigins parses, canonicalizes, and deduplicates origins in order.
 func parseOrigins(raw []string, allowHTTP bool) ([]string, []origin.Rule, error) {
 	if len(raw) == 0 {
@@ -151,7 +165,7 @@ func parseOrigins(raw []string, allowHTTP bool) ([]string, []origin.Rule, error)
 
 // validate checks a whole account and returns it with canonical origins.
 func (a Account) validate(allowHTTP bool) (Account, error) {
-	if err := ValidateAlias(a.Alias); err != nil {
+	if err := ValidateNewAlias(a.Alias); err != nil {
 		return Account{}, err
 	}
 	origins, _, err := parseOrigins(a.Origins, allowHTTP)

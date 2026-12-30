@@ -31,6 +31,12 @@ func ParseAccountOrigin(raw string, allowHTTP bool) (Rule, error) {
 	if err != nil {
 		return Rule{}, err
 	}
+	if r.anySub && !isLocalhostName(r.host) {
+		return Rule{}, fmt.Errorf(`origin %q: a "*." label is allowed only on .localhost names`, raw)
+	}
+	if r.port == "*" && !r.loopback {
+		return Rule{}, fmt.Errorf(`origin %q: a "*" port is allowed only on loopback hosts`, raw)
+	}
 	if r.scheme == "http" && !r.loopback && !allowHTTP {
 		return Rule{}, fmt.Errorf("origin %q: http on a non-loopback host requires --allow-http", raw)
 	}
@@ -92,8 +98,8 @@ func (r Rule) String() string {
 }
 
 // parse reads scheme://host[:port] with an optional trailing "/".
-// With wildcards, it accepts a "*" port on loopback hosts and a leading
-// "*." label on .localhost names.
+// With wildcards, it accepts a "*" port and a leading "*." label on any host;
+// the caller decides which hosts may carry them.
 func parse(raw string, wildcards bool) (Rule, error) {
 	fail := func(msg string) (Rule, error) {
 		return Rule{}, fmt.Errorf("origin %q: %s", raw, msg)
@@ -143,18 +149,12 @@ func parse(raw string, wildcards bool) (Rule, error) {
 	if err != nil {
 		return fail(err.Error())
 	}
-	if r.anySub && !isLocalhostName(r.host) {
-		return fail(`a "*." label is allowed only on .localhost names`)
-	}
 
 	switch port {
 	case "":
 	case "*":
 		if !wildcards {
 			return fail("wildcards are not allowed here")
-		}
-		if !r.loopback {
-			return fail(`a "*" port is allowed only on loopback hosts`)
 		}
 		r.port = port
 	default:

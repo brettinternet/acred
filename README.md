@@ -33,6 +33,20 @@ mise trust && mise exec -- task init && task cli:build    # from source → bin/
 { "mcpServers": { "acred": { "command": "acred", "args": ["mcp"] } } }
 ```
 
+By default the server cannot create or change accounts. `--allow-save <pattern>` adds `save_account`,
+for accounts whose every origin matches a pattern; `--allow-save-alias <glob>` also limits the alias,
+and `--allow-overwrite` lets it replace accounts added at the terminal. Secrets saved this way pass
+through the model and harness logs. See
+[account changes over MCP](docs/design.md#account-changes-over-mcp).
+
+```json
+{
+    "mcpServers": {
+        "acred": { "command": "acred", "args": ["mcp", "--allow-save", "http://localhost:*"] }
+    }
+}
+```
+
 See [browser binding](docs/design.md#browser-binding) for pointing a browser tool at the same profile.
 
 ## Documentation

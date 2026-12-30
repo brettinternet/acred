@@ -164,6 +164,8 @@ An account may have several origins, but it changes only as a whole. Nothing edi
 
 `account add` with an existing alias replaces the account, after confirmation; declining exits with status 1 and changes nothing. It needs a terminal, where secrets are entered at a prompt without echo, and is a usage error (status 2) without one, even when every field is a command and nothing is left to prompt for. TOTP accepts an `otpauth://` URI or a bare base32 secret.
 
+An alias holds no whitespace, control characters, or path separators. No account can be saved under one with invisible format characters (Unicode category Cf), which could make it look like another; one already stored can still be listed and removed.
+
 ### Named fields
 
 Not implemented yet (ACRED-20). Some forms ask for more than a username and password, such as an account ID, a company, or a PIN. An account can hold any number of named fields for them, as a password manager does:
@@ -219,9 +221,13 @@ On success, `--json` prints `{"alias", "origins", "has_totp", "created_via"}` fo
 
 By default the MCP server cannot create or change accounts. The user grants that in the server's arguments, as narrowly or broadly as they choose:
 
-- `--allow-save <pattern>` adds the `save_account` tool, which creates or replaces a whole account from its arguments, provided every origin of the account matches a pattern. Patterns use the origin syntax with the wildcards allowed on any host, and `*` alone matches everything. `--allow-save 'http://localhost:*'` confines the agent to accounts for local applications.
-- `--allow-save-alias <glob>` further requires the alias to match, for example `dev-*`.
+- `--allow-save <pattern>` adds the `save_account` tool, which creates or replaces a whole account from its arguments, provided every origin of the account matches a pattern. Patterns use the origin syntax with the wildcards allowed on any host, and `*` alone matches everything. A pattern must cover everything an origin can match, so `http://localhost:3000` does not admit `http://localhost:*`; a pattern without a port covers only the default port. `--allow-save 'http://localhost:*'` confines the agent to accounts for local applications.
+- `--allow-save-alias <glob>` further requires the alias to match one of the globs, for example `dev-*`, with the syntax of Go's `path.Match`.
 - `--allow-overwrite` lets `save_account` replace accounts entered at the terminal. Without it, the tool can create new aliases and replace accounts that were themselves saved over MCP. Each account records where it was created.
+
+An invalid pattern or glob is a usage error at startup. The tool takes `alias`, `origins`, `username`, and `password`, and optionally `allow_http` and `totp`; it takes no commands. It returns `{"alias", "origins", "has_totp", "created_via"}`, and a refusal by policy is `not_permitted`. Its errors never repeat passwords, usernames, or seeds; a policy refusal names the origin or alias it refused. acred therefore validates the arguments itself instead of leaving that to the SDK, whose schema errors quote what they reject. For the same reason a JSON-RPC protocol error, and the error that stops the server on unreadable input, carry fixed text in place of the SDK's, which can quote the whole request. Each `--allow-save` and `--allow-save-alias` is one pattern or glob; a comma does not separate two.
+
+The check of the account being replaced and the write happen under a lock that every save takes, `account add` included: a file lock in the user cache directory, since no secret store offers a conditional write. It orders the acred processes of one user that share that directory. A save waits 10 seconds for the lock and then fails with `store_unavailable`, to be retried; the holder may be waiting at a keyring prompt. The lock does not cover a process given another `HOME` or, on Linux, `XDG_CACHE_HOME`, or anything else that writes to the store.
 
 A sandbox that should allow everything says so explicitly: `--allow-save '*' --allow-overwrite`.
 
@@ -275,7 +281,7 @@ macOS and Linux are release targets. Linux needs a running keyring, which headle
 
 acred talks to `org.freedesktop.secrets` on the D-Bus session bus named by `DBUS_SESSION_BUS_ADDRESS`, and never starts a bus itself. Each account is one item in the default collection, labelled `acred: <alias>`, with the attributes `application` (`acred`), `alias`, and `metadata`, and the secret JSON as its `application/json` body. Items are searched by `application` and `alias` only. Every operation unlocks the collection first, which may show the keyring's prompt; a dismissed prompt, or one unanswered for two minutes, is `store_denied`, and a missing bus, provider, or default collection, or a call unanswered for 25 seconds, is `store_unavailable`. An item the keyring reports as missing but still lists is a failure, never a completed read or removal.
 
-The Secret Service cannot change an item's attributes and secret in one step when the attributes differ, so a replacement creates the new item and then deletes the ones that were there before. An interruption in between, or two concurrent saves, can leave more than one complete item. Reads take the one with the newest `saved_at`, and the next save or removal of the alias deletes the rest.
+The Secret Service cannot change an item's attributes and secret in one step when the attributes differ, so a replacement creates the new item and then deletes the ones that were there before. An interruption in between, or two concurrent saves that do not share the lock described under account changes over MCP, can leave more than one complete item. Reads take the one with the newest `saved_at`, and the next save or removal of the alias deletes the rest.
 
 gnome-keyring registers a new D-Bus connection from an idle callback, which the connection's first calls can overtake: looking up the default alias then finds nothing, and opening a session aborts the daemon. acred therefore looks up the alias first, retrying briefly while it finds nothing, and opens a session only when a secret has to move.
 
