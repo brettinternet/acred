@@ -2,16 +2,20 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/totp"
+	"github.com/brettinternet/acred/internal/vault"
 	urfave "github.com/urfave/cli/v3"
 )
 
@@ -60,10 +64,10 @@ func formatVersion(build BuildInfo) string {
 }
 
 // NewRootCommand builds a fresh acred command tree.
-func NewRootCommand(build BuildInfo, out, errOut io.Writer) *urfave.Command {
+func NewRootCommand(build BuildInfo, deps Dependencies, out, errOut io.Writer) *urfave.Command {
 	versionText := formatVersion(build)
 
-	return &urfave.Command{
+	root := &urfave.Command{
 		Name:                  "acred",
 		Usage:                 "Fill saved credentials and TOTP codes in Chrome over CDP",
 		Version:               versionText,
@@ -83,8 +87,8 @@ func NewRootCommand(build BuildInfo, out, errOut io.Writer) *urfave.Command {
 				Name:  "version",
 				Usage: "Print version and build information",
 				Action: func(_ context.Context, cmd *urfave.Command) error {
-					if cmd.Args().Len() > 0 {
-						return &usageError{msg: fmt.Sprintf("unexpected argument %q", cmd.Args().First())}
+					if cmd.Args().Present() {
+						return &usageError{msg: "version takes no arguments"}
 					}
 					if cmd.Bool("json") {
 						return writeJSON(out, build)
@@ -93,20 +97,56 @@ func NewRootCommand(build BuildInfo, out, errOut io.Writer) *urfave.Command {
 					return err
 				},
 			},
+			accountCommand(deps, out),
+			fillCommand(deps, out),
 		},
-		OnUsageError: func(_ context.Context, _ *urfave.Command, err error, _ bool) error {
-			return &usageError{msg: err.Error()}
-		},
+	}
+	handleUsage(root)
+	return root
+}
+
+// handleUsage makes every command report bad input as a usageError, and gives
+// each command group an action that refuses an unknown subcommand.
+func handleUsage(cmd *urfave.Command) {
+	cmd.OnUsageError = func(_ context.Context, _ *urfave.Command, err error, _ bool) error {
+		return &usageError{msg: err.Error()}
+	}
+	// urfave's help subcommand would swallow an argument named "help" or "h",
+	// such as an alias, and report success.
+	cmd.HideHelpCommand = len(cmd.Commands) == 0
+	if cmd.Action == nil {
+		cmd.Action = func(_ context.Context, c *urfave.Command) error {
+			if c.Args().Present() {
+				return &usageError{msg: fmt.Sprintf("unknown %s command; see --help", c.Name)}
+			}
+			if c.Root() == c {
+				return urfave.ShowRootCommandHelp(c)
+			}
+			return urfave.ShowSubcommandHelp(c)
+		}
+	}
+	for _, sub := range cmd.Commands {
+		handleUsage(sub)
 	}
 }
 
 // Run executes acred with owned streams and returns a process exit code.
-func Run(ctx context.Context, args []string, build BuildInfo, _ io.Reader, out, errOut io.Writer) int {
+func Run(ctx context.Context, args []string, build BuildInfo, in io.Reader, out, errOut io.Writer) int {
+	return RunWithDeps(ctx, args, build, Dependencies{
+		OpenStore:   vault.Open,
+		OpenBrowser: openBrowser,
+		Queue:       &totp.Queue{},
+		Prompter:    &terminal{in: in, errOut: errOut},
+	}, out, errOut)
+}
+
+// RunWithDeps is Run with its outside dependencies supplied by the caller.
+func RunWithDeps(ctx context.Context, args []string, build BuildInfo, deps Dependencies, out, errOut io.Writer) int {
 	if build.Go == "" {
 		build.Go = runtime.Version()
 	}
 
-	root := NewRootCommand(build, out, errOut)
+	root := NewRootCommand(build, deps, out, errOut)
 	err := root.Run(ctx, args)
 	if err == nil {
 		return ExitOK
@@ -156,5 +196,30 @@ func writeError(out, errOut io.Writer, jsonMode bool, p errorPayload) {
 		_ = writeJSON(out, errorEnvelope{Error: p})
 		return
 	}
-	fmt.Fprintf(errOut, "acred: %s\n", p.Message)
+	if p.Code == "usage" || p.Code == "error" {
+		fmt.Fprintf(errOut, "acred: %s\n", p.Message)
+		return
+	}
+	fmt.Fprintf(errOut, "acred: %s (%s)\n", p.Message, p.Code)
+	for _, key := range slices.Sorted(maps.Keys(p.Details)) {
+		writeDetail(errOut, key, p.Details[key])
+	}
+}
+
+// writeDetail prints one recovery fact as JSON, with each element of a list,
+// such as a candidate tab, on its own line.
+func writeDetail(w io.Writer, key string, v any) {
+	var b bytes.Buffer
+	if writeJSON(&b, v) != nil {
+		return
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(b.Bytes(), &list) != nil || len(list) == 0 {
+		fmt.Fprintf(w, "  %s: %s\n", key, bytes.TrimSpace(b.Bytes()))
+		return
+	}
+	fmt.Fprintf(w, "  %s:\n", key)
+	for _, item := range list {
+		fmt.Fprintf(w, "    %s\n", item)
+	}
 }

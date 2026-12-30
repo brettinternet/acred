@@ -154,7 +154,7 @@ An origin is an exact serialized origin such as `https://github.com`: a scheme, 
 
 An account changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP seed in particular, cannot be pointed at a new origin without supplying it again.
 
-`account add` with an existing alias replaces the account, after confirmation. It needs a terminal, where secrets are entered at a prompt without echo. TOTP accepts an `otpauth://` URI or a bare base32 secret.
+`account add` with an existing alias replaces the account, after confirmation; declining exits with status 1 and changes nothing. It needs a terminal, where secrets are entered at a prompt without echo, and is a usage error (status 2) without one. TOTP accepts an `otpauth://` URI or a bare base32 secret.
 
 ### Named fields
 
@@ -199,7 +199,9 @@ acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-ov
 
 The MCP server exposes `fill_login`, `fill_totp`, and `list_accounts` (alias, origins, named fields without secret values, whether TOTP is configured, and where the account was created). `list_accounts` takes an optional `url` and then returns only the accounts that may be filled on that page, so the agent does not have to interpret origin patterns. The fill tools take `submit`, which defaults to true.
 
-Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `navigated`, `page_unresponsive`, `unknown_account`, `no_totp`, `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`. With `--json`, the CLI prints a failure as `{"error":{"code":…,"message":…,"details":{…}}}`, omitting `details` when there are none, and exits with status 1.
+Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `navigated`, `page_unresponsive`, `unknown_account`, `no_totp`, `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`. With `--json`, the CLI prints a failure as `{"error":{"code":…,"message":…,"details":{…}}}`, omitting `details` when there are none, and exits with status 1. A usage error has code `usage` and status 2. Without `--json`, the failure goes to stderr with its code and details.
+
+On success, `--json` prints `{"alias", "origins", "has_totp", "created_via"}` for `account add`, `{"accounts":[…]}` of the same objects for `account list`, `{"removed":<alias>}` for `account rm`, and `{"target_id", "origin", "filled", "submitted"}` for a fill.
 
 ### Account changes over MCP
 

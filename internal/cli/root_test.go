@@ -134,7 +134,7 @@ func TestReportAcredError(t *testing.T) {
 	if code := reportError(&out, &errOut, false, fmt.Errorf("fill: %w", tabs)); code != ExitError {
 		t.Fatalf("human: exit=%d, want %d", code, ExitError)
 	}
-	if want := "acred: " + tabs.Message + "\n"; errOut.String() != want || out.Len() != 0 {
+	if want := "acred: " + tabs.Message + " (ambiguous_tab)\n  candidates:\n    \"A1\"\n    \"B2\"\n"; errOut.String() != want || out.Len() != 0 {
 		t.Fatalf("human: stdout=%q stderr=%q, want stderr %q", out.String(), errOut.String(), want)
 	}
 }

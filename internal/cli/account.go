@@ -1,0 +1,224 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"text/tabwriter"
+
+	urfave "github.com/urfave/cli/v3"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/origin"
+	"github.com/brettinternet/acred/internal/totp"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+// accountView is what the CLI prints about an account.
+type accountView struct {
+	Alias      string   `json:"alias"`
+	Origins    []string `json:"origins"`
+	HasTOTP    bool     `json:"has_totp"`
+	CreatedVia string   `json:"created_via"`
+}
+
+func viewOf(s vault.AccountSummary) accountView {
+	return accountView{Alias: s.Alias, Origins: s.Origins, HasTOTP: s.HasTOTP, CreatedVia: s.CreatedVia}
+}
+
+func accountCommand(deps Dependencies, out io.Writer) *urfave.Command {
+	return &urfave.Command{
+		Name:  "account",
+		Usage: "Manage saved accounts",
+		Commands: []*urfave.Command{
+			{
+				Name:      "add",
+				Usage:     "Add or replace an account, entering its secrets at the terminal",
+				ArgsUsage: "<alias>",
+				Flags: []urfave.Flag{
+					&urfave.StringSliceFlag{Name: "origin", Usage: "origin the account may be filled on (repeatable, at least one)"},
+					&urfave.BoolFlag{Name: "allow-http", Usage: "permit an http origin that is not loopback"},
+				},
+				Action: func(ctx context.Context, cmd *urfave.Command) error {
+					return addAccount(ctx, cmd, deps, out)
+				},
+			},
+			{
+				Name:  "list",
+				Usage: "List accounts without their secrets",
+				Flags: []urfave.Flag{
+					&urfave.StringFlag{Name: "url", Usage: "only accounts that may be filled on this page"},
+				},
+				Action: func(ctx context.Context, cmd *urfave.Command) error {
+					return listAccounts(ctx, cmd, deps, out)
+				},
+			},
+			{
+				Name:      "rm",
+				Usage:     "Delete an account",
+				ArgsUsage: "<alias>",
+				Action: func(ctx context.Context, cmd *urfave.Command) error {
+					return removeAccount(ctx, cmd, deps, out)
+				},
+			},
+		},
+	}
+}
+
+// addAccount saves a whole account. Its secrets are only ever read from the
+// terminal, never from arguments or the environment.
+func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
+	alias, err := aliasArg(cmd)
+	if err != nil {
+		return err
+	}
+	if err := vault.ValidateAlias(alias); err != nil {
+		return &usageError{msg: err.Error()}
+	}
+	origins := cmd.StringSlice("origin")
+	if len(origins) == 0 {
+		return &usageError{msg: "at least one --origin is required"}
+	}
+	allowHTTP := cmd.Bool("allow-http")
+	for _, o := range origins {
+		// The parse error quotes its input, which may carry a password.
+		if strings.Contains(o, "@") {
+			return &usageError{msg: "--origin: an origin has no user info"}
+		}
+		if _, err := origin.ParseAccountOrigin(o, allowHTTP); err != nil {
+			return &usageError{msg: err.Error()}
+		}
+	}
+	if !deps.Prompter.Terminal() {
+		return &usageError{msg: "account add reads secrets at a terminal, and stdin is not one"}
+	}
+	accounts, err := deps.accounts()
+	if err != nil {
+		return err
+	}
+	defer deps.Prompter.Close()
+
+	switch _, err := accounts.Lookup(ctx, alias); {
+	case err == nil:
+		answer, err := deps.Prompter.Line(ctx, fmt.Sprintf("Account %q exists. Replace it? [y/N] ", alias))
+		if err != nil {
+			return err
+		}
+		if a := strings.TrimSpace(answer); !strings.EqualFold(a, "y") && !strings.EqualFold(a, "yes") {
+			return fmt.Errorf("account %q was not changed", alias)
+		}
+	case !acrederr.IsCode(err, acrederr.UnknownAccount):
+		return err
+	}
+
+	account := vault.Account{Alias: alias, Origins: origins, CreatedVia: vault.CreatedViaCLI}
+	if account.Username, err = deps.Prompter.Line(ctx, "Username: "); err != nil {
+		return err
+	}
+	if account.Username == "" {
+		return errors.New("username is empty")
+	}
+	if account.Password, err = deps.Prompter.Secret(ctx, "Password: "); err != nil {
+		return err
+	}
+	if account.Password == "" {
+		return errors.New("password is empty")
+	}
+	seed, err := deps.Prompter.Secret(ctx, "TOTP secret or otpauth URI (empty to skip): ")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(seed) != "" {
+		config, err := totp.Parse(seed)
+		if err != nil {
+			return err
+		}
+		account.TOTP = &config
+	}
+
+	// Output needs the terminal restored.
+	if err := deps.Prompter.Close(); err != nil {
+		return fmt.Errorf("restore terminal: %w", err)
+	}
+	if err := accounts.Save(ctx, account, allowHTTP); err != nil {
+		return err
+	}
+	// Read back for the canonical origins.
+	saved, err := accounts.Lookup(ctx, alias)
+	if err != nil {
+		return err
+	}
+	if cmd.Bool("json") {
+		return writeJSON(out, viewOf(saved))
+	}
+	totpNote := ""
+	if saved.HasTOTP {
+		totpNote = " with TOTP"
+	}
+	_, err = fmt.Fprintf(out, "Saved account %q for %s%s\n", alias, strings.Join(saved.Origins, ", "), totpNote)
+	return err
+}
+
+func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
+	if cmd.Args().Present() {
+		return &usageError{msg: "account list takes no arguments"}
+	}
+	pageURL := cmd.String("url")
+	if cmd.IsSet("url") {
+		if _, err := origin.Normalize(pageURL); err != nil {
+			// Not err, which quotes a URL that may carry a password.
+			return &usageError{msg: "--url must be an http or https URL"}
+		}
+	}
+	accounts, err := deps.accounts()
+	if err != nil {
+		return err
+	}
+	summaries, err := accounts.List(ctx, pageURL)
+	if err != nil {
+		return err
+	}
+	views := make([]accountView, len(summaries))
+	for i, s := range summaries {
+		views[i] = viewOf(s)
+	}
+	if cmd.Bool("json") {
+		return writeJSON(out, map[string][]accountView{"accounts": views})
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "ALIAS\tORIGINS\tHAS_TOTP\tCREATED_VIA")
+	for _, v := range views {
+		fmt.Fprintf(w, "%s\t%s\t%t\t%s\n", v.Alias, strings.Join(v.Origins, ","), v.HasTOTP, v.CreatedVia)
+	}
+	return w.Flush()
+}
+
+func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
+	alias, err := aliasArg(cmd)
+	if err != nil {
+		return err
+	}
+	accounts, err := deps.accounts()
+	if err != nil {
+		return err
+	}
+	if err := accounts.Delete(ctx, alias); err != nil {
+		return err
+	}
+	if cmd.Bool("json") {
+		return writeJSON(out, map[string]string{"removed": alias})
+	}
+	_, err = fmt.Fprintf(out, "Removed account %q\n", alias)
+	return err
+}
+
+// aliasArg returns the one positional argument. The error never quotes what was
+// given, since an extra argument may be a secret typed by mistake.
+func aliasArg(cmd *urfave.Command) (string, error) {
+	if cmd.Args().Len() != 1 {
+		return "", &usageError{msg: "expected exactly one <alias> argument"}
+	}
+	return cmd.Args().First(), nil
+}

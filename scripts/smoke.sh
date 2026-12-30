@@ -14,6 +14,10 @@ acred version
 acred --json version > "$smoke_dir/version.json"
 grep -q '"version":' "$smoke_dir/version.json"
 acred --help > "$smoke_dir/help.txt"
+acred account --help > "$smoke_dir/help.txt"
+grep -q 'acred account' "$smoke_dir/help.txt"
+acred fill --help > "$smoke_dir/help.txt"
+grep -q 'acred fill' "$smoke_dir/help.txt"
 
 if acred --json --bogus > "$smoke_dir/usage.json"; then
   printf '%s\n' 'unknown flag incorrectly succeeded' >&2
