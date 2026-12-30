@@ -27,6 +27,7 @@ AGENTS.local.md
 # Go outputs
 /bin/
 /dist/
+acred.app/
 coverage.out
 
 # System

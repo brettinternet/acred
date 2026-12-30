@@ -20,13 +20,14 @@ tasks:
     cmd: mise exec go -- go mod tidy
 
   build:
-    desc: Build bin/acred
+    desc: Build bin/acred (a signed acred.app on macOS when the profile and identity exist)
     cmds:
       - mkdir -p bin
       - >-
         CGO_ENABLED=0 mise exec go -- go build -trimpath
         -ldflags "-X main.buildVersion=${VERSION:-dev} -X main.buildCommit=${BUILD_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)} -X main.buildTime=${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
-        -o bin/acred ./cmd/acred
+        -o bin/acred.new ./cmd/acred
+      - sh scripts/build-macos-bundle.sh bin/acred.new
 
   run:
     desc: Run acred from source
