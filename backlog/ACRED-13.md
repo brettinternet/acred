@@ -1,7 +1,7 @@
 ---
 id: ACRED-13
 title: Verify signed macOS bundle against live Data Protection keychain
-status: todo
+status: done
 type: test
 priority: high
 labels: [keychain, security, release]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-10, ACRED-11, ACRED-12]
 refs: [docs/design.md]
 files: [docs/design.md]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T22:47:57Z
+updated: 2026-12-30T23:17:44Z
 ---
 
 Exercise the signed macOS `acred.app` bundle end-to-end against the real macOS Data Protection keychain once Apple Developer provisioning (ACRED-10) is in place.
@@ -30,13 +30,20 @@ See `docs/design.md` sections **Platforms → macOS**, **First milestone**, and 
 
 ## Acceptance criteria
 
-- [ ] Signed acred.app bundle built via task cli:build and invoked through bin/acred symlink stores, lists, fills, and removes a test account in the macOS Data Protection keychain without an access prompt
-- [ ] Unsigned plain go build binary returns store_unavailable and does not fall back to the legacy login keychain
-- [ ] Copying the binary out of acred.app is refused by macOS as documented
-- [ ] docs/design.md Verified section is updated with the verified macOS Data Protection keychain results and task ci passes
+- [x] Signed acred.app bundle built via task cli:build and invoked through bin/acred symlink stores, lists, fills, and removes a test account in the macOS Data Protection keychain without an access prompt
+  Evidence: ran 90e87edf9837: mise exec -- python3 /tmp/acred-supervise-01a2c873/acred13-verify/pin.py /tmp/acred-supervise-01a2c873/acred13/e2e.py
+- [x] Unsigned plain go build binary returns store_unavailable and does not fall back to the legacy login keychain
+  Evidence: ran 90e87edf9837: mise exec -- python3 /tmp/acred-supervise-01a2c873/acred13-verify/pin.py /tmp/acred-supervise-01a2c873/acred13/unsigned.py
+- [x] Copying the binary out of acred.app is refused by macOS as documented
+  Evidence: ran 90e87edf9837: mise exec -- python3 /tmp/acred-supervise-01a2c873/acred13-verify/pin.py /tmp/acred-supervise-01a2c873/acred13/copyout.py
+- [x] docs/design.md Verified section is updated with the verified macOS Data Protection keychain results and task ci passes
+  Evidence: ran 90e87edf9837: mise exec -- sh /tmp/acred-supervise-01a2c873/acred13/ci.sh
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 90e87edf9837: mise exec task -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 90e87edf9837: git -C . diff --exit-code main...HEAD -- internal cmd scripts
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 90e87edf9837: Diff of 90e87ed reviewed: only README.md status and docs/design.md Verified/Not verified changed; every new statement was observed by the criterion 1-3 checks. No command or help text changed; Platforms > macOS needed no correction.
