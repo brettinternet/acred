@@ -1,7 +1,7 @@
 ---
 id: ACRED-8
 title: Implement account and fill CLI subcommands
-status: todo
+status: in-progress
 type: feature
 priority: high
 labels: [cli, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-1, ACRED-2, ACRED-3, ACRED-6, ACRED-7]
 refs: [docs/design.md]
 files: [internal/cli/, scripts/smoke.sh, go.mod, go.sum]
 created: 2026-12-30T19:32:56Z
-updated: 2026-12-30T19:58:59Z
+updated: 2026-12-30T20:46:13Z
 ---
 
 Implement the `acred account` and `acred fill` command trees in `internal/cli` using `urfave/cli/v3`.

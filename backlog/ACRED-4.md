@@ -14,7 +14,7 @@ files:
   - go.mod
   - go.sum
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T20:44:43Z
+updated: 2026-12-30T20:46:32Z
 ---
 
 Implement the macOS Data Protection keychain backend in `internal/vault/store_darwin.go` with `CGO_ENABLED=0` and no `/usr/bin/security` subprocess calls.
@@ -52,21 +52,21 @@ See `docs/design.md` sections **Platforms → macOS**, **Cryptography**, and **I
 ## Acceptance criteria
 
 - [x] store_darwin.go calls Security.framework and CoreFoundation.framework in-process with CGO_ENABLED=0 and never invokes /usr/bin/security
-  Evidence: ran bc334693852c: sh -c '! grep -rnE "/usr/bin/security|os/exec" internal/vault && CGO_ENABLED=0 mise exec -- go test -count=1 -v -run "CoreFoundation|UnsignedBuild" ./internal/vault'
+  Evidence: ran bc334693852c: sh -c '! grep -rnE "/usr/bin/security|os/exec|import .C." --include="*.go" . && for t in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 mise exec -- go build ./... || exit 1; done && CGO_ENABLED=0 mise exec -- go test -count=1 -run "CoreFoundation|UnsignedBuild" ./internal/vault'
 - [x] All queries set kSecUseDataProtectionKeychain=true and kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly with zero fallback to the legacy login keychain
-  Evidence: ran bc334693852c: mise exec -- go test -count=1 -v -run 'TestKeychainStore|TestUnsignedBuildHasNoStore' ./internal/vault
+  Evidence: ran bc334693852c: mise exec -- go test -count=1 -v -run 'TestKeychainStore|TestUnsignedBuildHasNoStore' ./internal/vault # independent verify
 - [x] Put handles new items and replaces metadata and secret in one call on errSecDuplicateItem; List and Metadata never request secret data
-  Evidence: ran bc334693852c: mise exec -- go test -count=1 -v -run TestKeychainStore ./internal/vault
+  Evidence: ran bc334693852c: mise exec -- go test -count=1 -v -overlay=/tmp/acred4-verify-01a2c8b2/overlay.json -run 'TestVerifyNoSecretRequested|TestKeychainStore' ./internal/vault
 - [x] OSStatus codes map cleanly to unknown_account, store_unavailable (including errSecMissingEntitlement on unsigned builds), and store_denied
-  Evidence: ran bc334693852c: mise exec -- go test -count=1 -v -run 'TestKeychainErrorCodes|TestKeychainStore|TestUnsignedBuildHasNoStore' ./internal/vault
+  Evidence: ran bc334693852c: mise exec -- go test -count=1 -v -run 'TestKeychainErrorCodes|TestKeychainStore|TestUnsignedBuildHasNoStore' ./internal/vault # independent verify
 - [x] Unit tests pass without touching the real keychain, unsigned macOS builds report store_unavailable, and CGO_ENABLED=0 cross-compilation passes task ci and task release:snapshot
-  Evidence: ran bc334693852c: sh -c 'mise exec -- task ci && mise exec -- task release:snapshot'
+  Evidence: ran bc334693852c: sh -c 'mise exec -- task ci && mise exec -- task release:snapshot' # independent verify
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran bc334693852c: mise exec -- task ci
+  Evidence: ran bc334693852c: mise exec -- task ci # independent verify
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran bc334693852c: git diff --exit-code main -- '*_test.go' ':(exclude)internal/vault/store_darwin_test.go'
+  Evidence: ran bc334693852c: sh -c 'git diff --exit-code --diff-filter=DMR main...HEAD -- "*_test.go" && ! grep -n "t\.Skip" internal/vault/store_darwin_test.go' # independent verify
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed bc334693852c: git diff main: only go.mod, go.sum, internal/vault/store_darwin{,_test}.go. No CLI/help/README change; docs/design.md Platforms/macOS already states unsigned builds report store_unavailable without login keychain fallback.
