@@ -512,32 +512,41 @@ func checkEnvelopesEchoNothing(t *testing.T, deps Dependencies) {
 		call(`"name":"no_such_tool"`): `"message":"unknown tool \"no_such_tool\""`,
 		`{"jsonrpc":"2.0","id":2,"method":"` + testPassword + `"}`: `"error":{"code":-32601,"message":"method not found"}`,
 	} {
-		output, _, _ := rawMCP(t, deps, line)
-		if !strings.Contains(output, want) {
+		output, _, code := rawMCP(t, deps, "2025-06-18", line)
+		if code != ExitOK || !strings.Contains(output, want) {
 			t.Errorf("%s: response = %s, want %s", line, output, want)
 		}
 		clean(line, output)
 	}
+	// 2025-03-26 still takes batches, and answers one with an array.
+	batch := "[" + call(`"name":"save_account","_meta":"x"`) + "]"
+	output, _, _ := rawMCP(t, deps, "2025-03-26", batch)
+	if !strings.HasPrefix(output, "[") || !strings.Contains(output, `"message":"invalid params"`) {
+		t.Errorf("%s: response = %s", batch, output)
+	}
+	clean(batch, output)
+
 	// These end it, with an error acred prints.
 	for _, line := range []string{
 		`{"jsonrpc":"` + testPassword + `","id":2,"method":"ping"}`,
 		`{"jsonrpc":"2.0","id":2,"method":{"x":"` + testPassword + `"}}`,
 		`{"x":"` + testPassword + `" ` + testSeed + `}`,
+		batch, // refused from 2025-06-18 on
 	} {
-		output, stderr, code := rawMCP(t, deps, line)
-		if code != ExitError || !strings.Contains(stderr, "cannot read an MCP message") {
+		output, stderr, code := rawMCP(t, deps, "2025-06-18", line)
+		if code != ExitError || output != "" || !strings.Contains(stderr, "the MCP connection failed") {
 			t.Errorf("%s: exit = %d, stderr = %s", line, code, stderr)
 		}
 		clean(line, output+stderr)
 	}
 }
 
-// rawMCP runs `acred mcp`, initializes, sends line as it is, and returns what
-// came back for it, what went to stderr, and the exit code.
-func rawMCP(t *testing.T, deps Dependencies, line string) (output, stderr string, code int) {
+// rawMCP runs `acred mcp` on the transport stdio uses, initializes with version,
+// sends line as it is, and returns what came back for it, what went to stderr, and the exit code.
+func rawMCP(t *testing.T, deps Dependencies, version, line string) (output, stderr string, code int) {
 	t.Helper()
 	client, server := net.Pipe()
-	deps.MCPTransport = &mcp.IOTransport{Reader: server, Writer: server}
+	deps.MCPTransport = stdioTransport(server, server)
 	var out, errOut bytes.Buffer
 	done := make(chan int)
 	go func() {
@@ -552,7 +561,7 @@ func rawMCP(t *testing.T, deps Dependencies, line string) (output, stderr string
 			t.Fatalf("%s: %v", message, err)
 		}
 	}
-	send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`)
+	send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"` + version + `","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`)
 	if _, err := replies.ReadString('\n'); err != nil {
 		t.Fatal(err)
 	}

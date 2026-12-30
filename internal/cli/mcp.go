@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 
@@ -41,11 +42,15 @@ func mcpCommand(build BuildInfo, deps Dependencies, errOut io.Writer) *urfave.Co
 			if err := profile.EnsureGitignore(); err != nil {
 				fmt.Fprintf(errOut, "acred: %v\n", err)
 			}
-			err = newMCPServer(ctx, build, deps, userDataDir, policy).Run(ctx, redactedTransport{deps.MCPTransport})
+			err = newMCPServer(ctx, build, deps, userDataDir, policy).Run(ctx, deps.MCPTransport)
 			if ctx.Err() != nil {
 				return nil // a signal is how the server is stopped
 			}
-			return err
+			if err != nil {
+				// Not err, which can quote what was read.
+				return errors.New("the MCP connection failed: a message could not be read or written")
+			}
+			return nil
 		},
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"runtime"
 	"slices"
 	"strconv"
@@ -17,7 +18,6 @@ import (
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/totp"
 	"github.com/brettinternet/acred/internal/vault"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	urfave "github.com/urfave/cli/v3"
 )
 
@@ -140,7 +140,7 @@ func Run(ctx context.Context, args []string, build BuildInfo, in io.Reader, out,
 		OpenBrowser:  openBrowser,
 		Queue:        &totp.Queue{},
 		Prompter:     &terminal{in: in, errOut: errOut},
-		MCPTransport: &mcp.StdioTransport{},
+		MCPTransport: stdioTransport(os.Stdin, os.Stdout),
 	}, out, errOut)
 }
 
