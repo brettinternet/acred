@@ -159,7 +159,7 @@ func RunWithDeps(ctx context.Context, args []string, build BuildInfo, deps Depen
 	// A failure can come before parsing reaches --json.
 	jsonMode := root.Bool("json")
 	if !root.IsSet("json") {
-		jsonMode = scanJSON(root, args)
+		jsonMode = scanJSON(args)
 	}
 	// Stdout belongs to the protocol under mcp, even when it fails to start.
 	return reportError(out, errOut, jsonMode && !runsMCP(args), err)
@@ -196,40 +196,23 @@ func runsMCP(args []string) bool {
 	return false
 }
 
-// scanJSON reads --json from a command line that was not parsed that far.
-func scanJSON(root *urfave.Command, args []string) bool {
-	valued := valueFlags(root)
+// scanJSON reads --json from a command line that was not parsed that far. Any
+// spelling before a bare "--" counts, even where a flag would take it as its value.
+func scanJSON(args []string) bool {
 	jsonMode := false
 	for i := 1; i < len(args) && args[i] != "--"; i++ {
 		if !strings.HasPrefix(args[i], "-") {
 			continue
 		}
 		name, value, hasValue := strings.Cut(strings.TrimLeft(args[i], "-"), "=")
-		switch {
-		case name == "json" || name == "j":
+		if name == "json" || name == "j" {
 			if !hasValue {
 				value = "true"
 			}
 			jsonMode, _ = strconv.ParseBool(value)
-		case !hasValue && slices.Contains(valued, name):
-			i++ // the next argument is this flag's value, whatever it looks like
 		}
 	}
 	return jsonMode
-}
-
-// valueFlags names the flags of cmd and its subcommands that take a value.
-func valueFlags(cmd *urfave.Command) []string {
-	var names []string
-	for _, f := range cmd.Flags {
-		if d, ok := f.(urfave.DocGenerationFlag); ok && d.TakesValue() {
-			names = append(names, f.Names()...)
-		}
-	}
-	for _, sub := range cmd.Commands {
-		names = append(names, valueFlags(sub)...)
-	}
-	return names
 }
 
 // isUnknownTopic reports urfave's refusal of an unknown help topic or

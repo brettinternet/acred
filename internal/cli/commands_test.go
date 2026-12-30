@@ -283,8 +283,9 @@ func TestRefusedCommandLines(t *testing.T) {
 		"--bogus --json=true":                   true,
 		"--json=false version x":                false,
 		"version -- --json":                     false,
-		"account list --url --json":             false,
-		"account list --bogus --url --json":     false,
+		"account list --url --json":             true,
+		"account list --bogus --url --json":     true,
+		"version --url --json":                  true,
 		"fill totp --bogus --cdp-endpoint=x -j": true,
 	} {
 		out, errOut := newHarness(t).run(t, ExitUsage, strings.Fields(line)...)
