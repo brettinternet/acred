@@ -1,0 +1,253 @@
+// Package e2e is the test web application of the First Milestone and, under
+// the browser build tag, the tests that sign in to it through acred. Its
+// testdata/mcp directory pins the browser tools those tests drive.
+package e2e
+
+import (
+	"crypto/subtle"
+	"fmt"
+	"html"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/brettinternet/acred/internal/totp"
+)
+
+// App is a sign-in application with a password step and a TOTP step. Its
+// handlers are served on two origins: the one an account is saved for, and a
+// look-alike that must never be filled.
+type App struct {
+	Username string
+	Password string
+	TOTP     totp.Config
+	// UnapprovedURL is the base URL the Unapproved handler is served at.
+	UnapprovedURL string
+
+	mu      sync.Mutex
+	posts   []Post
+	used    map[int64]bool // TOTP steps already accepted
+	trapped []chan struct{}
+}
+
+// Post is one form submission the application received.
+type Post struct {
+	Unapproved bool
+	Path       string
+	Form       url.Values
+	OK         bool
+	Step       int64 // TOTP step of an accepted code
+}
+
+// Posts returns every submission so far.
+func (a *App) Posts() []Post {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]Post(nil), a.posts...)
+}
+
+// Spring sends every waiting trap page away and returns how many there were.
+func (a *App) Spring() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := len(a.trapped)
+	for _, c := range a.trapped {
+		close(c)
+	}
+	a.trapped = nil
+	return n
+}
+
+const (
+	pendingCookie = "acred_e2e_pending" // the password step passed
+	sessionCookie = "acred_e2e_session" // signed in
+)
+
+const userInput = `<label>Email <input name="username" type="email" autocomplete="username"></label>`
+const passwordInput = `<label>Password <input name="password" type="password" autocomplete="current-password"></label>`
+const credentials = userInput + passwordInput
+
+const codeForm = `<h1>Verification</h1><form method="post" action="/totp">
+<label>Verification code <input name="code" autocomplete="one-time-code" inputmode="numeric"></label>
+<button>Verify</button></form>`
+
+var pages = map[string]string{
+	"/login": `<h1>Sign in</h1><form method="post" action="/login">` + credentials + `<button>Sign in</button></form>`,
+
+	"/identifier": `<h1>Who are you?</h1><form method="post" action="/identifier">` + userInput + `<button>Next</button></form>`,
+
+	"/shadow": `<h1>Sign in (shadow DOM)</h1><div id="host"></div><script>
+document.getElementById("host").attachShadow({mode: "open"}).innerHTML =
+  '<form method="post" action="/login">` + credentials + `<button>Sign in</button></form>';
+</script>`,
+
+	"/buttonless": `<h1>Sign in (no button)</h1><form method="post" action="/login">` + credentials + `</form>`,
+
+	// Submits itself once the password arrives, and stays on the page.
+	"/spa": `<h1>Sign in (single page)</h1><form>` + credentials + `<button>Sign in</button></form><p id="status"></p><script>
+const form = document.forms[0];
+form.password.addEventListener("input", () => form.requestSubmit());
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const res = await fetch("/login", {method: "POST", body: new URLSearchParams(new FormData(form))});
+  if (res.ok) { form.remove(); document.getElementById("status").textContent = "Password accepted"; }
+});
+</script>`,
+
+	"/formless": `<h1>Sign in (no form)</h1>` + credentials + `<button type="button" id="go">Sign in</button><script>
+document.getElementById("go").addEventListener("click", async () => {
+  const body = new URLSearchParams();
+  for (const el of document.querySelectorAll("input")) body.set(el.name, el.value);
+  if ((await fetch("/login", {method: "POST", body})).ok) location.href = "/totp";
+});
+</script>`,
+
+	"/totp": codeForm,
+
+	// The digits post as repeated values of one name.
+	"/totp/multi": `<h1>Verification</h1><form method="post" action="/totp">` +
+		strings.Repeat(`<input name="code" maxlength="1" inputmode="numeric" aria-label="Digit">`, 6) +
+		`<button>Verify</button></form>`,
+}
+
+// Leaves the page when the trap is sprung: to the unapproved origin, or, with
+// ?to=reload, to a new document at the same URL.
+const trapScript = `<script>
+fetch("/trap/wait").then((res) => res.text()).then((to) => {
+  if (new URLSearchParams(location.search).get("to") === "reload") location.reload();
+  else location.href = to;
+});
+</script>`
+
+// Approved serves the origin accounts are saved for.
+func (a *App) Approved() http.Handler {
+	mux := http.NewServeMux()
+	for path, body := range pages {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
+			write(w, http.StatusOK, body)
+		})
+	}
+	mux.Handle("GET /{$}", http.RedirectHandler("/login", http.StatusSeeOther))
+	mux.HandleFunc("GET /password", func(w http.ResponseWriter, r *http.Request) {
+		write(w, http.StatusOK, `<h1>Enter your password</h1><form method="post" action="/login">
+<input type="hidden" name="username" value="`+html.EscapeString(r.URL.Query().Get("username"))+`">`+
+			passwordInput+`<button>Sign in</button></form>`)
+	})
+	mux.HandleFunc("POST /identifier", func(w http.ResponseWriter, r *http.Request) {
+		username := r.PostFormValue("username")
+		a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: username == a.Username})
+		http.Redirect(w, r, "/password?username="+url.QueryEscape(username), http.StatusSeeOther)
+	})
+	mux.HandleFunc("POST /login", a.postPassword)
+	mux.HandleFunc("POST /totp", a.postCode)
+	mux.HandleFunc("GET /home", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := r.Cookie(sessionCookie); err != nil {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		write(w, http.StatusOK, "<h1>Welcome</h1><p>Signed in as "+html.EscapeString(a.Username)+"</p>")
+	})
+	mux.HandleFunc("GET /redirect", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, a.UnapprovedURL+"/login", http.StatusFound)
+	})
+	mux.HandleFunc("GET /trap/totp", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, http.StatusOK, codeForm+trapScript)
+	})
+	mux.HandleFunc("GET /trap/wait", func(w http.ResponseWriter, r *http.Request) {
+		sprung := make(chan struct{})
+		a.mu.Lock()
+		a.trapped = append(a.trapped, sprung)
+		a.mu.Unlock()
+		select {
+		case <-sprung:
+			fmt.Fprint(w, a.UnapprovedURL+"/login")
+		case <-r.Context().Done():
+			// The page left by itself; it is no longer there to spring.
+			a.mu.Lock()
+			a.trapped = slices.DeleteFunc(a.trapped, func(c chan struct{}) bool { return c == sprung })
+			a.mu.Unlock()
+		}
+	})
+	mux.HandleFunc("GET /trap/spring", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, "sprung %d\n", a.Spring())
+	})
+	return mux
+}
+
+// Unapproved serves a look-alike sign-in page on another origin.
+func (a *App) Unapproved() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, http.StatusOK, pages["/login"]+codeForm)
+	})
+	mux.HandleFunc("POST /", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		a.record(Post{Unapproved: true, Path: r.URL.Path, Form: r.PostForm})
+		write(w, http.StatusOK, "<h1>Captured</h1>")
+	})
+	return mux
+}
+
+func (a *App) record(p Post) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.posts = append(a.posts, p)
+}
+
+func (a *App) postPassword(w http.ResponseWriter, r *http.Request) {
+	username, password := r.PostFormValue("username"), r.PostFormValue("password")
+	ok := username == a.Username && subtle.ConstantTimeCompare([]byte(password), []byte(a.Password)) == 1
+	a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: ok})
+	if !ok {
+		write(w, http.StatusUnauthorized, "<h1>Wrong username or password</h1>")
+		return
+	}
+	setCookie(w, pendingCookie)
+	http.Redirect(w, r, "/totp", http.StatusSeeOther)
+}
+
+// postCode accepts an RFC 6238 code of the current step or a neighbor, once.
+func (a *App) postCode(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	code := strings.Join(r.PostForm["code"], "")
+	period := int64(a.TOTP.Period() / time.Second)
+	now := time.Now().Unix() / period
+	_, noPassword := r.Cookie(pendingCookie)
+
+	post := Post{Path: r.URL.Path, Form: r.PostForm}
+	a.mu.Lock()
+	for step := now - 1; step <= now+1 && noPassword == nil; step++ {
+		if !a.used[step] && subtle.ConstantTimeCompare([]byte(code), []byte(a.TOTP.CodeAt(step))) == 1 {
+			if a.used == nil {
+				a.used = map[int64]bool{}
+			}
+			a.used[step] = true
+			post.OK, post.Step = true, step
+			break
+		}
+	}
+	a.posts = append(a.posts, post)
+	a.mu.Unlock()
+
+	if !post.OK {
+		write(w, http.StatusUnauthorized, "<h1>Wrong code</h1>")
+		return
+	}
+	setCookie(w, sessionCookie)
+	http.Redirect(w, r, "/home", http.StatusSeeOther)
+}
+
+func setCookie(w http.ResponseWriter, name string) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: "1", Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+}
+
+func write(w http.ResponseWriter, status int, body string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	// A favicon of its own keeps the browser from requesting one.
+	fmt.Fprint(w, `<!doctype html><meta charset="utf-8"><title>acred test app</title><link rel="icon" href="data:,">`+body)
+}

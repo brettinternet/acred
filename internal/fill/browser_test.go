@@ -4,16 +4,10 @@
 package fill_test
 
 import (
-	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -21,7 +15,7 @@ import (
 	"time"
 
 	"github.com/brettinternet/acred/internal/acrederr"
-	"github.com/brettinternet/acred/internal/cdp"
+	"github.com/brettinternet/acred/internal/chrometest"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/totp"
 	"github.com/brettinternet/acred/internal/vault"
@@ -141,127 +135,6 @@ var pages = map[string]string{
 	</script>`,
 }
 
-type chrome struct {
-	client *cdp.Client
-	http   string // the debugging port's HTTP endpoint
-}
-
-func startChrome(t *testing.T) chrome {
-	t.Helper()
-	bin := os.Getenv("CHROME_PATH")
-	for _, name := range []string{
-		"google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
-		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-	} {
-		if bin != "" {
-			break
-		}
-		bin, _ = exec.LookPath(name)
-	}
-	if bin == "" {
-		t.Fatal("Chrome not found: install it or set CHROME_PATH")
-	}
-	// Not t.TempDir: Chrome's children may still be writing when it is removed.
-	dir, err := os.MkdirTemp("", "acred-chrome-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	args := []string{
-		"--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir,
-		"--no-first-run", "--no-default-browser-check", "--use-mock-keychain",
-	}
-	if runtime.GOOS == "linux" {
-		args = append(args, "--no-sandbox")
-	}
-	cmd := exec.Command(bin, append(args, "about:blank")...)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Signal(os.Interrupt)
-		timer := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
-		_ = cmd.Wait()
-		timer.Stop()
-		_ = os.RemoveAll(dir)
-	})
-
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		client, err := cdp.Connect(t.Context(), cdp.Profile{Dir: dir})
-		if err == nil {
-			t.Cleanup(func() { _ = client.Close() })
-			data, err := os.ReadFile(filepath.Join(dir, "DevToolsActivePort"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			port, _, _ := strings.Cut(string(data), "\n")
-			return chrome{client: client, http: "http://" + net.JoinHostPort("127.0.0.1", port)}
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("Chrome did not start: %v", err)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
-// openTab opens address in a new tab, waits for it to load, and closes it when
-// the test ends. It returns the page target ID.
-func (c chrome) openTab(t *testing.T, address string) string {
-	t.Helper()
-	req, err := http.NewRequest(http.MethodPut, c.http+"/json/new?"+url.QueryEscape(address), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	var target struct {
-		ID string `json:"id"`
-	}
-	if err := json.NewDecoder(res.Body).Decode(&target); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if res, err := http.Get(c.http + "/json/close/" + target.ID); err == nil {
-			res.Body.Close()
-		}
-	})
-	deadline := time.Now().Add(10 * time.Second)
-	for c.eval(t, target.ID, `function () { return location.href !== "about:blank" && document.readyState }`) != `"complete"` {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s did not load", address)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return target.ID
-}
-
-// eval runs function in the tab and returns its JSON, or "" while it cannot run.
-func (c chrome) eval(t *testing.T, id, function string) string {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	realm, err := c.client.Open(ctx, id)
-	if err != nil {
-		return ""
-	}
-	defer realm.Close()
-	raw, err := realm.Call(ctx, function)
-	if err != nil {
-		return ""
-	}
-	return string(raw)
-}
-
-// values returns the value of every input, including those in shadow roots.
-const values = `function () {
-	const all = (root) => [...root.querySelectorAll("*")].flatMap((el) =>
-		[...(el.tagName === "INPUT" && el.type !== "submit" ? [el.value] : []), ...(el.shadowRoot ? all(el.shadowRoot) : [])]);
-	return all(document);
-}`
-
 func TestPageScript(t *testing.T) {
 	var mu sync.Mutex
 	var posts []url.Values
@@ -291,7 +164,7 @@ func TestPageScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	browser := startChrome(t)
+	browser := chrometest.Start(t)
 	now := time.Unix(3_000_000, 0) // the start of a step, so no fill waits
 	code := config.Code(now)
 
@@ -311,6 +184,7 @@ func TestPageScript(t *testing.T) {
 		name      string
 		totp      bool
 		noSubmit  bool
+		replace   bool   // the code input is replaced after it was detected
 		code      string // refusal, empty for success
 		filled    []string
 		submitted bool       // for page_unresponsive
@@ -326,6 +200,8 @@ func TestPageScript(t *testing.T) {
 		{page: "buttonless", filled: both, post: login},
 		{page: "formless", code: acrederr.NoSubmitControl, values: []string{"", ""}},
 		{page: "formless", name: "no submit", noSubmit: true, filled: both, values: []string{username, password}},
+		{page: "otp", name: "replaced while waiting", totp: true, replace: true,
+			code: acrederr.NoField, values: []string{"", ""}},
 		{page: "two-passwords", code: acrederr.AmbiguousField, values: []string{"", ""}},
 		{page: "new-password", filled: both, post: form("email", username, "pw", password, "next", "")},
 		{page: "disabled-button", filled: both, post: signin},
@@ -349,11 +225,25 @@ func TestPageScript(t *testing.T) {
 			mu.Lock()
 			posts = nil
 			mu.Unlock()
-			id := browser.openTab(t, server.URL+"/"+tc.page)
+			id := browser.OpenTab(t, server.URL+"/"+tc.page)
+			// The queue reads the clock only after the fields are detected.
+			clock := func() time.Time { return now }
+			if tc.replace {
+				replace := sync.OnceFunc(func() {
+					if got := browser.Eval(t, id, `function () {
+						const old = document.querySelector("[name=otp]");
+						old.replaceWith(old.cloneNode());
+						return true;
+					}`); got != "true" {
+						t.Errorf("the input was not replaced: %q", got)
+					}
+				})
+				clock = func() time.Time { replace(); return now }
+			}
 			filler := &fill.Filler{
-				Browser:     browser.client,
+				Browser:     browser.Client,
 				Accounts:    accounts,
-				Queue:       &totp.Queue{CacheDir: t.TempDir(), Now: func() time.Time { return now }},
+				Queue:       &totp.Queue{CacheDir: t.TempDir(), Now: clock},
 				CallTimeout: 3 * time.Second,
 				SubmitWait:  time.Second,
 			}
@@ -399,7 +289,7 @@ func TestPageScript(t *testing.T) {
 			}
 			if tc.values != nil {
 				wantJSON, _ := json.Marshal(tc.values)
-				if got := browser.eval(t, id, values); got != string(wantJSON) {
+				if got := browser.Eval(t, id, chrometest.Values); got != string(wantJSON) {
 					t.Errorf("values = %s, want %s", got, wantJSON)
 				}
 			}

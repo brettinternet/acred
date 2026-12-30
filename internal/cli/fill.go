@@ -122,8 +122,8 @@ func fillAccount(ctx context.Context, deps Dependencies, userDataDir, alias stri
 	return run(filler, ctx, alias, opts)
 }
 
-// openBrowser connects to the browser of a profile directory.
-func openBrowser(ctx context.Context, userDataDir string) (Browser, error) {
+// OpenBrowser connects to the browser of a profile directory, as acred does.
+func OpenBrowser(ctx context.Context, userDataDir string) (Browser, error) {
 	profile, err := cdp.ResolveProfile(userDataDir)
 	if err != nil {
 		return nil, err

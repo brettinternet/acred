@@ -315,7 +315,7 @@ func TestMCPStartsWithoutStoreOrBrowser(t *testing.T) {
 	}
 	h.deps.OpenBrowser = func(ctx context.Context, dir string) (Browser, error) {
 		if !running {
-			return openBrowser(ctx, dir) // no browser wrote this profile
+			return OpenBrowser(ctx, dir) // no browser wrote this profile
 		}
 		return h.browser, nil
 	}
