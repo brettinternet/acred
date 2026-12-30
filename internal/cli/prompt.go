@@ -36,6 +36,20 @@ type terminal struct {
 	lines *term.Terminal
 }
 
+// noHistory keeps Up and Down from recalling an earlier answer, which would
+// let a username or "y" be entered unseen as a password or TOTP secret.
+type noHistory struct{}
+
+func (noHistory) Add(string)    {}
+func (noHistory) Len() int      { return 0 }
+func (noHistory) At(int) string { panic("history is empty") }
+
+func newLineEditor(rw io.ReadWriter) *term.Terminal {
+	lines := term.NewTerminal(rw, "")
+	lines.History = noHistory{}
+	return lines
+}
+
 func (t *terminal) file() (*os.File, bool) {
 	f, ok := t.in.(*os.File)
 	return f, ok && term.IsTerminal(int(f.Fd()))
@@ -85,10 +99,10 @@ func (t *terminal) read(ctx context.Context, read func(*term.Terminal) (string, 
 			return "", fmt.Errorf("set up terminal: %w", err)
 		}
 		t.state = state
-		t.lines = term.NewTerminal(struct {
+		t.lines = newLineEditor(struct {
 			io.Reader
 			io.Writer
-		}{f, t.errOut}, "")
+		}{f, t.errOut})
 	}
 
 	type answer struct {
