@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/brettinternet/acred/internal/acrederr"
@@ -223,6 +224,11 @@ func (f *Filler) fill(ctx context.Context, alias, kind string, opts Options) (re
 		// The command prints the current code; the reserved step has begun.
 		if args.Code, err = vault.RunCommand(ctx, "totp", secret.TOTPCommand); err != nil {
 			return Result{}, err
+		}
+		// The page script types one digit per box, so only a whole code goes in.
+		if len(args.Code) != args.Digits || strings.Trim(args.Code, "0123456789") != "" {
+			return Result{}, vault.CommandFailed("totp",
+				fmt.Sprintf("exit status 0 with output that is not a %d-digit code", args.Digits))
 		}
 	default:
 		args.Code = secret.TOTP.CodeAt(reservation.Step)

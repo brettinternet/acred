@@ -1,7 +1,6 @@
 package vault
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +15,9 @@ import (
 // commandTimeout keeps a fill within a 60-second MCP request.
 const commandTimeout = 10 * time.Second
 
+// commandOutputLimit is far above any username, password, or code.
+const commandOutputLimit = 64 << 10
+
 // RunCommand runs an account's command for field ("username", "password", or
 // "totp") through the shell, with acred's environment and an empty stdin, and
 // returns its stdout less one trailing newline.
@@ -27,23 +29,24 @@ func RunCommand(ctx context.Context, field, command string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, "sh", "-c", command)
 	// A nil Stdin and Stderr are the null device.
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
+	stdout := &limitedOutput{}
+	cmd.Stdout = stdout
 	cmd.Env = os.Environ()
 	// Do not wait on a process that outlives the shell and holds stdout open.
 	cmd.WaitDelay = time.Second
 	killGroup(cmd)
+	// Kill at once, even when the shell has exited and left a writer behind.
+	stdout.kill = func() { _ = cmd.Cancel() }
 
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
 	failed := func(status string) (string, error) {
-		return "", &acrederr.Error{
-			Code:    acrederr.SourceFailed,
-			Message: fmt.Sprintf("the %s command failed: %s", field, status),
-			Details: map[string]any{"field": field, "status": status},
-		}
+		return "", CommandFailed(field, status)
+	}
+	if stdout.over {
+		return failed(fmt.Sprintf("output over %d KiB", commandOutputLimit>>10))
 	}
 	// ErrWaitDelay means the shell succeeded and left such a process behind.
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
@@ -55,7 +58,7 @@ func RunCommand(ctx context.Context, field, command string) (string, error) {
 		}
 		return failed(cmd.ProcessState.String())
 	}
-	value, ok := strings.CutSuffix(stdout.String(), "\r\n")
+	value, ok := strings.CutSuffix(string(stdout.data), "\r\n")
 	if !ok {
 		value = strings.TrimSuffix(value, "\n")
 	}
@@ -63,4 +66,32 @@ func RunCommand(ctx context.Context, field, command string) (string, error) {
 		return failed("exit status 0 with no output")
 	}
 	return value, nil
+}
+
+// CommandFailed is the source_failed error for field's command. status must not
+// hold anything the command printed.
+func CommandFailed(field, status string) error {
+	return &acrederr.Error{
+		Code:    acrederr.SourceFailed,
+		Message: fmt.Sprintf("the %s command failed: %s", field, status),
+		Details: map[string]any{"field": field, "status": status},
+	}
+}
+
+// limitedOutput keeps a command's output up to commandOutputLimit and kills the
+// command when it prints more.
+type limitedOutput struct {
+	data []byte
+	over bool
+	kill func()
+}
+
+func (o *limitedOutput) Write(p []byte) (int, error) {
+	if len(o.data)+len(p) > commandOutputLimit {
+		o.over = true
+		o.kill()
+		return 0, errors.New("command output over the limit")
+	}
+	o.data = append(o.data, p...)
+	return len(p), nil
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -173,5 +174,45 @@ func TestTOTPCommandWaitsItsTurn(t *testing.T) {
 	}
 	if fx.browser.code != "123456" {
 		t.Fatalf("code = %q", fx.browser.code)
+	}
+}
+
+func TestTOTPCommandOutputMustBeACode(t *testing.T) {
+	for _, command := range []string{
+		"echo 71829", "echo 7182930", "echo 71829x", "echo ' 718293'", `printf '718293\n\n'`, `printf '718293\n718293\n'`,
+	} {
+		fx := newFixture(t)
+		fx.browser.steps["detect"] = step{reply: scriptReply{Filled: []string{"totp"}}}
+		fx.commands(t, "", "", command)
+		result, err := fx.filler.TOTP(t.Context(), "cmd", Options{Submit: true})
+		e := wantError(t, err, acrederr.SourceFailed)
+		if out := fmt.Sprintf("%+v %v %v %v", result, e.Message, e.Details, e.Err); strings.Contains(out, "7182") {
+			t.Errorf("%s: leaked: %s", command, out)
+		}
+		if slices.Contains(fx.browser.ops, "fill") {
+			t.Errorf("%s: ops = %v", command, fx.browser.ops)
+		}
+	}
+}
+
+// Over the limit, the command is killed at once rather than read to its end.
+func TestCommandOutputLimit(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "survived")
+	for _, command := range []string{
+		// Ignoring SIGPIPE, so that only a kill stops it.
+		"trap '' PIPE; while :; do echo leaked-output 2>/dev/null; done",
+		// A writer left behind by a shell that exited.
+		"(sleep 0.1; head -c 100000 /dev/zero; sleep 0.5; touch '" + marker + "') &",
+	} {
+		start := time.Now()
+		got, err := vault.RunCommand(t.Context(), "password", command)
+		e := wantError(t, err, acrederr.SourceFailed)
+		if got != "" || e.Details["status"] != "output over 64 KiB" || time.Since(start) > 5*time.Second {
+			t.Errorf("%s: got %d bytes, %v after %s", command, len(got), e.Details, time.Since(start))
+		}
+	}
+	time.Sleep(700 * time.Millisecond)
+	if exists(marker) {
+		t.Fatal("a child of the command outlived it")
 	}
 }
