@@ -26,7 +26,7 @@ mise trust && mise exec -- task init && task cli:build    # from source → bin/
 
 ## MCP
 
-`acred mcp [--user-data-dir <dir>]` serves `list_accounts`, `fill_login`, and `fill_totp` over stdio:
+`acred mcp [--user-data-dir <dir> | --cdp-endpoint <url>]` serves `list_accounts`, `fill_login`, and `fill_totp` over stdio:
 
 ```json
 { "mcpServers": { "acred": { "command": "acred", "args": ["mcp"] } } }

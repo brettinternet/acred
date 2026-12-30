@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/brettinternet/acred/internal/cdp"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/totp"
 	"github.com/brettinternet/acred/internal/vault"
@@ -78,12 +80,15 @@ type harness struct {
 	store   *vault.MemoryStore
 	prompt  *fakePrompter
 	browser *fakeBrowser
-	dirs    []string // the user data directory of each browser opened
+	bound   []cdp.Binding // the binding of each browser opened
 	deps    Dependencies
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
+	// A developer's own binding must not reach the tests.
+	t.Setenv("ACRED_CDP_ENDPOINT", "")
+	t.Setenv("ACRED_USER_DATA_DIR", "")
 	h := &harness{
 		store:   &vault.MemoryStore{},
 		prompt:  &fakePrompter{},
@@ -91,8 +96,8 @@ func newHarness(t *testing.T) *harness {
 	}
 	h.deps = Dependencies{
 		OpenStore: func() (vault.Store, error) { return h.store, nil },
-		OpenBrowser: func(_ context.Context, dir string) (Browser, error) {
-			h.dirs = append(h.dirs, dir)
+		OpenBrowser: func(_ context.Context, binding cdp.Binding) (Browser, error) {
+			h.bound = append(h.bound, binding)
 			return h.browser, nil
 		},
 		// The start of a step, so a TOTP fill does not wait.
@@ -270,8 +275,8 @@ func TestRefusedCommandLines(t *testing.T) {
 				t.Fatalf("stdout = %q (%v)", out, err)
 			}
 			h.run(t, ExitUsage, args...)
-			if len(h.prompt.asked) != 0 || len(h.dirs) != 0 {
-				t.Fatalf("prompted %v, opened browsers %v", h.prompt.asked, h.dirs)
+			if len(h.prompt.asked) != 0 || len(h.bound) != 0 {
+				t.Fatalf("prompted %v, opened browsers %v", h.prompt.asked, h.bound)
 			}
 		})
 	}
@@ -304,7 +309,6 @@ func TestRefusedCommandLines(t *testing.T) {
 }
 
 func TestFill(t *testing.T) {
-	t.Setenv("ACRED_USER_DATA_DIR", "")
 	h := newHarness(t)
 	h.add(t, "site", "https://example.com", testSeed)
 
@@ -325,12 +329,72 @@ func TestFill(t *testing.T) {
 	if h.browser.opened != "T9" || strings.Contains(strings.Join(h.browser.sent, ""), `"submit",`) {
 		t.Fatalf("opened %q, calls %v", h.browser.opened, h.browser.sent)
 	}
+}
 
-	t.Setenv("ACRED_USER_DATA_DIR", "from-env")
-	h.run(t, ExitOK, "fill", "login", "site")
-	h.run(t, ExitOK, "fill", "login", "site", "--user-data-dir", "from-flag")
-	if got := strings.Join(h.dirs, ","); got != ",,from-env,from-flag" {
-		t.Fatalf("user data dirs = %q", got)
+// A flag beats both variables, a variable beats the default, and two of a kind
+// are refused before any browser is opened.
+func TestBindingPrecedence(t *testing.T) {
+	t.Chdir(t.TempDir())
+	h := newHarness(t)
+	h.add(t, "site", "https://example.com", "")
+	const endpoint, other = "http://127.0.0.1:9222", "http://[::1]:9333"
+	dir := func(name string) string {
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "the browser for profile " + abs
+	}
+	at := func(url string) string { return "the browser at CDP endpoint " + url }
+
+	for _, tc := range []struct {
+		name        string
+		envEndpoint string
+		envDir      string
+		args        []string
+		want        string // the bound browser; empty for a usage error
+	}{
+		{name: "default", want: dir(".acred/profile")},
+		{name: "endpoint variable", envEndpoint: endpoint, want: at(endpoint)},
+		{name: "directory variable", envDir: "env", want: dir("env")},
+		{name: "endpoint flag", args: []string{"--cdp-endpoint", endpoint}, want: at(endpoint)},
+		{name: "directory flag", args: []string{"--user-data-dir", "flag"}, want: dir("flag")},
+		{name: "directory flag over endpoint variable", envEndpoint: endpoint, args: []string{"--user-data-dir", "flag"}, want: dir("flag")},
+		{name: "endpoint flag over directory variable", envDir: "env", args: []string{"--cdp-endpoint", endpoint}, want: at(endpoint)},
+		{name: "endpoint flag over its variable", envEndpoint: other, args: []string{"--cdp-endpoint", endpoint}, want: at(endpoint)},
+		{name: "flag over both variables", envEndpoint: other, envDir: "env", args: []string{"--user-data-dir", "flag"}, want: dir("flag")},
+		{name: "two flags", args: []string{"--cdp-endpoint", endpoint, "--user-data-dir", "flag"}},
+		{name: "two variables", envEndpoint: endpoint, envDir: "env"},
+		{name: "empty endpoint flag", envDir: "env", args: []string{"--cdp-endpoint="}},
+		{name: "empty directory flag", args: []string{"--user-data-dir="}},
+		{name: "malformed endpoint", args: []string{"--cdp-endpoint", "127.0.0.1:9222"}},
+		{name: "user info", envEndpoint: "http://ann:" + testPassword + "@127.0.0.1:9222"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, command := range []string{"login", "totp"} {
+				t.Setenv("ACRED_CDP_ENDPOINT", tc.envEndpoint)
+				t.Setenv("ACRED_USER_DATA_DIR", tc.envDir)
+				h.bound = nil
+				args := append([]string{"fill", command, "site", "--no-submit"}, tc.args...)
+				if tc.want == "" {
+					h.run(t, ExitUsage, args...)
+					if len(h.bound) != 0 {
+						t.Fatalf("opened %v", h.bound)
+					}
+					continue
+				}
+				// The account has no TOTP, so fill totp fails once the browser is open,
+				// without taking a period from the queue.
+				code := ExitOK
+				if command == "totp" {
+					code = ExitError
+				}
+				h.run(t, code, args...)
+				if len(h.bound) != 1 || h.bound[0].String() != tc.want {
+					t.Fatalf("%s: bound %v, want %s", command, h.bound, tc.want)
+				}
+			}
+		})
 	}
 }
 

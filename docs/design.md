@@ -23,9 +23,13 @@ acred fills in exactly one browser. By default that is the one using the profile
 - `--cdp-endpoint` or `ACRED_CDP_ENDPOINT`: a loopback endpoint such as `http://127.0.0.1:9222`.
 - `--user-data-dir` or `ACRED_USER_DATA_DIR`: a browser profile directory.
 
-A flag overrides both variables, so a checked-in `--user-data-dir` still holds in a shell that exports an endpoint. Two flags, or two variables with no flag, is a usage error. acred never scans ports and never falls back to another browser.
+A flag overrides both variables, so a checked-in `--user-data-dir` still holds in a shell that exports an endpoint. Two flags, or two variables with no flag, is a usage error. An empty variable counts as unset; an empty flag is a usage error. acred never scans ports and never falls back to another browser.
 
-A profile directory works as a rendezvous. Whoever starts the browser passes `--user-data-dir=<dir>` and `--remote-debugging-port=0`, and the browser writes the chosen port and a per-launch GUID to `<dir>/DevToolsActivePort`. acred reads that file and connects to exactly that endpoint. A browser can leave the file behind when it exits. Because the browser rejects a WebSocket path with the wrong GUID, a stale file fails to connect instead of reaching another browser that later reused the port. A fixed endpoint has no such protection; it reaches whatever listens there.
+An endpoint is an `http` URL, or a `ws` WebSocket debugger URL, without user info. Its host must be `localhost`, an address in `127.0.0.0/8`, or `[::1]` (or one of these mapped into IPv6), in the standard spelling; anything else is refused before a connection is made. `localhost` is not resolved but dialled as `127.0.0.1`, then `::1`. For an `http` endpoint acred reads `webSocketDebuggerUrl` from `<endpoint>/json/version`, following no redirect and using no proxy, and holds that URL to the same rules. `acred mcp` checks the endpoint's form and host at startup and connects on each call.
+
+A profile directory works as a rendezvous. Whoever starts the browser passes `--user-data-dir=<dir>` and `--remote-debugging-port=0`, and the browser writes the chosen port and a per-launch GUID to `<dir>/DevToolsActivePort`. acred reads that file and connects to exactly that endpoint. A browser can leave the file behind when it exits. Because the browser rejects a WebSocket path with the wrong GUID, a stale file fails to connect instead of reaching another browser that later reused the port.
+
+A later browser refuses a `ws` endpoint in the same way if the endpoint includes the GUID. An `http` endpoint has no such protection: it reaches whatever listens there, including another browser that later took the port. acred writes no `.acred/` for either.
 
 A relative directory resolves against the working directory, which is how the browser tools resolve theirs. With the default, acred needs no flags and one checked-in configuration works unchanged in every checkout:
 

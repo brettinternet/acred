@@ -11,7 +11,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	urfave "github.com/urfave/cli/v3"
 
-	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/cdp"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/totp"
@@ -29,8 +28,8 @@ type Browser interface {
 // Dependencies is what the commands reach outside the process through.
 type Dependencies struct {
 	OpenStore func() (vault.Store, error)
-	// OpenBrowser connects to the browser of userDataDir; empty means the default profile.
-	OpenBrowser func(ctx context.Context, userDataDir string) (Browser, error)
+	// OpenBrowser connects to the bound browser.
+	OpenBrowser func(ctx context.Context, binding cdp.Binding) (Browser, error)
 	Queue       *totp.Queue
 	Prompter    Prompter
 	// MCPTransport carries the mcp command's protocol.
@@ -53,11 +52,10 @@ func fillCommand(deps Dependencies, out io.Writer) *urfave.Command {
 			Name:      name,
 			Usage:     usage,
 			ArgsUsage: "<alias>",
-			Flags: []urfave.Flag{
+			Flags: append(bindingFlags(),
 				&urfave.StringFlag{Name: "target", Usage: "page or tab target ID (default: the one tab on an allowed origin)"},
 				&urfave.BoolFlag{Name: "no-submit", Usage: "fill without submitting; the values stay in the page"},
-				userDataDirFlag(),
-			},
+			),
 			Action: func(ctx context.Context, cmd *urfave.Command) error {
 				return runFill(ctx, cmd, deps, out, run)
 			},
@@ -73,21 +71,16 @@ func fillCommand(deps Dependencies, out io.Writer) *urfave.Command {
 	}
 }
 
-func userDataDirFlag() urfave.Flag {
-	return &urfave.StringFlag{
-		Name:        "user-data-dir",
-		Usage:       "profile directory of the browser to fill",
-		DefaultText: cdp.DefaultProfileDir,
-		Sources:     urfave.EnvVars("ACRED_USER_DATA_DIR"),
-	}
-}
-
 func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer, run fillFunc) error {
 	alias, err := aliasArg(cmd)
 	if err != nil {
 		return err
 	}
-	result, err := fillAccount(ctx, deps, cmd.String("user-data-dir"), alias, fill.Options{
+	binding, err := resolveBinding(cmd)
+	if err != nil {
+		return err
+	}
+	result, err := fillAccount(ctx, deps, binding, alias, fill.Options{
 		TargetID: cmd.String("target"),
 		Submit:   !cmd.Bool("no-submit"),
 	}, run)
@@ -107,12 +100,12 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 }
 
 // fillAccount opens the store and the browser for one fill and closes them after.
-func fillAccount(ctx context.Context, deps Dependencies, userDataDir, alias string, opts fill.Options, run fillFunc) (fill.Result, error) {
+func fillAccount(ctx context.Context, deps Dependencies, binding cdp.Binding, alias string, opts fill.Options, run fillFunc) (fill.Result, error) {
 	accounts, err := deps.accounts()
 	if err != nil {
 		return fill.Result{}, err
 	}
-	browser, err := deps.OpenBrowser(ctx, userDataDir)
+	browser, err := deps.OpenBrowser(ctx, binding)
 	if err != nil {
 		return fill.Result{}, err
 	}
@@ -122,23 +115,14 @@ func fillAccount(ctx context.Context, deps Dependencies, userDataDir, alias stri
 	return run(filler, ctx, alias, opts)
 }
 
-// OpenBrowser connects to the browser of a profile directory, as acred does.
-func OpenBrowser(ctx context.Context, userDataDir string) (Browser, error) {
-	profile, err := cdp.ResolveProfile(userDataDir)
-	if err != nil {
-		return nil, err
-	}
+// OpenBrowser connects to the bound browser, as acred does.
+func OpenBrowser(ctx context.Context, binding cdp.Binding) (Browser, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
-	client, err := cdp.Connect(dialCtx, profile)
+	client, err := binding.Connect(dialCtx)
 	if err != nil {
 		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-			return nil, &acrederr.Error{
-				Code:    acrederr.BrowserUnavailable,
-				Message: fmt.Sprintf("the browser for profile %s did not answer within %s", profile.Dir, connectTimeout),
-				Details: map[string]any{"user_data_dir": profile.Dir},
-				Err:     err,
-			}
+			return nil, binding.Unavailable(err, "%s did not answer within %s", binding, connectTimeout)
 		}
 		return nil, err
 	}

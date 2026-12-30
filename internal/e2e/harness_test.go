@@ -53,6 +53,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	t.Setenv("ACRED_CDP_ENDPOINT", "")
 	t.Setenv("ACRED_USER_DATA_DIR", "")
 	config, err := totp.Parse(fmt.Sprintf("otpauth://totp/test?secret=%s&period=%d", seed, period/time.Second))
 	if err != nil {

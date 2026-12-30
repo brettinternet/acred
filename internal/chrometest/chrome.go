@@ -22,7 +22,7 @@ import (
 type Chrome struct {
 	Client *cdp.Client
 	Dir    string // its profile directory
-	http   string // the debugging port's HTTP endpoint
+	HTTP   string // the debugging port's HTTP endpoint
 }
 
 // Values returns the value of every input, including those in shadow roots.
@@ -89,7 +89,7 @@ func Start(t *testing.T) Chrome {
 				t.Fatal(err)
 			}
 			port, _, _ := strings.Cut(string(data), "\n")
-			return Chrome{Client: client, Dir: dir, http: "http://" + net.JoinHostPort("127.0.0.1", port)}
+			return Chrome{Client: client, Dir: dir, HTTP: "http://" + net.JoinHostPort("127.0.0.1", port)}
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("Chrome did not start: %v", err)
@@ -102,7 +102,7 @@ func Start(t *testing.T) Chrome {
 // the test ends. It returns the page target ID.
 func (c Chrome) OpenTab(t *testing.T, address string) string {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPut, c.http+"/json/new?"+url.QueryEscape(address), nil)
+	req, err := http.NewRequest(http.MethodPut, c.HTTP+"/json/new?"+url.QueryEscape(address), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func (c Chrome) OpenTab(t *testing.T, address string) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if res, err := http.Get(c.http + "/json/close/" + target.ID); err == nil {
+		if res, err := http.Get(c.HTTP + "/json/close/" + target.ID); err == nil {
 			res.Body.Close()
 		}
 	})
