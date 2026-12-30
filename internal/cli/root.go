@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/brettinternet/acred/internal/acrederr"
 	urfave "github.com/urfave/cli/v3"
 )
 
@@ -45,8 +46,9 @@ type errorEnvelope struct {
 }
 
 type errorPayload struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Details map[string]any `json:"details,omitempty"`
 }
 
 func formatVersion(build BuildInfo) string {
@@ -110,19 +112,22 @@ func Run(ctx context.Context, args []string, build BuildInfo, _ io.Reader, out, 
 		return ExitOK
 	}
 
-	jsonMode := wantsJSON(args)
-	var ue *usageError
-	if errors.As(err, &ue) {
-		writeError(out, errOut, jsonMode, "usage", ue.Error())
+	return reportError(out, errOut, wantsJSON(args), err)
+}
+
+// reportError writes err to the caller and returns the process exit code.
+func reportError(out, errOut io.Writer, jsonMode bool, err error) int {
+	if ae, ok := errors.AsType[*acrederr.Error](err); ok {
+		writeError(out, errOut, jsonMode, errorPayload{Code: ae.Code, Message: ae.Error(), Details: ae.Details})
+		return ExitError
+	}
+
+	if _, ok := errors.AsType[*usageError](err); ok || isFlagError(err) {
+		writeError(out, errOut, jsonMode, errorPayload{Code: "usage", Message: err.Error()})
 		return ExitUsage
 	}
 
-	if isFlagError(err) {
-		writeError(out, errOut, jsonMode, "usage", err.Error())
-		return ExitUsage
-	}
-
-	writeError(out, errOut, jsonMode, "error", err.Error())
+	writeError(out, errOut, jsonMode, errorPayload{Code: "error", Message: err.Error()})
 	return ExitError
 }
 
@@ -146,10 +151,10 @@ func writeJSON(w io.Writer, v any) error {
 	return enc.Encode(v)
 }
 
-func writeError(out, errOut io.Writer, jsonMode bool, code, msg string) {
+func writeError(out, errOut io.Writer, jsonMode bool, p errorPayload) {
 	if jsonMode {
-		_ = writeJSON(out, errorEnvelope{Error: errorPayload{Code: code, Message: msg}})
+		_ = writeJSON(out, errorEnvelope{Error: p})
 		return
 	}
-	fmt.Fprintf(errOut, "acred: %s\n", msg)
+	fmt.Fprintf(errOut, "acred: %s\n", p.Message)
 }

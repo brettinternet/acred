@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/brettinternet/acred/internal/acrederr"
 )
 
 func TestVersionCommands(t *testing.T) {
@@ -94,4 +98,43 @@ func TestUsageErrorsReturnExit2(t *testing.T) {
 			t.Fatalf("exit=%d, want %d", code, ExitUsage)
 		}
 	})
+}
+
+func TestReportAcredError(t *testing.T) {
+	t.Parallel()
+
+	tabs := &acrederr.Error{
+		Code:    acrederr.AmbiguousTab,
+		Message: "two tabs are on https://github.com; pass a target ID",
+		Details: map[string]any{"candidates": []string{"A1", "B2"}},
+		Err:     errors.New("internal: cdp target list"),
+	}
+	bare := &acrederr.Error{Code: acrederr.UnknownAccount, Message: `no account "gh"`}
+
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"details", fmt.Errorf("fill: %w", tabs), `{"error":{"code":"ambiguous_tab","message":"two tabs are on https://github.com; pass a target ID","details":{"candidates":["A1","B2"]}}}` + "\n"},
+		{"no details", bare, `{"error":{"code":"unknown_account","message":"no account \"gh\""}}` + "\n"},
+		{"empty details", &acrederr.Error{Code: acrederr.NoTOTP, Message: "m", Details: map[string]any{}}, `{"error":{"code":"no_totp","message":"m"}}` + "\n"},
+	}
+	for _, tc := range tests {
+		var out, errOut bytes.Buffer
+		if code := reportError(&out, &errOut, true, tc.err); code != ExitError {
+			t.Errorf("%s: exit=%d, want %d", tc.name, code, ExitError)
+		}
+		if out.String() != tc.want || errOut.Len() != 0 {
+			t.Errorf("%s: stdout=%q stderr=%q, want stdout %q", tc.name, out.String(), errOut.String(), tc.want)
+		}
+	}
+
+	var out, errOut bytes.Buffer
+	if code := reportError(&out, &errOut, false, fmt.Errorf("fill: %w", tabs)); code != ExitError {
+		t.Fatalf("human: exit=%d, want %d", code, ExitError)
+	}
+	if want := "acred: " + tabs.Message + "\n"; errOut.String() != want || out.Len() != 0 {
+		t.Fatalf("human: stdout=%q stderr=%q, want stderr %q", out.String(), errOut.String(), want)
+	}
 }
