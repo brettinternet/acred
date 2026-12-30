@@ -5,7 +5,7 @@ status: in-progress
 priority: high
 milestone: m1
 created: 2026-12-30T20:46:06Z
-updated: 2026-12-30T22:05:21Z
+updated: 2026-12-30T22:05:52Z
 ---
 
 Found while verifying ACRED-6 (1ab27f9), confirmed by reading internal/fill/fill.go and page.js.
@@ -16,14 +16,14 @@ Found while verifying ACRED-6 (1ab27f9), confirmed by reading internal/fill/fill
 ## Acceptance criteria
 
 - [x] A submit that browser validation blocks does not report submitted: true, and a browser test covers it
-  Evidence: ran fbbdd6a1e21a: mise exec -- task test:browser
+  Evidence: ran fbbdd6a1e21a: mise exec -- task test:browser # second verification
 - [x] A script error from the submit or later calls clears the secret fields before returning, and a test covers it
-  Evidence: ran fbbdd6a1e21a: mise exec go -- go test -count=1 -run 'TestScriptErrorClears|TestAfterDetection' ./internal/fill/
+  Evidence: ran fbbdd6a1e21a: mise exec go -- go test -count=1 -run 'TestScriptErrorClears|TestAfterDetection' ./internal/fill/ # second verification
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran fbbdd6a1e21a: mise exec -- task ci
+  Evidence: ran fbbdd6a1e21a: mise exec -- task ci # second verification
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran fbbdd6a1e21a: sh -c '! git diff 10f8fb8..HEAD -- "*_test.go" | grep -E "^-([^-]|$)|t\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
