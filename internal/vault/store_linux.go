@@ -148,7 +148,9 @@ func (s *secretServiceStore) Get(ctx context.Context, alias string) ([]byte, []b
 }
 
 // Lock orders the saves of this user's acred processes.
-func (s *secretServiceStore) Lock(ctx context.Context) (func(), error) { return lockFile(ctx) }
+func (s *secretServiceStore) Lock(ctx context.Context) (func(), error) {
+	return lockFile(ctx, lockWait)
+}
 
 // Put creates the new item before deleting the others, so an interruption
 // leaves a complete account. It deletes only items that existed before the

@@ -79,7 +79,7 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	if err != nil {
 		return err
 	}
-	if err := vault.ValidateAlias(alias); err != nil {
+	if err := vault.ValidateNewAlias(alias); err != nil {
 		return &usageError{msg: err.Error()}
 	}
 	origins := cmd.StringSlice("origin")

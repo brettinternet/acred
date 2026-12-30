@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ErrNotFound is returned by a Store when no item has the alias.
@@ -29,6 +30,9 @@ type Store interface {
 	// read stays true until the write it decides. It does not block other calls.
 	Lock(ctx context.Context) (unlock func(), err error)
 }
+
+// lockWait is how long a save waits for another process's save to finish.
+const lockWait = 10 * time.Second
 
 // Open opens the operating system's secret store.
 func Open() (Store, error) { return newPlatformStore() }

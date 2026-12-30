@@ -164,6 +164,8 @@ An account may have several origins, but it changes only as a whole. Nothing edi
 
 `account add` with an existing alias replaces the account, after confirmation; declining exits with status 1 and changes nothing. It needs a terminal, where secrets are entered at a prompt without echo, and is a usage error (status 2) without one, even when every field is a command and nothing is left to prompt for. TOTP accepts an `otpauth://` URI or a bare base32 secret.
 
+An alias holds no whitespace, control characters, or path separators. No account can be saved under one with invisible format characters (Unicode category Cf), which could make it look like another; one already stored can still be listed and removed.
+
 ### Named fields
 
 Not implemented yet (ACRED-20). Some forms ask for more than a username and password, such as an account ID, a company, or a PIN. An account can hold any number of named fields for them, as a password manager does:
@@ -223,9 +225,9 @@ By default the MCP server cannot create or change accounts. The user grants that
 - `--allow-save-alias <glob>` further requires the alias to match one of the globs, for example `dev-*`, with the syntax of Go's `path.Match`.
 - `--allow-overwrite` lets `save_account` replace accounts entered at the terminal. Without it, the tool can create new aliases and replace accounts that were themselves saved over MCP. Each account records where it was created.
 
-An invalid pattern or glob is a usage error at startup. The tool takes `alias`, `origins`, `username`, and `password`, and optionally `allow_http` and `totp`; it takes no commands. It returns `{"alias", "origins", "has_totp", "created_via"}`, and a refusal by policy is `not_permitted`. Its errors are fixed text about the arguments, never their values, which is why acred validates them itself instead of leaving that to the SDK, whose schema errors quote what they reject.
+An invalid pattern or glob is a usage error at startup. The tool takes `alias`, `origins`, `username`, and `password`, and optionally `allow_http` and `totp`; it takes no commands. It returns `{"alias", "origins", "has_totp", "created_via"}`, and a refusal by policy is `not_permitted`. Its errors never repeat passwords, usernames, or seeds; a policy refusal names the origin or alias it refused. acred therefore validates the arguments itself instead of leaving that to the SDK, whose schema errors quote what they reject. Each `--allow-save` and `--allow-save-alias` is one pattern or glob; a comma does not separate two.
 
-The check of the account being replaced and the write happen under a lock that every save takes, `account add` included: a file lock in the user cache directory, since no secret store offers a conditional write. It orders the acred processes of one user that share that directory. It does not cover a process given another `HOME` or, on Linux, `XDG_CACHE_HOME`, or anything else that writes to the store.
+The check of the account being replaced and the write happen under a lock that every save takes, `account add` included: a file lock in the user cache directory, since no secret store offers a conditional write. It orders the acred processes of one user that share that directory. A save waits 10 seconds for the lock and then fails with `store_unavailable`, to be retried; the holder may be waiting at a keyring prompt. The lock does not cover a process given another `HOME` or, on Linux, `XDG_CACHE_HOME`, or anything else that writes to the store.
 
 A sandbox that should allow everything says so explicitly: `--allow-save '*' --allow-overwrite`.
 

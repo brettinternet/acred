@@ -492,3 +492,13 @@ func TestMCPSavePolicyFlags(t *testing.T) {
 		h.run(t, ExitUsage, append([]string{"mcp"}, flags...)...)
 	}
 }
+
+// A comma must not turn one narrow glob into two, one of which allows all.
+func TestMCPSavePolicyFlagsDoNotSplit(t *testing.T) {
+	h := newHarness(t)
+	s := serveMCP(t, h.deps, "--allow-save", "*", "--allow-save-alias", "dev-*,*")
+	if e := s.fail(t, "save_account", saveArgs("prod", "https://example.com")); e.Code != acrederr.NotPermitted {
+		t.Fatalf("save = %+v", e)
+	}
+	h.run(t, ExitUsage, "mcp", "--allow-save", "http://localhost:3000,*")
+}

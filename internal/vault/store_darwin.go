@@ -160,7 +160,7 @@ func (k *keychainStore) one(ctx context.Context, alias string, withSecret bool) 
 }
 
 // Lock orders the saves of this user's acred processes.
-func (k *keychainStore) Lock(ctx context.Context) (func(), error) { return lockFile(ctx) }
+func (k *keychainStore) Lock(ctx context.Context) (func(), error) { return lockFile(ctx, lockWait) }
 
 // Put adds the item, or replaces its metadata and secret in one update.
 func (k *keychainStore) Put(ctx context.Context, alias string, metadata, secret []byte) error {

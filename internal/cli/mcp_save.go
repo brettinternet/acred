@@ -65,7 +65,7 @@ type saveInput struct {
 
 // addSaveTool registers save_account. Its arguments hold secrets and the SDK's
 // schema errors quote the values they reject, so it is a raw handler that
-// validates for itself and reports only fixed text.
+// validates for itself and never reports a value it rejected there.
 func addSaveTool(server *mcp.Server, deps Dependencies, policy savePolicy) {
 	input, err := jsonschema.For[saveInput](nil)
 	if err != nil {
@@ -122,17 +122,17 @@ func decodeSaveInput(schema *jsonschema.Resolved, args json.RawMessage) (saveInp
 }
 
 // saveAccount writes the account if the policy allows all of it. No error holds
-// an argument that could be a secret.
+// the username, password, or seed; a refusal names the alias or origin refused.
 func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in saveInput) (accountView, error) {
 	var none accountView
-	if vault.ValidateAlias(in.Alias) != nil {
-		return none, &usageError{msg: `alias must not be empty, ".", or "..", or hold whitespace, control characters, or path separators`}
+	if vault.ValidateNewAlias(in.Alias) != nil {
+		return none, &usageError{msg: `alias must not be empty, ".", or "..", or hold whitespace, control or format characters, or path separators`}
 	}
 	if len(policy.aliases) > 0 && !slices.ContainsFunc(policy.aliases, func(glob string) bool {
 		ok, _ := path.Match(glob, in.Alias) // the syntax was checked at startup
 		return ok
 	}) {
-		return none, notPermitted("the alias matches no --allow-save-alias glob", map[string]any{"allow_save_alias": policy.aliases})
+		return none, notPermitted("the alias matches no --allow-save-alias glob", map[string]any{"alias": in.Alias, "allow_save_alias": policy.aliases})
 	}
 
 	rules, bad, err := parseAccountOrigins(in.Origins, in.AllowHTTP)

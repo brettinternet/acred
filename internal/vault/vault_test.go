@@ -3,6 +3,7 @@ package vault
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -192,6 +193,8 @@ func TestSaveValidation(t *testing.T) {
 		"alias backslash":    func(a *Account) { a.Alias = `a\b` },
 		"alias control":      func(a *Account) { a.Alias = "a\x00b" },
 		"alias dotdot":       func(a *Account) { a.Alias = ".." },
+		"alias zero width":   func(a *Account) { a.Alias = "git\u200bhub" },
+		"alias bidi":         func(a *Account) { a.Alias = "git\u202ehub" },
 		"no origins":         func(a *Account) { a.Origins = nil },
 		"origin path":        func(a *Account) { a.Origins = []string{"https://github.com/login"} },
 		"http not allowed":   func(a *Account) { a.Origins = []string{"http://dev.example"} },
@@ -476,4 +479,49 @@ func TestSaveIfExcludesOtherSaves(t *testing.T) {
 	if err != nil || got.CreatedVia != CreatedViaCLI {
 		t.Fatalf("created_via = %q, %v", got.CreatedVia, err)
 	}
+}
+
+// Rejecting a lookalike alias on save must not strand an account that has one.
+func TestStoredFormatCharacterAliasCanBeRemoved(t *testing.T) {
+	s := &Service{Store: &MemoryStore{}}
+	a := testAccount(t)
+	a.SavedAt = time.Unix(1, 0)
+	meta, sec, err := a.encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const alias = "git\u200bhub"
+	if err := s.Store.Put(t.Context(), alias, meta, sec); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.List(t.Context(), ""); err != nil || aliases(list) != alias {
+		t.Fatalf("List = %q, %v", aliases(list), err)
+	}
+	if err := s.Delete(t.Context(), alias); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A save must not hang behind another holder of the lock.
+func TestLockFileGivesUp(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	unlock, err := lockFile(t.Context(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lockFile(t.Context(), 30*time.Millisecond); !acrederr.IsCode(err, acrederr.StoreUnavailable) {
+		t.Fatalf("held lock: %v", err)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := lockFile(cancelled, time.Second); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled: %v", err)
+	}
+	unlock()
+	again, err := lockFile(t.Context(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again()
 }

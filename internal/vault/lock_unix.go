@@ -10,26 +10,33 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/brettinternet/acred/internal/acrederr"
 )
 
 // lockFile holds an exclusive lock on a file in the user cache directory, which
-// orders the writes of every acred process that shares that directory.
-func lockFile(ctx context.Context) (func(), error) {
-	fail := func(err error) (func(), error) {
-		return nil, fmt.Errorf("lock accounts: %w", err)
+// orders the writes of every acred process that shares that directory. It waits
+// at most wait for another holder.
+func lockFile(ctx context.Context, wait time.Duration) (func(), error) {
+	fail := func(message string, err error) (func(), error) {
+		return nil, &acrederr.Error{Code: acrederr.StoreUnavailable, Message: message, Err: err}
+	}
+	failOS := func(err error) (func(), error) {
+		return fail("cannot lock accounts for saving: "+err.Error(), err)
 	}
 	base, err := os.UserCacheDir()
 	if err != nil {
-		return fail(err)
+		return failOS(err)
 	}
 	dir := filepath.Join(base, "acred")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fail(err)
+		return failOS(err)
 	}
 	f, err := os.OpenFile(filepath.Join(dir, "save.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return fail(err)
+		return failOS(err)
 	}
+	timeout := time.After(wait)
 	// Polled, since a blocking flock cannot be cancelled.
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
@@ -38,12 +45,16 @@ func lockFile(ctx context.Context) (func(), error) {
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
 			_ = f.Close()
-			return fail(err)
+			return failOS(err)
 		}
 		select {
 		case <-ctx.Done():
 			_ = f.Close()
-			return fail(ctx.Err())
+			return nil, fmt.Errorf("lock accounts: %w", ctx.Err())
+		case <-timeout:
+			_ = f.Close()
+			// The holder may be alive and waiting at a keyring prompt.
+			return fail("another acred process is saving an account; retry", nil)
 		case <-time.After(20 * time.Millisecond):
 		}
 	}

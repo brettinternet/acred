@@ -20,6 +20,9 @@ func mcpCommand(build BuildInfo, deps Dependencies, errOut io.Writer) *urfave.Co
 		Name:  "mcp",
 		Usage: "Serve the list and fill actions to agents over MCP on stdio",
 		Flags: append(savePolicyFlags(), userDataDirFlag()),
+		// Each --allow-save and --allow-save-alias is one value: splitting
+		// 'dev-*,*' on the comma would allow every alias.
+		DisableSliceFlagSeparator: true,
 		Action: func(ctx context.Context, cmd *urfave.Command) error {
 			if cmd.Args().Present() {
 				return &usageError{msg: "mcp takes no arguments"}
