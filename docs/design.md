@@ -122,6 +122,8 @@ acred fills only the main frame, including open shadow roots, and considers only
 
 A login fill requires exactly one `input[type=password]` that is not `autocomplete="new-password"`, and fills the username into the text or email field that precedes it in the same form, if one is visible. With no password field and a single username candidate, it fills the username alone, which covers identifier-first flows. A candidate is an email field, or a text field whose autocomplete, name, or label marks it as a username; a lone search box is not one. Passwords are only ever written to password inputs.
 
+A login fill also fills the account's named fields. A named field matches an input whose name, ID, label, or placeholder equals the field's name, ignoring case and never by similarity. These inputs are set aside before the username field is chosen, so an account ID that precedes the password is not taken for the username. A page may show only named fields, as one step of a longer sign-in. A named field with no input on the page is skipped.
+
 A TOTP fill requires one `autocomplete="one-time-code"` field, or failing that a single short numeric field whose name or label looks like a code, or a row of single-character boxes matching the code length.
 
 The submit control is the form's default button, meaning the first submit button of the form that owns the fields, enabled or not. acred clicks it, as the browser does when Enter is pressed in a field. Many forms keep that button disabled until the fields have values, so acred waits briefly after filling for it to be enabled. If it stays disabled, acred clears the secret fields and refuses with `no_submit_control`. It never moves on to a later button, which is often a different way to sign in. A form with no submit button is submitted directly. Fields outside any form have no submit control that can be chosen without guessing, so acred refuses with `no_submit_control` before reading a secret, and the caller may retry with submit off.
@@ -138,8 +140,8 @@ The reservation is made after the origin and the fields have been checked, so a 
 
 Each account is one item in the secret store, so policy and secret cannot drift apart, and there is no config file. The item has two parts:
 
-- Its metadata holds what acred needs before it may fill: the origins, the TOTP digits and period, where the account was created, and when it was saved. It is kept in the item's attributes.
-- Its secret holds the username, the password, and the TOTP seed.
+- Its metadata holds what acred needs before it may fill: the origins, the TOTP digits and period, where the account was created, when it was saved, and any named fields that are not secret. It is kept in the item's attributes.
+- Its secret holds the username, the password, the TOTP seed, and the values of secret named fields.
 
 A fill looks the item up directly by alias and reads only the metadata until the page has passed every check. Listing accounts never reads a secret. When acred does read the secret, it reads the metadata again with it and stops if the account was replaced in the meantime, so a new secret is never filled under old origins.
 
@@ -153,6 +155,15 @@ An origin is an exact serialized origin such as `https://github.com`. Two relaxa
 An account changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP seed in particular, cannot be pointed at a new origin without supplying it again.
 
 `account add` with an existing alias replaces the account, after confirmation. It needs a terminal, where secrets are entered at a prompt without echo. TOTP accepts an `otpauth://` URI or a bare base32 secret.
+
+### Named fields
+
+Some login forms ask for more than a username and password, such as an account ID, a company, or a PIN. An account can hold any number of named fields for them, as a password manager does:
+
+- `--field account=123456789012` stores a value that is not secret. It is metadata, so account listings show it, to agents as well.
+- `--secret-field pin` prompts for the value without echo and treats it like a password. Listings show only its name, which is metadata because fields are located before the secret is read.
+
+Named fields are for signing in, not for filling forms in general.
 
 ### Other credential managers
 
@@ -175,6 +186,7 @@ Commands are registered only at the terminal. Nothing received over MCP is ever 
 
 ```
 acred account add <alias> --origin <origin>... [--allow-http]
+        [--field <name>=<value>]... [--secret-field <name>]...
         [--username-command <cmd>] [--password-command <cmd>] [--totp-command <cmd>]
 acred account list [--url <url>]
 acred account rm <alias>
@@ -185,7 +197,7 @@ acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-ov
 
 `fill` and `mcp` accept `--cdp-endpoint` and `--user-data-dir`.
 
-The MCP server exposes `fill_login`, `fill_totp`, and `list_accounts` (alias, origins, whether TOTP is configured, and where the account was created). `list_accounts` takes an optional `url` and then returns only the accounts that may be filled on that page, so the agent does not have to interpret origin patterns. The fill tools take `submit`, which defaults to true.
+The MCP server exposes `fill_login`, `fill_totp`, and `list_accounts` (alias, origins, named fields without secret values, whether TOTP is configured, and where the account was created). `list_accounts` takes an optional `url` and then returns only the accounts that may be filled on that page, so the agent does not have to interpret origin patterns. The fill tools take `submit`, which defaults to true.
 
 Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `navigated`, `page_unresponsive`, `unknown_account`, `no_totp`, `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`.
 
@@ -295,7 +307,7 @@ internal/totp    code generation and the queue
 
 ## First milestone
 
-Demonstrate a two-step login in a test application using the CLI and MCP, driven once by Chrome DevTools MCP and once by headless Playwright MCP. The test application serves a password page and a TOTP page on one loopback port and an unapproved origin on another. The milestone uses the built-in store and the default profile directory; secret commands, account saves over MCP, and the endpoint option follow it. On macOS it runs from the signed bundle, which first requires an App ID and a Developer ID provisioning profile for `cloud.brett.acred` in the Apple Developer account. Verify that:
+Demonstrate a two-step login in a test application using the CLI and MCP, driven once by Chrome DevTools MCP and once by headless Playwright MCP. The test application serves a password page and a TOTP page on one loopback port and an unapproved origin on another. The milestone uses the built-in store and the default profile directory; secret commands, named fields, account saves over MCP, and the endpoint option follow it. On macOS it runs from the signed bundle, which first requires an App ID and a Developer ID provisioning profile for `cloud.brett.acred` in the Apple Developer account. Verify that:
 
 - on macOS, the signed bundle run through its symlink stores and reads an account in the Data Protection keychain, and an unsigned build reports `store_unavailable`;
 - a redirect to the unapproved origin stops the fill, including a navigation that lands between the origin check and the fill;
@@ -327,4 +339,4 @@ Not verified: the Data Protection keychain design, which follows Apple's documen
 
 ## Deferred
 
-Named extra fields such as a company or account ID, forms inside cross-origin iframes or closed shadow roots, passkeys, a transport other than CDP, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, and a secret store for headless Linux.
+Forms inside cross-origin iframes or closed shadow roots, passkeys, a transport other than CDP, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, and a secret store for headless Linux.
