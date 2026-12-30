@@ -18,13 +18,12 @@ Keeping each step separate lets the agent handle redirects and multi-page forms 
 
 ## Browser binding
 
-acred fills in exactly one browser, chosen by the first of these that is set:
+acred fills in exactly one browser. By default that is the one using the profile directory `.acred/profile` under the working directory. Either of these selects another:
 
-1. `--cdp-endpoint` or `ACRED_CDP_ENDPOINT`: a loopback endpoint such as `http://127.0.0.1:9222`.
-2. `--user-data-dir` or `ACRED_USER_DATA_DIR`: a browser profile directory.
-3. The default profile directory, `.acred/profile` under the working directory.
+- `--cdp-endpoint` or `ACRED_CDP_ENDPOINT`: a loopback endpoint such as `http://127.0.0.1:9222`.
+- `--user-data-dir` or `ACRED_USER_DATA_DIR`: a browser profile directory.
 
-It never scans ports and never falls back to another browser.
+A flag overrides both variables, so a checked-in `--user-data-dir` still holds in a shell that exports an endpoint. Two flags, or two variables with no flag, is a usage error. acred never scans ports and never falls back to another browser.
 
 A profile directory works as a rendezvous. Whoever starts the browser passes `--user-data-dir=<dir>` and `--remote-debugging-port=0`, and the browser writes the chosen port and a per-launch GUID to `<dir>/DevToolsActivePort`. acred reads that file and connects to exactly that endpoint. A browser can leave the file behind when it exits. Because the browser rejects a WebSocket path with the wrong GUID, a stale file fails to connect instead of reaching another browser that later reused the port. A fixed endpoint has no such protection; it reaches whatever listens there.
 
@@ -70,7 +69,7 @@ Playwright MCP has no flag for browser arguments, so the port goes in its config
 
 The default depends on the harness starting both servers in the workspace directory. Any tool that can start a Chromium browser with those two flags, or attach to one started by hand, fits the same contract.
 
-When acred uses the default it writes `.acred/.gitignore` so the profile cannot be committed. The profile holds live session cookies, so keep it out of build contexts and archives as well.
+When acred uses the default it writes `.acred/.gitignore`, containing `*`, so the profile cannot be committed. `acred mcp` does this at startup, before the first fill. The profile holds live session cookies, so keep it out of build contexts and archives as well.
 
 ## Workspaces and shared sessions
 
@@ -105,13 +104,15 @@ One fill runs entirely inside a single private script realm bound to the page's 
 2. Read `self.origin` in the realm and require it to match one of the account's origins.
 3. Locate the fields and the submit control. The elements stay in the realm.
 4. For a TOTP fill, reserve a code.
-5. Only then read the secret, and set each field with the native value setter, dispatching `input` and `change`.
+5. Check that the same fields are still in place, since the page may have changed while waiting for a code. Only then read the secret, and set each field with the native value setter, dispatching `input` and `change`.
 6. Submit, unless the page already submitted itself when the last field was filled.
 7. Wait until the secret has left the page: the document was replaced, or the page removed or emptied the secret fields. After a few seconds, clear the secret fields that still hold it.
 
-The browser destroys the realm when the frame loads a new document. Before step 6 that is a failure, so a navigation at any earlier point stops the fill, and the secret can only reach the document whose origin was checked and the element that was chosen. From step 6 on it is the expected outcome. Typing through `Input.insertText` was rejected because it targets whatever holds focus, which the page can move.
+The browser destroys the realm when the frame loads a new document. Before step 6 that is a failure, so a navigation at any earlier point stops the fill, and the secret can only reach the document whose origin was checked and the element that was chosen. From step 6 on it is the expected outcome, including when the page submitted itself. acred addresses the realm by an object handle and never by its numeric context ID. Chrome reuses those numbers across processes, so a call by number can run in the next document, on another origin. Typing through `Input.insertText` was rejected because it targets whatever holds focus, which the page can move.
 
 Submitting is the default because it lets acred return with no secret left on the page for the agent's next snapshot to pick up. It can be turned off per call, for forms that need another step between filling and submitting; the values then stay in the page until the agent submits. Clearing can race a single-page application that reads the field late in a slow submission; such a site is filled with submit off.
+
+An open JavaScript dialog stops the page from answering, including one the page raises in response to the submit, such as an alert about a wrong password. Every call therefore has a deadline. Past it acred fails with `page_unresponsive` and states whether the form was submitted and whether the values may still be in the page.
 
 Page scripts cannot see or tamper with the realm, but they do see the resulting field values. The `input`, `change`, and `click` events acred dispatches are untrusted (`isTrusted` is false), while the `submit` event the browser fires in response is trusted. The rare site that requires trusted input is out of scope.
 
@@ -119,11 +120,11 @@ Page scripts cannot see or tamper with the realm, but they do see the resulting 
 
 acred fills only the main frame, including open shadow roots, and considers only visible, enabled inputs.
 
-A login fill requires exactly one `input[type=password]` that is not `autocomplete="new-password"`, and fills the username into the text or email field that precedes it in the same form, if one is visible. With no password field and a single username or email candidate, it fills the username alone, which covers identifier-first flows. Passwords are only ever written to password inputs.
+A login fill requires exactly one `input[type=password]` that is not `autocomplete="new-password"`, and fills the username into the text or email field that precedes it in the same form, if one is visible. With no password field and a single username candidate, it fills the username alone, which covers identifier-first flows. A candidate is an email field, or a text field whose autocomplete, name, or label marks it as a username; a lone search box is not one. Passwords are only ever written to password inputs.
 
 A TOTP fill requires one `autocomplete="one-time-code"` field, or failing that a single short numeric field whose name or label looks like a code, or a row of single-character boxes matching the code length.
 
-The submit control is the form's default button, meaning the first enabled submit button of the form that owns the fields. acred clicks it, as the browser does when Enter is pressed in a field. A form with no submit button is submitted directly. Fields outside any form have no submit control that can be chosen without guessing, so acred refuses with `no_submit_control` before reading a secret, and the caller may retry with submit off.
+The submit control is the form's default button, meaning the first submit button of the form that owns the fields, enabled or not. acred clicks it, as the browser does when Enter is pressed in a field. Many forms keep that button disabled until the fields have values, so acred waits briefly after filling for it to be enabled. If it stays disabled, acred clears the secret fields and refuses with `no_submit_control`. It never moves on to a later button, which is often a different way to sign in. A form with no submit button is submitted directly. Fields outside any form have no submit control that can be chosen without guessing, so acred refuses with `no_submit_control` before reading a secret, and the caller may retry with submit off.
 
 Zero or several candidates is a refusal that reports what was found, never a guess. The result states which fields were filled and whether the form was submitted, so the agent knows which step it is on.
 
@@ -131,7 +132,7 @@ Zero or several candidates is a refusal that reports what was found, never a gue
 
 A code is accepted once, and there is one code per period, so concurrent sign-ins to one account have to take turns. acred queues them without a daemon. A caller reserves the earliest unreserved time step, starting from the current one, by exclusively creating a marker file for that account and step in the user cache directory. It then waits for the step to begin, generates the code, and fills. Callers are served one per period in the order they arrived. A step with too little time left is skipped, and a caller that dies wastes only its own step.
 
-The reservation is made after the origin and the fields have been checked, so a refusal does not consume a step. A caller whose turn is more than a minute away gets `totp_busy` and the time to retry, so a tool call does not hang.
+The reservation is made after the origin and the fields have been checked, so a refusal does not consume a step. A caller whose turn is more than 40 seconds away gets `totp_busy` and the time to retry. That is long enough to serve a second caller at the usual 30-second period, and keeps a fill within the 60-second request timeout that MCP clients built on the TypeScript SDK have by default.
 
 ## Accounts and secrets
 
@@ -144,7 +145,7 @@ An origin is an exact serialized origin such as `https://github.com`. Two relaxa
 
 An account changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP seed in particular, cannot be pointed at a new origin without supplying it again.
 
-At the terminal, secrets are entered at a prompt without echo. TOTP accepts an `otpauth://` URI or a bare base32 secret.
+`account add` with an existing alias replaces the account, after confirmation. It needs a terminal, where secrets are entered at a prompt without echo. TOTP accepts an `otpauth://` URI or a bare base32 secret.
 
 ### Other credential managers
 
@@ -179,7 +180,7 @@ acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-ov
 
 The MCP server exposes `fill_login`, `fill_totp`, and `list_accounts` (alias, origins, whether TOTP is configured, and where the account was created). The fill tools take `submit`, which defaults to true.
 
-Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `navigated`, `unknown_account`, `no_totp`, `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`.
+Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `navigated`, `page_unresponsive`, `unknown_account`, `no_totp`, `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`.
 
 ### Account changes over MCP
 
@@ -306,6 +307,14 @@ Checked against Chrome 159, chrome-devtools-mcp 1.17.0, and Playwright MCP 0.0.8
 - An isolated world fails with "Cannot find context" after both cross-origin and same-origin navigations. State kept in its global object is invisible to the page.
 - Values set from the isolated world reach page listeners, and both tools keep working afterward. Without a submit, Chrome DevTools MCP shows the password as bullets and Playwright MCP shows it in plaintext.
 - Clicking the default button from the isolated world submits a classic form with the button's value, and reaches both a `submit` handler and a button `click` handler in a single-page form. A form without a button submits directly. A page that submits itself on input is detected, and a field that keeps its value is cleared.
+
+Checked with a plain CDP client against headless Chrome 159:
+
+- After a navigation to another site, a call by the old numeric context ID ran in the new document on the other origin. The same call through an object handle failed with "Cannot find context".
+- A call in flight during a navigation fails with "Inspected target navigated or closed". When the tab is closed instead, the call is never answered.
+- An open `alert` leaves calls unanswered, including the call that clicked the button.
+- In a form whose first submit button is disabled until the password has a value, the first enabled button before filling was a second, unrelated one. The first button became enabled shortly after the fill.
+- `Target.getTargets` omits tab targets unless given a filter.
 
 Not verified: the Data Protection keychain design, which follows Apple's documentation (TN3137 and "Signing a daemon with a restricted entitlement") but could not be exercised without a provisioning profile for acred; the Linux and Windows stores; browsers other than Chrome; Playwright's bundled Chromium; and the credential manager commands.
 

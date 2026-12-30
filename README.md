@@ -6,6 +6,8 @@ Local Go CLI and thin MCP server that fills saved credentials and time-based one
 (TOTP) in Chrome over the Chrome DevTools Protocol (CDP), without a browser extension, keyboard
 shortcut, or separate vault unlock.
 
+**Status:** in development. Only `acred version` works today; the rest is a design.
+
 See [docs/design.md](docs/design.md) for the architecture, trust boundaries, and first milestone.
 
 ## Install
