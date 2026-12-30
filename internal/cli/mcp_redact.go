@@ -40,12 +40,12 @@ func (w redactingWriter) Write(line []byte) (int, error) {
 
 // redactLine returns line itself unless it holds a protocol error to replace.
 func redactLine(line []byte) ([]byte, error) {
-	messages := []json.RawMessage{line}
+	var messages []json.RawMessage
 	batch := bytes.HasPrefix(line, []byte("["))
-	if batch {
-		if err := json.Unmarshal(line, &messages); err != nil {
-			return nil, errUnreadableReply
-		}
+	if !batch {
+		messages = append(messages, line)
+	} else if err := json.Unmarshal(line, &messages); err != nil {
+		return nil, errUnreadableReply
 	}
 	changed := false
 	for i, raw := range messages {

@@ -525,6 +525,10 @@ func checkEnvelopesEchoNothing(t *testing.T, deps Dependencies) {
 		t.Errorf("%s: response = %s", batch, output)
 	}
 	clean(batch, output)
+	// One with nothing to replace passes unchanged.
+	if output, _, _ := rawMCP(t, deps, "2025-03-26", `[{"jsonrpc":"2.0","id":2,"method":"ping"}]`); output != `[{"jsonrpc":"2.0","id":2,"result":{}}]`+"\n" {
+		t.Errorf("batch response = %s", output)
+	}
 
 	// These end it, with an error acred prints.
 	for _, line := range []string{
