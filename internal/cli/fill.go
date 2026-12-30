@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	urfave "github.com/urfave/cli/v3"
 
 	"github.com/brettinternet/acred/internal/acrederr"
@@ -32,6 +33,8 @@ type Dependencies struct {
 	OpenBrowser func(ctx context.Context, userDataDir string) (Browser, error)
 	Queue       *totp.Queue
 	Prompter    Prompter
+	// MCPTransport carries the mcp command's protocol.
+	MCPTransport mcp.Transport
 }
 
 func (d Dependencies) accounts() (*vault.Service, error) {
@@ -53,12 +56,7 @@ func fillCommand(deps Dependencies, out io.Writer) *urfave.Command {
 			Flags: []urfave.Flag{
 				&urfave.StringFlag{Name: "target", Usage: "page or tab target ID (default: the one tab on an allowed origin)"},
 				&urfave.BoolFlag{Name: "no-submit", Usage: "fill without submitting; the values stay in the page"},
-				&urfave.StringFlag{
-					Name:        "user-data-dir",
-					Usage:       "profile directory of the browser to fill",
-					DefaultText: cdp.DefaultProfileDir,
-					Sources:     urfave.EnvVars("ACRED_USER_DATA_DIR"),
-				},
+				userDataDirFlag(),
 			},
 			Action: func(ctx context.Context, cmd *urfave.Command) error {
 				return runFill(ctx, cmd, deps, out, run)
@@ -75,26 +73,24 @@ func fillCommand(deps Dependencies, out io.Writer) *urfave.Command {
 	}
 }
 
+func userDataDirFlag() urfave.Flag {
+	return &urfave.StringFlag{
+		Name:        "user-data-dir",
+		Usage:       "profile directory of the browser to fill",
+		DefaultText: cdp.DefaultProfileDir,
+		Sources:     urfave.EnvVars("ACRED_USER_DATA_DIR"),
+	}
+}
+
 func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer, run fillFunc) error {
 	alias, err := aliasArg(cmd)
 	if err != nil {
 		return err
 	}
-	accounts, err := deps.accounts()
-	if err != nil {
-		return err
-	}
-	browser, err := deps.OpenBrowser(ctx, cmd.String("user-data-dir"))
-	if err != nil {
-		return err
-	}
-	defer browser.Close()
-
-	filler := &fill.Filler{Browser: browser, Accounts: accounts, Queue: deps.Queue}
-	result, err := run(filler, ctx, alias, fill.Options{
+	result, err := fillAccount(ctx, deps, cmd.String("user-data-dir"), alias, fill.Options{
 		TargetID: cmd.String("target"),
 		Submit:   !cmd.Bool("no-submit"),
-	})
+	}, run)
 	if err != nil {
 		return err
 	}
@@ -108,6 +104,22 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 	_, err = fmt.Fprintf(out, "Filled %s on %s (target %s), %s\n",
 		strings.Join(result.Filled, " and "), result.Origin, result.TargetID, submitted)
 	return err
+}
+
+// fillAccount opens the store and the browser for one fill and closes them after.
+func fillAccount(ctx context.Context, deps Dependencies, userDataDir, alias string, opts fill.Options, run fillFunc) (fill.Result, error) {
+	accounts, err := deps.accounts()
+	if err != nil {
+		return fill.Result{}, err
+	}
+	browser, err := deps.OpenBrowser(ctx, userDataDir)
+	if err != nil {
+		return fill.Result{}, err
+	}
+	defer browser.Close()
+
+	filler := &fill.Filler{Browser: browser, Accounts: accounts, Queue: deps.Queue}
+	return run(filler, ctx, alias, opts)
 }
 
 // openBrowser connects to the browser of a profile directory.

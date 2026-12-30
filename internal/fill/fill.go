@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"time"
 
@@ -328,7 +329,7 @@ func (f *Filler) selectTab(ctx context.Context, s *session, account vault.Accoun
 	return "", &acrederr.Error{
 		Code:    acrederr.AmbiguousTab,
 		Message: fmt.Sprintf("%d tabs are on an origin of account %q; pass a target ID", len(matches), account.Alias),
-		Details: map[string]any{"candidates": matches},
+		Details: map[string]any{"candidates": candidates(matches)},
 	}
 }
 
@@ -364,6 +365,30 @@ func noMatchingTab(message string, pages []Page) error {
 	return &acrederr.Error{
 		Code:    acrederr.NoMatchingTab,
 		Message: message,
-		Details: map[string]any{"candidates": append([]Page{}, pages...)},
+		Details: map[string]any{"candidates": candidates(pages)},
 	}
+}
+
+// candidates returns pages as a refusal may list them: a form submitted by GET
+// leaves the password or code in the URL.
+func candidates(pages []Page) []Page {
+	listed := make([]Page, len(pages))
+	for i, p := range pages {
+		listed[i] = Page{ID: p.ID, URL: redactURL(p.URL)}
+	}
+	return listed
+}
+
+// redactURL keeps the scheme, host, and path of an http or https URL. Any other
+// kind, such as view-source or data, may hold a secret anywhere after its
+// scheme, so only the scheme is kept.
+func redactURL(raw string) string {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil || u.Scheme == "":
+		return ""
+	case u.Scheme == "http" || u.Scheme == "https":
+		return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String()
+	}
+	return u.Scheme + ":"
 }

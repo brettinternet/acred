@@ -316,8 +316,8 @@ func TestPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []fill.Page{
-		{ID: "PAGE1", URL: "https://example.com/login", Title: "Sign in"},
-		{ID: "PAGE2", URL: "http://localhost:3000/", Title: "Other"},
+		{ID: "PAGE1", URL: "https://example.com/login"},
+		{ID: "PAGE2", URL: "http://localhost:3000/"},
 	}
 	if !slices.Equal(pages, want) {
 		t.Fatalf("Pages = %+v, want %+v", pages, want)
@@ -326,9 +326,9 @@ func TestPages(t *testing.T) {
 
 func TestLargeMessage(t *testing.T) {
 	f := newFakeBrowser(t)
-	title := strings.Repeat("x", 100<<10)
+	url := "https://example.com/" + strings.Repeat("x", 100<<10)
 	f.handle("Target.getTargets", func(p *peer, req cdpRequest) {
-		p.reply(req, map[string]any{"targetInfos": []map[string]any{{"targetId": "P", "type": "page", "title": title, "url": "about:blank"}}})
+		p.reply(req, map[string]any{"targetInfos": []map[string]any{{"targetId": "P", "type": "page", "url": url}}})
 	})
 	c := f.connect(t)
 
@@ -336,7 +336,7 @@ func TestLargeMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pages) != 1 || pages[0].Title != title {
+	if len(pages) != 1 || pages[0].URL != url {
 		t.Fatalf("Pages returned %d pages", len(pages))
 	}
 }
