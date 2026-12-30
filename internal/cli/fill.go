@@ -1,0 +1,134 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	urfave "github.com/urfave/cli/v3"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/cdp"
+	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/totp"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+const connectTimeout = 5 * time.Second
+
+// Browser is an open connection to the bound browser.
+type Browser interface {
+	fill.Browser
+	io.Closer
+}
+
+// Dependencies is what the commands reach outside the process through.
+type Dependencies struct {
+	OpenStore func() (vault.Store, error)
+	// OpenBrowser connects to the browser of userDataDir; empty means the default profile.
+	OpenBrowser func(ctx context.Context, userDataDir string) (Browser, error)
+	Queue       *totp.Queue
+	Prompter    Prompter
+}
+
+func (d Dependencies) accounts() (*vault.Service, error) {
+	store, err := d.OpenStore()
+	if err != nil {
+		return nil, err
+	}
+	return &vault.Service{Store: store}, nil
+}
+
+type fillFunc func(*fill.Filler, context.Context, string, fill.Options) (fill.Result, error)
+
+func fillCommand(deps Dependencies, out io.Writer) *urfave.Command {
+	sub := func(name, usage string, run fillFunc) *urfave.Command {
+		return &urfave.Command{
+			Name:      name,
+			Usage:     usage,
+			ArgsUsage: "<alias>",
+			Flags: []urfave.Flag{
+				&urfave.StringFlag{Name: "target", Usage: "page or tab target ID (default: the one tab on an allowed origin)"},
+				&urfave.BoolFlag{Name: "no-submit", Usage: "fill without submitting; the values stay in the page"},
+				&urfave.StringFlag{
+					Name:        "user-data-dir",
+					Usage:       "profile directory of the browser to fill",
+					DefaultText: cdp.DefaultProfileDir,
+					Sources:     urfave.EnvVars("ACRED_USER_DATA_DIR"),
+				},
+			},
+			Action: func(ctx context.Context, cmd *urfave.Command) error {
+				return runFill(ctx, cmd, deps, out, run)
+			},
+		}
+	}
+	return &urfave.Command{
+		Name:  "fill",
+		Usage: "Fill a saved account into the bound browser",
+		Commands: []*urfave.Command{
+			sub("login", "Fill the username and password, then submit", (*fill.Filler).Login),
+			sub("totp", "Fill the current TOTP code, then submit", (*fill.Filler).TOTP),
+		},
+	}
+}
+
+func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer, run fillFunc) error {
+	alias, err := aliasArg(cmd)
+	if err != nil {
+		return err
+	}
+	accounts, err := deps.accounts()
+	if err != nil {
+		return err
+	}
+	browser, err := deps.OpenBrowser(ctx, cmd.String("user-data-dir"))
+	if err != nil {
+		return err
+	}
+	defer browser.Close()
+
+	filler := &fill.Filler{Browser: browser, Accounts: accounts, Queue: deps.Queue}
+	result, err := run(filler, ctx, alias, fill.Options{
+		TargetID: cmd.String("target"),
+		Submit:   !cmd.Bool("no-submit"),
+	})
+	if err != nil {
+		return err
+	}
+	if cmd.Bool("json") {
+		return writeJSON(out, result)
+	}
+	submitted := "submitted"
+	if !result.Submitted {
+		submitted = "not submitted"
+	}
+	_, err = fmt.Fprintf(out, "Filled %s on %s (target %s), %s\n",
+		strings.Join(result.Filled, " and "), result.Origin, result.TargetID, submitted)
+	return err
+}
+
+// openBrowser connects to the browser of a profile directory.
+func openBrowser(ctx context.Context, userDataDir string) (Browser, error) {
+	profile, err := cdp.ResolveProfile(userDataDir)
+	if err != nil {
+		return nil, err
+	}
+	dialCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	client, err := cdp.Connect(dialCtx, profile)
+	if err != nil {
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			return nil, &acrederr.Error{
+				Code:    acrederr.BrowserUnavailable,
+				Message: fmt.Sprintf("the browser for profile %s did not answer within %s", profile.Dir, connectTimeout),
+				Details: map[string]any{"user_data_dir": profile.Dir},
+				Err:     err,
+			}
+		}
+		return nil, err
+	}
+	return client, nil
+}
