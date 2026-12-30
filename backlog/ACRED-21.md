@@ -1,9 +1,11 @@
 ---
 id: ACRED-21
 title: Report blocked submits and clear secrets when the submit script fails
-status: draft
+status: todo
+priority: high
+milestone: m1
 created: 2026-12-30T20:46:06Z
-updated: 2026-12-30T20:46:06Z
+updated: 2026-12-30T21:43:18Z
 ---
 
 Found while verifying ACRED-6 (1ab27f9), confirmed by reading internal/fill/fill.go and page.js.

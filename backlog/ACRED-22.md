@@ -1,9 +1,11 @@
 ---
 id: ACRED-22
 title: Keep earlier prompt answers out of the password and TOTP prompts
-status: draft
+status: todo
+priority: high
+milestone: m1
 created: 2026-12-30T21:09:42Z
-updated: 2026-12-30T21:09:42Z
+updated: 2026-12-30T21:43:18Z
 ---
 
 Found while verifying ACRED-8 (239c9b7).

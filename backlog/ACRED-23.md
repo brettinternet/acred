@@ -1,9 +1,11 @@
 ---
 id: ACRED-23
 title: Check credential command output and stop commands when the terminal closes
-status: draft
+status: todo
+priority: medium
+milestone: m2
 created: 2026-12-30T21:19:27Z
-updated: 2026-12-30T21:19:27Z
+updated: 2026-12-30T21:43:18Z
 ---
 
 Found while verifying ACRED-15 (2d5933a).

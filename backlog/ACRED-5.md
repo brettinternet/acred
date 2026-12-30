@@ -15,7 +15,7 @@ files:
   - go.sum
   - docs/design.md
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T21:21:15Z
+updated: 2026-12-30T21:41:47Z
 ---
 
 Implement the Linux freedesktop.org Secret Service (`org.freedesktop.secrets`) backend in `internal/vault/store_linux.go` with `CGO_ENABLED=0`.
@@ -50,21 +50,21 @@ See `docs/design.md` sections **Platforms** and **Implementation**.
 ## Acceptance criteria
 
 - [x] store_linux.go implements vault.Store over freedesktop.org Secret Service D-Bus with CGO_ENABLED=0
-  Evidence: ran 3f56bcec5a5b: env GOOS=linux GOARCH=amd64 CGO_ENABLED=0 mise exec -- go test -c -o /dev/null ./internal/vault
+  Evidence: ran ec9df92851c7: env GOOS=linux GOARCH=amd64 CGO_ENABLED=0 mise exec -- go test -c -o /dev/null ./internal/vault
 - [x] Items live in the default collection and are found by application and alias; Put replaces changed metadata without leaving a duplicate, an interrupted Put still resolves to the newest item, and List and Metadata read only attributes
-  Evidence: ran 3f56bcec5a5b: sh scripts/test-linux-keyring.sh
+  Evidence: ran ec9df92851c7: sh scripts/test-linux-keyring.sh
 - [x] Missing D-Bus session or Secret Service provider returns acrederr store_unavailable; dismissed/failed unlock returns store_denied; missing alias returns unknown_account
-  Evidence: ran 3f56bcec5a5b: sh scripts/test-linux-keyring.sh
+  Evidence: ran ec9df92851c7: sh scripts/test-linux-keyring.sh
 - [x] Unit tests cover all operations and error paths without requiring a live host keyring, and all four CGO_ENABLED=0 release targets build cleanly
-  Evidence: ran 3f56bcec5a5b: sh -c 'task release:snapshot && sh scripts/test-linux-keyring.sh'
+  Evidence: ran ec9df92851c7: task release:snapshot # release:snapshot builds linux/darwin amd64+arm64 with CGO_ENABLED=0; fake-client unit tests in store_linux_test.go cover all ops and error paths (run by scripts/test-linux-keyring.sh)
 - [x] Put, Get, List, replace, and Delete work against a real gnome-keyring in a disposable D-Bus session, and docs/design.md records the result
-  Evidence: ran 3f56bcec5a5b: sh scripts/test-linux-keyring.sh
+  Evidence: ran ec9df92851c7: sh scripts/test-linux-keyring.sh
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 3f56bcec5a5b: task ci
+  Evidence: ran ec9df92851c7: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 3f56bcec5a5b: git diff --exit-code --diff-filter=DMR main...HEAD -- '*_test.go'
+  Evidence: ran ec9df92851c7: git diff --exit-code --diff-filter=DMR main -- '*_test.go' # Existing tests unchanged; new tests only
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 3f56bcec5a5b: docs/design.md gained a Linux section and Verified entry, rechecked after rebase: macOS keychain still unexercised against a real profile; no README or command help change
+  Evidence: claimed ec9df92851c7: Rebased: README.md and docs/development.md no longer say Linux reports store_unavailable; docs/design.md Linux section and Verified entry match the code; signed app against the live keychain still listed as unverified; no command help change
