@@ -19,10 +19,14 @@ func mcpCommand(build BuildInfo, deps Dependencies, errOut io.Writer) *urfave.Co
 	return &urfave.Command{
 		Name:  "mcp",
 		Usage: "Serve the list and fill actions to agents over MCP on stdio",
-		Flags: []urfave.Flag{userDataDirFlag()},
+		Flags: append(savePolicyFlags(), userDataDirFlag()),
 		Action: func(ctx context.Context, cmd *urfave.Command) error {
 			if cmd.Args().Present() {
 				return &usageError{msg: "mcp takes no arguments"}
+			}
+			policy, err := parseSavePolicy(cmd)
+			if err != nil {
+				return err
 			}
 			userDataDir := cmd.String("user-data-dir")
 			profile, err := cdp.ResolveProfile(userDataDir)
@@ -34,7 +38,7 @@ func mcpCommand(build BuildInfo, deps Dependencies, errOut io.Writer) *urfave.Co
 			if err := profile.EnsureGitignore(); err != nil {
 				fmt.Fprintf(errOut, "acred: %v\n", err)
 			}
-			err = newMCPServer(ctx, build, deps, userDataDir).Run(ctx, deps.MCPTransport)
+			err = newMCPServer(ctx, build, deps, userDataDir, policy).Run(ctx, deps.MCPTransport)
 			if ctx.Err() != nil {
 				return nil // a signal is how the server is stopped
 			}
@@ -67,7 +71,7 @@ type mcpFillResult struct {
 
 // newMCPServer builds the server. Its tool calls are cancelled with ctx, so a
 // fill that is waiting when the server is stopped cleans up and returns.
-func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, userDataDir string) *mcp.Server {
+func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, userDataDir string, policy savePolicy) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "acred", Version: build.Version}, nil)
 	server.AddReceivingMiddleware(cancelWith(ctx), structuredToolErrors)
 
@@ -96,6 +100,9 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, userD
 		"On the first step of a two-step sign-in only the username is filled.", (*fill.Filler).Login)
 	addFill("fill_totp", "Fill a saved account's current one-time code into the browser and submit. "+
 		"May wait up to 40 seconds for a code no other sign-in is using.", (*fill.Filler).TOTP)
+	if len(policy.origins) > 0 {
+		addSaveTool(server, deps, policy)
+	}
 	return server
 }
 

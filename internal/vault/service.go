@@ -23,9 +23,33 @@ type Service struct {
 // allowHTTP permits http origins on hosts that are not loopback; it is checked
 // only here. There is deliberately no way to change part of an account.
 func (s *Service) Save(ctx context.Context, a Account, allowHTTP bool) error {
+	_, err := s.SaveIf(ctx, a, allowHTTP, nil)
+	return err
+}
+
+// SaveIf is Save, returning the summary of what it wrote. A non-nil mayReplace
+// is given the account that would be replaced, and its error refuses the save.
+// No other save lands between that check and the write.
+func (s *Service) SaveIf(ctx context.Context, a Account, allowHTTP bool, mayReplace func(AccountSummary) error) (AccountSummary, error) {
+	var none AccountSummary
 	a, err := a.validate(allowHTTP)
 	if err != nil {
-		return err
+		return none, err
+	}
+	unlock, err := s.Store.Lock(ctx)
+	if err != nil {
+		return none, err
+	}
+	defer unlock()
+	if mayReplace != nil {
+		switch old, err := s.Lookup(ctx, a.Alias); {
+		case err == nil:
+			if err := mayReplace(old); err != nil {
+				return none, err
+			}
+		case !acrederr.IsCode(err, acrederr.UnknownAccount):
+			return none, err
+		}
 	}
 	now := time.Now
 	if s.Now != nil {
@@ -34,9 +58,12 @@ func (s *Service) Save(ctx context.Context, a Account, allowHTTP bool) error {
 	a.SavedAt = now().UTC()
 	meta, sec, err := a.encode()
 	if err != nil {
-		return err
+		return none, err
 	}
-	return s.Store.Put(ctx, a.Alias, meta, sec)
+	if err := s.Store.Put(ctx, a.Alias, meta, sec); err != nil {
+		return none, err
+	}
+	return decodeSummary(a.Alias, meta)
 }
 
 // Lookup returns an account's summary without reading its secret.

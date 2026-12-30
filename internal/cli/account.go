@@ -87,14 +87,12 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		return &usageError{msg: "at least one --origin is required"}
 	}
 	allowHTTP := cmd.Bool("allow-http")
-	for _, o := range origins {
+	if _, i, err := parseAccountOrigins(origins, allowHTTP); err != nil {
 		// The parse error quotes its input, which may carry a password.
-		if strings.Contains(o, "@") {
+		if strings.Contains(origins[i], "@") {
 			return &usageError{msg: "--origin: an origin has no user info"}
 		}
-		if _, err := origin.ParseAccountOrigin(o, allowHTTP); err != nil {
-			return &usageError{msg: err.Error()}
-		}
+		return &usageError{msg: err.Error()}
 	}
 	account := vault.Account{Alias: alias, Origins: origins, CreatedVia: vault.CreatedViaCLI}
 	for flag, command := range map[string]*string{
@@ -152,12 +150,8 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		if err != nil {
 			return err
 		}
-		if strings.TrimSpace(seed) != "" {
-			config, err := totp.Parse(seed)
-			if err != nil {
-				return err
-			}
-			account.TOTP = &config
+		if account.TOTP, err = parseSeed(seed); err != nil {
+			return err
 		}
 	}
 
@@ -182,6 +176,31 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	}
 	_, err = fmt.Fprintf(out, "Saved account %q for %s%s\n", alias, strings.Join(saved.Origins, ", "), totpNote)
 	return err
+}
+
+// parseAccountOrigins parses the origins given for an account. On failure it
+// also returns the index of the bad one; the error quotes it.
+func parseAccountOrigins(origins []string, allowHTTP bool) ([]origin.Rule, int, error) {
+	rules := make([]origin.Rule, len(origins))
+	for i, o := range origins {
+		var err error
+		if rules[i], err = origin.ParseAccountOrigin(o, allowHTTP); err != nil {
+			return nil, i, err
+		}
+	}
+	return rules, 0, nil
+}
+
+// parseSeed reads a TOTP seed as entered; a blank one means no TOTP.
+func parseSeed(seed string) (*totp.Config, error) {
+	if strings.TrimSpace(seed) == "" {
+		return nil, nil
+	}
+	config, err := totp.Parse(seed)
+	if err != nil {
+		return nil, err
+	}
+	return &config, nil
 }
 
 func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {

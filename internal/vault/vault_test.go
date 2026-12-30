@@ -444,3 +444,36 @@ func TestMemoryStoreConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// An account entered at the terminal while another save is deciding whether to
+// replace the alias must not be overwritten by it.
+func TestSaveIfExcludesOtherSaves(t *testing.T) {
+	s := &Service{Store: &MemoryStore{}}
+	account := func(via string) Account {
+		return Account{Alias: "site", Origins: []string{"https://example.com"}, Username: "ann", Password: "fake", CreatedVia: via}
+	}
+	if err := s.Save(t.Context(), account(CreatedViaMCP), false); err != nil {
+		t.Fatal(err)
+	}
+	cli := make(chan error, 1)
+	_, err := s.SaveIf(t.Context(), account(CreatedViaMCP), false, func(AccountSummary) error {
+		go func() { cli <- s.Save(t.Context(), account(CreatedViaCLI), false) }()
+		select {
+		case err := <-cli:
+			t.Errorf("a save landed between the check and the write: %v", err)
+			cli <- err
+		case <-time.After(50 * time.Millisecond):
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-cli; err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Lookup(t.Context(), "site")
+	if err != nil || got.CreatedVia != CreatedViaCLI {
+		t.Fatalf("created_via = %q, %v", got.CreatedVia, err)
+	}
+}
