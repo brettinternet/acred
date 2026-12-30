@@ -8,10 +8,10 @@ shortcut, or separate vault unlock.
 
 **Status:** in development. `acred account`, `acred fill`, and `acred mcp` are wired up, including
 [credential manager commands](docs/design.md#other-credential-managers) in place of stored values.
-The only secret store so far is the macOS Data Protection keychain, which works only from a signed
-`acred.app` and has not yet been run against a live keychain. Unsigned macOS builds and all Linux
-builds report `store_unavailable`. See [development](docs/development.md#setup) for building the
-signed app.
+Linux stores accounts through the Secret Service, tested only with GNOME Keyring. macOS uses the Data
+Protection keychain, which works only from a signed `acred.app` and has not yet been run against a live
+keychain; unsigned macOS builds report `store_unavailable`. See
+[development](docs/development.md#setup) for building the signed app.
 
 See [docs/design.md](docs/design.md) for the architecture, trust boundaries, and first milestone.
 

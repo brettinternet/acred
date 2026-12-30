@@ -17,7 +17,7 @@ On macOS, `task cli:build` assembles and signs `acred.app` and links `bin/acred`
 `packaging/macos/embedded.provisionprofile` and a Developer ID
 Application identity listed in that profile both exist. `ACRED_CODESIGN_IDENTITY` and
 `ACRED_TEAM_ID` override the identity and Team ID. Otherwise `bin/acred` is a plain unsigned binary,
-which reports `store_unavailable` when it opens the store.
+which on macOS reports `store_unavailable` when it opens the store.
 
 ## Commands
 

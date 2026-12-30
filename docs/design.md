@@ -263,6 +263,16 @@ The secret store is the only operating-system-specific code.
 
 macOS and Linux are release targets. Linux needs a running keyring, which headless machines usually lack. Windows needs its backend and a release target, and nothing else.
 
+### Linux
+
+acred talks to `org.freedesktop.secrets` on the D-Bus session bus named by `DBUS_SESSION_BUS_ADDRESS`, and never starts a bus itself. Each account is one item in the default collection, labelled `acred: <alias>`, with the attributes `application` (`acred`), `alias`, and `metadata`, and the secret JSON as its `application/json` body. Items are searched by `application` and `alias` only. Every operation unlocks the collection first, which may show the keyring's prompt; a dismissed prompt, or one unanswered for two minutes, is `store_denied`, and a missing bus, provider, or default collection, or a call unanswered for 25 seconds, is `store_unavailable`. An item the keyring reports as missing but still lists is a failure, never a completed read or removal.
+
+The Secret Service cannot change an item's attributes and secret in one step when the attributes differ, so a replacement creates the new item and then deletes the ones that were there before. An interruption in between, or two concurrent saves, can leave more than one complete item. Reads take the one with the newest `saved_at`, and the next save or removal of the alias deletes the rest.
+
+gnome-keyring registers a new D-Bus connection from an idle callback, which the connection's first calls can overtake: looking up the default alias then finds nothing, and opening a session aborts the daemon. acred therefore looks up the alias first, retrying briefly while it finds nothing, and opens a session only when a secret has to move.
+
+Secrets cross the local, per-user bus socket in a `plain` session. The protocol's only encrypted transport is 1024-bit Diffie-Hellman with AES-128, which acred does not use.
+
 ### macOS
 
 acred stores accounts in the Data Protection keychain, not the legacy file-based login keychain that a bare command-line tool is limited to. Items are generic passwords in acred's own access group. They are marked for this device only, so they never sync to iCloud, and readable any time after the first unlock following a restart, so a fill does not depend on the screen being unlocked. There is no access prompt to approve: code outside the access group cannot read the items at all. acred calls Security.framework in process and never shells out to `/usr/bin/security`.
@@ -296,7 +306,7 @@ These classical constraints are imposed from outside and accepted:
 
 - TOTP is HMAC-SHA1 with most issuers (RFC 6238). acred honors SHA-256 and SHA-512 when the `otpauth://` URI asks for them.
 - Access to the macOS keychain rests on Apple's code signing and notarization, which use classical public-key signatures.
-- The Linux and Windows stores choose their own ciphers, which have not been reviewed.
+- The Linux and Windows stores choose their own ciphers, which have not been reviewed. On Linux, secrets also cross the session bus without encryption of their own.
 
 ## Implementation
 
@@ -343,7 +353,16 @@ Checked with a plain CDP client against headless Chrome 159:
 - In a form whose first submit button is disabled until the password has a value, the first enabled button before filling was a second, unrelated one. The first button became enabled shortly after the fill.
 - `Target.getTargets` omits tab targets unless given a filter.
 
-Not verified: the Data Protection keychain design, which follows Apple's documentation (TN3137 and "Signing a daemon with a restricted entitlement") but could not be exercised without a provisioning profile for acred; the Linux and Windows stores; browsers other than Chrome; Playwright's bundled Chromium; and the commands of real credential managers.
+Checked with `scripts/test-linux-keyring.sh`, against gnome-keyring 48.0 under `dbus-run-session` with a throwaway keyring in a Debian 13 container (linux/arm64):
+
+- Save, read, list, replace with the same and with changed metadata, and removal work through the backend, and a replacement leaves one item. A few concurrent saves and reads of one alias all succeed; under many constant writers a call can fail with `store_unavailable`, and a retry fixes it. Without the alias-first ordering above, the same load crashed the daemon.
+
+Checked once by hand in the same container:
+
+- With no provider installed, and with a provider that has no default collection, reads report `store_unavailable`.
+- With the collection locked and no display for the unlock prompt, gnome-keyring dismisses the prompt and reads report `store_denied`.
+
+Not verified: the signed app against the live Data Protection keychain, whose design follows Apple's documentation (TN3137 and "Signing a daemon with a restricted entitlement"); the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome; Playwright's bundled Chromium; and the commands of real credential managers.
 
 ## Deferred
 
