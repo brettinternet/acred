@@ -283,6 +283,38 @@ func aliases(s []AccountSummary) string {
 	return strings.Join(out, ",")
 }
 
+// The suffix list grows between releases: a stored wildcard on a new entry must
+// stay listed and be filled nowhere.
+func TestStoredPublicSuffixWildcard(t *testing.T) {
+	ctx := context.Background()
+	svc, store := newService(t)
+	a := testAccount(t)
+	a.Origins = []string{"https://*.preview.example.com"}
+	if err := svc.Save(ctx, a, false); err != nil {
+		t.Fatal(err)
+	}
+	meta, sec, err := store.MemoryStore.Get(ctx, a.Alias)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta = []byte(strings.Replace(string(meta), "preview.example.com", "github.io", 1))
+	if err := store.Put(ctx, a.Alias, meta, sec); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := svc.List(ctx, "")
+	if err != nil || len(list) != 1 || fmt.Sprint(list[0].Origins) != "[https://*.github.io]" {
+		t.Fatalf("List = %+v, %v", list, err)
+	}
+	if matched, err := svc.List(ctx, "https://evil.github.io"); err != nil || len(matched) != 0 || list[0].Matches("https://evil.github.io") {
+		t.Fatalf("List(evil.github.io) = %+v, %v", matched, err)
+	}
+	a.Origins = list[0].Origins
+	if err := svc.Save(ctx, a, false); err == nil {
+		t.Fatal("Save accepted a public suffix wildcard")
+	}
+}
+
 // An item written by a newer acred must be refused, not read in part.
 func TestUnknownKeysFailToRead(t *testing.T) {
 	ctx := context.Background()

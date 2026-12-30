@@ -158,7 +158,12 @@ An origin is an exact serialized origin such as `https://github.com`: a scheme, 
 - Hosts the browser itself pins to loopback, which are `localhost`, any name under `.localhost`, `127.0.0.0/8`, and `[::1]`, may use `http`, may use `*` as the port, and may begin with a `*.` label: `http://localhost:*`, `http://*.myapp.localhost:*`. A `*` port also matches the default port, and a `*.` label matches one or more labels but not the name after it. Everything such a pattern matches is served from this machine. A loopback port can still be a tunnel, so name the port where that matters.
 - Any other `http` origin, such as a custom development domain mapped in the hosts file, must be exact and registered with `--allow-http`, because nothing in the name says it stays on the machine. Custom domains served over `https` need nothing special.
 
-Not implemented yet (ACRED-29): an `https` origin on any other host may begin with a `*.` label, such as `https://*.preview.example.com`, for subdomains that cannot be listed ahead of time. It never covers the bare host, and never reaches across a domain shared by strangers, such as `*.github.io`. Origins otherwise stay exact. Matching by path is not offered because a path is no boundary between pages of one origin, nor by regular expression because a small mistake can match an attacker's domain.
+An `https` origin on any other host may also begin with a `*.` label, such as `https://*.preview.example.com`, for subdomains that cannot be listed ahead of time. It matches one or more labels under the host, never the host itself or another port, and IP addresses take none. Use the narrowest wildcard that works, because any subdomain it covers, including an abandoned one, can receive the password. Shared domains are excluded using the public suffix list, private section included:
+
+- Saving refuses a wildcard whose host is itself a public suffix, such as `*.com`, `*.co.uk`, `*.github.io`, or `*.vercel.app`.
+- Matching also requires the page's host to have the same registrable domain as the wildcard's host, so `*.amazonaws.com` never matches `evil.s3.amazonaws.com`. Reading a stored account does not repeat the save check: an account whose host has since joined the list still lists, and matches nothing.
+
+Origins otherwise stay exact. Matching by path is not offered because a path is no boundary between pages of one origin, nor by regular expression because a small mistake can match an attacker's domain.
 
 An account may have several origins, but it changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP seed in particular, cannot be pointed at a new origin without supplying it again.
 

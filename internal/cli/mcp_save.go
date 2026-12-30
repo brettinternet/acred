@@ -140,6 +140,9 @@ func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in s
 		return none, &usageError{msg: fmt.Sprintf("origins[%d] is not an account origin: want scheme://host[:port] "+
 			"with no path, query, or user info; http on a host that is not loopback needs allow_http", bad)}
 	}
+	if err := validateNewOrigins(rules); err != nil {
+		return none, err
+	}
 	for i, rule := range rules {
 		if !slices.ContainsFunc(policy.origins, func(p origin.Pattern) bool { return p.MatchesRule(rule) }) {
 			allowed := make([]string, len(policy.origins))

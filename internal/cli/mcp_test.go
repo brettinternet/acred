@@ -426,6 +426,30 @@ func TestMCPSaveAccount(t *testing.T) {
 	}
 }
 
+// A wildcard is saved only when a pattern covers all of it and its host is not
+// shared by strangers.
+func TestMCPSaveAccountWildcard(t *testing.T) {
+	h := newHarness(t)
+	s := serveMCP(t, h.deps, "--allow-save", "https://*.preview.example.com", "--allow-save", "https://*.github.io")
+	got := s.call(t, false, "save_account", saveArgs("in", "https://*.a.preview.example.com"))
+	if !strings.Contains(got, `"origins":["https://*.a.preview.example.com"]`) {
+		t.Fatalf("save = %s", got)
+	}
+	// Wider than the pattern, elsewhere, or on another port.
+	for _, o := range []string{"https://*.example.com", "https://*.example.org", "https://*.preview.example.com:8443"} {
+		if e := s.fail(t, "save_account", saveArgs("out", o)); e.Code != acrederr.NotPermitted {
+			t.Fatalf("%s = %+v", o, e)
+		}
+	}
+	// The pattern may name a shared domain; the account may not.
+	if e := s.fail(t, "save_account", saveArgs("out", "https://*.github.io")); !strings.Contains(e.Message, "public suffix") {
+		t.Fatalf("shared = %+v", e)
+	}
+	if got := h.summaries(t); strings.Contains(got, `"out"`) {
+		t.Fatalf("a refusal wrote: %s", got)
+	}
+}
+
 func TestMCPSaveAccountOverwrite(t *testing.T) {
 	h := newHarness(t)
 	h.add(t, "site", "https://example.com", "")

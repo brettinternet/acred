@@ -31,6 +31,9 @@ func TestParseAccountOrigin(t *testing.T) {
 		{"http://127.0.0.1:*", false, "http://127.0.0.1:*"},
 		{"http://127.8.9.10:8080", false, "http://127.8.9.10:8080"},
 		{"http://[::1]:*", false, "http://[::1]:*"},
+		{"https://*.preview.example.com", false, "https://*.preview.example.com"},
+		{"HTTPS://*.Preview.Example.com:8443/", false, "https://*.preview.example.com:8443"},
+		{"https://*.xn--bcher-kva.example", false, "https://*.xn--bcher-kva.example"},
 	}
 	for _, tc := range ok {
 		r, err := ParseAccountOrigin(tc.raw, tc.allowHTTP)
@@ -63,7 +66,13 @@ func TestParseAccountOrigin(t *testing.T) {
 		{"https://github.com:0", false, "port"},
 		{"https://github.com:65536", false, "port"},
 		{"https://github.com:*", false, "loopback"},
-		{"https://*.github.com", false, ".localhost"},
+		{"http://*.github.com", true, ".localhost"},
+		{"https://*.[", false, "IPv6"},
+		{"https://*.127.0.0.1", false, "IP address"},
+		{"https://*.192.168.1.10", false, "IP address"},
+		{"https://*.[::1]", false, "port"},
+		{"https://*.[2001:db8::1]", false, "port"},
+		{"https://*.preview.example.com:*", false, "loopback"},
 		{"https://*github.com", false, "character"},
 		{"https://git*.com", false, "character"},
 		{"https://github..com", false, "label"},
@@ -179,6 +188,35 @@ func TestRuleMatches(t *testing.T) {
 			yes:  []string{"http://127.0.0.1:8080"},
 			no:   []string{"http://127.0.0.2:8080", "http://localhost:8080"},
 		},
+		{
+			rule: "https://*.preview.example.com",
+			yes:  []string{"https://a.preview.example.com", "https://a.b.c.preview.example.com:443"},
+			no: []string{
+				"https://preview.example.com", "https://evilpreview.example.com", "https://a.example.com",
+				"https://a.preview.example.com.evil.com", "http://a.preview.example.com", "https://a.preview.example.com:8443",
+			},
+		},
+		{
+			rule: "https://*.example.com:8443",
+			yes:  []string{"https://a.example.com:8443"},
+			no:   []string{"https://a.example.com", "https://a.example.com:8444", "https://example.com:8443"},
+		},
+		{
+			rule: "https://*.xn--bcher-kva.example",
+			yes:  []string{"https://a.xn--bcher-kva.example"},
+			no:   []string{"https://xn--bcher-kva.example", "https://a.xn--bchr-kva.example"},
+		},
+		// Not a public suffix, but some names under it are.
+		{
+			rule: "https://*.amazonaws.com",
+			yes:  []string{"https://console.amazonaws.com"},
+			no:   []string{"https://evil.s3.amazonaws.com", "https://s3.amazonaws.com", "https://a.b.compute.amazonaws.com"},
+		},
+		// Public suffixes, as a stored account may hold them.
+		{rule: "https://*.com", no: []string{"https://evil.com", "https://a.evil.com"}},
+		{rule: "https://*.co.uk", no: []string{"https://evil.co.uk"}},
+		{rule: "https://*.github.io", no: []string{"https://evil.github.io", "https://a.evil.github.io"}},
+		{rule: "https://*.vercel.app", no: []string{"https://evil.vercel.app"}},
 	}
 	for _, tc := range tests {
 		r, err := ParseAccountOrigin(tc.rule, false)
