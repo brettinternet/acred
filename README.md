@@ -6,12 +6,12 @@ Local Go CLI and thin MCP server that fills saved credentials and time-based one
 (TOTP) in Chrome over the Chrome DevTools Protocol (CDP), without a browser extension, keyboard
 shortcut, or separate vault unlock.
 
-**Status:** in development. `acred account` and `acred fill` are wired up, including
+**Status:** in development. `acred account`, `acred fill`, and `acred mcp` are wired up, including
 [credential manager commands](docs/design.md#other-credential-managers) in place of stored values.
 The only secret store so far is the macOS Data Protection keychain, which works only from a signed
-`acred.app` and has not yet been run against a live keychain. Unsigned macOS builds and all Linux builds report
-`store_unavailable`. The MCP server is a design. See
-[development](docs/development.md#setup) for building the signed app.
+`acred.app` and has not yet been run against a live keychain. Unsigned macOS builds and all Linux
+builds report `store_unavailable`. See [development](docs/development.md#setup) for building the
+signed app.
 
 See [docs/design.md](docs/design.md) for the architecture, trust boundaries, and first milestone.
 
@@ -24,6 +24,16 @@ brew install brettinternet/tap/acred                      # Homebrew (after firs
 mise use -g github:brettinternet/acred@latest             # mise (pin with @0.1.0)
 mise trust && mise exec -- task init && task cli:build    # from source → bin/acred
 ```
+
+## MCP
+
+`acred mcp [--user-data-dir <dir>]` serves `list_accounts`, `fill_login`, and `fill_totp` over stdio:
+
+```json
+{ "mcpServers": { "acred": { "command": "acred", "args": ["mcp"] } } }
+```
+
+See [browser binding](docs/design.md#browser-binding) for pointing a browser tool at the same profile.
 
 ## Documentation
 

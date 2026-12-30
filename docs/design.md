@@ -92,7 +92,7 @@ In both arrangements accounts belong to the user, so one registration serves eve
 
 The account already says where it may be filled, so acred usually needs no tab identifier: it fills the one tab in the bound browser whose top-level origin is allowed for the account. Focus is never consulted.
 
-If no tab matches, or more than one does, acred refuses and lists the candidates by CDP target ID, URL, and title. The caller then retries with an explicit target ID. CDP target IDs are the only identifier two CDP clients share. acred accepts either a page target or a tab target; the tab target stays stable across navigations.
+If no tab matches, or more than one does, acred refuses and lists the candidates by CDP target ID, URL, and title. The URL is given without its query, fragment, or user info, where a form submitted by GET leaves a password or code. The caller then retries with an explicit target ID. CDP target IDs are the only identifier two CDP clients share. acred accepts either a page target or a tab target; the tab target stays stable across navigations.
 
 Browser tools expose target IDs only indirectly, which is why the ID is the fallback and not the default. Chrome DevTools MCP reports the tab target through `get_tab_id` when started with `--experimentalInteropTools`, a hidden flag that may change. Playwright MCP can return the current page's target through a CDP session in `browser_run_code_unsafe`.
 
@@ -201,7 +201,7 @@ acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-ov
 
 `fill` and `mcp` accept `--cdp-endpoint` and `--user-data-dir`.
 
-The MCP server exposes `fill_login`, `fill_totp`, and `list_accounts` (alias, origins, named fields without secret values, whether TOTP is configured, and where the account was created). `list_accounts` takes an optional `url` and then returns only the accounts that may be filled on that page, so the agent does not have to interpret origin patterns. The fill tools take `submit`, which defaults to true.
+The MCP server exposes `fill_login`, `fill_totp`, and `list_accounts` (alias, origins, named fields without secret values, whether TOTP is configured, and where the account was created). `list_accounts` takes an optional `url` and then returns only the accounts that may be filled on that page, so the agent does not have to interpret origin patterns. The fill tools take `alias`, an optional `target` ID, and `submit`, which defaults to true. They return `{"filled", "submitted", "target", "origin"}`, naming the tab `target` as the input does; `list_accounts` returns `{"accounts":[…]}`. A failed call is a tool error whose text is the same `{"error":…}` document that the CLI prints with `--json`, described below. The store is opened and the browser connected on each call, so the server starts without either and follows a browser that restarts.
 
 Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `navigated`, `page_unresponsive`, `unknown_account`, `no_totp`, `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`. With `--json`, the CLI prints a failure as `{"error":{"code":…,"message":…,"details":{…}}}`, omitting `details` when there are none, and exits with status 1. A usage error has code `usage` and status 2. Without `--json`, the failure goes to stderr with its code and details.
 

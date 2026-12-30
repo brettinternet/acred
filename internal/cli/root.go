@@ -16,6 +16,7 @@ import (
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/totp"
 	"github.com/brettinternet/acred/internal/vault"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	urfave "github.com/urfave/cli/v3"
 )
 
@@ -99,6 +100,7 @@ func NewRootCommand(build BuildInfo, deps Dependencies, out, errOut io.Writer) *
 			},
 			accountCommand(deps, out),
 			fillCommand(deps, out),
+			mcpCommand(build, deps, errOut),
 		},
 	}
 	handleUsage(root)
@@ -133,10 +135,11 @@ func handleUsage(cmd *urfave.Command) {
 // Run executes acred with owned streams and returns a process exit code.
 func Run(ctx context.Context, args []string, build BuildInfo, in io.Reader, out, errOut io.Writer) int {
 	return RunWithDeps(ctx, args, build, Dependencies{
-		OpenStore:   vault.Open,
-		OpenBrowser: openBrowser,
-		Queue:       &totp.Queue{},
-		Prompter:    &terminal{in: in, errOut: errOut},
+		OpenStore:    vault.Open,
+		OpenBrowser:  openBrowser,
+		Queue:        &totp.Queue{},
+		Prompter:     &terminal{in: in, errOut: errOut},
+		MCPTransport: &mcp.StdioTransport{},
 	}, out, errOut)
 }
 
@@ -152,23 +155,39 @@ func RunWithDeps(ctx context.Context, args []string, build BuildInfo, deps Depen
 		return ExitOK
 	}
 
-	return reportError(out, errOut, wantsJSON(args), err)
+	// Stdout belongs to the protocol under mcp, even when it fails to start.
+	return reportError(out, errOut, wantsJSON(args) && !runsMCP(args), err)
 }
 
 // reportError writes err to the caller and returns the process exit code.
 func reportError(out, errOut io.Writer, jsonMode bool, err error) int {
-	if ae, ok := errors.AsType[*acrederr.Error](err); ok {
-		writeError(out, errOut, jsonMode, errorPayload{Code: ae.Code, Message: ae.Error(), Details: ae.Details})
-		return ExitError
-	}
-
-	if _, ok := errors.AsType[*usageError](err); ok || isFlagError(err) {
-		writeError(out, errOut, jsonMode, errorPayload{Code: "usage", Message: err.Error()})
+	p := payloadOf(err)
+	writeError(out, errOut, jsonMode, p)
+	if p.Code == "usage" {
 		return ExitUsage
 	}
-
-	writeError(out, errOut, jsonMode, errorPayload{Code: "error", Message: err.Error()})
 	return ExitError
+}
+
+// payloadOf is what a caller is told about err.
+func payloadOf(err error) errorPayload {
+	if ae, ok := errors.AsType[*acrederr.Error](err); ok {
+		return errorPayload{Code: ae.Code, Message: ae.Error(), Details: redactCandidates(ae.Details)}
+	}
+	if _, ok := errors.AsType[*usageError](err); ok || isFlagError(err) {
+		return errorPayload{Code: "usage", Message: err.Error()}
+	}
+	return errorPayload{Code: "error", Message: err.Error()}
+}
+
+// runsMCP reports whether the command line names mcp, the first word after the root flags.
+func runsMCP(args []string) bool {
+	for _, a := range args[min(1, len(args)):] {
+		if !strings.HasPrefix(a, "-") {
+			return a == "mcp"
+		}
+	}
+	return false
 }
 
 func wantsJSON(args []string) bool {
