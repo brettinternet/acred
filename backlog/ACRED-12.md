@@ -1,7 +1,7 @@
 ---
 id: ACRED-12
 title: Build First Milestone E2E test app and Chrome/MCP verification suite
-status: in-progress
+status: done
 type: test
 priority: high
 labels: [cdp, mcp, totp, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-8, ACRED-9]
 refs: [docs/design.md]
 files: [internal/e2e/, .taskfiles/cli.yaml, mise.toml]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T22:59:49Z
+updated: 2026-12-30T23:09:50Z
 ---
 
 Build the self-contained First Milestone test web application and automated end-to-end verification suite exercising `acred` via CLI and MCP alongside Chrome DevTools MCP and headless Playwright MCP.
@@ -46,25 +46,25 @@ Add these to `task test:browser` from ACRED-6, which `ci.yaml` already runs. Pin
 ## Acceptance criteria
 
 - [x] Local test web app serves two-step password + TOTP login on an approved loopback origin, unapproved origin on a second port, and mid-fill navigation trap
-  Evidence: ran 1a2593695183: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^(TestTwoStepLogin|TestOriginAndNavigation|TestAppPages)$'\'' ./internal/e2e/'
+  Evidence: ran 865f7e83845e: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^(TestTwoStepLogin|TestOriginAndNavigation|TestAppPages)$'\'' ./internal/e2e/'
 - [x] E2E tests verify two-step login and TOTP via both CLI and acred mcp with Chrome DevTools MCP and headless Playwright MCP, asserting post-fill snapshots contain neither password nor code
-  Evidence: ran 1a2593695183: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestTwoStepLogin$'\'' ./internal/e2e/'
+  Evidence: ran 865f7e83845e: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestTwoStepLogin$'\'' ./internal/e2e/'
 - [x] E2E tests verify that after a redirect to the unapproved origin a fill returns no_matching_tab without a target and origin_not_allowed with one, and that mid-fill navigation returns navigated without writing secrets to the new document
-  Evidence: ran 1a2593695183: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestOriginAndNavigation$'\'' ./internal/e2e/'
+  Evidence: ran 865f7e83845e: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestOriginAndNavigation$'\'' ./internal/e2e/'
 - [x] E2E tests verify two workspace directories each fill only their own .acred/profile browser and a stale DevToolsActivePort fails with browser_unavailable
-  Evidence: ran 1a2593695183: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestWorkspaces$'\'' ./internal/e2e/'
+  Evidence: ran 865f7e83845e: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestWorkspaces$'\'' ./internal/e2e/'
 - [x] E2E tests verify two concurrent TOTP fills for one account receive codes from distinct periods
-  Evidence: ran 1a2593695183: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestConcurrentTOTP$'\'' ./internal/e2e/'
+  Evidence: ran 865f7e83845e: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestConcurrentTOTP$'\'' ./internal/e2e/'
 - [x] E2E tests verify two tabs on the same origin return ambiguous_tab without target and succeed with an explicit page or tab target ID
-  Evidence: ran 1a2593695183: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestMultiTab$'\'' ./internal/e2e/'
+  Evidence: ran 865f7e83845e: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestMultiTab$'\'' ./internal/e2e/'
 - [x] task ci passes cleanly
-  Evidence: ran 1a2593695183: task ci
+  Evidence: ran 865f7e83845e: task ci
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 1a2593695183: task ci
+  Evidence: ran 865f7e83845e: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 1a2593695183: sh -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func Test|^-.*\{page:|^\+.*t\.Skip\("'
+  Evidence: ran 865f7e83845e: sh -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func Test|^-.*\{page:|^\+.*t\.Skip\("'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 1a2593695183: docs/development.md describes test:browser, internal/e2e and testapp as implemented; no command help, README, or design contract changed
+  Evidence: claimed 8d53296afd77: docs/development.md describes test:browser, internal/e2e and testapp as implemented; no command help, README, or design contract changed [Confirmed by the independent verifier at 865f7e8; landed as 865f7e83845eb28a250b4efa36a057084af900ef, unchanged.]
