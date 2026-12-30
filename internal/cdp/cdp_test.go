@@ -1,9 +1,12 @@
 package cdp
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -518,6 +521,30 @@ func versionServer(t *testing.T, body string) string {
 	return srv.URL
 }
 
+// echoServer answers every request with format, which holds the request's path.
+// It returns its address.
+func echoServer(t *testing.T, format string) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			if req, err := http.ReadRequest(bufio.NewReader(conn)); err == nil {
+				fmt.Fprintf(conn, format, req.URL.Path)
+			}
+			conn.Close()
+		}
+	}()
+	return l.Addr().String()
+}
+
 func TestConnectEndpoint(t *testing.T) {
 	f := newFakeBrowser(t)
 	port := strings.Split(mustRead(t, filepath.Join(f.profile.Dir, "DevToolsActivePort")), "\n")[0]
@@ -601,6 +628,9 @@ func TestConnectEndpointUnavailable(t *testing.T) {
 		"off-machine name":     spoofed("ws://localhost.example.com:" + port + browserGUID),
 		"user info":            spoofed("ws://a:b@127.0.0.1:" + port + browserGUID),
 		"not ws":               spoofed("http://127.0.0.1:" + port + browserGUID),
+		"echoed status":        "http://" + echoServer(t, "HTTP/1.1 %s\r\n\r\n") + browserGUID,
+		"echoed status ws":     "ws://" + echoServer(t, "HTTP/1.1 %s\r\n\r\n") + browserGUID,
+		"echoed header ws":     "ws://" + echoServer(t, "HTTP/1.1 101 Switching Protocols\r\nConnection: %s\r\n\r\n") + browserGUID,
 		"wrong path":           "ws://127.0.0.1:" + port + "/devtools/browser/gone",
 	} {
 		t.Run(name, func(t *testing.T) {

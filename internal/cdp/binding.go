@@ -40,10 +40,6 @@ func (b Binding) Connect(ctx context.Context) (*Client, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		// A url.Error quotes the whole URL.
-		if ue, ok := errors.AsType[*url.Error](err); ok {
-			err = ue.Err
-		}
 		return nil, b.Unavailable(err, "no browser connection through CDP endpoint %s: %v", b.Endpoint, err)
 	}
 	return client, nil
@@ -154,6 +150,16 @@ func dialLoopback(ctx context.Context, network, address string) (net.Conn, error
 	return nil, err
 }
 
+// connectError reports why a request to a listener failed. Only a connection
+// error is passed on, since it names nothing but addresses: the others quote
+// the URL or the answer, and an answer can echo a token from the URL.
+func connectError(err error) error {
+	if op, ok := errors.AsType[*net.OpError](err); ok {
+		return op
+	}
+	return errors.New("no valid answer")
+}
+
 // webSocketURL returns the URL to dial: a ws endpoint itself, or the one an
 // http endpoint reports at /json/version.
 func (e *Endpoint) webSocketURL(ctx context.Context) (string, error) {
@@ -166,7 +172,7 @@ func (e *Endpoint) webSocketURL(ctx context.Context) (string, error) {
 	}
 	res, err := loopbackClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("/json/version: %w", err)
+		return "", fmt.Errorf("/json/version: %w", connectError(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -174,7 +180,7 @@ func (e *Endpoint) webSocketURL(ctx context.Context) (string, error) {
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, versionLimit+1))
 	if err != nil {
-		return "", fmt.Errorf("/json/version: %w", err)
+		return "", fmt.Errorf("/json/version: %w", connectError(err))
 	}
 	var version struct {
 		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`

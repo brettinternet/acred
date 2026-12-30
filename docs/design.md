@@ -29,7 +29,7 @@ An endpoint is an `http` URL, or a `ws` WebSocket debugger URL, without user inf
 
 A profile directory works as a rendezvous. Whoever starts the browser passes `--user-data-dir=<dir>` and `--remote-debugging-port=0`, and the browser writes the chosen port and a per-launch GUID to `<dir>/DevToolsActivePort`. acred reads that file and connects to exactly that endpoint. A browser can leave the file behind when it exits. Because the browser rejects a WebSocket path with the wrong GUID, a stale file fails to connect instead of reaching another browser that later reused the port.
 
-A fixed endpoint has no such protection: there is no profile directory or port file to check, and an `http` endpoint reaches whatever listens there, including another browser that later took the port. acred writes no `.acred/` for it.
+A later browser refuses a `ws` endpoint in the same way if the endpoint includes the GUID. An `http` endpoint has no such protection: it reaches whatever listens there, including another browser that later took the port. acred writes no `.acred/` for either.
 
 A relative directory resolves against the working directory, which is how the browser tools resolve theirs. With the default, acred needs no flags and one checked-in configuration works unchanged in every checkout:
 

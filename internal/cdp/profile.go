@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -99,9 +100,12 @@ func Connect(ctx context.Context, p Profile) (*Client, error) {
 
 // dial opens a CDP connection to a loopback WebSocket URL.
 func dial(ctx context.Context, wsURL string) (*Client, error) {
-	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPClient: loopbackClient})
+	conn, res, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPClient: loopbackClient})
 	if err != nil {
-		return nil, err
+		if res != nil && res.StatusCode != http.StatusSwitchingProtocols {
+			return nil, fmt.Errorf("the WebSocket handshake answered status %d", res.StatusCode)
+		}
+		return nil, fmt.Errorf("WebSocket handshake: %w", connectError(err))
 	}
 	conn.SetReadLimit(readLimit)
 	return newClient(conn), nil
