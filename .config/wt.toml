@@ -1,0 +1,7 @@
+# Ordered, blocking setup: separate [[pre-start]] blocks run sequentially.
+# Never hand an agent a half-prepared checkout or start background services here.
+[[pre-start]]
+tools = "mise trust && mise install"
+
+[[pre-start]]
+setup = "mise exec -- task init"

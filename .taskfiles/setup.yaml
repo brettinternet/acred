@@ -1,0 +1,34 @@
+---
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+tasks:
+  init:
+    desc: Install pinned tools and Git hooks
+    cmds:
+      - task: mise
+      - task: lefthook
+
+  mise:
+    desc: Trust this repo's mise config and install pinned tools
+    cmds:
+      - mise trust -q
+      - mise install -q
+    preconditions:
+      - sh: command -v mise
+        msg: Mise is not installed
+
+  worktree:
+    desc: Prepare a worktree checkout without starting any services
+    cmds:
+      - task: lefthook
+
+  upgrade:
+    desc: Upgrade pinned project tools and rewrite mise.toml
+    cmd: mise upgrade --bump --local
+
+  lefthook:
+    desc: Install Lefthook Git hooks
+    cmd: mise exec lefthook -- lefthook install
+    preconditions:
+      - test -f lefthook.yaml
