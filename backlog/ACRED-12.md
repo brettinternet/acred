@@ -10,7 +10,7 @@ blocked_by: [ACRED-8, ACRED-9]
 refs: [docs/design.md]
 files: [internal/e2e/, .taskfiles/cli.yaml, mise.toml]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T22:13:17Z
+updated: 2026-12-30T22:56:20Z
 ---
 
 Build the self-contained First Milestone test web application and automated end-to-end verification suite exercising `acred` via CLI and MCP alongside Chrome DevTools MCP and headless Playwright MCP.
