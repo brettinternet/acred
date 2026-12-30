@@ -14,7 +14,7 @@ files:
   - Taskfile.dist.yaml
   - .github/workflows/ci.yaml
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T19:58:58Z
+updated: 2026-12-30T20:00:24Z
 ---
 
 Implement `internal/fill` on top of the `Browser`/`Realm` seam from ACRED-7: tab selection, isolated-realm embedded JavaScript page script, field & submit-control detection, and strict secret-handling fill/submit orchestration.
@@ -42,7 +42,7 @@ All DOM inspection, value setting, submission, and clearing runs inside the priv
 - **Login field detection**:
   - Find all visible enabled `input[type=password]` excluding `autocomplete="new-password"`.
   - >1 password inputs → `ambiguous_field` reporting what was found.
-  - 1 password input → optionally find the visible enabled text/email/username input preceding it in the same form. Passwords are ONLY ever written to password inputs.
+  - 1 password input → optionally find the visible enabled text/email/username input preceding it in the same form, or, when the password input has no form, preceding it among the inputs that have none. Passwords are ONLY ever written to password inputs.
   - 0 password inputs → look for a single visible enabled username/email candidate (identifier-first flow). A candidate is `type=email`, or a text input whose `autocomplete`, `name`, `id`, or label marks it as a username or email; a lone search box is not one. 0 → `no_field`, >1 → `ambiguous_field`.
 - **TOTP field detection**:
   - First look for a single visible enabled input with `autocomplete="one-time-code"`.

@@ -10,7 +10,7 @@ blocked_by: [ACRED-1, ACRED-2]
 refs: [docs/design.md]
 files: [internal/vault/, .taskfiles/cli.yaml]
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T19:58:58Z
+updated: 2026-12-30T20:00:24Z
 ---
 
 Implement the core account schema, validation, service layer, in-memory test store, and platform store build-tag seams in `internal/vault`.
@@ -29,8 +29,8 @@ The TOTP digits and period are metadata because the queue and the split-box dete
 
 Fields:
 - `Alias string`: non-empty, validated safe identifier (no whitespace, control chars, or path separators).
-- `Origins []string`: non-empty, deduplicated, normalized via `internal/origin.ParseAccountOrigin`.
-- `Username string` and `Password string`. ACRED-15 adds the credential manager commands as new optional keys, which needs no migration, so reserve nothing for them here.
+- `Origins []string`: non-empty, deduplicated, normalized via `internal/origin.ParseAccountOrigin`. `--allow-http` is checked once, on save; origins read back from the store are parsed with `allowHTTP=true`, or a permitted `http` origin would stop working.
+- `Username string` and `Password string`. ACRED-15 adds the credential manager commands as new optional keys, which needs no migration, so reserve nothing for them here. ACRED-20 adds named fields the same way. Unknown keys in either document must not be silently dropped into a partial account: fail to read an item with keys this version does not know.
 - `TOTP *TOTPField`: optional; stores normalized TOTP config (secret, algorithm, digits, period).
 - `CreatedVia string`: `"cli"` or `"mcp"` (tracks provenance for MCP `--allow-overwrite` policy).
 - `AccountSummary`: `Alias`, `Origins`, `HasTOTP`, `CreatedVia` — guaranteed never to include username, password, or TOTP seed.
@@ -82,6 +82,7 @@ Build tags hide each file from checks on the other system, and CI runs `task cli
 - [ ] Unit tests pass under task race and task ci
 - [ ] task cli:check vets and runs Staticcheck for both GOOS=darwin and GOOS=linux on any host
 - [ ] Lookup and List never call the Store method that reads secrets, and Reveal fails when the account was replaced after Lookup
+- [ ] A stored http origin saved with --allow-http still matches after reload, and an item with unknown keys fails to read instead of loading partially
 
 ## Definition of done
 

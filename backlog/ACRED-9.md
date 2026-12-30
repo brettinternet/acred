@@ -15,7 +15,7 @@ files:
   - go.mod
   - go.sum
 created: 2026-12-30T19:32:56Z
-updated: 2026-12-30T19:58:59Z
+updated: 2026-12-30T20:00:24Z
 ---
 
 Implement the `acred mcp` subcommand exposing acred's read and fill actions over MCP stdio using the official `github.com/modelcontextprotocol/go-sdk`.
@@ -40,7 +40,7 @@ See `docs/design.md` sections **Interface**, **Trust boundaries**, and **Impleme
      - Returns structured JSON: `filled`, `submitted`, `target`, `origin`.
 - Error handling:
   - Return structured MCP tool error results (`IsError: true`) whose JSON payload contains `{"error":{"code":"<stable_code>","message":"...","details":{...}}}` so coding agents can programmatically recover from `ambiguous_tab`, `no_matching_tab`, `no_submit_control`, `totp_busy`, etc.
-    - Report an error without a stable code as `error`, as the CLI does.
+  - Report an error without a stable code as `error`, as the CLI does.
   - **Trust boundary**: never include passwords, TOTP seeds, or TOTP codes in tool responses, error messages, or stderr logs.
 
 ### Verification
