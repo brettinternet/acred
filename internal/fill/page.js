@@ -204,16 +204,22 @@ function acred(op, arg) {
     );
   }
 
+  // Reading state fires no events in the page, as checkValidity() would.
+  const invalid = (form) => Element.prototype.matches.call(form, ":invalid");
+
   // Whether browser validation stands in the way of a submit: no submit event
-  // was seen, validation applies, and the form is invalid now. It reads state
-  // only, since checkValidity() would fire events in the page.
+  // was seen, validation applies, and the form is invalid both at the click and
+  // now. A page that prevented the click handles it by script, which counts only
+  // without a secret: with one, a script may still call requestSubmit().
   function blocked() {
-    const { form, submitted } = realm.chosen;
+    const { form, secrets, submitted, invalidAtClick, click } = realm.chosen;
     return (
       !submitted &&
+      invalidAtClick &&
+      !(secrets.length === 0 && click?.defaultPrevented) &&
       !getter(HTMLFormElement, "noValidate").call(form) &&
       !defaultButton(form)?.formNoValidate &&
-      Element.prototype.matches.call(form, ":invalid")
+      invalid(form)
     );
   }
 
@@ -248,6 +254,8 @@ function acred(op, arg) {
       }
       const button = defaultButton(form);
       if (!button?.matches(":disabled")) {
+        realm.chosen.invalidAtClick = invalid(form);
+        if (button) listen(button, "click", (e) => (realm.chosen.click = e), true);
         // From a timer, so that this call returns even if a handler opens a dialog.
         setTimeout(() => {
           if (button) HTMLElement.prototype.click.call(button);

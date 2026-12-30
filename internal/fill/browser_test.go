@@ -116,6 +116,21 @@ var pages = map[string]string{
 		document.forms[0].addEventListener("submit", (e) => { e.preventDefault(); alert("unknown user"); });
 	</script>`,
 
+	// Signed in by script, the page reveals its next step in the same form.
+	"next-step": `<form>` + creds + `<button>Sign in</button></form><script>
+		const form = document.forms[0];
+		form.querySelector("button").addEventListener("click", async (e) => {
+			e.preventDefault();
+			await fetch("/done", {method: "POST", body: new URLSearchParams(new FormData(form))});
+			form.insertAdjacentHTML("beforeend", '<input name="otp" required>');
+		});
+	</script>`,
+
+	"identifier-hidden-required": `<form><input name="u" autocomplete="username">
+		<input type="password" required hidden><button>Next</button></form><script>
+		document.querySelector("button").addEventListener("click", (e) => e.preventDefault());
+	</script>`,
+
 	// Named fields shadow the form properties the page script reads.
 	"shadowed-names": `<form method="post" action="/done">` + creds + `
 		<input type="hidden" name="getRootNode"><input type="hidden" name="isConnected">
@@ -321,6 +336,8 @@ func TestPageScript(t *testing.T) {
 		{page: "script-signin", filled: both, post: login},
 		{page: "delayed-submit", code: acrederr.SubmitBlocked, values: []string{username, "", "on"}},
 		{page: "identifier-alert", filled: []string{"username"}},
+		{page: "next-step", filled: both, post: login},
+		{page: "identifier-hidden-required", filled: []string{"username"}},
 		{page: "shadowed-names", filled: both, post: form("email", username, "pw", password,
 			"getRootNode", "", "isConnected", "", "addEventListener", "", "elements", "")},
 		{page: "alert-on-submit", code: acrederr.PageUnresponsive, submitted: true},
