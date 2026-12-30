@@ -231,22 +231,45 @@ The secret store is the only operating-system-specific code.
 
 | System  | Store                                   | Access by other processes of the same user |
 | ------- | --------------------------------------- | ------------------------------------------ |
-| macOS   | login Keychain                          | Prompts, because access is bound to acred  |
+| macOS   | Data Protection keychain                | Denied                                     |
 | Linux   | Secret Service (GNOME Keyring, KWallet) | Allowed while the keyring is unlocked      |
 | Windows | Credential Manager                      | Allowed                                    |
 
 macOS and Linux are release targets. Linux needs a running keyring, which headless machines usually lack. Windows needs its backend and a release target, and nothing else.
 
-On macOS, acred calls Security.framework in process and never shells out to `/usr/bin/security`, which would put secrets in arguments and bind the item's access list to Apple's tool instead of acred.
+### macOS
 
-Keychain access follows the code signature. Go's linker ad-hoc signs binaries, which pins access to one build's hash and prompts again after every upgrade. The release workflow therefore signs the macOS binaries with the project's Developer ID Application certificate, under a fixed identifier and the hardened runtime, and notarizes them. Items then trust acred's signing identity, and upgrades through Homebrew or mise do not prompt. The certificate and the notarization key are release secrets. A local build signs with the developer's own identity when one is present and otherwise stays ad-hoc signed, which works but prompts after each rebuild.
+acred stores accounts in the Data Protection keychain, not the legacy file-based login keychain that a bare command-line tool is limited to. Items are generic passwords in acred's own access group. They are marked for this device only, so they never sync to iCloud, and readable any time after the first unlock following a restart, so a fill does not depend on the screen being unlocked. There is no access prompt to approve: code outside the access group cannot read the items at all. acred calls Security.framework in process and never shells out to `/usr/bin/security`.
+
+macOS opens the Data Protection keychain only to code whose signature carries an application identifier and a keychain access group, and honors those entitlements only when a provisioning profile authorizes them. A profile needs a bundle to live in, so on macOS acred ships as a minimal app bundle with a symlink for the command line, the structure Apple documents for command-line tools that need restricted entitlements:
+
+```
+acred.app/Contents/
+  Info.plist                   bundle identifier cloud.brett.acred
+  MacOS/acred                  the Go binary
+  embedded.provisionprofile    Developer ID profile for that identifier
+  _CodeSignature/
+bin/acred -> ../acred.app/Contents/MacOS/acred
+```
+
+The release workflow assembles the bundle on a macOS runner, signs it with the project's Developer ID Application certificate and the hardened runtime, notarizes it, and staples the ticket. The certificate and the notarization key are release secrets. The profile is not secret, since it ships in every bundle, and is kept in the repository.
+
+This has consequences:
+
+- The executable must stay inside its bundle. Copied out, macOS refuses to run it, so installers link to it.
+- A build without the project's signature and profile, such as a plain `go build`, has no store on macOS and reports `store_unavailable`. It does not fall back to the login keychain, which would quietly store secrets under weaker protection. `task cli:build` assembles and signs the bundle when the signing identity is present.
+- The Developer ID profile is valid for 18 years but is tied to the signing certificate, which is valid for five, so renewing the certificate means issuing a new profile. A bundle whose profile has expired does not launch.
+- The keychain belongs to a logged-in user. It is unavailable to launch daemons and can be locked in a session opened over SSH alone.
+- Tests never touch the real keychain.
 
 ## Cryptography
 
-acred performs no asymmetric cryptography. These classical constraints are imposed from outside and accepted:
+acred performs no asymmetric cryptography of its own. On macOS, secrets at rest are in the Data Protection keychain, which Apple documents as AES-256-GCM with keys protected by the Secure Enclave. The login keychain was rejected because third-party analyses describe it as 3DES-CBC under a PBKDF2-SHA1 key.
+
+These classical constraints are imposed from outside and accepted:
 
 - TOTP is HMAC-SHA1 with most issuers (RFC 6238). acred honors SHA-256 and SHA-512 when the `otpauth://` URI asks for them.
-- A command-line tool can only use the legacy file-based login keychain, which third-party analyses describe as 3DES-CBC under a PBKDF2-SHA1 key. The AES-256-GCM Data Protection keychain requires an app bundle with a provisioning profile. FileVault is the at-rest protection that matters for a stolen disk.
+- Access to the macOS keychain rests on Apple's code signing and notarization, which use classical public-key signatures.
 - The Linux and Windows stores choose their own ciphers, which have not been reviewed.
 
 ## Implementation
@@ -264,8 +287,9 @@ internal/totp    code generation and the queue
 
 ## First milestone
 
-Demonstrate a two-step login in a test application using the CLI and MCP, driven once by Chrome DevTools MCP and once by headless Playwright MCP. The test application serves a password page and a TOTP page on one loopback port and an unapproved origin on another. The milestone uses the built-in store and the default profile directory; secret commands, account saves over MCP, and the endpoint option follow it. Verify that:
+Demonstrate a two-step login in a test application using the CLI and MCP, driven once by Chrome DevTools MCP and once by headless Playwright MCP. The test application serves a password page and a TOTP page on one loopback port and an unapproved origin on another. The milestone uses the built-in store and the default profile directory; secret commands, account saves over MCP, and the endpoint option follow it. On macOS it runs from the signed bundle, which first requires an App ID and a Developer ID provisioning profile for `cloud.brett.acred` in the Apple Developer account. Verify that:
 
+- on macOS, the signed bundle run through its symlink stores and reads an account in the Data Protection keychain, and an unsigned build reports `store_unavailable`;
 - a redirect to the unapproved origin stops the fill, including a navigation that lands between the origin check and the fill;
 - a snapshot taken by either tool after each fill contains neither the password nor the code;
 - two worktrees of one repository, using the same checked-in configuration, each fill only their own browser, and a stale port file is refused;
@@ -283,8 +307,8 @@ Checked against Chrome 159, chrome-devtools-mcp 1.17.0, and Playwright MCP 0.0.8
 - Values set from the isolated world reach page listeners, and both tools keep working afterward. Without a submit, Chrome DevTools MCP shows the password as bullets and Playwright MCP shows it in plaintext.
 - Clicking the default button from the isolated world submits a classic form with the button's value, and reaches both a `submit` handler and a button `click` handler in a single-page form. A form without a button submits directly. A page that submits itself on input is detected, and a field that keeps its value is cleared.
 
-Not verified: the Keychain cipher claim, which rests on third-party sources; the Linux and Windows stores; browsers other than Chrome; Playwright's bundled Chromium; and the credential manager commands.
+Not verified: the Data Protection keychain design, which follows Apple's documentation (TN3137 and "Signing a daemon with a restricted entitlement") but could not be exercised without a provisioning profile for acred; the Linux and Windows stores; browsers other than Chrome; Playwright's bundled Chromium; and the credential manager commands.
 
 ## Deferred
 
-Forms inside cross-origin iframes or closed shadow roots, passkeys, a transport other than CDP, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, a secret store for headless Linux, and the Data Protection keychain, which would mean shipping acred as a signed app bundle.
+Forms inside cross-origin iframes or closed shadow roots, passkeys, a transport other than CDP, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, and a secret store for headless Linux.
