@@ -237,10 +237,12 @@ func (f *Filler) fill(ctx context.Context, alias, kind string, opts Options) (re
 	}
 	hasSecret := args.Code != "" || args.Password != ""
 
-	// A caller that gives up must not leave a secret it meant to submit.
+	// A fill that was to submit and failed, by a script error or a caller giving
+	// up, must not leave the secret behind. An acrederr refusal has either
+	// cleared it in the page or found a page that cannot be reached.
 	s.inPage = hasSecret
 	defer func() {
-		if err != nil && opts.Submit && s.inPage && ctx.Err() != nil {
+		if _, refused := errors.AsType[*acrederr.Error](err); err != nil && !refused && opts.Submit && s.inPage {
 			_, _ = s.call(context.WithoutCancel(ctx), "clear", scriptArgs{})
 		}
 	}()
@@ -262,6 +264,10 @@ func (f *Filler) fill(ctx context.Context, alias, kind string, opts Options) (re
 		return submittedOr(result, err)
 	}
 	s.submitted = true
+	// Browser validation can stop the click that the submit call scheduled.
+	if _, err := s.call(ctx, "outcome", args); err != nil {
+		return submittedOr(result, err)
+	}
 	if !hasSecret {
 		return result, nil
 	}

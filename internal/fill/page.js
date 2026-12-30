@@ -5,6 +5,13 @@ function acred(op, arg) {
   const realm = this;
   const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
 
+  // A field's name or id shadows the form property of the same name, so forms
+  // are only read through the prototypes.
+  const getter = (type, name) => Object.getOwnPropertyDescriptor(type.prototype, name).get;
+  const listen = (target, type, listener, capture) =>
+    EventTarget.prototype.addEventListener.call(target, type, listener, capture);
+  const rootOf = (node) => Node.prototype.getRootNode.call(node);
+
   // Elements in tree order, descending into open shadow roots.
   function* walk(root) {
     for (const el of root.querySelectorAll("*")) {
@@ -170,7 +177,7 @@ function acred(op, arg) {
     const changed = recheck();
     if (changed.code) return changed;
     const chosen = realm.chosen;
-    chosen.form?.addEventListener("submit", () => (chosen.submitted = true), true);
+    if (chosen.form) listen(chosen.form, "submit", () => (chosen.submitted = true), true);
     if (chosen.username && arg.username !== undefined) set(chosen.username, arg.username);
     if (arg.password !== undefined) {
       // A handler for the username may have changed the field.
@@ -189,11 +196,34 @@ function acred(op, arg) {
 
   // The form's default button, enabled or not, as pressing Enter would use.
   function defaultButton(form) {
-    const controls = form
-      .getRootNode()
-      .querySelectorAll("button, input[type=submit i], input[type=image i]");
+    const controls = rootOf(form).querySelectorAll(
+      "button, input[type=submit i], input[type=image i]",
+    );
     return [...controls].find(
       (el) => el.form === form && (el.type === "submit" || el.type === "image"),
+    );
+  }
+
+  // Clicks the button, or submits a form without one. Reports whether browser
+  // validation blocked it: a control was found invalid and no submit event fired.
+  function press(button) {
+    const chosen = realm.chosen;
+    let invalid = false;
+    for (const el of getter(HTMLFormElement, "elements").call(chosen.form)) {
+      listen(el, "invalid", () => (invalid = true));
+    }
+    if (button) HTMLElement.prototype.click.call(button);
+    else HTMLFormElement.prototype.requestSubmit.call(chosen.form);
+    return invalid && !chosen.submitted;
+  }
+
+  async function outcome() {
+    if (!(await realm.chosen.blocked)) return {};
+    clear();
+    return refuse(
+      "submit_blocked",
+      "the browser's form validation blocked the submit, so nothing was posted; " +
+        "the secret fields were cleared",
     );
   }
 
@@ -206,16 +236,13 @@ function acred(op, arg) {
     const deadline = performance.now() + 1000;
     for (;;) {
       if (selfSubmitted()) return {};
-      if (!form.isConnected || sent().some((el) => el.form !== form)) {
+      if (!getter(Node, "isConnected").call(form) || sent().some((el) => el.form !== form)) {
         return giveUp("the form changed while filling; the secret fields were cleared");
       }
       const button = defaultButton(form);
       if (!button?.matches(":disabled")) {
         // From a timer, so that this call returns even if a handler opens a dialog.
-        setTimeout(() => {
-          if (button) HTMLElement.prototype.click.call(button);
-          else HTMLFormElement.prototype.requestSubmit.call(form);
-        }, 0);
+        realm.chosen.blocked = new Promise((resolve) => setTimeout(() => resolve(press(button)), 0));
         return {};
       }
       if (performance.now() > deadline) {
@@ -240,6 +267,8 @@ function acred(op, arg) {
       return fill();
     case "submit":
       return submit();
+    case "outcome":
+      return outcome();
     case "left":
       return { left: left(realm.chosen.secrets) };
     case "clear":

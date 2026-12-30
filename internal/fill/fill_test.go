@@ -253,6 +253,12 @@ func TestAfterDetection(t *testing.T) {
 		{name: "dialog at fill", steps: map[string]step{"fill": hang}, code: acrederr.PageUnresponsive, lastOp: "fill"},
 		{name: "dialog at submit", steps: map[string]step{"submit": hang}, code: acrederr.PageUnresponsive, lastOp: "submit"},
 		{name: "dialog after submit", steps: map[string]step{"left": hang}, code: acrederr.PageUnresponsive, submitted: true, lastOp: "left"},
+		{name: "gone at outcome", steps: map[string]step{"outcome": gone}, submitted: true, lastOp: "outcome"},
+		{
+			name:  "blocked by validation",
+			steps: map[string]step{"outcome": {reply: scriptReply{Code: acrederr.SubmitBlocked}}},
+			code:  acrederr.SubmitBlocked, lastOp: "outcome",
+		},
 		{
 			name:  "button stays disabled",
 			steps: map[string]step{"submit": {reply: scriptReply{Code: acrederr.NoSubmitControl}}},
@@ -284,6 +290,24 @@ func TestAfterDetection(t *testing.T) {
 			}
 			if out := fmt.Sprintf("%+v %v", result, err); strings.Contains(out, testPassword) {
 				t.Errorf("secret in output: %s", out)
+			}
+		})
+	}
+}
+
+// A script error from the submit or any later call must not leave the password
+// behind.
+func TestScriptErrorClears(t *testing.T) {
+	for _, op := range []string{"fill", "submit", "outcome", "left"} {
+		t.Run(op, func(t *testing.T) {
+			fx := newFixture(t)
+			thrown := errors.New("page script: TypeError")
+			fx.browser.steps[op] = step{err: thrown}
+			if _, err := fx.filler.Login(t.Context(), "site", Options{Submit: true}); !errors.Is(err, thrown) {
+				t.Fatalf("error = %v", err)
+			}
+			if got := fx.browser.ops[len(fx.browser.ops)-1]; got != "clear" {
+				t.Errorf("ops = %v, want last clear", fx.browser.ops)
 			}
 		})
 	}

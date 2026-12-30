@@ -85,6 +85,18 @@ var pages = map[string]string{
 		document.querySelector("[name=pw]").addEventListener("input", () => alert("caps lock"));
 	</script>`,
 
+	"required-checkbox": `<form method="post" action="/done">` + creds +
+		`<input type="checkbox" name="terms" required><button>Sign in</button></form>`,
+
+	// The invalid control is outside the form element, and there is no button.
+	"required-outside": `<form id="f" method="post" action="/done">` + creds + `</form>
+		<input type="checkbox" name="terms" form="f" required>`,
+
+	// Named fields shadow the form properties the page script reads.
+	"shadowed-names": `<form method="post" action="/done">` + creds + `
+		<input type="hidden" name="getRootNode"><input type="hidden" name="isConnected">
+		<input type="hidden" name="addEventListener"><input type="hidden" name="elements"><button>Sign in</button></form>`,
+
 	"keeps-value": `<form>` + creds + `<button>Sign in</button></form><script>
 		document.forms[0].addEventListener("submit", (e) => e.preventDefault());
 	</script>`,
@@ -280,6 +292,10 @@ func TestPageScript(t *testing.T) {
 		{page: "disabled-button", filled: both, post: signin},
 		{page: "stays-disabled", code: acrederr.NoSubmitControl, values: []string{username, ""}},
 		{page: "self-submit", filled: both, post: login},
+		{page: "required-checkbox", code: acrederr.SubmitBlocked, values: []string{username, "", "on"}},
+		{page: "required-outside", code: acrederr.SubmitBlocked, values: []string{username, "", "on"}},
+		{page: "shadowed-names", filled: both, post: form("email", username, "pw", password,
+			"getRootNode", "", "isConnected", "", "addEventListener", "", "elements", "")},
 		{page: "alert-on-submit", code: acrederr.PageUnresponsive, submitted: true},
 		{page: "alert-on-input", code: acrederr.PageUnresponsive},
 		{page: "keeps-value", filled: both, values: []string{username, ""}},
