@@ -35,11 +35,14 @@ func accountCommand(deps Dependencies, out io.Writer) *urfave.Command {
 		Commands: []*urfave.Command{
 			{
 				Name:      "add",
-				Usage:     "Add or replace an account, entering its secrets at the terminal",
+				Usage:     "Add or replace an account at the terminal, which prompts for what no command prints",
 				ArgsUsage: "<alias>",
 				Flags: []urfave.Flag{
 					&urfave.StringSliceFlag{Name: "origin", Usage: "origin the account may be filled on (repeatable, at least one)"},
 					&urfave.BoolFlag{Name: "allow-http", Usage: "permit an http origin that is not loopback"},
+					&urfave.StringFlag{Name: "username-command", Usage: "shell command that prints the username at fill time"},
+					&urfave.StringFlag{Name: "password-command", Usage: "shell command that prints the password at fill time"},
+					&urfave.StringFlag{Name: "totp-command", Usage: "shell command that prints the current 6-digit TOTP code at fill time"},
 				},
 				Action: func(ctx context.Context, cmd *urfave.Command) error {
 					return addAccount(ctx, cmd, deps, out)
@@ -68,7 +71,9 @@ func accountCommand(deps Dependencies, out io.Writer) *urfave.Command {
 }
 
 // addAccount saves a whole account. Its secrets are only ever read from the
-// terminal, never from arguments or the environment.
+// terminal, never from arguments or the environment; a field may instead name a
+// command that prints it. The terminal is required even when nothing is
+// prompted for, so commands are registered only there.
 func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
 	alias, err := aliasArg(cmd)
 	if err != nil {
@@ -91,8 +96,21 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 			return &usageError{msg: err.Error()}
 		}
 	}
+	account := vault.Account{Alias: alias, Origins: origins, CreatedVia: vault.CreatedViaCLI}
+	for flag, command := range map[string]*string{
+		"username-command": &account.UsernameCommand,
+		"password-command": &account.PasswordCommand,
+		"totp-command":     &account.TOTPCommand,
+	} {
+		if !cmd.IsSet(flag) {
+			continue
+		}
+		if *command = cmd.String(flag); strings.TrimSpace(*command) == "" {
+			return &usageError{msg: "--" + flag + " is empty"}
+		}
+	}
 	if !deps.Prompter.Terminal() {
-		return &usageError{msg: "account add reads secrets at a terminal, and stdin is not one"}
+		return &usageError{msg: "account add needs a terminal, and stdin is not one"}
 	}
 	accounts, err := deps.accounts()
 	if err != nil {
@@ -113,29 +131,34 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		return err
 	}
 
-	account := vault.Account{Alias: alias, Origins: origins, CreatedVia: vault.CreatedViaCLI}
-	if account.Username, err = deps.Prompter.Line(ctx, "Username: "); err != nil {
-		return err
+	if account.UsernameCommand == "" {
+		if account.Username, err = deps.Prompter.Line(ctx, "Username: "); err != nil {
+			return err
+		}
+		if account.Username == "" {
+			return errors.New("username is empty")
+		}
 	}
-	if account.Username == "" {
-		return errors.New("username is empty")
+	if account.PasswordCommand == "" {
+		if account.Password, err = deps.Prompter.Secret(ctx, "Password: "); err != nil {
+			return err
+		}
+		if account.Password == "" {
+			return errors.New("password is empty")
+		}
 	}
-	if account.Password, err = deps.Prompter.Secret(ctx, "Password: "); err != nil {
-		return err
-	}
-	if account.Password == "" {
-		return errors.New("password is empty")
-	}
-	seed, err := deps.Prompter.Secret(ctx, "TOTP secret or otpauth URI (empty to skip): ")
-	if err != nil {
-		return err
-	}
-	if strings.TrimSpace(seed) != "" {
-		config, err := totp.Parse(seed)
+	if account.TOTPCommand == "" {
+		seed, err := deps.Prompter.Secret(ctx, "TOTP secret or otpauth URI (empty to skip): ")
 		if err != nil {
 			return err
 		}
-		account.TOTP = &config
+		if strings.TrimSpace(seed) != "" {
+			config, err := totp.Parse(seed)
+			if err != nil {
+				return err
+			}
+			account.TOTP = &config
+		}
 	}
 
 	// Output needs the terminal restored.

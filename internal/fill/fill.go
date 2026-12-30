@@ -207,14 +207,32 @@ func (f *Filler) fill(ctx context.Context, alias, kind string, opts Options) (re
 	if err != nil {
 		return Result{}, err
 	}
-	if kind == "totp" {
+	// Only the commands of the fields being filled run.
+	value := func(field, stored, command string) (string, error) {
+		if command == "" {
+			return stored, nil
+		}
+		return vault.RunCommand(ctx, field, command)
+	}
+	switch {
+	case kind != "totp":
+	case secret.TOTPCommand != "":
+		// The command prints the current code; the reserved step has begun.
+		if args.Code, err = vault.RunCommand(ctx, "totp", secret.TOTPCommand); err != nil {
+			return Result{}, err
+		}
+	default:
 		args.Code = secret.TOTP.CodeAt(reservation.Step)
 	}
 	if slices.Contains(result.Filled, "username") {
-		args.Username = secret.Username
+		if args.Username, err = value("username", secret.Username, secret.UsernameCommand); err != nil {
+			return Result{}, err
+		}
 	}
 	if slices.Contains(result.Filled, "password") {
-		args.Password = secret.Password
+		if args.Password, err = value("password", secret.Password, secret.PasswordCommand); err != nil {
+			return Result{}, err
+		}
 	}
 	hasSecret := args.Code != "" || args.Password != ""
 
