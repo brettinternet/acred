@@ -1,7 +1,7 @@
 ---
 id: ACRED-11
 title: Assemble and sign macOS app bundle in local builds
-status: todo
+status: done
 type: feature
 priority: high
 labels: [tooling, keychain, release]
@@ -15,7 +15,7 @@ files:
   - .taskfiles/cli.yaml
   - .gitignore
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T19:34:02Z
+updated: 2026-12-30T20:53:17Z
 ---
 
 Update `task cli:build` and add macOS bundle packaging metadata so local macOS builds assemble and sign `acred.app` with a `bin/acred` symlink when a Developer ID signing identity and provisioning profile are present.
@@ -45,13 +45,20 @@ bin/acred -> ../acred.app/Contents/MacOS/acred
 
 ## Acceptance criteria
 
-- [ ] packaging/macos/Info.plist and entitlements template declare bundle identifier cloud.brett.acred and Data Protection keychain access group entitlements
-- [ ] scripts/build-macos-bundle.sh passes ShellCheck (task check:scripts) and produces acred.app + bin/acred -> ../acred.app/Contents/MacOS/acred with hardened runtime signature when profile and signing identity are present
-- [ ] task cli:build falls back cleanly to a plain unsigned bin/acred when running on Linux or without a signing identity/profile
-- [ ] acred.app/ is ignored in .gitignore and task smoke + task ci pass
+- [x] packaging/macos/Info.plist and entitlements template declare bundle identifier cloud.brett.acred and Data Protection keychain access group entitlements
+  Evidence: ran 5c9495863638: sh /var/folders/jp/1mwx72h172955139pth4h8800000gn/T/acred11-verify.KSvFd7/verify-bundle.sh adhoc
+- [x] scripts/build-macos-bundle.sh passes ShellCheck (task check:scripts) and produces acred.app + bin/acred -> ../acred.app/Contents/MacOS/acred with hardened runtime signature when profile and signing identity are present
+  Evidence: ran 5c9495863638: sh -c 'task check:scripts && sh "$1" realid' sh /var/folders/jp/1mwx72h172955139pth4h8800000gn/T/acred11-verify.KSvFd7/verify-bundle.sh
+- [x] task cli:build falls back cleanly to a plain unsigned bin/acred when running on Linux or without a signing identity/profile
+  Evidence: ran 5c9495863638: sh -c 'sh "$1" linux && sh "$1" adhoc' sh /var/folders/jp/1mwx72h172955139pth4h8800000gn/T/acred11-verify.KSvFd7/verify-bundle.sh
+- [x] acred.app/ is ignored in .gitignore and task smoke + task ci pass
+  Evidence: ran 5c9495863638: sh -c 'git check-ignore -q acred.app/Contents/Info.plist && task smoke && task ci'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 5c9495863638: task ci # verifier run
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 5c9495863638: git diff --exit-code main -- '*_test.go' scripts/smoke.sh # verifier run
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 5c9495863638: docs/development.md describes only the implemented bundle build and says the profile is not in the repository yet; docs/design.md's bundle contract is unchanged and matches; no command help changed
