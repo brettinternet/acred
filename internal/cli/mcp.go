@@ -41,7 +41,7 @@ func mcpCommand(build BuildInfo, deps Dependencies, errOut io.Writer) *urfave.Co
 			if err := profile.EnsureGitignore(); err != nil {
 				fmt.Fprintf(errOut, "acred: %v\n", err)
 			}
-			err = newMCPServer(ctx, build, deps, userDataDir, policy).Run(ctx, deps.MCPTransport)
+			err = newMCPServer(ctx, build, deps, userDataDir, policy).Run(ctx, redactedTransport{deps.MCPTransport})
 			if ctx.Err() != nil {
 				return nil // a signal is how the server is stopped
 			}

@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"os"
 	"slices"
 	"strconv"
@@ -477,9 +480,87 @@ func TestMCPSaveAccountEchoesNothing(t *testing.T) {
 			}
 		}
 	}
+	checkEnvelopesEchoNothing(t, h.deps)
 	if got := h.summaries(t); got != `{"accounts":[]}`+"\n" {
 		t.Fatalf("a refusal wrote: %s", got)
 	}
+}
+
+// checkEnvelopesEchoNothing sends messages the SDK refuses before any tool sees
+// them, whose own error text quotes them.
+func checkEnvelopesEchoNothing(t *testing.T, deps Dependencies) {
+	t.Helper()
+	arguments, err := json.Marshal(saveArgs("site", "https://example.com"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(params string) string {
+		return `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{` + params + `,"arguments":` + string(arguments) + `}}`
+	}
+	clean := func(line, output string) {
+		for _, secret := range []string{testPassword, testSeed, savedUsername} {
+			if strings.Contains(output, secret) {
+				t.Errorf("%s: output holds %q: %s", line, secret, output)
+			}
+		}
+	}
+
+	// The server answers these and carries on.
+	for line, want := range map[string]string{
+		call(`"name":"save_account","_meta":"x"`): `"error":{"code":-32602,"message":"invalid params"}`,
+		call(`"name":7`):              `"error":{"code":-32602,"message":"invalid params"}`,
+		call(`"name":"no_such_tool"`): `"message":"unknown tool \"no_such_tool\""`,
+		`{"jsonrpc":"2.0","id":2,"method":"` + testPassword + `"}`: `"error":{"code":-32601,"message":"method not found"}`,
+	} {
+		output, _, _ := rawMCP(t, deps, line)
+		if !strings.Contains(output, want) {
+			t.Errorf("%s: response = %s, want %s", line, output, want)
+		}
+		clean(line, output)
+	}
+	// These end it, with an error acred prints.
+	for _, line := range []string{
+		`{"jsonrpc":"` + testPassword + `","id":2,"method":"ping"}`,
+		`{"jsonrpc":"2.0","id":2,"method":{"x":"` + testPassword + `"}}`,
+		`{"x":"` + testPassword + `" ` + testSeed + `}`,
+	} {
+		output, stderr, code := rawMCP(t, deps, line)
+		if code != ExitError || !strings.Contains(stderr, "cannot read an MCP message") {
+			t.Errorf("%s: exit = %d, stderr = %s", line, code, stderr)
+		}
+		clean(line, output+stderr)
+	}
+}
+
+// rawMCP runs `acred mcp`, initializes, sends line as it is, and returns what
+// came back for it, what went to stderr, and the exit code.
+func rawMCP(t *testing.T, deps Dependencies, line string) (output, stderr string, code int) {
+	t.Helper()
+	client, server := net.Pipe()
+	deps.MCPTransport = &mcp.IOTransport{Reader: server, Writer: server}
+	var out, errOut bytes.Buffer
+	done := make(chan int)
+	go func() {
+		done <- RunWithDeps(t.Context(), []string{"acred", "mcp", "--allow-save", "*"}, BuildInfo{}, deps, &out, &errOut)
+	}()
+	if err := client.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	replies := bufio.NewReader(client)
+	send := func(message string) {
+		if _, err := io.WriteString(client, message+"\n"); err != nil {
+			t.Fatalf("%s: %v", message, err)
+		}
+	}
+	send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`)
+	if _, err := replies.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	send(line)
+	output, _ = replies.ReadString('\n') // nothing, if the server gave up
+	_ = client.Close()
+	code = <-done
+	return output, out.String() + errOut.String(), code
 }
 
 func TestMCPSavePolicyFlags(t *testing.T) {
