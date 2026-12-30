@@ -164,6 +164,7 @@ func TestMCPErrors(t *testing.T) {
 	h := newHarness(t)
 	h.add(t, "site", "https://example.com", testSeed)
 	h.add(t, "plain", "https://example.com", "")
+	h.add(t, "elsewhere", "https://elsewhere.example", "")
 	var browser Browser = h.browser
 	h.deps.OpenBrowser = func(context.Context, string) (Browser, error) { return browser, nil }
 	s := serveMCP(t, h.deps)
@@ -197,6 +198,25 @@ func TestMCPErrors(t *testing.T) {
 	e := s.fail(t, "fill_login", map[string]any{"alias": "site"})
 	if candidates, _ := e.Details["candidates"].([]any); e.Code != acrederr.AmbiguousTab || len(candidates) != 2 {
 		t.Fatalf("ambiguous = %+v", e)
+	}
+
+	// history.replaceState cleans the URL but not the URL Chrome titled the page
+	// by, which has escapes decoded and a punycode host in Unicode.
+	h.browser.pages = append(h.browser.pages,
+		fill.Page{ID: "P3", URL: "http://www.localhost:3000/replaced", Title: "localhost:3000/a b?pw=" + testPassword},
+		fill.Page{ID: "P4", URL: "http://xn--bcher-kva.localhost/", Title: "bücher.localhost/?pw=a " + testPassword},
+		fill.Page{ID: "P5", URL: "https://example.org/", Title: "Why? example.org - Sign in"})
+	e = s.fail(t, "fill_login", map[string]any{"alias": "elsewhere"})
+	var titles []string
+	candidates, _ := e.Details["candidates"].([]any)
+	for _, c := range candidates {
+		page, _ := c.(map[string]any)
+		title, _ := page["title"].(string)
+		titles = append(titles, title)
+	}
+	// Page-authored titles stay: they tell two tabs on one origin apart.
+	if want := []string{"Sign in", "", "", "", "Why? example.org - Sign in"}; e.Code != acrederr.NoMatchingTab || !slices.Equal(titles, want) {
+		t.Fatalf("no matching tab = %q, want %q", titles, want)
 	}
 
 	// Failures without a stable code of their own.

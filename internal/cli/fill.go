@@ -125,7 +125,8 @@ func fillAccount(ctx context.Context, deps Dependencies, userDataDir, alias stri
 }
 
 // redactCandidates drops the query, fragment, and user info from the candidate
-// tabs in details: a form submitted by GET leaves the password or code there.
+// tabs in details, and titles made from a URL: a form submitted by GET leaves
+// the password or code there.
 func redactCandidates(details map[string]any) map[string]any {
 	pages, ok := details["candidates"].([]fill.Page)
 	if !ok {
@@ -140,16 +141,39 @@ func redactCandidates(details map[string]any) map[string]any {
 		case u.RawQuery != "" || u.Fragment != "" || u.User != nil:
 			u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment, u.User = "", false, "", "", nil
 			p.URL = u.String()
-			// A page without a title is titled by its URL.
-			if strings.ContainsAny(p.Title, "?#@") {
-				p.Title = ""
-			}
+		}
+		if err == nil && titledByURL(p.Title, u) {
+			p.Title = ""
 		}
 		redacted[i] = p
 	}
 	details = maps.Clone(details)
 	details["candidates"] = redacted
 	return details
+}
+
+// titledByURL reports whether title may be the one Chrome makes for a page
+// without one: its URL, usually without the scheme and with escapes such as %20
+// decoded. It is judged by the title and the host alone, because the title
+// outlives history.replaceState taking the query out of the URL.
+func titledByURL(title string, u *url.URL) bool {
+	trim := func(s string) string { return strings.TrimPrefix(strings.ToLower(s), "www.") }
+	title, host := trim(strings.TrimSpace(title)), trim(u.Hostname())
+	if strings.Contains(title, "://") {
+		return true
+	}
+	if host == "" {
+		return false
+	}
+	// Chrome shows a punycode host in Unicode, which cannot be compared.
+	if strings.Contains(host, "xn--") && strings.ContainsAny(title, "./?#") {
+		return true
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	rest, ok := strings.CutPrefix(title, host)
+	return ok && (rest == "" || strings.ContainsRune(":/?#", rune(rest[0])))
 }
 
 // openBrowser connects to the browser of a profile directory.
