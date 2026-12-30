@@ -204,7 +204,7 @@ func scanJSON(args []string) bool {
 		if !strings.HasPrefix(args[i], "-") {
 			continue
 		}
-		name, value, hasValue := strings.Cut(strings.TrimLeft(args[i], "-"), "=")
+		name, value, hasValue := strings.Cut(strings.TrimPrefix(args[i][1:], "-"), "=")
 		if name == "json" || name == "j" {
 			if !hasValue {
 				value = "true"

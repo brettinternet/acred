@@ -283,6 +283,7 @@ func TestRefusedCommandLines(t *testing.T) {
 		"--bogus --json=true":                   true,
 		"--json=false version x":                false,
 		"version -- --json":                     false,
+		"---json version":                       false,
 		"account list --url --json":             true,
 		"account list --bogus --url --json":     true,
 		"version --url --json":                  true,
