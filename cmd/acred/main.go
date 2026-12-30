@@ -22,11 +22,22 @@ func main() {
 }
 
 func run() int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signalContext()
 	defer stop()
 	return cli.Run(ctx, os.Args, cli.BuildInfo{
 		Version:   buildVersion,
 		Commit:    buildCommit,
 		BuildTime: buildTime,
 	}, os.Stdin, os.Stdout, os.Stderr)
+}
+
+// signalContext is cancelled by a signal that stops acred, which then kills a
+// running command and clears a half-finished fill.
+func signalContext() (context.Context, context.CancelFunc) {
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// Asking for an ignored SIGHUP, as under nohup, would stop ignoring it.
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	return signal.NotifyContext(context.Background(), signals...)
 }
