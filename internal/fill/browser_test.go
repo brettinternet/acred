@@ -184,6 +184,7 @@ func TestPageScript(t *testing.T) {
 		name      string
 		totp      bool
 		noSubmit  bool
+		replace   bool   // the code input is replaced after it was detected
 		code      string // refusal, empty for success
 		filled    []string
 		submitted bool       // for page_unresponsive
@@ -199,6 +200,8 @@ func TestPageScript(t *testing.T) {
 		{page: "buttonless", filled: both, post: login},
 		{page: "formless", code: acrederr.NoSubmitControl, values: []string{"", ""}},
 		{page: "formless", name: "no submit", noSubmit: true, filled: both, values: []string{username, password}},
+		{page: "otp", name: "replaced while waiting", totp: true, replace: true,
+			code: acrederr.NoField, values: []string{"", ""}},
 		{page: "two-passwords", code: acrederr.AmbiguousField, values: []string{"", ""}},
 		{page: "new-password", filled: both, post: form("email", username, "pw", password, "next", "")},
 		{page: "disabled-button", filled: both, post: signin},
@@ -223,10 +226,24 @@ func TestPageScript(t *testing.T) {
 			posts = nil
 			mu.Unlock()
 			id := browser.OpenTab(t, server.URL+"/"+tc.page)
+			// The queue reads the clock only after the fields are detected.
+			clock := func() time.Time { return now }
+			if tc.replace {
+				replace := sync.OnceFunc(func() {
+					if got := browser.Eval(t, id, `function () {
+						const old = document.querySelector("[name=otp]");
+						old.replaceWith(old.cloneNode());
+						return true;
+					}`); got != "true" {
+						t.Errorf("the input was not replaced: %q", got)
+					}
+				})
+				clock = func() time.Time { replace(); return now }
+			}
 			filler := &fill.Filler{
 				Browser:     browser.Client,
 				Accounts:    accounts,
-				Queue:       &totp.Queue{CacheDir: t.TempDir(), Now: func() time.Time { return now }},
+				Queue:       &totp.Queue{CacheDir: t.TempDir(), Now: clock},
 				CallTimeout: 3 * time.Second,
 				SubmitWait:  time.Second,
 			}
