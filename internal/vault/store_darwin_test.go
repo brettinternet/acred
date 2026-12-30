@@ -216,16 +216,19 @@ func TestCoreFoundationRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dict := sec.dictionary(secDict{
-		"kSecAttrAccount": "héllo",
-		"kSecAttrGeneric": []byte("meta"),
-		"kSecValueData":   []byte{},
-	})
-	if dict == 0 {
-		t.Fatal("no dictionary")
-	}
-	defer sec.release(dict)
-	if it := sec.item(dict); it.account != "héllo" || string(it.generic) != "meta" || len(it.data) != 0 {
-		t.Fatalf("item = %+v", it)
+	// A dropped leading U+FEFF would make one alias replace or delete another.
+	for _, alias := range []string{"héllo", "\ufeffwork", "😀"} {
+		dict := sec.dictionary(secDict{
+			"kSecAttrAccount": alias,
+			"kSecAttrGeneric": []byte("meta"),
+			"kSecValueData":   []byte{},
+		})
+		if dict == 0 {
+			t.Fatal("no dictionary")
+		}
+		if it := sec.item(dict); it.account != alias || string(it.generic) != "meta" || len(it.data) != 0 {
+			t.Errorf("item = %+v, want account %q", it, alias)
+		}
+		sec.release(dict)
 	}
 }

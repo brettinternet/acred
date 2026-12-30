@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"unicode/utf16"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -235,7 +237,7 @@ type security struct {
 	dataCreate       func(alloc uintptr, b *byte, n int) uintptr
 	dataLength       func(data uintptr) int
 	dataBytes        func(data uintptr) *byte
-	stringCreate     func(alloc uintptr, b *byte, n int, encoding uint32, external bool) uintptr
+	stringCreate     func(alloc uintptr, chars *uint16, n int) uintptr
 	stringToExternal func(alloc, str uintptr, encoding uint32, lossByte uint8) uintptr
 
 	keyCallbacks, valueCallbacks uintptr
@@ -269,7 +271,7 @@ var loadSecurity = sync.OnceValues(func() (*security, error) {
 	purego.RegisterLibFunc(&s.dataCreate, cf, "CFDataCreate")
 	purego.RegisterLibFunc(&s.dataLength, cf, "CFDataGetLength")
 	purego.RegisterLibFunc(&s.dataBytes, cf, "CFDataGetBytePtr")
-	purego.RegisterLibFunc(&s.stringCreate, cf, "CFStringCreateWithBytes")
+	purego.RegisterLibFunc(&s.stringCreate, cf, "CFStringCreateWithCharacters")
 	purego.RegisterLibFunc(&s.stringToExternal, cf, "CFStringCreateExternalRepresentation")
 
 	if s.keyCallbacks, err = purego.Dlsym(cf, "kCFTypeDictionaryKeyCallBacks"); err != nil {
@@ -300,6 +302,16 @@ var loadSecurity = sync.OnceValues(func() (*security, error) {
 	return s, nil
 })
 
+// string converts v exactly, or returns 0. CFStringCreateWithBytes would drop a
+// leading U+FEFF, so that two aliases named the same item.
+func (s *security) string(v string) uintptr {
+	if !utf8.ValidString(v) {
+		return 0
+	}
+	chars := utf16.Encode([]rune(v))
+	return s.stringCreate(0, unsafe.SliceData(chars), len(chars))
+}
+
 // dictionary converts d. The caller releases the result; 0 means it failed.
 func (s *security) dictionary(d secDict) uintptr {
 	keys := make([]uintptr, 0, len(d))
@@ -322,7 +334,7 @@ func (s *security) dictionary(d secDict) uintptr {
 				ref = s.consts["kCFBooleanTrue"]
 			}
 		case string:
-			if ref = s.stringCreate(0, unsafe.StringData(v), len(v), cfStringEncodingUTF8, false); ref != 0 {
+			if ref = s.string(v); ref != 0 {
 				owned = append(owned, ref)
 			}
 		case []byte:
