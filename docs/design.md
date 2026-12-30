@@ -147,9 +147,9 @@ A fill looks the item up directly by alias and reads only the metadata until the
 
 Metadata is not confidential. A Linux keyring may store attributes unencrypted, so the list of origins can be readable on disk there. Windows returns both parts of an item together, so there the separation holds only inside acred.
 
-An origin is an exact serialized origin such as `https://github.com`. Two relaxations exist for local development:
+An origin is an exact serialized origin such as `https://github.com`: a scheme, a host, and a port only if it is not the scheme's default. A path, query, fragment, or user info is refused, and a host outside ASCII must be given in its punycode form, as browsers serialize it. Two relaxations exist for local development:
 
-- Hosts the browser itself pins to loopback, which are `localhost`, any name under `.localhost`, `127.0.0.0/8`, and `[::1]`, may use `http`, may use `*` as the port, and may begin with a `*.` label: `http://localhost:*`, `http://*.myapp.localhost:*`. Everything such a pattern matches is served from this machine. A loopback port can still be a tunnel, so name the port where that matters.
+- Hosts the browser itself pins to loopback, which are `localhost`, any name under `.localhost`, `127.0.0.0/8`, and `[::1]`, may use `http`, may use `*` as the port, and may begin with a `*.` label: `http://localhost:*`, `http://*.myapp.localhost:*`. A `*` port also matches the default port, and a `*.` label matches one or more labels but not the name after it. Everything such a pattern matches is served from this machine. A loopback port can still be a tunnel, so name the port where that matters.
 - Any other `http` origin, such as a custom development domain mapped in the hosts file, must be exact and registered with `--allow-http`, because nothing in the name says it stays on the machine. Custom domains served over `https` need nothing special.
 
 An account changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP seed in particular, cannot be pointed at a new origin without supplying it again.
@@ -199,7 +199,7 @@ acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-ov
 
 The MCP server exposes `fill_login`, `fill_totp`, and `list_accounts` (alias, origins, named fields without secret values, whether TOTP is configured, and where the account was created). `list_accounts` takes an optional `url` and then returns only the accounts that may be filled on that page, so the agent does not have to interpret origin patterns. The fill tools take `submit`, which defaults to true.
 
-Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `navigated`, `page_unresponsive`, `unknown_account`, `no_totp`, `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`.
+Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `navigated`, `page_unresponsive`, `unknown_account`, `no_totp`, `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`. With `--json`, the CLI prints a failure as `{"error":{"code":…,"message":…,"details":{…}}}`, omitting `details` when there are none, and exits with status 1.
 
 ### Account changes over MCP
 
@@ -297,12 +297,14 @@ These classical constraints are imposed from outside and accepted:
 Go, built with `CGO_ENABLED=0`, with the official `modelcontextprotocol/go-sdk` over stdio and TOTP from the standard library. Security.framework is reached without cgo so that every release archive still cross-compiles. The CDP client is a small hand-written one over a WebSocket library: acred needs about a dozen methods, and a general automation library would want to own the browser and could log protocol traffic that contains secrets.
 
 ```
-cmd/acred        process entry point
-internal/cli     commands, flags, output, and the mcp subcommand
-internal/vault   accounts in the secret store, one file per operating system; secret commands
-internal/fill    tab selection, origin match, page script, fill and submit; defines Browser and Realm
-internal/cdp     browser resolution and the CDP implementation of Browser
-internal/totp    code generation and the queue
+cmd/acred          process entry point
+internal/cli       commands, flags, output, and the mcp subcommand
+internal/acrederr  stable failure codes shared by every package
+internal/origin    account origin parsing and matching
+internal/vault     accounts in the secret store, one file per operating system; secret commands
+internal/fill      tab selection, origin match, page script, fill and submit; defines Browser and Realm
+internal/cdp       browser resolution and the CDP implementation of Browser
+internal/totp      code generation and the queue
 ```
 
 ## First milestone
