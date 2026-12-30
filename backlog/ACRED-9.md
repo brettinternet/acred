@@ -15,7 +15,7 @@ files:
   - go.mod
   - go.sum
 created: 2026-12-30T19:32:56Z
-updated: 2026-12-30T21:18:29Z
+updated: 2026-12-30T21:39:28Z
 ---
 
 Implement the `acred mcp` subcommand exposing acred's read and fill actions over MCP stdio using the official `github.com/modelcontextprotocol/go-sdk`.
@@ -53,25 +53,25 @@ See `docs/design.md` sections **Interface**, **Trust boundaries**, and **Impleme
 ## Acceptance criteria
 
 - [x] acred mcp serves MCP over stdio using github.com/modelcontextprotocol/go-sdk with CGO_ENABLED=0 and writes zero non-protocol bytes to stdout
-  Evidence: ran 842fb7260543: task smoke
+  Evidence: ran fc12b9724298: task smoke
 - [x] Default server registers exactly list_accounts, fill_login, and fill_totp (no save_account tool by default)
-  Evidence: ran 842fb7260543: mise exec -- go test -count=1 -v -run '^TestMCPTools$' ./internal/cli
+  Evidence: ran fc12b9724298: mise exec -- go test -count=1 -v -run '^TestMCPTools$' ./internal/cli
 - [x] fill_login and fill_totp default submit to true, honor submit=false and target, and return structured status with zero secrets
-  Evidence: ran 842fb7260543: mise exec -- go test -count=1 -v -run '^TestMCPTools$' ./internal/cli
+  Evidence: ran fc12b9724298: mise exec -- go test -count=1 -v -run '^TestMCPTools$' ./internal/cli
 - [x] Failures return structured MCP error payloads carrying stable acrederr codes and actionable recovery details
-  Evidence: ran 842fb7260543: mise exec -- go test -count=1 -v -run '^TestMCPErrors$' ./internal/cli
+  Evidence: ran fc12b9724298: mise exec -- go test -count=1 -v -run '^TestMCPErrors$' ./internal/cli
 - [x] In-memory MCP client/server tests pass under task race and task ci
-  Evidence: ran 842fb7260543: task ci
+  Evidence: ran fc12b9724298: task ci
 - [x] The server starts with no browser running and an unavailable store, reports each as a tool error, and fills after a browser starts or restarts
-  Evidence: ran 842fb7260543: mise exec -- go test -count=1 -v -run '^TestMCPStartsWithoutStoreOrBrowser$' ./internal/cli
+  Evidence: ran fc12b9724298: mise exec -- go test -count=1 -v -run '^TestMCPStartsWithoutStoreOrBrowser$' ./internal/cli
 - [x] list_accounts with a url returns only the accounts whose origins match it, and never reads a secret
-  Evidence: ran 842fb7260543: mise exec -- go test -count=1 -v -run '^TestMCPListAccounts$' ./internal/cli
+  Evidence: ran fc12b9724298: mise exec -- go test -count=1 -v -run '^TestMCPListAccounts$' ./internal/cli
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 842fb7260543: task ci
+  Evidence: ran fc12b9724298: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed 842fb7260543: git diff main..842fb72: only new tests (internal/cli/mcp_test.go) and added smoke checks; no existing test changed
+  Evidence: claimed fc12b9724298: git diff 05c1ea7..fc12b97: only new tests and added smoke checks; no existing test deleted, skipped, or changed
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 842fb7260543: README status/MCP section, mcp --help, and docs/design.md updated: MCP fill results name the tab target (CLI keeps target_id); candidate URLs omit query/fragment/user info
+  Evidence: claimed fc12b9724298: README status covers account, fill, mcp, and credential commands; mcp --help and docs/design.md match: MCP fill results name the tab target (CLI keeps target_id); candidate URLs omit query/fragment/user info; URL-derived titles are omitted and page-authored titles pass through
