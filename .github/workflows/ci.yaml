@@ -72,3 +72,6 @@ jobs:
         run: |
           task race
           task smoke
+
+      - name: Run page script tests in headless Chrome
+        run: task test:browser

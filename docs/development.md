@@ -29,6 +29,7 @@ ShellCheck, and Worktrunk. `task init` is safe to rerun and starts no services.
 | `task fix`                      | Format Go, YAML, and Markdown files                                               |
 | `task test`                     | Run Go tests (`task cli:test PKG=./internal/cli -- -count=1 -v` for focused runs) |
 | `task race`                     | Run Go tests with `-race`                                                         |
+| `task test:browser`             | Run the page script tests in headless Chrome (`CHROME_PATH` overrides discovery)  |
 | `task smoke`                    | Exercise `bin/acred` in an isolated temp directory                                |
 | `task security`                 | Betterleaks over Git history and `govulncheck ./...`                              |
 | `task ci`                       | Full gate: security, check, race, smoke                                           |
@@ -51,6 +52,10 @@ Implement first, then add focused tests for critical behavior (origin matching, 
 handling, parsing, state transitions, CLI contracts, and regressions). Prefer public-interface
 tests over heavy mocking, isolate tests from real user config/keychain/browser state, and never
 weaken or skip a test to pass CI.
+
+The page script (`internal/fill/page.js`) only runs in a browser. Its tests carry the `browser` build
+tag, so `task test` and `task ci` leave them out; `task test:browser` runs them, locally and in
+`ci.yaml`, and fails when Chrome is missing.
 
 ## Build metadata
 

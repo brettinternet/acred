@@ -112,7 +112,7 @@ The browser destroys the realm when the frame loads a new document. Before step 
 
 Submitting is the default because it lets acred return with no secret left on the page for the agent's next snapshot to pick up. It can be turned off per call, for forms that need another step between filling and submitting; the values then stay in the page until the agent submits. Clearing can race a single-page application that reads the field late in a slow submission; such a site is filled with submit off.
 
-An open JavaScript dialog stops the page from answering, including one the page raises in response to the submit, such as an alert about a wrong password. Every call therefore has a deadline. Past it acred fails with `page_unresponsive` and states whether the form was submitted and whether the values may still be in the page.
+An open JavaScript dialog stops the page from answering, including one the page raises in response to the submit, such as an alert about a wrong password. Every call therefore has a deadline of 5 seconds. Past it acred fails with `page_unresponsive` and states whether the form was submitted and whether the values may still be in the page.
 
 Page scripts cannot see or tamper with the realm, but they do see the resulting field values. The `input`, `change`, and `click` events acred dispatches are untrusted (`isTrusted` is false), while the `submit` event the browser fires in response is trusted. The rare site that requires trusted input is out of scope.
 
@@ -124,11 +124,11 @@ A login fill requires exactly one `input[type=password]` that is not `autocomple
 
 A login fill also fills the account's named fields. A named field matches an input whose name, ID, label, or placeholder equals the field's name, ignoring case and never by similarity. These inputs are set aside before the username field is chosen, so an account ID that precedes the password is not taken for the username. A page may show only named fields, as one step of a longer sign-in. A named field with no input on the page is skipped.
 
-A TOTP fill requires one `autocomplete="one-time-code"` field, or failing that a single short numeric field whose name or label looks like a code, or a row of single-character boxes matching the code length.
+A TOTP fill requires one `autocomplete="one-time-code"` field, or failing that a single short numeric field whose name or label looks like a code, or a row of single-character boxes matching the code length. A single-character box is never filled on its own, and a field named for a postal, promotion, or similar code is not a candidate.
 
 The submit control is the form's default button, meaning the first submit button of the form that owns the fields, enabled or not. acred clicks it, as the browser does when Enter is pressed in a field. Many forms keep that button disabled until the fields have values, so acred waits briefly after filling for it to be enabled. If it stays disabled, acred clears the secret fields and refuses with `no_submit_control`. It never moves on to a later button, which is often a different way to sign in. A form with no submit button is submitted directly. Fields outside any form have no submit control that can be chosen without guessing, so acred refuses with `no_submit_control` before reading a secret, and the caller may retry with submit off.
 
-Zero or several candidates is a refusal that reports what was found, never a guess. The result states which fields were filled and whether the form was submitted, so the agent knows which step it is on.
+The fields must still be the same ones when the secret is about to be filled, or acred refuses with `no_field`. Zero or several candidates is a refusal that reports what was found, never a guess. The result states which fields were filled and whether the form was submitted, so the agent knows which step it is on.
 
 ## TOTP queue
 
