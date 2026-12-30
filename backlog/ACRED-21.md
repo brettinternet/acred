@@ -1,11 +1,11 @@
 ---
 id: ACRED-21
 title: Report blocked submits and clear secrets when the submit script fails
-status: todo
+status: in-progress
 priority: high
 milestone: m1
 created: 2026-12-30T20:46:06Z
-updated: 2026-12-30T21:43:18Z
+updated: 2026-12-30T21:46:01Z
 ---
 
 Found while verifying ACRED-6 (1ab27f9), confirmed by reading internal/fill/fill.go and page.js.
@@ -15,11 +15,16 @@ Found while verifying ACRED-6 (1ab27f9), confirmed by reading internal/fill/fill
 
 ## Acceptance criteria
 
-- [ ] A submit that browser validation blocks does not report submitted: true, and a browser test covers it
-- [ ] A script error from the submit or later calls clears the secret fields before returning, and a test covers it
+- [x] A submit that browser validation blocks does not report submitted: true, and a browser test covers it
+  Evidence: ran 5c9ce0228a28: mise exec go -- go test -tags browser -count=1 ./internal/fill/
+- [x] A script error from the submit or later calls clears the secret fields before returning, and a test covers it
+  Evidence: ran 5c9ce0228a28: mise exec go -- go test -count=1 -run 'TestScriptErrorClears|TestAfterDetection' ./internal/fill/
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 5c9ce0228a28: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: claimed 5c9ce0228a28: git diff 10f8fb8..5c9ce02 -- *_test.go only adds lines; no test removed, skipped or loosened
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 5c9ce0228a28: docs/design.md records submit_blocked and clear-on-error; README and command help list no failure codes or submit behavior that changed
