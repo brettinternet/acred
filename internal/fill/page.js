@@ -242,7 +242,9 @@ function acred(op, arg) {
       const button = defaultButton(form);
       if (!button?.matches(":disabled")) {
         // From a timer, so that this call returns even if a handler opens a dialog.
-        realm.chosen.blocked = new Promise((resolve) => setTimeout(() => resolve(press(button)), 0));
+        realm.chosen.blocked = new Promise((resolve) =>
+          setTimeout(() => resolve(press(button)), 0),
+        );
         return {};
       }
       if (performance.now() > deadline) {
