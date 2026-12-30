@@ -493,3 +493,127 @@ func TestCallContextCancel(t *testing.T) {
 		t.Fatalf("Pages after a timed-out call: %v", err)
 	}
 }
+
+// connectEndpoint parses raw and connects through it.
+func connectEndpoint(t *testing.T, raw string) (*Client, error) {
+	t.Helper()
+	e, err := ParseEndpoint(raw)
+	if err != nil {
+		return nil, err
+	}
+	return Binding{Endpoint: e}.Connect(testContext(t))
+}
+
+// versionServer answers /json/version with body.
+func versionServer(t *testing.T, body string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/json/version" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func TestConnectEndpoint(t *testing.T) {
+	f := newFakeBrowser(t)
+	port := strings.Split(mustRead(t, filepath.Join(f.profile.Dir, "DevToolsActivePort")), "\n")[0]
+	ws := "ws://127.0.0.1:" + port + browserGUID
+	version := versionServer(t, `{"Browser":"Chrome","webSocketDebuggerUrl":"`+ws+`"}`)
+
+	for _, raw := range []string{
+		version,
+		version + "/",
+		strings.Replace(version, "127.0.0.1", "localhost", 1),
+		strings.Replace(version, "127.0.0.1", "LOCALHOST.", 1),
+		ws,
+		strings.Replace(ws, "127.0.0.1", "localhost", 1),
+		strings.Replace(ws, "127.0.0.1", "[::ffff:127.0.0.1]", 1),
+	} {
+		c, err := connectEndpoint(t, raw)
+		if err != nil {
+			t.Errorf("%s: %v", raw, err)
+			continue
+		}
+		if pages, err := c.Pages(testContext(t)); err != nil || len(pages) != 2 {
+			t.Errorf("%s: pages = %v, %v", raw, pages, err)
+		}
+		c.Close()
+	}
+}
+
+func TestParseEndpoint(t *testing.T) {
+	for _, raw := range []string{
+		"http://127.0.0.1:9222", "http://127.255.3.4", "http://127.0.0.1.:9222", "http://localhost",
+		"http://[::1]:9222", "http://[::1]", "ws://[0:0:0:0:0:0:0:1]:1/devtools/browser/a", "http://[::ffff:127.0.0.2]:9222",
+	} {
+		if _, err := ParseEndpoint(raw); err != nil {
+			t.Errorf("ParseEndpoint(%s) = %v", raw, err)
+		}
+	}
+	for _, raw := range []string{
+		"http://example.com:9222", "http://10.0.0.1:9222", "http://0.0.0.0:9222", "http://[::]:9222",
+		"http://[::ffff:10.0.0.1]:9222", "http://[::1%25lo0]:9222", "http://169.254.169.254",
+		"http://localhost.example.com:9222", "http://127.0.0.1.nip.io", "http://app.localhost:9222",
+		"http://localhost..:9222", "http://127.1:9222", "http://2130706433", "http://0x7f.0.0.1",
+		"http://0177.0.0.1", "http://127.000.000.001", "ws://example.com/devtools/browser/a",
+	} {
+		if _, err := ParseEndpoint(raw); !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
+			t.Errorf("ParseEndpoint(%s) = %v, want %s", raw, err, acrederr.BrowserUnavailable)
+		}
+	}
+	const secret = "hunter2"
+	for _, raw := range []string{
+		"", "127.0.0.1:9222", "localhost:9222", "https://127.0.0.1", "wss://127.0.0.1", "http://", "http://127.0.0.1:0",
+		"http://127.0.0.1:65536", "http://ann:" + secret + "@127.0.0.1:9222", "http://127.0.0.1:9222@example.com",
+		"http://ann:" + secret + "@[bad", "http://ann:" + secret + "/x@127.0.0.1",
+	} {
+		_, err := ParseEndpoint(raw)
+		if err == nil || strings.Contains(err.Error(), secret) {
+			t.Errorf("ParseEndpoint(%s) = %v, want an error without the password", raw, err)
+		}
+	}
+}
+
+// Nothing an endpoint answers may send acred to another host.
+func TestConnectEndpointUnavailable(t *testing.T) {
+	f := newFakeBrowser(t)
+	port := strings.Split(mustRead(t, filepath.Join(f.profile.Dir, "DevToolsActivePort")), "\n")[0]
+	good := versionServer(t, `{"webSocketDebuggerUrl":"ws://127.0.0.1:`+port+browserGUID+`"}`)
+	redirect := httptest.NewServer(http.RedirectHandler(good+"/json/version", http.StatusFound))
+	t.Cleanup(redirect.Close)
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+
+	spoofed := func(ws string) string { return versionServer(t, `{"webSocketDebuggerUrl":"`+ws+`"}`) }
+	for name, raw := range map[string]string{
+		"nothing listening":    closed.URL,
+		"nothing listening ws": "ws" + strings.TrimPrefix(closed.URL, "http") + browserGUID,
+		"redirect":             redirect.URL,
+		"not found":            good + "/elsewhere",
+		"not JSON":             versionServer(t, "<html>"),
+		"oversized":            versionServer(t, `{"webSocketDebuggerUrl":"ws://127.0.0.1:`+port+browserGUID+`","pad":"`+strings.Repeat("x", versionLimit)+`"}`),
+		"no WebSocket URL":     versionServer(t, `{}`),
+		"off-machine":          spoofed("ws://192.0.2.1:9222" + browserGUID),
+		"off-machine name":     spoofed("ws://localhost.example.com:" + port + browserGUID),
+		"user info":            spoofed("ws://a:b@127.0.0.1:" + port + browserGUID),
+		"not ws":               spoofed("http://127.0.0.1:" + port + browserGUID),
+		"wrong path":           "ws://127.0.0.1:" + port + "/devtools/browser/gone",
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, err := connectEndpoint(t, raw)
+			if !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
+				if c != nil {
+					c.Close()
+				}
+				t.Fatalf("Connect = %v, want %s", err, acrederr.BrowserUnavailable)
+			}
+			if strings.Contains(err.Error(), "/devtools/") {
+				t.Errorf("message repeats the path: %q", err)
+			}
+		})
+	}
+}

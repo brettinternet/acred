@@ -20,7 +20,7 @@ func mcpCommand(build BuildInfo, deps Dependencies, errOut io.Writer) *urfave.Co
 	return &urfave.Command{
 		Name:  "mcp",
 		Usage: "Serve the list and fill actions to agents over MCP on stdio",
-		Flags: append(savePolicyFlags(), userDataDirFlag()),
+		Flags: append(savePolicyFlags(), bindingFlags()...),
 		// Each --allow-save and --allow-save-alias is one value: splitting
 		// 'dev-*,*' on the comma would allow every alias.
 		DisableSliceFlagSeparator: true,
@@ -32,17 +32,16 @@ func mcpCommand(build BuildInfo, deps Dependencies, errOut io.Writer) *urfave.Co
 			if err != nil {
 				return err
 			}
-			userDataDir := cmd.String("user-data-dir")
-			profile, err := cdp.ResolveProfile(userDataDir)
+			binding, err := resolveBinding(cmd)
 			if err != nil {
 				return err
 			}
 			// Ignore the profile before anything signs in to it. A failure does
 			// not stop the server: each connection tries again and refuses.
-			if err := profile.EnsureGitignore(); err != nil {
+			if err := binding.Profile.EnsureGitignore(); err != nil {
 				fmt.Fprintf(errOut, "acred: %v\n", err)
 			}
-			err = newMCPServer(ctx, build, deps, userDataDir, policy).Run(ctx, deps.MCPTransport)
+			err = newMCPServer(ctx, build, deps, binding, policy).Run(ctx, deps.MCPTransport)
 			if ctx.Err() != nil {
 				return nil // a signal is how the server is stopped
 			}
@@ -79,7 +78,7 @@ type mcpFillResult struct {
 
 // newMCPServer builds the server. Its tool calls are cancelled with ctx, so a
 // fill that is waiting when the server is stopped cleans up and returns.
-func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, userDataDir string, policy savePolicy) *mcp.Server {
+func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, binding cdp.Binding, policy savePolicy) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "acred", Version: build.Version}, nil)
 	server.AddReceivingMiddleware(cancelWith(ctx), structuredToolErrors)
 
@@ -100,7 +99,7 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, userD
 	addFill := func(name, description string, run fillFunc) {
 		mcp.AddTool(server, &mcp.Tool{Name: name, Description: description, InputSchema: schema},
 			func(ctx context.Context, _ *mcp.CallToolRequest, in fillInput) (*mcp.CallToolResult, mcpFillResult, error) {
-				r, err := fillAccount(ctx, deps, userDataDir, in.Alias, fill.Options{TargetID: in.Target, Submit: in.Submit}, run)
+				r, err := fillAccount(ctx, deps, binding, in.Alias, fill.Options{TargetID: in.Target, Submit: in.Submit}, run)
 				return nil, mcpFillResult{Filled: r.Filled, Submitted: r.Submitted, Target: r.TargetID, Origin: r.Origin}, err
 			})
 	}

@@ -167,7 +167,11 @@ func TestWorkspaces(t *testing.T) {
 	dirA, dirB := workspace(t), workspace(t)
 	a := startTool(t, devTools, dirA)
 	b := startTool(t, playwright, dirB)
-	server := e.mcp(t)
+	// One acred mcp per workspace: each takes its binding at start.
+	t.Chdir(dirA)
+	serverA := e.mcp(t)
+	t.Chdir(dirB)
+	serverB := e.mcp(t)
 	a.open(t, e.approved+"/login")
 	b.open(t, e.approved+"/login")
 
@@ -179,7 +183,7 @@ func TestWorkspaces(t *testing.T) {
 
 	a.open(t, e.approved+"/login")
 	t.Chdir(dirB)
-	server.call(t, "", "fill_login", map[string]any{"alias": alias})
+	serverB.call(t, "", "fill_login", map[string]any{"alias": alias})
 	b.await(t, e, "Verification")
 	a.await(t, e, "Sign in")
 	a.emptyInputs(t, 2)
@@ -197,7 +201,7 @@ func TestWorkspaces(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	refused := func() {
+	refused := func(server acredMCP) {
 		t.Helper()
 		e.cli(t, acrederr.BrowserUnavailable, "fill", "login", alias)
 		server.call(t, acrederr.BrowserUnavailable, "fill_login", map[string]any{"alias": alias})
@@ -208,7 +212,7 @@ func TestWorkspaces(t *testing.T) {
 	name, data := portFile(dirB)
 	port, _, _ := strings.Cut(string(data), "\n")
 	write(name, []byte(port+"\n/devtools/browser/00000000-0000-0000-0000-000000000000"))
-	refused()
+	refused(serverB)
 	b.emptyInputs(t, 2)
 	write(name, data)
 
@@ -217,7 +221,7 @@ func TestWorkspaces(t *testing.T) {
 	name, data = portFile(dirA)
 	a.stop()
 	write(name, data)
-	refused()
+	refused(serverA)
 	b.emptyInputs(t, 2)
 
 	if logins := accepted(e.app, "/login"); len(logins) != 2 {
@@ -316,6 +320,39 @@ func TestMultiTab(t *testing.T) {
 	browser.await(t, e, "Verification")
 	if logins := accepted(e.app, "/login"); len(logins) != 2 {
 		t.Fatalf("accepted %d passwords, want 2: %v", len(logins), e.app.Posts())
+	}
+}
+
+// TestCDPEndpoint signs in to a real Chrome through each form of endpoint.
+func TestCDPEndpoint(t *testing.T) {
+	e := newEnv(t)
+	t.Chdir(t.TempDir())
+	chrome := chrometest.Start(t)
+	data, err := os.ReadFile(filepath.Join(chrome.Dir, "DevToolsActivePort"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, path, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+	filled := func(n int) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for len(accepted(e.app, "/login")) < n {
+			if time.Now().After(deadline) {
+				t.Fatalf("no accepted password: %v", e.app.Posts())
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+
+	id := chrome.OpenTab(t, e.approved+"/login")
+	e.cli(t, "", "fill", "login", alias, "--target", id, "--cdp-endpoint", chrome.HTTP)
+	filled(1)
+	t.Setenv("ACRED_CDP_ENDPOINT", "ws://localhost:"+port+path)
+	id = chrome.OpenTab(t, e.approved+"/login")
+	e.mcp(t).call(t, "", "fill_login", map[string]any{"alias": alias, "target": id})
+	filled(2)
+	if _, err := os.Stat(".acred"); !os.IsNotExist(err) {
+		t.Fatalf(".acred exists: %v", err)
 	}
 }
 

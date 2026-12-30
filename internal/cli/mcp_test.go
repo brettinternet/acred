@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/cdp"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
 )
@@ -170,7 +172,7 @@ func TestMCPErrors(t *testing.T) {
 	h.add(t, "plain", "https://example.com", "")
 	h.add(t, "elsewhere", "https://elsewhere.example", "")
 	var browser Browser = h.browser
-	h.deps.OpenBrowser = func(context.Context, string) (Browser, error) { return browser, nil }
+	h.deps.OpenBrowser = func(context.Context, cdp.Binding) (Browser, error) { return browser, nil }
 	s := serveMCP(t, h.deps)
 
 	for range 2 { // take every period a caller may wait for
@@ -313,9 +315,9 @@ func TestMCPStartsWithoutStoreOrBrowser(t *testing.T) {
 		}
 		return h.store, nil
 	}
-	h.deps.OpenBrowser = func(ctx context.Context, dir string) (Browser, error) {
+	h.deps.OpenBrowser = func(ctx context.Context, binding cdp.Binding) (Browser, error) {
 		if !running {
-			return OpenBrowser(ctx, dir) // no browser wrote this profile
+			return OpenBrowser(ctx, binding) // no browser wrote this profile
 		}
 		return h.browser, nil
 	}
@@ -348,6 +350,27 @@ func TestMCPStartsWithoutStoreOrBrowser(t *testing.T) {
 	}
 }
 
+// With an endpoint there is no profile, so the server writes no .acred/.
+func TestMCPEndpoint(t *testing.T) {
+	t.Chdir(t.TempDir())
+	h := newHarness(t)
+	h.add(t, "site", "https://example.com", "")
+	var bound []cdp.Binding
+	h.deps.OpenBrowser = func(_ context.Context, binding cdp.Binding) (Browser, error) {
+		bound = append(bound, binding)
+		return h.browser, nil
+	}
+	t.Setenv("ACRED_CDP_ENDPOINT", "http://localhost:9222")
+	s := serveMCP(t, h.deps)
+	s.call(t, false, "fill_login", map[string]any{"alias": "site"})
+	if len(bound) != 1 || bound[0].String() != "the browser at CDP endpoint http://localhost:9222" {
+		t.Fatalf("bound %v", bound)
+	}
+	if _, err := os.Stat(".acred"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf(".acred exists: %v", err)
+	}
+}
+
 // hungBrowser never answers.
 type hungBrowser struct {
 	*fakeBrowser
@@ -365,7 +388,7 @@ func TestMCPStopCancelsCalls(t *testing.T) {
 	h := newHarness(t)
 	h.add(t, "site", "https://example.com", "")
 	browser := hungBrowser{h.browser, make(chan struct{})}
-	h.deps.OpenBrowser = func(context.Context, string) (Browser, error) { return browser, nil }
+	h.deps.OpenBrowser = func(context.Context, cdp.Binding) (Browser, error) { return browser, nil }
 	s := serveMCP(t, h.deps)
 
 	go func() {

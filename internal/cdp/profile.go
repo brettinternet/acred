@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -88,14 +87,21 @@ func Connect(ctx context.Context, p Profile) (*Client, error) {
 		return nil, unavailable(p.Dir, "no browser is running with profile %s: start one with --user-data-dir=%s --remote-debugging-port=0", err, p.Dir, p.Dir)
 	}
 	addr := "127.0.0.1:" + strconv.Itoa(port)
-	conn, _, err := websocket.Dial(ctx, "ws://"+addr+path, &websocket.DialOptions{
-		HTTPClient: &http.Client{Transport: &http.Transport{Proxy: nil}},
-	})
+	client, err := dial(ctx, "ws://"+addr+path)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		return nil, unavailable(p.Dir, "the browser for profile %s did not accept a connection at %s; DevToolsActivePort may be left from a browser that exited: start one with --user-data-dir=%s --remote-debugging-port=0", err, p.Dir, addr, p.Dir)
+	}
+	return client, nil
+}
+
+// dial opens a CDP connection to a loopback WebSocket URL.
+func dial(ctx context.Context, wsURL string) (*Client, error) {
+	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPClient: loopbackClient})
+	if err != nil {
+		return nil, err
 	}
 	conn.SetReadLimit(readLimit)
 	return newClient(conn), nil
