@@ -1,7 +1,7 @@
 ---
 id: ACRED-14
 title: Add --cdp-endpoint and ACRED_CDP_ENDPOINT browser binding option
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [cdp, cli, mcp, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-7, ACRED-8, ACRED-9]
 refs: [docs/design.md]
 files: [internal/cdp/, internal/cli/]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T22:47:57Z
+updated: 2026-12-30T23:40:21Z
 ---
 
 Add the `--cdp-endpoint` flag and `ACRED_CDP_ENDPOINT` environment variable as a browser binding option in `internal/cdp` and `internal/cli`.
@@ -36,14 +36,22 @@ See `docs/design.md` sections **Browser binding**, **Workspaces and shared sessi
 
 ## Acceptance criteria
 
-- [ ] Browser binding takes a flag over either variable and a variable over .acred/profile, rejects two flags or two variables as a usage error, and never falls back
-- [ ] HTTP loopback endpoints discover webSocketDebuggerUrl via /json/version and direct ws:// loopback endpoints dial directly
-- [ ] Non-loopback endpoint hosts (both supplied URL and returned webSocketDebuggerUrl) are rejected without connecting off-machine
-- [ ] acred mcp and every fill command accept --cdp-endpoint and ACRED_CDP_ENDPOINT
-- [ ] Unit tests pass under task race and task ci
+- [x] Browser binding takes a flag over either variable and a variable over .acred/profile, rejects two flags or two variables as a usage error, and never falls back
+  Evidence: ran 5f0dbbdbe0e7: mise exec go -- go test -count=1 -run 'TestBindingPrecedence|TestMCPEndpoint|TestConnectEndpointUnavailable' ./internal/cli ./internal/cdp # verifier rerun
+- [x] HTTP loopback endpoints discover webSocketDebuggerUrl via /json/version and direct ws:// loopback endpoints dial directly
+  Evidence: ran 5f0dbbdbe0e7: mise exec go -- go test -count=1 -run 'TestConnectEndpoint$' ./internal/cdp # verifier rerun
+- [x] Non-loopback endpoint hosts (both supplied URL and returned webSocketDebuggerUrl) are rejected without connecting off-machine
+  Evidence: ran 5f0dbbdbe0e7: mise exec go -- go test -count=1 -run 'TestParseEndpoint|TestConnectEndpointUnavailable' ./internal/cdp # verifier rerun
+- [x] acred mcp and every fill command accept --cdp-endpoint and ACRED_CDP_ENDPOINT
+  Evidence: ran 5f0dbbdbe0e7: env CHROME_PATH=/var/folders/jp/1mwx72h172955139pth4h8800000gn/T/acred14-verify/chrome-offline.sh mise exec go bun -- go test -tags browser -count=1 -run 'TestCDPEndpoint|TestBindingPrecedence|TestMCPEndpoint' ./internal/e2e/ ./internal/cli/
+- [x] Unit tests pass under task race and task ci
+  Evidence: ran 5f0dbbdbe0e7: mise exec -- task ci # verifier rerun
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 5f0dbbdbe0e7: mise exec -- task ci # verifier rerun
+- [x] No test was deleted, skipped, or weakened
+  Evidence: claimed 5f0dbbdbe0e7: No test deleted or skipped. TestFill's env/flag assertions moved into TestBindingPrecedence; TestWorkspaces now starts one acred mcp per workspace (binding is taken at start) with the same assertions. task test:browser passed.
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 5f0dbbdbe0e7: Reviewed diff at 5f0dbbd: docs/design.md binding section, README mcp usage, and --help describe the implemented flags, variables, endpoint rules, and the lost stale-port protection.
