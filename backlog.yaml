@@ -23,6 +23,8 @@ statuses:
 workflow:
   start: in-progress
   done: done
+evidence:
+  mode: require
 labels:
   - cli
   - cdp

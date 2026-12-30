@@ -40,9 +40,10 @@
   backlog tasks.
 - Pick and claim work in one step with one stable session for the whole loop:
   `mise exec -- bl next --claim --start --session SESSION --json`. Renew with
-  `mise exec -- bl heartbeat --session SESSION`, record acceptance evidence with `bl ac ID check N`,
-  and finish with `mise exec -- bl done ID --session SESSION` (or `bl release` if stopping
-  incomplete).
+  `mise exec -- bl heartbeat --session SESSION`. `backlog.yaml` sets `evidence.mode: require`, so
+  record current evidence on every checked criterion and DoD entry (`bl ac ID check N -- COMMAND` or
+  `--evidence TEXT`) and check `bl proof ID` before `bl done ID --session SESSION` (or `bl release`
+  if stopping incomplete).
 - Commit backlog-only changes with `docs(backlog): …` (omitted from the changelog by `cliff.toml`).
 - Do not start tasks labelled `human` without explicit instruction.
 
