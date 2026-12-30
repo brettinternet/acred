@@ -168,9 +168,14 @@ func (a Account) validate(allowHTTP bool) (Account, error) {
 	if err := ValidateNewAlias(a.Alias); err != nil {
 		return Account{}, err
 	}
-	origins, _, err := parseOrigins(a.Origins, allowHTTP)
+	origins, rules, err := parseOrigins(a.Origins, allowHTTP)
 	if err != nil {
 		return Account{}, err
+	}
+	for _, r := range rules {
+		if err := r.ValidateNew(); err != nil {
+			return Account{}, err
+		}
 	}
 	a.Origins = origins
 	for _, f := range []struct{ name, value, command string }{

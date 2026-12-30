@@ -37,6 +37,12 @@ func accountCommand(deps Dependencies, out io.Writer) *urfave.Command {
 				Name:      "add",
 				Usage:     "Add or replace an account at the terminal, which prompts for what no command prints",
 				ArgsUsage: "<alias>",
+				Description: `For subdomains that cannot be listed ahead of time, start an https host with "*.":
+
+   acred account add staging --origin 'https://*.preview.example.com'
+
+Use the narrowest wildcard that works: any subdomain it covers, including an
+abandoned one, can receive the password.`,
 				Flags: []urfave.Flag{
 					&urfave.StringSliceFlag{Name: "origin", Usage: "origin the account may be filled on (repeatable, at least one)"},
 					&urfave.BoolFlag{Name: "allow-http", Usage: "permit an http origin that is not loopback"},
@@ -87,12 +93,16 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		return &usageError{msg: "at least one --origin is required"}
 	}
 	allowHTTP := cmd.Bool("allow-http")
-	if _, i, err := parseAccountOrigins(origins, allowHTTP); err != nil {
+	rules, i, err := parseAccountOrigins(origins, allowHTTP)
+	if err != nil {
 		// The parse error quotes its input, which may carry a password.
 		if strings.Contains(origins[i], "@") {
 			return &usageError{msg: "--origin: an origin has no user info"}
 		}
 		return &usageError{msg: err.Error()}
+	}
+	if err := validateNewOrigins(rules); err != nil {
+		return err
 	}
 	account := vault.Account{Alias: alias, Origins: origins, CreatedVia: vault.CreatedViaCLI}
 	for flag, command := range map[string]*string{
@@ -189,6 +199,16 @@ func parseAccountOrigins(origins []string, allowHTTP bool) ([]origin.Rule, int, 
 		}
 	}
 	return rules, 0, nil
+}
+
+// validateNewOrigins refuses origins that parse but may not be saved.
+func validateNewOrigins(rules []origin.Rule) error {
+	for _, r := range rules {
+		if err := r.ValidateNew(); err != nil {
+			return &usageError{msg: err.Error()}
+		}
+	}
+	return nil
 }
 
 // parseSeed reads a TOTP seed as entered; a blank one means no TOTP.

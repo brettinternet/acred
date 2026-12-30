@@ -1,9 +1,10 @@
 // Package origin parses account origins and matches them against page origins.
 //
-// An account origin is an exact serialized origin such as https://github.com.
-// Hosts the browser pins to loopback (localhost, names under .localhost,
-// 127.0.0.0/8, and [::1]) may also use http, a "*" port, and a leading "*."
-// label on .localhost names.
+// An account origin is an exact serialized origin such as https://github.com,
+// or an https origin with a leading "*." label, which matches the names under a
+// host without leaving its registrable domain. Hosts the browser pins to
+// loopback (localhost, names under .localhost, 127.0.0.0/8, and [::1]) may also
+// use http and a "*" port, and .localhost names an http "*." label.
 package origin
 
 import (
@@ -13,6 +14,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // Rule is a parsed account origin.
@@ -32,7 +35,12 @@ func ParseAccountOrigin(raw string, allowHTTP bool) (Rule, error) {
 		return Rule{}, err
 	}
 	if r.anySub && !isLocalhostName(r.host) {
-		return Rule{}, fmt.Errorf(`origin %q: a "*." label is allowed only on .localhost names`, raw)
+		if r.scheme != "https" {
+			return Rule{}, fmt.Errorf(`origin %q: a "*." label on http is allowed only on .localhost names`, raw)
+		}
+		if _, err := netip.ParseAddr(r.host); err == nil {
+			return Rule{}, fmt.Errorf(`origin %q: an IP address takes no "*." label`, raw)
+		}
 	}
 	if r.port == "*" && !r.loopback {
 		return Rule{}, fmt.Errorf(`origin %q: a "*" port is allowed only on loopback hosts`, raw)
@@ -41,6 +49,20 @@ func ParseAccountOrigin(raw string, allowHTTP bool) (Rule, error) {
 		return Rule{}, fmt.Errorf("origin %q: http on a non-loopback host requires --allow-http", raw)
 	}
 	return r, nil
+}
+
+// ValidateNew refuses a rule that may not be saved, though a stored account may
+// still hold it: a wildcard directly under a public suffix, whose subdomains
+// belong to strangers. It is not part of parsing, because the suffix list grows
+// between releases and must not make a stored account unreadable.
+func (r Rule) ValidateNew() error {
+	if !r.anySub || isLocalhostName(r.host) {
+		return nil
+	}
+	if suffix, _ := publicsuffix.PublicSuffix(r.host); suffix == r.host {
+		return fmt.Errorf("origin %q: %s is a public suffix, so anyone may register a name under it", r, r.host)
+	}
+	return nil
 }
 
 // Normalize returns the serialized origin of a page origin or page URL,
@@ -75,10 +97,18 @@ func (r Rule) Matches(serializedOrigin string) bool {
 	if r.port != "*" && o.port != r.port {
 		return false
 	}
-	if r.anySub {
-		return strings.HasSuffix(o.host, "."+r.host)
+	if !r.anySub {
+		return o.host == r.host
 	}
-	return o.host == r.host
+	return strings.HasSuffix(o.host, "."+r.host) && (isLocalhostName(r.host) || sameRegistrableDomain(o.host, r.host))
+}
+
+// sameRegistrableDomain reports whether a and b are under one domain that one
+// party registered. It is false if either is a public suffix.
+func sameRegistrableDomain(a, b string) bool {
+	da, errA := publicsuffix.EffectiveTLDPlusOne(a)
+	db, errB := publicsuffix.EffectiveTLDPlusOne(b)
+	return errA == nil && errB == nil && da == db
 }
 
 // String returns the canonical form of r.
@@ -198,8 +228,10 @@ func canonicalHost(host string) (string, bool, error) {
 		return "", false, errors.New("missing host")
 	}
 	if strings.HasPrefix(host, "[") {
-		addr, err := netip.ParseAddr(host[1 : len(host)-1])
-		if err != nil || !addr.Is6() || addr.Is4In6() || addr.Zone() != "" {
+		// After "*.", splitHostPort has not seen to the closing bracket.
+		inner, closed := strings.CutSuffix(host[1:], "]")
+		addr, err := netip.ParseAddr(inner)
+		if !closed || err != nil || !addr.Is6() || addr.Is4In6() || addr.Zone() != "" {
 			return "", false, errors.New("invalid IPv6 host")
 		}
 		return "[" + addr.String() + "]", addr.IsLoopback(), nil
