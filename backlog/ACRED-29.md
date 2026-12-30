@@ -1,7 +1,7 @@
 ---
 id: ACRED-29
 title: Allow wildcard subdomains in https account origins
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [security, config, cli]
@@ -16,7 +16,7 @@ files:
   - go.sum
   - docs/design.md
 created: 2026-12-30T22:57:59Z
-updated: 2026-12-30T22:57:59Z
+updated: 2026-12-30T23:21:23Z
 ---
 
 Allow a leading `*.` label on any `https` account origin, so an account can cover subdomains that cannot be listed ahead of time, such as preview deployments or one subdomain per customer.
@@ -52,15 +52,24 @@ Match modes, path or regular expression matching, wildcards inside a label such 
 
 ## Acceptance criteria
 
-- [ ] An https account origin with a leading *. label matches subdomains at any depth, and never the bare host, another scheme, or another port
-- [ ] A wildcard on a public suffix such as *.com, *.github.io, or *.vercel.app is refused on save with the reason
-- [ ] A wildcard never matches a page with a different registrable domain, such as evil.s3.amazonaws.com for *.amazonaws.com
-- [ ] A stored account whose wildcard host later becomes a public suffix can still be listed and is not filled there
-- [ ] save_account accepts a wildcard only when an --allow-save pattern covers all of it
-- [ ] Help and docs/design.md describe the implemented behavior and recommend the narrowest wildcard
+- [x] An https account origin with a leading *. label matches subdomains at any depth, and never the bare host, another scheme, or another port
+  Evidence: ran aafe8963e397: mise exec go -- go test -count=1 ./internal/origin -run 'TestRuleMatches|TestParseAccountOrigin' # verifier rerun at aafe896
+- [x] A wildcard on a public suffix such as *.com, *.github.io, or *.vercel.app is refused on save with the reason
+  Evidence: ran aafe8963e397: mise exec go -- go test -count=1 ./internal/origin ./internal/cli -run 'TestValidateNew|TestMCPSaveAccountWildcard'
+- [x] A wildcard never matches a page with a different registrable domain, such as evil.s3.amazonaws.com for *.amazonaws.com
+  Evidence: ran aafe8963e397: mise exec go -- go test -count=1 ./internal/origin -run 'TestRuleMatches|TestParseAccountOrigin' # verifier rerun at aafe896
+- [x] A stored account whose wildcard host later becomes a public suffix can still be listed and is not filled there
+  Evidence: ran aafe8963e397: mise exec go -- go test -count=1 ./internal/vault -run TestStoredPublicSuffixWildcard # verifier rerun at aafe896
+- [x] save_account accepts a wildcard only when an --allow-save pattern covers all of it
+  Evidence: ran aafe8963e397: mise exec go -- go test -count=1 ./internal/cli -run TestMCPSaveAccount # verifier rerun at aafe896
+- [x] Help and docs/design.md describe the implemented behavior and recommend the narrowest wildcard
+  Evidence: ran aafe8963e397: sh -c 'mise exec go -- go run ./cmd/acred account add --help | grep "narrowest wildcard" && grep -c "narrowest wildcard" docs/design.md && ! grep -q ACRED-29 docs/design.md' # verifier rerun at aafe896
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran aafe8963e397: mise exec -- task ci # verifier rerun at aafe896
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran aafe8963e397: sh -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-[^-]|t\.Skip|SkipNow" | grep -vF "https://*.github.com"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed aafe8963e397: docs/design.md ACRED-29 note replaced with implemented behavior; account add --help describes it; README makes no claim about origins
