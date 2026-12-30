@@ -10,7 +10,7 @@ blocked_by: [ACRED-8]
 refs: [docs/design.md]
 files: [internal/vault/, internal/fill/, internal/cli/]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T19:34:02Z
+updated: 2026-12-30T19:41:07Z
 ---
 
 Allow `acred account add` to register shell commands for username, password, and/or TOTP so `acred` can retrieve secrets from external credential managers (e.g. Bitwarden, 1Password, pass) at fill time.
@@ -24,9 +24,11 @@ See `docs/design.md` sections **Accounts and secrets → Other credential manage
   - `--password-command <cmd>`
   - `--totp-command <cmd>`
 - Skip the interactive prompt for any field provided as a command; continue prompting (without echo for secrets) for remaining fields. Allow accounts that mix literal values and commands, or use commands for all fields.
-- Store command strings inside the account's vault item alongside acred's origins (acred always enforces its own origins and never adopts a manager's URL matching).
+- Store command strings as new optional keys inside the account's vault item alongside acred's origins (acred always enforces its own origins and never adopts a manager's URL matching).
 - At fill time (ONLY after origin, field, and submit-control checks succeed):
-  - Execute configured command(s) via the shell (`sh -c <cmd>`) inheriting acred's own environment (`os.Environ()`), honoring `ctx` cancellation and a sane execution timeout.
+  - Execute configured command(s) via the shell (`sh -c <cmd>`) inheriting acred's own environment (`os.Environ()`), honoring `ctx` cancellation and a 10-second timeout, which keeps a fill within a 60-second MCP request.
+  - Run only the commands for the fields being filled: an identifier-first fill must not run the password command.
+  - Give the command an empty stdin. Under `acred mcp`, stdin is the protocol stream.
   - Use stdout with trailing newline (`\r\n` / `\n`) trimmed.
   - For `--totp-command`: still reserve a slot in the `internal/totp` queue first, wait for the reserved step to begin, and then execute the command to fetch the current code.
 - **Error handling & trust boundary**:
@@ -45,6 +47,7 @@ See `docs/design.md` sections **Accounts and secrets → Other credential manage
 - [ ] Failing or empty commands return acrederr source_failed reporting exit status alone with zero stdout/stderr leakage
 - [ ] Commands cannot be registered or executed from any MCP input
 - [ ] Unit tests pass under task race and task ci
+- [ ] Only the commands for the fields being filled run, with an empty stdin
 
 ## Definition of done
 

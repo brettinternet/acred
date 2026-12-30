@@ -14,20 +14,20 @@ files:
   - internal/cli/root_test.go
   - docs/design.md
 created: 2026-12-30T19:30:03Z
-updated: 2026-12-30T19:34:32Z
+updated: 2026-12-30T19:41:07Z
 ---
 
 Establish the shared error contract and origin policy engine used across `internal/vault`, `internal/fill`, `internal/cdp`, `internal/totp`, and `internal/cli`.
 
 ### Design reference
-See `docs/design.md` sections **Accounts and secrets**, **Interface** (error codes and `--allow-save` patterns), and **Trust boundaries**.
+See `docs/design.md` sections **Accounts and secrets**, **Interface** (error codes), and **Trust boundaries**.
 
 ### Requirements
 
 #### 1. Stable error codes (`internal/acrederr`)
-Define exported constants for all 15 failure codes from `docs/design.md`:
+Define exported constants for all 16 failure codes from `docs/design.md`:
 - `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`
-- `no_field`, `ambiguous_field`, `no_submit_control`, `navigated`
+- `no_field`, `ambiguous_field`, `no_submit_control`, `navigated`, `page_unresponsive`
 - `unknown_account`, `no_totp`, `totp_busy`
 - `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`
 
@@ -48,10 +48,9 @@ Update `internal/cli/root.go` so `*acrederr.Error` renders `{"error":{"code":...
   - Allowed to begin with a `*.` label on `.localhost` names (e.g. `http://*.myapp.localhost:*`, `http://*.localhost:*`), matching one or more DNS labels under the suffix while rejecting the bare suffix and non-loopback hosts.
 - **Non-loopback `http` origins**: must be exact (no host or port wildcards) and require `allowHTTP=true`.
 - **Non-loopback `https` origins**: exact serialized origin (no wildcards), no extra flag needed.
-- **Save-account patterns (`--allow-save`)**:
-  - `*` alone matches any valid origin.
-  - Otherwise uses the same origin syntax with host `*.` and port `*` wildcards allowed on any host (e.g. `https://*.example.com`, `http://localhost:*`).
-- Provide `ParseAccountOrigin(raw string, allowHTTP bool) (Rule, error)`, `ParseSavePattern(raw string) (Pattern, error)`, `Normalize(raw string) (string, error)` (for exact page origins like `self.origin` or tab URLs), `Rule.Matches(serializedOrigin string) bool`, and `Pattern.MatchesRule(rule Rule) bool` / `Pattern.MatchesOrigin(origin string) bool`.
+- A `*` port also matches an origin serialized without a port (the scheme's default).
+- Reject non-ASCII hosts with a message asking for the punycode form, because browsers serialize origins in punycode.
+- Provide `ParseAccountOrigin(raw string, allowHTTP bool) (Rule, error)`, `Normalize(raw string) (string, error)` (for exact page origins like `self.origin` or tab URLs), and `Rule.Matches(serializedOrigin string) bool`. The `--allow-save` patterns belong to ACRED-16, their only consumer.
 - Note: Keep `docs/design.md` implementation package list aligned with any new internal packages.
 
 ### Verification
@@ -60,11 +59,10 @@ Update `internal/cli/root.go` so `*acrederr.Error` renders `{"error":{"code":...
 
 ## Acceptance criteria
 
-- [ ] All 15 stable error codes from docs/design.md are defined in internal/acrederr and render structured code, message, and optional details in internal/cli JSON error output
+- [ ] All 16 stable error codes from docs/design.md are defined in internal/acrederr and render structured code, message, and optional details in internal/cli JSON error output
 - [ ] internal/origin validates and normalizes exact https origins, rejects paths/queries/fragments/userinfo, and strips default ports (:80, :443)
 - [ ] Loopback hosts (localhost, *.localhost, 127.0.0.0/8, [::1]) permit http without allowHTTP, wildcard port (*), and leading *. label on .localhost names
 - [ ] Non-loopback http account origins are rejected unless allowHTTP is true and never allow host or port wildcards
-- [ ] Save-account patterns support * alone and host/port wildcards on any host, matching candidate account origins accurately
 - [ ] Focused unit tests pass with task race and task ci
 
 ## Definition of done

@@ -15,7 +15,7 @@ files:
   - go.mod
   - go.sum
 created: 2026-12-30T19:32:56Z
-updated: 2026-12-30T19:34:32Z
+updated: 2026-12-30T19:41:07Z
 ---
 
 Implement the `acred mcp` subcommand exposing acred's read and fill actions over MCP stdio using the official `github.com/modelcontextprotocol/go-sdk`.
@@ -24,7 +24,9 @@ Implement the `acred mcp` subcommand exposing acred's read and fill actions over
 See `docs/design.md` sections **Interface**, **Trust boundaries**, and **Implementation**.
 
 ### Requirements
-- Command: `acred mcp [--user-data-dir <dir>]` (honoring `ACRED_USER_DATA_DIR`; leave clean seam for M2 `--cdp-endpoint` in ACRED-14 and `--allow-save*` flags in ACRED-16).
+- Command: `acred mcp [--user-data-dir <dir>]` (honoring `ACRED_USER_DATA_DIR`).
+- The server usually starts before the browser, and outlives browser restarts. Resolve the profile directory at startup, but open the store and connect to the browser on each tool call. Neither being unavailable may stop the server from starting.
+- With the default profile directory, write `.acred/.gitignore` at startup, so the profile is ignored before the first fill.
 - Use `github.com/modelcontextprotocol/go-sdk` over stdio transport (`CGO_ENABLED=0`). Never write non-MCP logs or output to stdout.
 - Register exactly three tools by default (do NOT register `save_account` unless `--allow-save` is added in ACRED-16):
   1. `list_accounts`:
@@ -38,6 +40,7 @@ See `docs/design.md` sections **Interface**, **Trust boundaries**, and **Impleme
      - Returns structured JSON: `filled`, `submitted`, `target`, `origin`.
 - Error handling:
   - Return structured MCP tool error results (`IsError: true`) whose JSON payload contains `{"error":{"code":"<stable_code>","message":"...","details":{...}}}` so coding agents can programmatically recover from `ambiguous_tab`, `no_matching_tab`, `no_submit_control`, `totp_busy`, etc.
+    - Report an error without a stable code as `error`, as the CLI does.
   - **Trust boundary**: never include passwords, TOTP seeds, or TOTP codes in tool responses, error messages, or stderr logs.
 
 ### Verification
@@ -54,6 +57,7 @@ See `docs/design.md` sections **Interface**, **Trust boundaries**, and **Impleme
 - [ ] fill_login and fill_totp default submit to true, honor submit=false and target, and return structured status with zero secrets
 - [ ] Failures return structured MCP error payloads carrying stable acrederr codes and actionable recovery details
 - [ ] In-memory MCP client/server tests pass under task race and task ci
+- [ ] The server starts with no browser running and an unavailable store, reports each as a tool error, and fills after a browser starts or restarts
 
 ## Definition of done
 

@@ -10,7 +10,7 @@ blocked_by: [ACRED-9]
 refs: [docs/design.md]
 files: [internal/cli/mcp.go, internal/cli/mcp_test.go, internal/origin/]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T19:34:02Z
+updated: 2026-12-30T19:41:07Z
 ---
 
 Add opt-in account creation/replacement over MCP via the `save_account` tool, gated by strict origin, alias, and overwrite policy flags on `acred mcp`.
@@ -20,15 +20,17 @@ See `docs/design.md` sections **Interface → Account changes over MCP** and **T
 
 ### Requirements
 - Extend `acred mcp` flags:
-  - `--allow-save <pattern>` (repeatable): enables and registers the `save_account` MCP tool. Every origin on the saved account must match at least one pattern (using `internal/origin.ParseSavePattern`: origin syntax with host `*.` and port `*` wildcards allowed on any host, plus `*` alone matching everything). Validate patterns at server startup (return `ExitUsage` on invalid pattern).
+  - `--allow-save <pattern>` (repeatable): enables and registers the `save_account` MCP tool. Every origin on the saved account must match at least one pattern (add `ParseSavePattern(raw string) (Pattern, error)` and `Pattern.MatchesRule(rule Rule) bool` to `internal/origin`: origin syntax with host `*.` and port `*` wildcards allowed on any host, plus `*` alone matching everything). Validate patterns at server startup (return `ExitUsage` on invalid pattern).
   - `--allow-save-alias <glob>` (repeatable): when provided, the account alias must match at least one glob (e.g. `dev-*`, using `path.Match` semantics; validate syntax at startup).
   - `--allow-overwrite` (bool): permits `save_account` to replace accounts whose `created_via == "cli"`. Without `--allow-overwrite`, `save_account` may create new aliases and replace accounts whose `created_via == "mcp"`, but MUST refuse with `not_permitted` when replacing a CLI-created account.
 - When `--allow-save` is omitted, `save_account` MUST NOT be registered in MCP `tools/list`.
 - `save_account` MCP tool contract:
   - Inputs: `alias` (string, required), `origins` ([]string, required, non-empty), `allow_http` (bool, optional), `username` (string, required), `password` (string, required), `totp` (string, optional: `otpauth://` URI or bare base32).
   - NEVER accepts shell command fields (`username_command`, etc.).
+  - A pattern matches an account origin only if it covers everything that origin can match: `http://localhost:3000` does not cover `http://localhost:*`.
   - Validates account origins via `internal/origin.ParseAccountOrigin`, enforces every `--allow-save` / `--allow-save-alias` / `--allow-overwrite` rule BEFORE writing, and returns `not_permitted` with clear policy details on refusal.
   - Replaces the account as a whole and stores `CreatedVia: "mcp"`.
+  - Errors for arguments that fail schema validation must not echo the arguments, which hold secrets. Check what the SDK's own validation errors contain.
   - Returns only `AccountSummary` (`alias`, `origins`, `has_totp`, `created_via`) — never echoes username, password, or TOTP seed back in the response or errors.
 
 ### Verification
@@ -43,6 +45,7 @@ See `docs/design.md` sections **Interface → Account changes over MCP** and **T
 - [ ] Without --allow-overwrite, save_account creates new aliases and replaces MCP-created accounts but refuses to overwrite CLI-created accounts with not_permitted; --allow-overwrite permits replacing CLI accounts
 - [ ] save_account stores created_via=mcp as a whole account, rejects command fields, and never echoes secrets in responses or errors
 - [ ] In-memory MCP tests pass under task race and task ci
+- [ ] A save_account call with malformed arguments, such as a password of the wrong type, returns an error that does not contain the argument values
 
 ## Definition of done
 

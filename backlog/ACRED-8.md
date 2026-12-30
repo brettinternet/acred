@@ -10,7 +10,7 @@ blocked_by: [ACRED-1, ACRED-2, ACRED-3, ACRED-6, ACRED-7]
 refs: [docs/design.md]
 files: [internal/cli/, scripts/smoke.sh, go.mod, go.sum]
 created: 2026-12-30T19:32:56Z
-updated: 2026-12-30T19:34:32Z
+updated: 2026-12-30T19:41:07Z
 ---
 
 Implement the `acred account` and `acred fill` command trees in `internal/cli` using `urfave/cli/v3`.
@@ -26,8 +26,9 @@ See `docs/design.md` sections **Interface**, **Accounts and secrets**, **Browser
   - **Trust boundary**: NEVER provide `--password` or `--totp` flags so secrets never enter argv or shell history.
   - Prompt at the terminal:
     - Username (prompt on stderr so `--json` stdout stays clean).
-    - Password without echo (via `golang.org/x/term.ReadPassword` when stdin is a TTY, with an injectable prompt reader in tests).
+    - Password without echo (via `golang.org/x/term.ReadPassword`, with an injectable prompt reader in tests). When stdin is not a terminal, refuse with a usage error.
     - Optional TOTP (`otpauth://` URI or bare base32, without echo; empty input skips TOTP).
+  - If the alias exists, ask for confirmation before prompting for secrets, then replace the whole account. Declining changes nothing and exits `1`.
   - Validate origins via `internal/origin`, parse optional TOTP via `internal/totp`, and save whole account via `internal/vault` with `CreatedVia: "cli"`.
   - Output account summary (human or `--json`), never echoing secrets.
 - `acred account list`
@@ -59,6 +60,7 @@ See `docs/design.md` sections **Interface**, **Accounts and secrets**, **Browser
 - [ ] acred fill login and acred fill totp support --target, --no-submit, and --user-data-dir / ACRED_USER_DATA_DIR, outputting structured status or stable error codes with recovery details
 - [ ] CLI tests cover human/JSON output, exit codes 0/1/2, and secret non-leakage without touching real OS keychain or Chrome
 - [ ] scripts/smoke.sh and task ci pass
+- [ ] acred account add refuses when stdin is not a terminal, and replaces an existing alias only after confirmation
 
 ## Definition of done
 

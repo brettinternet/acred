@@ -10,7 +10,7 @@ blocked_by: [ACRED-1]
 refs: [docs/design.md]
 files: [internal/totp/]
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T19:34:32Z
+updated: 2026-12-30T19:41:07Z
 ---
 
 Implement RFC 6238 TOTP configuration parsing, code generation, and the lockless marker-file queue in `internal/totp`.
@@ -33,16 +33,16 @@ A TOTP code is accepted once per period, so concurrent sign-ins to one account m
 - Queue directory defaults to `<os.UserCacheDir()>/acred/totp/<sha256(alias)>/` (hashing the alias prevents path traversal or OS case-sensitivity issues), with injectable cache dir and clock for tests.
 - Reservation algorithm:
   1. Compute current step `s = floor(now / period)`. If the time remaining in step `s` is too short (e.g. `< 5s` safety margin, configurable for tests), start from `s + 1`.
-  2. Scan forward from the starting step while `stepStart - now <= 60s`.
+  2. Scan forward from the starting step while `stepStart - now <= 40s` (keeps a fill within the 60-second default request timeout of TypeScript SDK MCP clients).
   3. Attempt to reserve step `k` by atomically creating marker file `<dir>/<k>` with `os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)`.
   4. On `os.ErrExist`, advance to `k + 1`.
-  5. If no step within 60 seconds is free, return `*acrederr.Error` with code `totp_busy` and `Details` containing `retry_after_seconds` and `retry_at` (RFC 3339 UTC) without creating a marker.
+  5. If no step within 40 seconds is free, return `*acrederr.Error` with code `totp_busy` and `Details` containing `retry_after_seconds` and `retry_at` (RFC 3339 UTC) without creating a marker.
 - Return a `Reservation` holding the reserved step, its start time, and `Wait(ctx) error` which sleeps until the step begins (honoring `ctx.Done()`). A caller that dies or cancels wastes only its own reserved step.
 - Opportunistically prune expired marker files (`step < currentStep - 1`) so the cache directory does not accumulate unbounded files.
 
 ### Verification
 - RFC 6238 test vectors for SHA-1, SHA-256, and SHA-512; `otpauth://` and bare base32 parsing (valid & invalid cases); seed redaction checks.
-- Deterministic queue tests with fake clock + temp dir: step-boundary skip, concurrent reservations claiming distinct consecutive steps, `totp_busy` when >60s out, cancellation, and expired marker cleanup.
+- Deterministic queue tests with fake clock + temp dir: step-boundary skip, concurrent reservations claiming distinct consecutive steps, `totp_busy` when >40s out, cancellation, and expired marker cleanup.
 - Run `task race` and `task ci`.
 
 ## Acceptance criteria
@@ -50,7 +50,7 @@ A TOTP code is accepted once per period, so concurrent sign-ins to one account m
 - [ ] RFC 6238 TOTP generation matches standard test vectors for SHA-1, SHA-256, and SHA-512 with configurable digits and period using only Go stdlib
 - [ ] Parser accepts otpauth://totp URIs and bare base32 secrets (case-insensitive, unpadded, whitespace-tolerant) and rejects hotp or invalid inputs without leaking the secret in errors
 - [ ] Lockless marker-file queue atomically reserves consecutive periods across concurrent callers using O_CREATE|O_EXCL in the user cache directory
-- [ ] Queue skips a current period with insufficient remaining time and returns acrederr totp_busy with retry timing when the earliest available turn is more than 60 seconds away
+- [ ] Queue skips a current period with insufficient remaining time and returns acrederr totp_busy with retry timing when the earliest available turn is more than 40 seconds away
 - [ ] Unit tests pass under task race and task ci
 
 ## Definition of done

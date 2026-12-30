@@ -13,8 +13,9 @@ files:
   - internal/vault/store_linux_test.go
   - go.mod
   - go.sum
+  - docs/design.md
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T19:34:32Z
+updated: 2026-12-30T19:41:08Z
 ---
 
 Implement the Linux freedesktop.org Secret Service (`org.freedesktop.secrets`) backend in `internal/vault/store_linux.go` with `CGO_ENABLED=0`.
@@ -42,6 +43,7 @@ See `docs/design.md` sections **Platforms** and **Implementation**.
 
 ### Verification
 - Unit tests via an internal Secret Service client interface covering CRUD, duplicate/replace, locked/denied handling, headless `store_unavailable`, and zero secret leakage without requiring a host keyring.
+- Run the backend once against a real Secret Service: `gnome-keyring-daemon` with a throwaway keyring under `dbus-run-session`, in a container or CI runner, never the user's own keyring. Nothing else in the backlog exercises the live Linux store. Record the result under **Verified** in `docs/design.md`.
 - Verify `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c ./internal/vault`, `task release:snapshot`, and `task ci`.
 
 ## Acceptance criteria
@@ -50,6 +52,7 @@ See `docs/design.md` sections **Platforms** and **Implementation**.
 - [ ] Items are stored in the default collection with attributes application=acred and alias=<alias>, using replace=true on Put and reading only attributes on List
 - [ ] Missing D-Bus session or Secret Service provider returns acrederr store_unavailable; dismissed/failed unlock returns store_denied; missing alias returns unknown_account
 - [ ] Unit tests cover all operations and error paths without requiring a live host keyring, and all four CGO_ENABLED=0 release targets build cleanly
+- [ ] Put, Get, List, replace, and Delete work against a real gnome-keyring in a disposable D-Bus session, and docs/design.md records the result
 
 ## Definition of done
 

@@ -8,9 +8,9 @@ labels: [keychain, security, config]
 milestone: m1
 blocked_by: [ACRED-1, ACRED-2]
 refs: [docs/design.md]
-files: [internal/vault/]
+files: [internal/vault/, .taskfiles/cli.yaml]
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T19:34:32Z
+updated: 2026-12-30T19:41:07Z
 ---
 
 Implement the core account schema, validation, service layer, in-memory test store, and platform store build-tag seams in `internal/vault`.
@@ -24,8 +24,8 @@ See `docs/design.md` sections **Accounts and secrets**, **Interface**, **Trust b
 Each account is stored as one JSON payload in the secret store so policy and secret never drift apart:
 - `Alias string`: non-empty, validated safe identifier (no whitespace, control chars, or path separators).
 - `Origins []string`: non-empty, deduplicated, normalized via `internal/origin.ParseAccountOrigin`.
-- `Username SecretField` and `Password SecretField`: structured value supporting literal text now and an optional `Command string` field reserved for M2 external credential manager commands (so the stored schema does not need a breaking migration later).
-- `TOTP *TOTPField`: optional; stores normalized TOTP config (secret, algorithm, digits, period) or reserved `Command string` for M2.
+- `Username string` and `Password string`. ACRED-15 adds the credential manager commands as new optional keys, which needs no migration, so reserve nothing for them here.
+- `TOTP *TOTPField`: optional; stores normalized TOTP config (secret, algorithm, digits, period).
 - `CreatedVia string`: `"cli"` or `"mcp"` (tracks provenance for MCP `--allow-overwrite` policy).
 - `AccountSummary`: `Alias`, `Origins`, `HasTOTP`, `CreatedVia` — guaranteed never to include username, password, or TOTP seed.
 
@@ -44,7 +44,9 @@ Provide `Open() (Store, error)` delegating to `newPlatformStore()` with three se
 - `internal/vault/store_linux.go` (`//go:build linux`): initial stub returning `store_unavailable` (implemented in ACRED-5).
 - `internal/vault/store_other.go` (`//go:build !darwin && !linux`): returns `store_unavailable`.
 
-This guarantees ACRED-4 (macOS) and ACRED-5 (Linux) can be implemented in parallel with zero file overlap.
+This guarantees ACRED-4 (macOS) and ACRED-5 (Linux) can be implemented in parallel, overlapping only in `go.mod` and `go.sum`.
+
+Build tags hide each file from checks on the other system, and CI runs `task cli:check` only on Linux. Make `task cli:check` run `go vet` and Staticcheck for both `GOOS=darwin` and `GOOS=linux`.
 
 ### Verification
 - Unit tests for serialization round-trip, alias/origin/TOTP validation, whole-account replacement, summary redaction, `unknown_account` handling, and `MemoryStore` concurrency under `-race`.
@@ -57,6 +59,7 @@ This guarantees ACRED-4 (macOS) and ACRED-5 (Linux) can be implemented in parall
 - [ ] AccountSummary and error paths never expose passwords or TOTP seeds
 - [ ] Thread-safe MemoryStore and build-tagged platform store seams (store_darwin.go, store_linux.go, store_other.go) compile cleanly with CGO_ENABLED=0
 - [ ] Unit tests pass under task race and task ci
+- [ ] task cli:check vets and runs Staticcheck for both GOOS=darwin and GOOS=linux on any host
 
 ## Definition of done
 

@@ -6,11 +6,11 @@ type: docs
 priority: medium
 labels: [docs, cli, mcp]
 milestone: m2
-blocked_by: [ACRED-14, ACRED-15, ACRED-16]
+blocked_by: [ACRED-14, ACRED-15, ACRED-16, ACRED-5]
 refs: [docs/design.md, README.md, docs/development.md]
 files: [README.md, docs/development.md, docs/design.md, internal/cli/]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T19:34:02Z
+updated: 2026-12-30T19:41:08Z
 ---
 
 Update `README.md`, `docs/development.md`, `docs/design.md`, and CLI `--help` text so all user-facing docs accurately describe the implemented CLI and MCP interface.
