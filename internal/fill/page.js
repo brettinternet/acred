@@ -204,26 +204,29 @@ function acred(op, arg) {
     );
   }
 
-  // Clicks the button, or submits a form without one. Reports whether browser
-  // validation blocked it: a control was found invalid and no submit event fired.
-  function press(button) {
-    const chosen = realm.chosen;
-    let invalid = false;
-    for (const el of getter(HTMLFormElement, "elements").call(chosen.form)) {
-      listen(el, "invalid", () => (invalid = true));
-    }
-    if (button) HTMLElement.prototype.click.call(button);
-    else HTMLFormElement.prototype.requestSubmit.call(chosen.form);
-    return invalid && !chosen.submitted;
+  // Whether browser validation stands in the way of a submit: no submit event
+  // was seen, validation applies, and the form is invalid now. It reads state
+  // only, since checkValidity() would fire events in the page.
+  function blocked() {
+    const { form, submitted } = realm.chosen;
+    return (
+      !submitted &&
+      !getter(HTMLFormElement, "noValidate").call(form) &&
+      !defaultButton(form)?.formNoValidate &&
+      Element.prototype.matches.call(form, ":invalid")
+    );
   }
 
-  async function outcome() {
-    if (!(await realm.chosen.blocked)) return {};
+  // Clears the secret fields, after the wait for a submit ran out or the fill
+  // failed, and reports a submit that validation blocked.
+  function giveUpWaiting() {
+    const wasBlocked = blocked();
     clear();
+    if (!wasBlocked) return {};
     return refuse(
       "submit_blocked",
-      "the browser's form validation blocked the submit, so nothing was posted; " +
-        "the secret fields were cleared",
+      "the form does not pass browser validation and no submit was seen; " +
+        "any secret fields were cleared",
     );
   }
 
@@ -242,9 +245,10 @@ function acred(op, arg) {
       const button = defaultButton(form);
       if (!button?.matches(":disabled")) {
         // From a timer, so that this call returns even if a handler opens a dialog.
-        realm.chosen.blocked = new Promise((resolve) =>
-          setTimeout(() => resolve(press(button)), 0),
-        );
+        setTimeout(() => {
+          if (button) HTMLElement.prototype.click.call(button);
+          else HTMLFormElement.prototype.requestSubmit.call(form);
+        }, 0);
         return {};
       }
       if (performance.now() > deadline) {
@@ -269,11 +273,11 @@ function acred(op, arg) {
       return fill();
     case "submit":
       return submit();
-    case "outcome":
-      return outcome();
     case "left":
-      return { left: left(realm.chosen.secrets) };
+      // Without a secret there is nothing to wait for unless the submit looks
+      // blocked.
+      return { left: left(sent()) || (!realm.chosen.secrets.length && !blocked()) };
     case "clear":
-      return clear();
+      return giveUpWaiting();
   }
 }

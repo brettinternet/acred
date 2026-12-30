@@ -253,11 +253,10 @@ func TestAfterDetection(t *testing.T) {
 		{name: "dialog at fill", steps: map[string]step{"fill": hang}, code: acrederr.PageUnresponsive, lastOp: "fill"},
 		{name: "dialog at submit", steps: map[string]step{"submit": hang}, code: acrederr.PageUnresponsive, lastOp: "submit"},
 		{name: "dialog after submit", steps: map[string]step{"left": hang}, code: acrederr.PageUnresponsive, submitted: true, lastOp: "left"},
-		{name: "gone at outcome", steps: map[string]step{"outcome": gone}, submitted: true, lastOp: "outcome"},
 		{
 			name:  "blocked by validation",
-			steps: map[string]step{"outcome": {reply: scriptReply{Code: acrederr.SubmitBlocked}}},
-			code:  acrederr.SubmitBlocked, lastOp: "outcome",
+			steps: map[string]step{"left": {}, "clear": {reply: scriptReply{Code: acrederr.SubmitBlocked}}},
+			code:  acrederr.SubmitBlocked, lastOp: "clear",
 		},
 		{
 			name:  "button stays disabled",
@@ -298,7 +297,7 @@ func TestAfterDetection(t *testing.T) {
 // A script error from the submit or any later call must not leave the password
 // behind.
 func TestScriptErrorClears(t *testing.T) {
-	for _, op := range []string{"fill", "submit", "outcome", "left"} {
+	for _, op := range []string{"fill", "submit", "left"} {
 		t.Run(op, func(t *testing.T) {
 			fx := newFixture(t)
 			thrown := errors.New("page script: TypeError")

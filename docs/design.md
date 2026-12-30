@@ -105,7 +105,7 @@ One fill runs entirely inside a single private script realm bound to the page's 
 3. Locate the fields and the submit control. The elements stay in the realm.
 4. For a TOTP fill, reserve a code.
 5. Check that the same fields are still in place, since the page may have changed while waiting for a code. Only then read the secret, and set each field with the native value setter, dispatching `input` and `change`.
-6. Submit, unless the page already submitted itself when the last field was filled, and check that browser validation let the submit through.
+6. Submit, unless the page already submitted itself when the last field was filled.
 7. Wait until the secret has left the page: the document was replaced, or the page removed or emptied the secret fields. After a few seconds, clear the secret fields that still hold it.
 
 The browser destroys the realm when the frame loads a new document. Before step 6 that is a failure, so a navigation at any earlier point stops the fill, and the secret can only reach the document whose origin was checked and the element that was chosen. From step 6 on it is the expected outcome, including when the page submitted itself. acred addresses the realm by an object handle and never by its numeric context ID. Chrome reuses those numbers across processes, so a call by number can run in the next document, on another origin. Typing through `Input.insertText` was rejected because it targets whatever holds focus, which the page can move.
@@ -128,7 +128,9 @@ A TOTP fill requires one `autocomplete="one-time-code"` field, or failing that a
 
 The submit control is the form's default button, meaning the first submit button of the form that owns the fields, enabled or not. acred clicks it, as the browser does when Enter is pressed in a field. Many forms keep that button disabled until the fields have values, so acred waits briefly after filling for it to be enabled. If it stays disabled, acred clears the secret fields and refuses with `no_submit_control`. It never moves on to a later button, which is often a different way to sign in. A form with no submit button is submitted directly. Fields outside any form have no submit control that can be chosen without guessing, so acred refuses with `no_submit_control` before reading a secret, and the caller may retry with submit off.
 
-Browser validation can stop the submit, for example on an unchecked required checkbox: the browser marks a control invalid and fires no `submit` event, so nothing is posted. acred then clears the secret fields and refuses with `submit_blocked`; the username stays. A form or button that turns validation off is not affected.
+Browser validation can stop the submit, for example on an unchecked required checkbox. acred does not judge this at the click: a replaced document, or secret fields that are removed or emptied, is a successful submit whatever validation did. Only if the secret is still in the page when the wait ends does acred refuse with `submit_blocked`, and only if it saw no `submit` event, neither the form (`novalidate`) nor its default button (`formnovalidate`) turns validation off, and the form is invalid then. It clears the secret fields; the username stays. An identifier-only step has no secret, so acred waits only while those conditions hold and the username is still in its field, and counts a page that does not answer this check, as with a dialog open, as submitted.
+
+`submit_blocked` reports what acred observed, not that nothing was sent. A page script may send the values itself, which acred cannot see: a sign-in by script that leaves the password, or on an identifier-only step the username, in an invalid form past the wait is also reported as `submit_blocked`.
 
 If a script error or a cancelled call interrupts a fill that was to submit, acred clears the secret fields before returning.
 

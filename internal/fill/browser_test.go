@@ -92,6 +92,30 @@ var pages = map[string]string{
 	"required-outside": `<form id="f" method="post" action="/done">` + creds + `</form>
 		<input type="checkbox" name="terms" form="f" required>`,
 
+	// The page validates for itself and signs in by script, despite the
+	// unchecked box.
+	"script-signin": `<form>` + creds + `<input type="checkbox" required><button>Sign in</button></form><script>
+		const form = document.forms[0];
+		form.querySelector("button").addEventListener("click", async (e) => {
+			e.preventDefault();
+			form.checkValidity();
+			await fetch("/done", {method: "POST", body: new URLSearchParams(new FormData(form))});
+			form.elements.pw.value = "";
+		});
+	</script>`,
+
+	"delayed-submit": `<form method="post" action="/done">` + creds +
+		`<input type="checkbox" required><button>Sign in</button></form><script>
+		document.querySelector("button").addEventListener("click", (e) => {
+			e.preventDefault();
+			setTimeout(() => document.forms[0].requestSubmit(), 100);
+		});
+	</script>`,
+
+	"identifier-alert": `<form><input name="u" autocomplete="username"><button>Next</button></form><script>
+		document.forms[0].addEventListener("submit", (e) => { e.preventDefault(); alert("unknown user"); });
+	</script>`,
+
 	// Named fields shadow the form properties the page script reads.
 	"shadowed-names": `<form method="post" action="/done">` + creds + `
 		<input type="hidden" name="getRootNode"><input type="hidden" name="isConnected">
@@ -294,6 +318,9 @@ func TestPageScript(t *testing.T) {
 		{page: "self-submit", filled: both, post: login},
 		{page: "required-checkbox", code: acrederr.SubmitBlocked, values: []string{username, "", "on"}},
 		{page: "required-outside", code: acrederr.SubmitBlocked, values: []string{username, "", "on"}},
+		{page: "script-signin", filled: both, post: login},
+		{page: "delayed-submit", code: acrederr.SubmitBlocked, values: []string{username, "", "on"}},
+		{page: "identifier-alert", filled: []string{"username"}},
 		{page: "shadowed-names", filled: both, post: form("email", username, "pw", password,
 			"getRootNode", "", "isConnected", "", "addEventListener", "", "elements", "")},
 		{page: "alert-on-submit", code: acrederr.PageUnresponsive, submitted: true},
