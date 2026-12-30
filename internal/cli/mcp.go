@@ -110,15 +110,7 @@ func mcpListAccounts(ctx context.Context, deps Dependencies, pageURL string) ([]
 	if err != nil {
 		return nil, err
 	}
-	summaries, err := accounts.List(ctx, pageURL)
-	if err != nil {
-		return nil, err
-	}
-	views := make([]accountView, len(summaries))
-	for i, s := range summaries {
-		views[i] = viewOf(s)
-	}
-	return views, nil
+	return listViews(ctx, accounts, pageURL)
 }
 
 // cancelWith cancels a request when ctx is done. The SDK does not: closing a

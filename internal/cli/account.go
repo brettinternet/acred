@@ -199,13 +199,9 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 	if err != nil {
 		return err
 	}
-	summaries, err := accounts.List(ctx, pageURL)
+	views, err := listViews(ctx, accounts, pageURL)
 	if err != nil {
 		return err
-	}
-	views := make([]accountView, len(summaries))
-	for i, s := range summaries {
-		views[i] = viewOf(s)
 	}
 	if cmd.Bool("json") {
 		return writeJSON(out, map[string][]accountView{"accounts": views})
@@ -216,6 +212,19 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 		fmt.Fprintf(w, "%s\t%s\t%t\t%s\n", v.Alias, strings.Join(v.Origins, ","), v.HasTOTP, v.CreatedVia)
 	}
 	return w.Flush()
+}
+
+// listViews returns what may be shown of the accounts, filtered by pageURL if set.
+func listViews(ctx context.Context, accounts *vault.Service, pageURL string) ([]accountView, error) {
+	summaries, err := accounts.List(ctx, pageURL)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]accountView, len(summaries))
+	for i, s := range summaries {
+		views[i] = viewOf(s)
+	}
+	return views, nil
 }
 
 func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {

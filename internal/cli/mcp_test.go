@@ -209,6 +209,40 @@ func TestMCPErrors(t *testing.T) {
 	}
 }
 
+// Command strings may carry tokens, and their output is the secret.
+func TestMCPCommandAccounts(t *testing.T) {
+	h := newHarness(t)
+	const token = "command-token"
+	accounts := &vault.Service{Store: h.store}
+	for alias, password := range map[string]string{
+		"works": "printf %s '" + testPassword + "' # " + token,
+		"fails": "echo '" + testPassword + "' " + token + " >&2; exit 3",
+	} {
+		if err := accounts.Save(t.Context(), vault.Account{
+			Alias: alias, Origins: []string{"https://example.com"}, CreatedVia: vault.CreatedViaCLI,
+			Username: "ann", PasswordCommand: password,
+		}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := serveMCP(t, h.deps)
+
+	results := s.call(t, false, "list_accounts", nil)
+	results += s.call(t, false, "fill_login", map[string]any{"alias": "works"})
+	if !strings.Contains(strings.Join(h.browser.sent, ""), testPassword) {
+		t.Fatal("the command's output never reached the page")
+	}
+	if e := s.fail(t, "fill_login", map[string]any{"alias": "fails"}); e.Code != acrederr.SourceFailed {
+		t.Fatalf("failing command = %+v", e)
+	}
+	results += s.call(t, true, "fill_login", map[string]any{"alias": "fails"})
+	// No argument registers or replaces a command.
+	results += s.call(t, true, "fill_login", map[string]any{"alias": "works", "password_command": "true"})
+	if strings.Contains(results, token) {
+		t.Fatalf("a result holds a command: %s", results)
+	}
+}
+
 // secretReads counts reads of any account's secret.
 type secretReads struct {
 	vault.Store
