@@ -10,7 +10,7 @@ blocked_by: [ACRED-9]
 refs: [docs/design.md]
 files: [internal/cli/mcp.go, internal/cli/mcp_test.go, internal/origin/]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T22:08:53Z
+updated: 2026-12-30T22:35:37Z
 ---
 
 Add opt-in account creation/replacement over MCP via the `save_account` tool, gated by strict origin, alias, and overwrite policy flags on `acred mcp`.
@@ -39,16 +39,26 @@ See `docs/design.md` sections **Interface → Account changes over MCP** and **T
 
 ## Acceptance criteria
 
-- [ ] save_account is absent from MCP tools/list unless at least one --allow-save pattern is passed to acred mcp
-- [ ] Every origin of an account passed to save_account must match a configured --allow-save pattern (supporting * and host/port wildcards) or fail with not_permitted
-- [ ] When --allow-save-alias is set, aliases failing all globs return not_permitted
-- [ ] Without --allow-overwrite, save_account creates new aliases and replaces MCP-created accounts but refuses to overwrite CLI-created accounts with not_permitted; --allow-overwrite permits replacing CLI accounts
-- [ ] save_account stores created_via=mcp as a whole account, rejects command fields, and never echoes secrets in responses or errors
-- [ ] In-memory MCP tests pass under task race and task ci
-- [ ] A save_account call with malformed arguments, such as a password of the wrong type, returns an error that does not contain the argument values
+- [x] save_account is absent from MCP tools/list unless at least one --allow-save pattern is passed to acred mcp
+  Evidence: ran 17c7a868433d: mise exec go -- go test -count=1 -run '^(TestMCPTools|TestMCPSaveAccount)$' ./internal/cli
+- [x] Every origin of an account passed to save_account must match a configured --allow-save pattern (supporting * and host/port wildcards) or fail with not_permitted
+  Evidence: ran 17c7a868433d: mise exec go -- go test -count=1 -run '^(TestMCPSaveAccount|TestSavePattern)$' ./internal/cli ./internal/origin
+- [x] When --allow-save-alias is set, aliases failing all globs return not_permitted
+  Evidence: ran 17c7a868433d: mise exec go -- go test -count=1 -run '^(TestMCPSaveAccount|TestMCPSavePolicyFlagsDoNotSplit)$' ./internal/cli
+- [x] Without --allow-overwrite, save_account creates new aliases and replaces MCP-created accounts but refuses to overwrite CLI-created accounts with not_permitted; --allow-overwrite permits replacing CLI accounts
+  Evidence: ran 17c7a868433d: mise exec go -- go test -count=1 -run '^(TestMCPSaveAccount|TestMCPSaveAccountOverwrite|TestSaveIfExcludesOtherSaves|TestLockFileGivesUp)$' ./internal/cli ./internal/vault
+- [x] save_account stores created_via=mcp as a whole account, rejects command fields, and never echoes secrets in responses or errors
+  Evidence: ran 17c7a868433d: mise exec go -- go test -count=1 -run '^(TestMCPSaveAccount|TestMCPSaveAccountEchoesNothing)$' ./internal/cli
+- [x] In-memory MCP tests pass under task race and task ci
+  Evidence: ran 17c7a868433d: sh -c 'task race && task ci'
+- [x] A save_account call with malformed arguments, such as a password of the wrong type, returns an error that does not contain the argument values
+  Evidence: ran 17c7a868433d: mise exec go -- go test -count=1 -run '^TestMCPSaveAccountEchoesNothing$' ./internal/cli
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 17c7a868433d: task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: claimed 17c7a868433d: git diff main..HEAD: tests are additions; existing test code changed only by a variadic flags parameter on serveMCP, two cases added to TestSaveValidation, and envelope checks added to TestMCPSaveAccountEchoesNothing
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 17c7a868433d: README MCP section, docs/design.md and flag help describe the implemented behavior, including fixed protocol error text; task ci check:format passed
