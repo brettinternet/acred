@@ -1,0 +1,266 @@
+// Package vault keeps accounts in the secret store, one item per account.
+//
+// An item has two JSON documents written together: metadata, which acred may
+// read before a fill passes its checks, and the secret, read only to fill.
+package vault
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/brettinternet/acred/internal/origin"
+	"github.com/brettinternet/acred/internal/totp"
+)
+
+// Where an account was created. MCP may replace a CLI account only with --allow-overwrite.
+const (
+	CreatedViaCLI = "cli"
+	CreatedViaMCP = "mcp"
+)
+
+// Account is a whole account. It never prints its password or TOTP seed.
+type Account struct {
+	Alias      string
+	Origins    []string
+	Username   string
+	Password   string
+	TOTP       *totp.Config // nil when the account has no TOTP
+	CreatedVia string
+	SavedAt    time.Time // set by Service.Save; ignored on input
+}
+
+func (a Account) String() string {
+	return fmt.Sprintf("vault.Account{Alias: %q, Origins: %q, Username: %q, Password: [redacted], TOTP: %v, CreatedVia: %q, SavedAt: %s}",
+		a.Alias, a.Origins, a.Username, a.TOTP, a.CreatedVia, a.SavedAt.Format(time.RFC3339Nano))
+}
+
+// GoString redacts the password under %#v.
+func (a Account) GoString() string { return a.String() }
+
+// Format redacts the password under every verb, including %x and %+v.
+func (a Account) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(a.String())) }
+
+// AccountSummary is what may be known about an account without its secret.
+// It never holds a username, password, or TOTP seed.
+type AccountSummary struct {
+	Alias      string
+	Origins    []string
+	HasTOTP    bool
+	TOTPDigits int           // 0 without TOTP
+	TOTPPeriod time.Duration // 0 without TOTP
+	CreatedVia string
+	SavedAt    time.Time
+
+	rules []origin.Rule
+}
+
+// Matches reports whether any of the account's origins allows the serialized page origin.
+func (s AccountSummary) Matches(serializedOrigin string) bool {
+	for _, r := range s.rules {
+		if r.Matches(serializedOrigin) {
+			return true
+		}
+	}
+	return false
+}
+
+// metadata is the document kept in the item's attributes.
+type metadata struct {
+	Origins    []string      `json:"origins"`
+	TOTP       *totpMetadata `json:"totp,omitempty"`
+	CreatedVia string        `json:"created_via"`
+	SavedAt    string        `json:"saved_at"`
+}
+
+type totpMetadata struct {
+	Digits        int   `json:"digits"`
+	PeriodSeconds int64 `json:"period_seconds"`
+}
+
+// secret is the document kept in the item's secret.
+type secret struct {
+	Username string      `json:"username"`
+	Password string      `json:"password"`
+	TOTP     *totpSecret `json:"totp,omitempty"`
+}
+
+type totpSecret struct {
+	Seed      []byte         `json:"seed"`
+	Algorithm totp.Algorithm `json:"algorithm"`
+}
+
+// ValidateAlias rejects an alias that is empty or holds whitespace, control
+// characters, or path separators, so stores may use it as a name or path element.
+func ValidateAlias(alias string) error {
+	if alias == "" {
+		return errors.New("alias is empty")
+	}
+	if !utf8.ValidString(alias) {
+		return errors.New("alias is not valid UTF-8")
+	}
+	if alias == "." || alias == ".." {
+		return fmt.Errorf("alias %q is reserved", alias)
+	}
+	for _, c := range alias {
+		if unicode.IsSpace(c) || unicode.IsControl(c) || c == '/' || c == '\\' {
+			return fmt.Errorf("alias %q: whitespace, control characters, and path separators are not allowed", alias)
+		}
+	}
+	return nil
+}
+
+// parseOrigins parses, canonicalizes, and deduplicates origins in order.
+func parseOrigins(raw []string, allowHTTP bool) ([]string, []origin.Rule, error) {
+	if len(raw) == 0 {
+		return nil, nil, errors.New("an account needs at least one origin")
+	}
+	var origins []string
+	var rules []origin.Rule
+	for _, o := range raw {
+		r, err := origin.ParseAccountOrigin(o, allowHTTP)
+		if err != nil {
+			return nil, nil, err
+		}
+		if s := r.String(); !slices.Contains(origins, s) {
+			origins = append(origins, s)
+			rules = append(rules, r)
+		}
+	}
+	return origins, rules, nil
+}
+
+// validate checks a whole account and returns it with canonical origins.
+func (a Account) validate(allowHTTP bool) (Account, error) {
+	if err := ValidateAlias(a.Alias); err != nil {
+		return Account{}, err
+	}
+	origins, _, err := parseOrigins(a.Origins, allowHTTP)
+	if err != nil {
+		return Account{}, err
+	}
+	a.Origins = origins
+	if a.Username == "" {
+		return Account{}, errors.New("username is empty")
+	}
+	if a.Password == "" {
+		return Account{}, errors.New("password is empty")
+	}
+	if a.TOTP != nil {
+		// Rebuilding through New rejects a zero or hand-made Config.
+		c, err := totp.New(a.TOTP.Secret(), a.TOTP.Algorithm(), a.TOTP.Digits(), a.TOTP.Period())
+		if err != nil {
+			return Account{}, err
+		}
+		a.TOTP = &c
+	}
+	if a.CreatedVia != CreatedViaCLI && a.CreatedVia != CreatedViaMCP {
+		return Account{}, fmt.Errorf("created_via must be %q or %q", CreatedViaCLI, CreatedViaMCP)
+	}
+	return a, nil
+}
+
+// encode serializes a validated account.
+func (a Account) encode() (meta, sec []byte, err error) {
+	m := metadata{Origins: a.Origins, CreatedVia: a.CreatedVia, SavedAt: a.SavedAt.UTC().Format(time.RFC3339Nano)}
+	s := secret{Username: a.Username, Password: a.Password}
+	if a.TOTP != nil {
+		m.TOTP = &totpMetadata{Digits: a.TOTP.Digits(), PeriodSeconds: int64(a.TOTP.Period() / time.Second)}
+		s.TOTP = &totpSecret{Seed: a.TOTP.Secret(), Algorithm: a.TOTP.Algorithm()}
+	}
+	if meta, err = json.Marshal(m); err != nil {
+		return nil, nil, fmt.Errorf("encode metadata of %q: %w", a.Alias, err)
+	}
+	if sec, err = json.Marshal(s); err != nil {
+		// json errors on a string or []byte never quote the value, but stay safe.
+		return nil, nil, fmt.Errorf("encode secret of %q", a.Alias)
+	}
+	return meta, sec, nil
+}
+
+// decodeStrict unmarshals exactly one JSON value and fails on unknown keys,
+// so an item written by a newer acred is refused instead of read in part.
+func decodeStrict(b []byte, v any) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return errors.New("trailing data")
+	}
+	return nil
+}
+
+// decodeSummary reads an item's metadata. Stored origins were checked against
+// --allow-http when saved, so they are read back with http allowed.
+func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
+	var m metadata
+	if err := decodeStrict(meta, &m); err != nil {
+		return AccountSummary{}, fmt.Errorf("metadata of account %q is not readable by this version of acred: %w", alias, err)
+	}
+	fail := func(err error) (AccountSummary, error) {
+		return AccountSummary{}, fmt.Errorf("metadata of account %q: %w", alias, err)
+	}
+	origins, rules, err := parseOrigins(m.Origins, true)
+	if err != nil {
+		return fail(err)
+	}
+	if m.CreatedVia != CreatedViaCLI && m.CreatedVia != CreatedViaMCP {
+		return fail(fmt.Errorf("unknown created_via %q", m.CreatedVia))
+	}
+	savedAt, err := time.Parse(time.RFC3339Nano, m.SavedAt)
+	if err != nil {
+		return fail(errors.New("saved_at is not an RFC 3339 time"))
+	}
+	s := AccountSummary{Alias: alias, Origins: origins, CreatedVia: m.CreatedVia, SavedAt: savedAt, rules: rules}
+	if m.TOTP != nil {
+		if m.TOTP.Digits < 6 || m.TOTP.Digits > 8 || m.TOTP.PeriodSeconds < 1 || m.TOTP.PeriodSeconds > 1<<31-1 {
+			return fail(errors.New("TOTP digits or period out of range"))
+		}
+		s.HasTOTP, s.TOTPDigits, s.TOTPPeriod = true, m.TOTP.Digits, time.Duration(m.TOTP.PeriodSeconds)*time.Second
+	}
+	return s, nil
+}
+
+// decodeAccount reads a whole item. Errors never contain the secret.
+func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, error) {
+	sum, err := decodeSummary(alias, meta)
+	if err != nil {
+		return Account{}, AccountSummary{}, err
+	}
+	var s secret
+	if err := decodeStrict(sec, &s); err != nil {
+		// A syntax error can quote a byte of the secret, so report only unknown keys.
+		if strings.HasPrefix(err.Error(), "json: unknown field ") {
+			return Account{}, AccountSummary{}, fmt.Errorf("secret of account %q is not readable by this version of acred: %w", alias, err)
+		}
+		return Account{}, AccountSummary{}, fmt.Errorf("secret of account %q is malformed", alias)
+	}
+	a := Account{
+		Alias:      alias,
+		Origins:    sum.Origins,
+		Username:   s.Username,
+		Password:   s.Password,
+		CreatedVia: sum.CreatedVia,
+		SavedAt:    sum.SavedAt,
+	}
+	if (s.TOTP != nil) != sum.HasTOTP {
+		return Account{}, AccountSummary{}, fmt.Errorf("account %q: TOTP metadata and secret disagree", alias)
+	}
+	if s.TOTP != nil {
+		c, err := totp.New(s.TOTP.Seed, s.TOTP.Algorithm, sum.TOTPDigits, sum.TOTPPeriod)
+		if err != nil {
+			return Account{}, AccountSummary{}, fmt.Errorf("account %q: %w", alias, err)
+		}
+		a.TOTP = &c
+	}
+	return a, sum, nil
+}

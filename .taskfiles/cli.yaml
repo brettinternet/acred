@@ -38,8 +38,11 @@ tasks:
       - test -z "$({{.GO_FILES_CMD}} -exec mise exec go -- gofmt -l {} +)"
       - mise exec go -- go mod tidy -diff
       - mise exec go -- go mod verify
-      - mise exec go -- go vet ./...
-      - mise exec staticcheck -- staticcheck ./...
+      # Build tags hide each platform's files from the other, so check both on any host.
+      - for: [darwin, linux]
+        cmd: GOOS={{.ITEM}} CGO_ENABLED=0 mise exec go -- go vet ./...
+      - for: [darwin, linux]
+        cmd: GOOS={{.ITEM}} CGO_ENABLED=0 mise exec staticcheck -- staticcheck ./...
 
   fix:
     desc: Format Go files
