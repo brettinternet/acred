@@ -375,21 +375,26 @@ Not verified: the signed app against the live Data Protection keychain, whose de
 Not implemented yet. The sections above describe `fill login` and `fill totp`, which this replaces before the first release (ACRED-25, then ACRED-26 for registration). "Login" is too narrow a name: the same mechanism can confirm a password, paste an API key into a settings page, or register a development user. The username, the password, and the code become fields like any other, and one command fills them:
 
 ```
-acred fill <alias> [field...] [--target <id>] [--submit | --no-submit]
+acred fill [alias] [--only <field>[,<field>...]] [--target <id>] [--submit | --no-submit]
 ```
 
-| Scenario                    | Command                                             |
-| --------------------------- | --------------------------------------------------- |
-| Any step of a sign-in       | `acred fill github`                                 |
-| Confirm the password        | `acred fill github password --submit`               |
-| Paste an API key            | `acred fill stripe api-key`                         |
-| Register a development user | `acred fill dev-user username new-password company` |
+| Scenario                       | Command                                                    |
+| ------------------------------ | ---------------------------------------------------------- |
+| Any step of a sign-in          | `acred fill`                                               |
+| The same, choosing the account | `acred fill github`                                        |
+| Confirm the password           | `acred fill github --only password --submit`               |
+| Paste an API key               | `acred fill stripe --only api-key`                         |
+| Register a development user    | `acred fill dev-user --only username,new-password,company` |
 
-Without field names acred signs in: it fills whichever sign-in fields the page shows, including a password and a code on one form, and submits. With field names it fills exactly those, or nothing if one is missing, and does not submit, because the caller may be filling part of a larger form. Until that form is submitted a secret stays in the page, where a snapshot can show it. `--submit` and `--no-submit` override either default.
+The alias is optional. Without it acred looks for open tabs on the origins of saved accounts and continues only if there is exactly one pair of tab and account. Otherwise it refuses and lists the choices. This never widens where an account may be filled, and the result names the account used.
 
-Over MCP one `fill` tool, with an optional `fields` list, replaces `fill_login` and `fill_totp`. The username and password become optional, so an account can hold only an API key, but it needs at least one value. Account listings name the fields an account can fill.
+Without `--only` acred signs in: it fills whichever sign-in fields the page shows, including a password and a code on one form, and submits. With `--only` it fills exactly the fields named, or nothing if one is missing, and does not submit, because the caller may be filling part of a larger form. Until that form is submitted a secret stays in the page, where a snapshot can show it. `--submit` and `--no-submit` override either default.
+
+Over MCP one `fill` tool, with an optional `alias` and an optional `only` list, replaces `fill_login` and `fill_totp`. The username and password become optional, so an account can hold only an API key, but it needs at least one value. Account listings name the fields an account can fill.
 
 Signing in never fills a field for a new password, and refuses a page that asks only for one, so it cannot submit a sign-up form. Registration names the field: `new-password` writes the account's password into the new password input and its confirmation. acred can generate that password when the account is saved, so an agent can register a user without the password passing through the model. An agent saving an account still needs `--allow-save`.
+
+At the terminal, `account add` also asks for what is left out (ACRED-27). It accepts a bare host or a pasted page URL as the site, reduces it to an origin, and suggests an alias from the host. It always shows the exact origin it saved. Origins given over MCP stay exact, since a policy is checked against them.
 
 ## Deferred
 
