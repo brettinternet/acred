@@ -376,7 +376,14 @@ Checked once by hand in the same container:
 - With no provider installed, and with a provider that has no default collection, reads report `store_unavailable`.
 - With the collection locked and no display for the unlock prompt, gnome-keyring dismisses the prompt and reads report `store_denied`.
 
-Not verified: the signed app against the live Data Protection keychain, whose design follows Apple's documentation (TN3137 and "Signing a daemon with a restricted entitlement"); the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome; Playwright's bundled Chromium; and the commands of real credential managers.
+Checked against the live Data Protection keychain on macOS 27.2.1 (arm64), with `task cli:build` signing `acred.app` with the Developer ID identity and the committed profile, and a temporary account with made-up credentials:
+
+- `bin/acred`, a symlink into the bundle, passes `codesign --verify --deep --strict`. Through it, `account add`, `account list`, `fill login`, `fill totp`, a sign-in over `mcp`, and `account rm` saved, listed, read, and deleted the account against the test application in headless Chrome, with no macOS access prompt. Replacing the account with different origins left one entry with the new ones.
+- While the account existed, the file-based keychains held no item under acred's service, `cloud.brett.acred`.
+- A plain `go build`, which carries only the linker's ad-hoc signature, reports `store_unavailable` (OSStatus -34018) for `account add`, `account list`, `account rm`, and both fills, and leaves no item in the file-based keychains.
+- The executable copied out of the bundle is killed at launch with SIGKILL (`Killed: 9`, shell status 137) and prints nothing; `amfid` logs `AppleMobileFileIntegrityError` -420, "The signature on the file is invalid".
+
+Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome; Playwright's bundled Chromium; and the commands of real credential managers.
 
 ## Planned: one fill command
 
