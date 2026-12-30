@@ -1,11 +1,11 @@
 ---
 id: ACRED-22
 title: Keep earlier prompt answers out of the password and TOTP prompts
-status: todo
+status: in-progress
 priority: high
 milestone: m1
 created: 2026-12-30T21:09:42Z
-updated: 2026-12-30T21:43:18Z
+updated: 2026-12-30T22:09:11Z
 ---
 
 Found while verifying ACRED-8 (239c9b7).
@@ -15,11 +15,16 @@ Found while verifying ACRED-8 (239c9b7).
 
 ## Acceptance criteria
 
-- [ ] Up and Down at the username, password, TOTP, and confirmation prompts never recall an earlier answer, and a test covers it
-- [ ] docs/design.md matches what usage and generic failures print with and without --json
+- [x] Up and Down at the username, password, TOTP, and confirmation prompts never recall an earlier answer, and a test covers it
+  Evidence: ran 1eb446645720: mise exec -- go test ./internal/cli -run TestPromptsRecallNoEarlierAnswer -count=1
+- [x] docs/design.md matches what usage and generic failures print with and without --json
+  Evidence: ran 1eb446645720: sh -c 'rg -qF "usage error or generic failure prints only the message" docs/design.md && mise exec -- go run ./cmd/acred version extra 2>&1 | rg -qx "acred: version takes no arguments" && mise exec -- go run ./cmd/acred --json version extra 2>/dev/null | rg -qF usage' # Doc changed, not code. Command checks the doc sentence and usage output with and without --json; generic error message-only output is writeError in internal/cli/root.go (code usage or error), code "error" from payloadOf.
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 1eb446645720: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 1eb446645720: git diff --exit-code --diff-filter=DMR main...HEAD -- '*_test.go'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 1eb446645720: mise exec -- task check:format # Reviewed diff: only docs/design.md failure paragraph changed, matching root.go; no help or README text concerns prompt history.

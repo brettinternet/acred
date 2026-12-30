@@ -1,7 +1,7 @@
 ---
 id: ACRED-16
 title: Add MCP save_account tool with --allow-save, --allow-save-alias, and --allow-overwrite policy
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [mcp, cli, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-9]
 refs: [docs/design.md]
 files: [internal/cli/mcp.go, internal/cli/mcp_test.go, internal/origin/]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T19:41:07Z
+updated: 2026-12-30T22:08:53Z
 ---
 
 Add opt-in account creation/replacement over MCP via the `save_account` tool, gated by strict origin, alias, and overwrite policy flags on `acred mcp`.
