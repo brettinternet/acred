@@ -32,6 +32,20 @@
 - Use Go, `urfave/cli/v3`, and `CGO_ENABLED=0`-clean builds where possible.
 - Use Conventional Commits (`type(scope): summary`); enforced by the `commit-msg` hook.
 
+## Backlog
+
+- `backlog/` is this repository's native `bl` task queue (`backlog.yaml`). Read and change tasks
+  only through `mise exec -- bl` (CLI or MCP), never direct Markdown edits.
+- Read `mise exec -- bl instructions` and `mise exec -- bl instructions workflow` before acting on
+  backlog tasks.
+- Pick and claim work in one step with one stable session for the whole loop:
+  `mise exec -- bl next --claim --start --session SESSION --json`. Renew with
+  `mise exec -- bl heartbeat --session SESSION`, record acceptance evidence with `bl ac ID check N`,
+  and finish with `mise exec -- bl done ID --session SESSION` (or `bl release` if stopping
+  incomplete).
+- Commit backlog-only changes with `docs(backlog): …` (omitted from the changelog by `cliff.toml`).
+- Do not start tasks labelled `human` without explicit instruction.
+
 ## Git & Worktrees
 
 - Agent-created branches MUST be Worktrunk worktrees under `.worktrees/`; do not create branches in

@@ -15,26 +15,27 @@ ShellCheck, and Worktrunk. `task init` is safe to rerun and starts no services.
 
 ## Commands
 
-| Command                  | Purpose                                                                           |
-| ------------------------ | --------------------------------------------------------------------------------- |
-| `task`                   | List tasks                                                                        |
-| `task check:staged`      | Run pre-commit hooks on staged files (gofmt, Prettier, ShellCheck, Betterleaks)   |
-| `task fix:staged`        | Format and re-stage staged Go files                                               |
-| `task cli:build`         | Build `bin/acred` with build metadata                                             |
-| `task cli:run -- <args>` | Run `acred` from source                                                           |
-| `task cli:check`         | `gofmt`, `go mod tidy -diff`, `go mod verify`, `go vet`, Staticcheck              |
-| `task check:scripts`     | ShellCheck on `scripts/*.sh` and `scripts/check-commit-message`                   |
-| `task check:format`      | Prettier check on YAML and Markdown                                               |
-| `task check`             | All static checks plus changelog generation check                                 |
-| `task fix`               | Format Go, YAML, and Markdown files                                               |
-| `task test`              | Run Go tests (`task cli:test PKG=./internal/cli -- -count=1 -v` for focused runs) |
-| `task race`              | Run Go tests with `-race`                                                         |
-| `task smoke`             | Exercise `bin/acred` in an isolated temp directory                                |
-| `task security`          | Betterleaks over Git history and `govulncheck ./...`                              |
-| `task ci`                | Full gate: security, check, race, smoke                                           |
-| `task release:snapshot`  | Build and verify all four local release archives without publishing               |
-| `task changelog`         | Regenerate `CHANGELOG.md` from Conventional Commits                               |
-| `task setup:upgrade`     | Upgrade pinned tools in `mise.toml`                                               |
+| Command                         | Purpose                                                                           |
+| ------------------------------- | --------------------------------------------------------------------------------- |
+| `task`                          | List tasks                                                                        |
+| `task check:staged`             | Run pre-commit hooks on staged files (gofmt, Prettier, ShellCheck, Betterleaks)   |
+| `task fix:staged`               | Format and re-stage staged Go files                                               |
+| `task cli:build`                | Build `bin/acred` with build metadata                                             |
+| `task cli:run -- <args>`        | Run `acred` from source                                                           |
+| `task cli:check`                | `gofmt`, `go mod tidy -diff`, `go mod verify`, `go vet`, Staticcheck              |
+| `task check:scripts`            | ShellCheck on `scripts/*.sh` and `scripts/check-commit-message`                   |
+| `task check:format`             | Prettier check on YAML and Markdown                                               |
+| `task check`                    | All static checks plus changelog generation check                                 |
+| `task fix`                      | Format Go, YAML, and Markdown files                                               |
+| `task test`                     | Run Go tests (`task cli:test PKG=./internal/cli -- -count=1 -v` for focused runs) |
+| `task race`                     | Run Go tests with `-race`                                                         |
+| `task smoke`                    | Exercise `bin/acred` in an isolated temp directory                                |
+| `task security`                 | Betterleaks over Git history and `govulncheck ./...`                              |
+| `task ci`                       | Full gate: security, check, race, smoke                                           |
+| `task release:snapshot`         | Build and verify all four local release archives without publishing               |
+| `task backlog` / `backlog:next` | List ready, unclaimed backlog tasks (`bl`)                                        |
+| `task changelog`                | Regenerate `CHANGELOG.md` from Conventional Commits                               |
+| `task setup:upgrade`            | Upgrade pinned tools in `mise.toml`                                               |
 
 ## Structure
 

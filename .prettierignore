@@ -1,4 +1,5 @@
 # Prettier owns YAML and Markdown.
+backlog/
 .worktrees/
 bin/
 dist/

@@ -45,6 +45,14 @@ tasks:
     desc: Verify changelog generation
     cmd: mise exec git-cliff -- git-cliff > /dev/null
 
+  backlog:
+    desc: List ready, unclaimed tasks in delivery order
+    cmd: mise exec -- bl next 'claimed:none' -n 0
+
+  backlog:next:
+    desc: Show the next ready, unclaimed task
+    cmd: mise exec -- bl next 'claimed:none'
+
   check:
     desc: Run all static checks
     cmds:

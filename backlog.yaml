@@ -1,0 +1,55 @@
+version: 1
+project:
+  id: github.com/brettinternet/acred
+  name: acred
+sources:
+  - id: tasks
+    type: native
+    path: backlog
+    prefix: ACRED
+statuses:
+  - key: draft
+    name: Draft
+    category: backlog
+  - key: todo
+    name: To Do
+    category: todo
+  - key: in-progress
+    name: In Progress
+    category: active
+  - key: done
+    name: Done
+    category: done
+workflow:
+  start: in-progress
+  done: done
+labels:
+  - cli
+  - cdp
+  - keychain
+  - totp
+  - mcp
+  - config
+  - security
+  - docs
+  - tooling
+  - release
+  - human
+  - blocked
+ready:
+  statuses:
+    - todo
+  satisfiedBy:
+    - done
+    - canceled
+  excludeLabels:
+    - blocked
+    - human
+  skipContainers: true
+defaults:
+  dod:
+    - task ci passes on the final commit
+    - No test was deleted, skipped, or weakened
+    - README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+coordination:
+  worklease: {}
