@@ -1,7 +1,7 @@
 ---
 id: ACRED-1
 title: Implement shared error codes and origin validation/matching
-status: todo
+status: done
 type: feature
 priority: high
 labels: [security, config]
@@ -14,7 +14,7 @@ files:
   - internal/cli/root_test.go
   - docs/design.md
 created: 2026-12-30T19:30:03Z
-updated: 2026-12-30T19:41:07Z
+updated: 2026-12-30T20:14:41Z
 ---
 
 Establish the shared error contract and origin policy engine used across `internal/vault`, `internal/fill`, `internal/cdp`, `internal/totp`, and `internal/cli`.
@@ -59,14 +59,22 @@ Update `internal/cli/root.go` so `*acrederr.Error` renders `{"error":{"code":...
 
 ## Acceptance criteria
 
-- [ ] All 16 stable error codes from docs/design.md are defined in internal/acrederr and render structured code, message, and optional details in internal/cli JSON error output
-- [ ] internal/origin validates and normalizes exact https origins, rejects paths/queries/fragments/userinfo, and strips default ports (:80, :443)
-- [ ] Loopback hosts (localhost, *.localhost, 127.0.0.0/8, [::1]) permit http without allowHTTP, wildcard port (*), and leading *. label on .localhost names
-- [ ] Non-loopback http account origins are rejected unless allowHTTP is true and never allow host or port wildcards
-- [ ] Focused unit tests pass with task race and task ci
+- [x] All 16 stable error codes from docs/design.md are defined in internal/acrederr and render structured code, message, and optional details in internal/cli JSON error output
+  Evidence: ran ab21269cc4d3: sh -c 'n=0; for c in $(grep "^Failures carry" docs/design.md | sed "s/\. With .*//" | grep -oE "\`[a-z_]+\`" | tr -d "\`"); do n=$((n+1)); grep -q "= \"$c\"$" internal/acrederr/acrederr.go || exit 1; done; test $n -eq 16 && go test -count=1 -run "TestCodeOf|TestReportAcredError" ./internal/acrederr ./internal/cli'
+- [x] internal/origin validates and normalizes exact https origins, rejects paths/queries/fragments/userinfo, and strips default ports (:80, :443)
+  Evidence: ran ab21269cc4d3: go test -count=1 -run 'TestParseAccountOrigin|TestNormalize' ./internal/origin
+- [x] Loopback hosts (localhost, *.localhost, 127.0.0.0/8, [::1]) permit http without allowHTTP, wildcard port (*), and leading *. label on .localhost names
+  Evidence: ran ab21269cc4d3: go test -count=1 -run 'TestParseAccountOrigin|TestRuleMatches' ./internal/origin
+- [x] Non-loopback http account origins are rejected unless allowHTTP is true and never allow host or port wildcards
+  Evidence: ran ab21269cc4d3: go test -count=1 -run 'TestParseAccountOrigin|TestRuleMatches' ./internal/origin
+- [x] Focused unit tests pass with task race and task ci
+  Evidence: ran ab21269cc4d3: sh -c 'task race && task ci'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran ab21269cc4d3: task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran ab21269cc4d3: sh -c '! git diff --diff-filter=DM main...HEAD -- "*_test.go" | grep -E "^-[^-]|t\.Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran ab21269cc4d3: sh -c 'grep -q "^internal/acrederr" docs/design.md && grep -q "^internal/origin" docs/design.md && grep -q punycode docs/design.md && grep -q "omitting .details." docs/design.md' # design.md: package list, origin contract (default ports, * port, *. labels, punycode), JSON error envelope; no README/help changes needed
