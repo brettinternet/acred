@@ -257,6 +257,9 @@ func TestRefusedCommandLines(t *testing.T) {
 		"unknown root":      {"bogus"},
 		"fill without name": {"fill", "login"},
 		"fill unknown flag": {"fill", "totp", "site", "--bogus"},
+		"help topic":        {"help", "bogus"},
+		"group help topic":  {"account", "help", "bogus"},
+		"completion shell":  {"completion", "bogus"},
 	}
 	for name, args := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -271,6 +274,25 @@ func TestRefusedCommandLines(t *testing.T) {
 				t.Fatalf("prompted %v, opened browsers %v", h.prompt.asked, h.dirs)
 			}
 		})
+	}
+
+	// Every spelling of --json decides the form, before or after the failure.
+	for line, wantJSON := range map[string]bool{
+		"--json=true version x":                 true,
+		"version x -j=true":                     true,
+		"--bogus --json=true":                   true,
+		"--json=false version x":                false,
+		"version -- --json":                     false,
+		"---json version":                       false,
+		"account list --url --json":             true,
+		"account list --bogus --url --json":     true,
+		"version --url --json":                  true,
+		"fill totp --bogus --cdp-endpoint=x -j": true,
+	} {
+		out, errOut := newHarness(t).run(t, ExitUsage, strings.Fields(line)...)
+		if strings.HasPrefix(out, `{"error":{"code":"usage"`) != wantJSON || (errOut == "") != wantJSON {
+			t.Errorf("%s: stdout=%q stderr=%q, want JSON %v", line, out, errOut, wantJSON)
+		}
 	}
 
 	h := newHarness(t)
