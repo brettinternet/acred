@@ -136,7 +136,14 @@ The reservation is made after the origin and the fields have been checked, so a 
 
 ## Accounts and secrets
 
-Each account is one item in the secret store holding its origins, username, password, and TOTP parameters. Policy and secret cannot drift apart, and there is no config file.
+Each account is one item in the secret store, so policy and secret cannot drift apart, and there is no config file. The item has two parts:
+
+- Its metadata holds what acred needs before it may fill: the origins, the TOTP digits and period, where the account was created, and when it was saved. It is kept in the item's attributes.
+- Its secret holds the username, the password, and the TOTP seed.
+
+A fill looks the item up directly by alias and reads only the metadata until the page has passed every check. Listing accounts never reads a secret. When acred does read the secret, it reads the metadata again with it and stops if the account was replaced in the meantime, so a new secret is never filled under old origins.
+
+Metadata is not confidential. A Linux keyring may store attributes unencrypted, so the list of origins can be readable on disk there. Windows returns both parts of an item together, so there the separation holds only inside acred.
 
 An origin is an exact serialized origin such as `https://github.com`. Two relaxations exist for local development:
 
@@ -169,7 +176,7 @@ Commands are registered only at the terminal. Nothing received over MCP is ever 
 ```
 acred account add <alias> --origin <origin>... [--allow-http]
         [--username-command <cmd>] [--password-command <cmd>] [--totp-command <cmd>]
-acred account list
+acred account list [--url <url>]
 acred account rm <alias>
 acred fill login <alias> [--target <id>] [--no-submit]
 acred fill totp  <alias> [--target <id>] [--no-submit]
@@ -178,7 +185,7 @@ acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-ov
 
 `fill` and `mcp` accept `--cdp-endpoint` and `--user-data-dir`.
 
-The MCP server exposes `fill_login`, `fill_totp`, and `list_accounts` (alias, origins, whether TOTP is configured, and where the account was created). The fill tools take `submit`, which defaults to true.
+The MCP server exposes `fill_login`, `fill_totp`, and `list_accounts` (alias, origins, whether TOTP is configured, and where the account was created). `list_accounts` takes an optional `url` and then returns only the accounts that may be filled on that page, so the agent does not have to interpret origin patterns. The fill tools take `submit`, which defaults to true.
 
 Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `navigated`, `page_unresponsive`, `unknown_account`, `no_totp`, `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`.
 
@@ -320,4 +327,4 @@ Not verified: the Data Protection keychain design, which follows Apple's documen
 
 ## Deferred
 
-Forms inside cross-origin iframes or closed shadow roots, passkeys, a transport other than CDP, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, and a secret store for headless Linux.
+Named extra fields such as a company or account ID, forms inside cross-origin iframes or closed shadow roots, passkeys, a transport other than CDP, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, and a secret store for headless Linux.
