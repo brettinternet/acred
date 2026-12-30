@@ -5,7 +5,7 @@ status: in-progress
 priority: medium
 milestone: m2
 created: 2026-12-30T21:19:27Z
-updated: 2026-12-30T22:51:51Z
+updated: 2026-12-30T22:52:37Z
 ---
 
 Found while verifying ACRED-15 (2d5933a).
@@ -17,17 +17,17 @@ Found while verifying ACRED-15 (2d5933a).
 ## Acceptance criteria
 
 - [x] A TOTP command whose output is not exactly the expected number of digits returns source_failed without quoting the output, and a test covers it
-  Evidence: ran 2b9a3ef51a97: mise exec -- task test PKG=./internal/fill -- -count=1 -v -run TestTOTPCommandOutputMustBeACode
+  Evidence: ran 5d39557677a7: mise exec -- task test PKG=./internal/fill -- -count=1 -v -run TestTOTPCommandOutputMustBeACode
 - [x] SIGHUP to acred kills a running credential command
-  Evidence: ran 2b9a3ef51a97: mise exec -- task test PKG=./cmd/acred -- -count=1 -v -run TestHangup # verifier
+  Evidence: ran 5d39557677a7: mise exec -- task test PKG=./cmd/acred -- -count=1 -v -run TestHangup # verifier
 - [x] Command output over a small fixed limit returns source_failed
-  Evidence: ran 2b9a3ef51a97: mise exec -- task test PKG=./internal/fill -- -count=1 -v -run TestCommandOutputLimit # verifier
+  Evidence: ran 5d39557677a7: mise exec -- task test PKG=./internal/fill -- -count=1 -v -run TestCommandOutputLimit # verifier
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 2b9a3ef51a97: mise exec -- task ci
+  Evidence: ran 5d39557677a7: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 2b9a3ef51a97: sh -c '! git diff main...HEAD -- "*_test.go" | grep -q "^-[^-]"' # verifier
+  Evidence: ran 5d39557677a7: sh -c '! git diff main...HEAD -- "*_test.go" | grep -q "^-[^-]"' # verifier
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed 2b9a3ef51a97: docs/design.md states the implemented output limit, TOTP digit rule, and signal handling; command help (--totp-command, 6-digit) and README needed no change.
