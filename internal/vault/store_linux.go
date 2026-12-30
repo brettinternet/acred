@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -33,7 +34,10 @@ const (
 
 	// searchAttempts bounds how often a read starts over because another acred
 	// removed an item between the search and the read.
-	searchAttempts = 4
+	searchAttempts = 10
+	// callTimeout bounds connecting and every call, none of which waits for the
+	// user. It matches D-Bus's default, long enough to activate a provider.
+	callTimeout = 25 * time.Second
 	// promptTimeout bounds a prompt that is never answered: gnome-keyring can
 	// leave a queued one without a Completed signal, as can a provider that exits.
 	promptTimeout = 2 * time.Minute
@@ -159,7 +163,7 @@ func (s *secretServiceStore) Put(ctx context.Context, alias string, metadata, se
 			return err
 		}
 		old = slices.DeleteFunc(old, func(it secretItem) bool { return it.path == created })
-		return deleteItems(ctx, c, old)
+		return deleteItems(ctx, c, alias, old)
 	})
 }
 
@@ -173,7 +177,7 @@ func (s *secretServiceStore) Delete(ctx context.Context, alias string) error {
 		if len(items) == 0 {
 			return ErrNotFound
 		}
-		return deleteItems(ctx, c, items)
+		return deleteItems(ctx, c, alias, items)
 	})
 }
 
@@ -208,11 +212,11 @@ func findItems(ctx context.Context, c secretClient, attrs map[string]string) ([]
 			return nil, err
 		}
 		items := make([]secretItem, 0, len(paths))
-		gone := false
+		var gone error
 		for _, path := range paths {
 			a, err := c.attributes(ctx, path)
 			if isGone(err) {
-				gone = true
+				gone = err
 				continue
 			}
 			if err != nil {
@@ -221,8 +225,12 @@ func findItems(ctx context.Context, c secretClient, attrs map[string]string) ([]
 			items = append(items, secretItem{path: path, attrs: a, saved: savedAt(a[attrMetadata])})
 		}
 		// An item that vanished may have been replaced by one the search missed.
-		if gone && attempt < searchAttempts {
-			continue
+		if gone != nil {
+			if attempt < searchAttempts {
+				continue
+			}
+			// Part of the items would pass for all of them.
+			return nil, fmt.Errorf("vault: items kept vanishing: %w", gone)
 		}
 		slices.SortStableFunc(items, func(a, b secretItem) int { return b.saved.Compare(a.saved) })
 		return items, nil
@@ -241,12 +249,28 @@ func savedAt(metadata string) time.Time {
 }
 
 // deleteItems deletes items sorted newest first, oldest first, so that an
-// interruption never brings back an older one.
-func deleteItems(ctx context.Context, c secretClient, items []secretItem) error {
+// interruption never brings back an older one. An item reported gone counts as
+// deleted only if a search no longer lists it.
+func deleteItems(ctx context.Context, c secretClient, alias string, items []secretItem) error {
+	var gone []dbus.ObjectPath
+	var goneErr error
 	for _, it := range slices.Backward(items) {
-		if err := c.delete(ctx, it.path); err != nil && !isGone(err) {
+		err := c.delete(ctx, it.path)
+		if isGone(err) {
+			gone, goneErr = append(gone, it.path), err
+		} else if err != nil {
 			return err
 		}
+	}
+	if goneErr == nil {
+		return nil
+	}
+	listed, err := c.search(ctx, aliasAttributes(alias))
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(gone, func(path dbus.ObjectPath) bool { return slices.Contains(listed, path) }) {
+		return fmt.Errorf("vault: item still listed after delete: %w", goneErr)
 	}
 	return nil
 }
@@ -280,6 +304,8 @@ func storeError(ctx context.Context, err error) error {
 	}
 	message := "the Secret Service failed; check that the keyring service (GNOME Keyring or KWallet) is healthy"
 	switch name := dbusErrorName(err); {
+	case errors.Is(err, context.DeadlineExceeded): // callTimeout; ctx is still live
+		message = "the Secret Service did not answer in time; restart the keyring service (GNOME Keyring or KWallet)"
 	case errors.Is(err, errNoCollection):
 		message = "the keyring has no default collection; create one with your keyring manager"
 	case name == "org.freedesktop.DBus.Error.ServiceUnknown", name == "org.freedesktop.DBus.Error.NameHasNoOwner",
@@ -318,7 +344,9 @@ func dialSecretService(ctx context.Context) (secretClient, error) {
 	if address == "" {
 		return nil, unavailable(errors.New("DBUS_SESSION_BUS_ADDRESS is not set"))
 	}
-	conn, err := connectBus(ctx, address)
+	connectCtx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	conn, err := connectBus(connectCtx, address)
 	if err != nil {
 		return nil, unavailable(err)
 	}
@@ -357,6 +385,8 @@ func connectBus(ctx context.Context, address string) (*dbus.Conn, error) {
 }
 
 func (c *dbusClient) call(ctx context.Context, path dbus.ObjectPath, method string, args ...any) *dbus.Call {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
 	return c.conn.Object(ssName, path).CallWithContext(ctx, method, 0, args...)
 }
 
@@ -405,6 +435,7 @@ func (c *dbusClient) prompt(ctx context.Context, path dbus.ObjectPath) (dbus.Var
 	if path == noPrompt {
 		return result, nil
 	}
+	caller := ctx
 	ctx, cancel := context.WithTimeout(ctx, promptTimeout)
 	defer cancel()
 	match := []dbus.MatchOption{dbus.WithMatchObjectPath(path), dbus.WithMatchInterface(ssPrompt), dbus.WithMatchMember("Completed")}
@@ -423,6 +454,9 @@ func (c *dbusClient) prompt(ctx context.Context, path dbus.ObjectPath) (dbus.Var
 			dismissCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			_ = c.call(dismissCtx, path, ssPrompt+".Dismiss").Err
+			if err := caller.Err(); err != nil {
+				return result, err
+			}
 			return result, errPromptDismissed
 		case signal, ok := <-signals:
 			if !ok {

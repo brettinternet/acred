@@ -33,6 +33,7 @@ type fakeSecretService struct {
 	open        int
 
 	unlockErr, searchErr, deleteErr error
+	attributesErr                   error
 	afterSearch                     func() // runs once, as another process would
 }
 
@@ -73,6 +74,9 @@ next:
 }
 
 func (f *fakeSecretService) attributes(_ context.Context, path dbus.ObjectPath) (map[string]string, error) {
+	if f.attributesErr != nil {
+		return nil, f.attributesErr
+	}
 	it, ok := f.items[path]
 	if !ok {
 		return nil, errGone
@@ -311,6 +315,39 @@ func TestSecretServiceConcurrentChange(t *testing.T) {
 	f.afterSearch = func() { f.items = nil }
 	if err := s.Put(ctx, "github", meta(4), []byte("v4")); err != nil {
 		t.Fatalf("Put = %v", err)
+	}
+}
+
+// A provider that reports an existing item as gone must not turn into success.
+func TestSecretServiceFalselyGone(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeSecretService{}
+	s := f.store()
+	if err := s.Put(ctx, "github", meta(1), []byte(testPassword)); err != nil {
+		t.Fatal(err)
+	}
+	fails := func(op string, err error) {
+		t.Helper()
+		if !acrederr.IsCode(err, acrederr.StoreUnavailable) {
+			t.Errorf("%s = %v, want store_unavailable", op, err)
+		}
+	}
+
+	f.deleteErr = errGone
+	fails("Delete", s.Delete(ctx, "github"))
+	fails("replacing Put", s.Put(ctx, "github", meta(2), []byte("v2")))
+	f.deleteErr = nil
+
+	f.attributesErr = errGone
+	items := len(f.items)
+	_, listErr := s.List(ctx)
+	_, metaErr := s.Metadata(ctx, "github")
+	fails("List", listErr)
+	fails("Metadata", metaErr)
+	fails("Delete", s.Delete(ctx, "github"))
+	fails("Put", s.Put(ctx, "github", meta(3), []byte("v3")))
+	if len(f.items) != items {
+		t.Errorf("%d items, want %d", len(f.items), items)
 	}
 }
 
