@@ -220,8 +220,12 @@ function acred(op, arg) {
   // Clears the secret fields, after the wait for a submit ran out or the fill
   // failed, and reports a submit that validation blocked.
   function giveUpWaiting() {
-    const wasBlocked = blocked();
-    clear();
+    let wasBlocked = false;
+    try {
+      wasBlocked = blocked();
+    } finally {
+      clear(); // even if reading the form throws
+    }
     if (!wasBlocked) return {};
     return refuse(
       "submit_blocked",
