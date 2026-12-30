@@ -1,7 +1,7 @@
 ---
 id: ACRED-2
 title: Implement TOTP parsing, code generation, and lockless queue
-status: todo
+status: done
 type: feature
 priority: high
 labels: [totp, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-1]
 refs: [docs/design.md]
 files: [internal/totp/]
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T19:41:07Z
+updated: 2026-12-30T20:22:26Z
 ---
 
 Implement RFC 6238 TOTP configuration parsing, code generation, and the lockless marker-file queue in `internal/totp`.
@@ -47,14 +47,22 @@ A TOTP code is accepted once per period, so concurrent sign-ins to one account m
 
 ## Acceptance criteria
 
-- [ ] RFC 6238 TOTP generation matches standard test vectors for SHA-1, SHA-256, and SHA-512 with configurable digits and period using only Go stdlib
-- [ ] Parser accepts otpauth://totp URIs and bare base32 secrets (case-insensitive, unpadded, whitespace-tolerant) and rejects hotp or invalid inputs without leaking the secret in errors
-- [ ] Lockless marker-file queue atomically reserves consecutive periods across concurrent callers using O_CREATE|O_EXCL in the user cache directory
-- [ ] Queue skips a current period with insufficient remaining time and returns acrederr totp_busy with retry timing when the earliest available turn is more than 40 seconds away
-- [ ] Unit tests pass under task race and task ci
+- [x] RFC 6238 TOTP generation matches standard test vectors for SHA-1, SHA-256, and SHA-512 with configurable digits and period using only Go stdlib
+  Evidence: ran e6a39e9a51fa: go test -count=1 -run TestRFC6238Vectors ./internal/totp/ # independent verifier rerun
+- [x] Parser accepts otpauth://totp URIs and bare base32 secrets (case-insensitive, unpadded, whitespace-tolerant) and rejects hotp or invalid inputs without leaking the secret in errors
+  Evidence: ran e6a39e9a51fa: go test -count=1 -run 'TestParse|TestConfigRedactsSecret' ./internal/totp/ # independent verifier rerun
+- [x] Lockless marker-file queue atomically reserves consecutive periods across concurrent callers using O_CREATE|O_EXCL in the user cache directory
+  Evidence: ran e6a39e9a51fa: go test -race -count=1 -run 'TestReserveConcurrentThenBusy|TestReservePrunesExpiredMarkers|TestReservationWait' ./internal/totp/ # independent verifier rerun
+- [x] Queue skips a current period with insufficient remaining time and returns acrederr totp_busy with retry timing when the earliest available turn is more than 40 seconds away
+  Evidence: ran e6a39e9a51fa: go test -count=1 -run 'TestReserveSkipsShortStep|TestReserveConcurrentThenBusy' ./internal/totp/ # independent verifier rerun
+- [x] Unit tests pass under task race and task ci
+  Evidence: ran e6a39e9a51fa: task ci # independent verifier rerun
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran e6a39e9a51fa: task ci # independent verifier rerun
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran e6a39e9a51fa: git diff --exit-code --diff-filter=DMR main -- '*_test.go'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed e6a39e9a51fa: internal-only package; no CLI/help/README change; implements docs/design.md TOTP queue (40s cap, totp_busy, marker files in user cache dir) and Cryptography (SHA1 default, SHA256/512 via otpauth) as written
