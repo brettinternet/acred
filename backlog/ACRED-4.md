@@ -14,7 +14,7 @@ files:
   - go.mod
   - go.sum
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T19:34:32Z
+updated: 2026-12-30T19:58:58Z
 ---
 
 Implement the macOS Data Protection keychain backend in `internal/vault/store_darwin.go` with `CGO_ENABLED=0` and no `/usr/bin/security` subprocess calls.
@@ -29,13 +29,15 @@ See `docs/design.md` sections **Platforms → macOS**, **Cryptography**, and **I
   - `kSecUseDataProtectionKeychain = kCFBooleanTrue` — NEVER fall back to the legacy file-based login keychain!
   - `kSecAttrService = "cloud.brett.acred"`
   - `kSecAttrAccount = <alias>`
+  - `kSecAttrGeneric = <metadata JSON>`, and the secret JSON in `kSecValueData`. Never put `kSecAttrGeneric` in a lookup query: it is not part of the item's identity, and a mismatch hides the item.
   - `kSecAttrAccessible = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (never syncs to iCloud; readable after first unlock following restart).
   - Verify Apple TN3137 access group behavior: omit `kSecAttrAccessGroup` (using the signed bundle's default primary `keychain-access-groups` entitlement) or match the bundle's group cleanly, and document the exact choice in code comments.
 - Implement full `vault.Store` operations:
-  - `Get(ctx, alias)`: `SecItemCopyMatching` returning item `kSecValueData`.
-  - `Put(ctx, alias, data)`: add via `SecItemAdd`, or update whole item via `SecItemUpdate` on `errSecDuplicateItem` (-25299) so replacement is atomic.
+  - `Metadata(ctx, alias)`: `SecItemCopyMatching` with `kSecReturnAttributes` and without `kSecReturnData`.
+  - `Get(ctx, alias)`: one `SecItemCopyMatching` with both `kSecReturnAttributes` and `kSecReturnData`.
+  - `Put(ctx, alias, metadata, secret)`: add via `SecItemAdd`, or update whole item via `SecItemUpdate` on `errSecDuplicateItem` (-25299) setting `kSecAttrGeneric` and `kSecValueData` in the same call so replacement is atomic.
   - `Delete(ctx, alias)`: `SecItemDelete`.
-  - `List(ctx)`: `SecItemCopyMatching` with `kSecMatchLimit = kSecMatchLimitAll` and `kSecReturnAttributes = kCFBooleanTrue` (fetching only account aliases, not secret data!).
+  - `List(ctx)`: `SecItemCopyMatching` with `kSecMatchLimit = kSecMatchLimitAll` and `kSecReturnAttributes = kCFBooleanTrue` (fetching aliases and metadata, never `kSecReturnData`).
 - Properly release all CoreFoundation objects (`CFRelease`) on every code path.
 - Map Apple `OSStatus` codes accurately to `internal/acrederr`:
   - `errSecItemNotFound` (-25300) → `unknown_account`
@@ -51,7 +53,7 @@ See `docs/design.md` sections **Platforms → macOS**, **Cryptography**, and **I
 
 - [ ] store_darwin.go calls Security.framework and CoreFoundation.framework in-process with CGO_ENABLED=0 and never invokes /usr/bin/security
 - [ ] All queries set kSecUseDataProtectionKeychain=true and kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly with zero fallback to the legacy login keychain
-- [ ] Put handles both new items and whole-item replacement on errSecDuplicateItem; List returns aliases via attributes without fetching secret data
+- [ ] Put handles new items and replaces metadata and secret in one call on errSecDuplicateItem; List and Metadata never request secret data
 - [ ] OSStatus codes map cleanly to unknown_account, store_unavailable (including errSecMissingEntitlement on unsigned builds), and store_denied
 - [ ] Unit tests pass without touching the real keychain, unsigned macOS builds report store_unavailable, and CGO_ENABLED=0 cross-compilation passes task ci and task release:snapshot
 

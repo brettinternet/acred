@@ -10,7 +10,7 @@ blocked_by: [ACRED-1, ACRED-2, ACRED-3, ACRED-6, ACRED-7]
 refs: [docs/design.md]
 files: [internal/cli/, scripts/smoke.sh, go.mod, go.sum]
 created: 2026-12-30T19:32:56Z
-updated: 2026-12-30T19:41:07Z
+updated: 2026-12-30T19:58:59Z
 ---
 
 Implement the `acred account` and `acred fill` command trees in `internal/cli` using `urfave/cli/v3`.
@@ -31,7 +31,8 @@ See `docs/design.md` sections **Interface**, **Accounts and secrets**, **Browser
   - If the alias exists, ask for confirmation before prompting for secrets, then replace the whole account. Declining changes nothing and exits `1`.
   - Validate origins via `internal/origin`, parse optional TOTP via `internal/totp`, and save whole account via `internal/vault` with `CreatedVia: "cli"`.
   - Output account summary (human or `--json`), never echoing secrets.
-- `acred account list`
+- `acred account list [--url <url>]`
+  - `--url` keeps only the accounts that may be filled on that page. An invalid URL is a usage error.
   - Output sorted accounts with `alias`, `origins`, `has_totp`, and `created_via` (human table or `--json`). Zero secrets.
 - `acred account rm <alias>`
   - Delete account from vault; return `unknown_account` if not found.
@@ -55,7 +56,7 @@ See `docs/design.md` sections **Interface**, **Accounts and secrets**, **Browser
 ## Acceptance criteria
 
 - [ ] acred account add prompts without echo for password and optional TOTP (never accepting secrets via flags/args) and stores whole accounts with created_via=cli
-- [ ] acred account list prints alias, origins, has_totp, and created_via in human and --json formats with zero secret output
+- [ ] acred account list prints alias, origins, has_totp, and created_via in human and --json formats with zero secret output, and --url keeps only accounts whose origins match
 - [ ] acred account rm deletes an account or returns unknown_account
 - [ ] acred fill login and acred fill totp support --target, --no-submit, and --user-data-dir / ACRED_USER_DATA_DIR, outputting structured status or stable error codes with recovery details
 - [ ] CLI tests cover human/JSON output, exit codes 0/1/2, and secret non-leakage without touching real OS keychain or Chrome

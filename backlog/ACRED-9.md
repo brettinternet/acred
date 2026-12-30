@@ -15,7 +15,7 @@ files:
   - go.mod
   - go.sum
 created: 2026-12-30T19:32:56Z
-updated: 2026-12-30T19:41:07Z
+updated: 2026-12-30T19:58:59Z
 ---
 
 Implement the `acred mcp` subcommand exposing acred's read and fill actions over MCP stdio using the official `github.com/modelcontextprotocol/go-sdk`.
@@ -30,7 +30,7 @@ See `docs/design.md` sections **Interface**, **Trust boundaries**, and **Impleme
 - Use `github.com/modelcontextprotocol/go-sdk` over stdio transport (`CGO_ENABLED=0`). Never write non-MCP logs or output to stdout.
 - Register exactly three tools by default (do NOT register `save_account` unless `--allow-save` is added in ACRED-16):
   1. `list_accounts`:
-     - Inputs: none.
+     - Inputs: `url` (string, optional): return only the accounts that may be filled on that page, so the agent does not interpret origin patterns itself.
      - Returns JSON list of accounts: `alias`, `origins`, `has_totp`, `created_via`.
   2. `fill_login`:
      - Inputs: `alias` (string, required), `target` (string, optional), `submit` (boolean, optional, defaults to `true`).
@@ -58,6 +58,7 @@ See `docs/design.md` sections **Interface**, **Trust boundaries**, and **Impleme
 - [ ] Failures return structured MCP error payloads carrying stable acrederr codes and actionable recovery details
 - [ ] In-memory MCP client/server tests pass under task race and task ci
 - [ ] The server starts with no browser running and an unavailable store, reports each as a tool error, and fills after a browser starts or restarts
+- [ ] list_accounts with a url returns only the accounts whose origins match it, and never reads a secret
 
 ## Definition of done
 

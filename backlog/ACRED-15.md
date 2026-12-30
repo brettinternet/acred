@@ -10,7 +10,7 @@ blocked_by: [ACRED-8]
 refs: [docs/design.md]
 files: [internal/vault/, internal/fill/, internal/cli/]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T19:41:07Z
+updated: 2026-12-30T19:58:58Z
 ---
 
 Allow `acred account add` to register shell commands for username, password, and/or TOTP so `acred` can retrieve secrets from external credential managers (e.g. Bitwarden, 1Password, pass) at fill time.
@@ -24,7 +24,8 @@ See `docs/design.md` sections **Accounts and secrets → Other credential manage
   - `--password-command <cmd>`
   - `--totp-command <cmd>`
 - Skip the interactive prompt for any field provided as a command; continue prompting (without echo for secrets) for remaining fields. Allow accounts that mix literal values and commands, or use commands for all fields.
-- Store command strings as new optional keys inside the account's vault item alongside acred's origins (acred always enforces its own origins and never adopts a manager's URL matching).
+- Store command strings as new optional keys in the secret part of the account's vault item alongside acred's origins (acred always enforces its own origins and never adopts a manager's URL matching).
+- A TOTP command has no seed to describe it, so its metadata records 6 digits and a 30-second period.
 - At fill time (ONLY after origin, field, and submit-control checks succeed):
   - Execute configured command(s) via the shell (`sh -c <cmd>`) inheriting acred's own environment (`os.Environ()`), honoring `ctx` cancellation and a 10-second timeout, which keeps a fill within a 60-second MCP request.
   - Run only the commands for the fields being filled: an identifier-first fill must not run the password command.

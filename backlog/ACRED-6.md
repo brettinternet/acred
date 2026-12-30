@@ -14,7 +14,7 @@ files:
   - Taskfile.dist.yaml
   - .github/workflows/ci.yaml
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T19:41:15Z
+updated: 2026-12-30T19:58:58Z
 ---
 
 Implement `internal/fill` on top of the `Browser`/`Realm` seam from ACRED-7: tab selection, isolated-realm embedded JavaScript page script, field & submit-control detection, and strict secret-handling fill/submit orchestration.
@@ -68,7 +68,7 @@ All DOM inspection, value setting, submission, and clearing runs inside the priv
 2. Read `self.origin` inside the realm and verify it matches the account's allowed origins (`origin_not_allowed` if not).
 3. Detect fields and submit control inside the realm.
 4. For TOTP fill: verify account has TOTP (`no_totp` if absent), THEN reserve a step in `internal/totp` queue and wait for the step. (Refusals in steps 1–3 MUST NOT consume a TOTP step.)
-5. Only now read/resolve the secret values of the fields being filled, invoke fill, then submit.
+5. Only now read the secret with `vault.Service.Reveal`; everything before this step uses the metadata from `Lookup`. Invoke fill, then submit.
 6. `ErrGone` from any call up to and including the fill call → `navigated`. `ErrGone` from any later call → success with `Submitted: true`, because the document already held the values; this covers a page that submits itself on input.
 7. Return structured `Result` (`TargetID`, `Origin`, `Filled` fields list e.g. `["username","password"]` or `["totp"]`, `Submitted bool`) — NEVER include any secret value.
 

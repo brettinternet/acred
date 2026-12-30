@@ -10,7 +10,7 @@ blocked_by: [ACRED-1, ACRED-2]
 refs: [docs/design.md]
 files: [internal/vault/, .taskfiles/cli.yaml]
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T19:41:07Z
+updated: 2026-12-30T19:58:58Z
 ---
 
 Implement the core account schema, validation, service layer, in-memory test store, and platform store build-tag seams in `internal/vault`.
@@ -21,7 +21,13 @@ See `docs/design.md` sections **Accounts and secrets**, **Interface**, **Trust b
 ### Requirements
 
 #### 1. Account model (single item per account, no config file)
-Each account is stored as one JSON payload in the secret store so policy and secret never drift apart:
+Each account is one store item with two parts, each a JSON document, always written together:
+- **Metadata**, stored as item attributes and readable without the secret: `Origins`, `TOTP` digits and period (absent when there is no TOTP), `CreatedVia`, `SavedAt` (RFC 3339 with nanoseconds, set on every save).
+- **Secret**: `Username`, `Password`, TOTP seed and algorithm.
+
+The TOTP digits and period are metadata because the queue and the split-box detection need them before the secret may be read.
+
+Fields:
 - `Alias string`: non-empty, validated safe identifier (no whitespace, control chars, or path separators).
 - `Origins []string`: non-empty, deduplicated, normalized via `internal/origin.ParseAccountOrigin`.
 - `Username string` and `Password string`. ACRED-15 adds the credential manager commands as new optional keys, which needs no migration, so reserve nothing for them here.
@@ -30,12 +36,27 @@ Each account is stored as one JSON payload in the secret store so policy and sec
 - `AccountSummary`: `Alias`, `Origins`, `HasTOTP`, `CreatedVia` — guaranteed never to include username, password, or TOTP seed.
 
 #### 2. Store interface and Service layer
-- Define `Store` interface: `Get(ctx, alias) ([]byte, error)`, `Put(ctx, alias, data) error`, `Delete(ctx, alias) error`, `List(ctx) ([]string, error)` (or typed item records).
+- Define the `Store` interface. Lookup is always by exact alias, so it needs no search method:
+```go
+type Record struct {
+    Alias    string
+    Metadata []byte
+}
+
+type Store interface {
+    List(ctx context.Context) ([]Record, error)                       // metadata only
+    Metadata(ctx context.Context, alias string) ([]byte, error)       // metadata only
+    Get(ctx context.Context, alias string) (metadata, secret []byte, err error) // one read of one item
+    Put(ctx context.Context, alias string, metadata, secret []byte) error
+    Delete(ctx context.Context, alias string) error
+}
+```
 - Implement `Service` wrapping a `Store`:
   - `Save(ctx, Account)`: validates whole account (alias, origins, credentials, optional TOTP) and replaces the whole item atomically. Provide NO API to edit origins in place without supplying the full account.
-  - `Get(ctx, alias) (Account, error)`: returns `unknown_account` if absent.
+  - `Lookup(ctx, alias) (AccountSummary, error)`: metadata only; returns `unknown_account` if absent. The summary also carries the TOTP digits and period and `SavedAt`.
+  - `Reveal(ctx, summary) (Account, error)`: reads metadata and secret together and fails if `SavedAt` differs from the summary's, so a secret saved after the checks is never filled under the old origins. This is a plain error asking the caller to retry, not a new stable code.
   - `Delete(ctx, alias) error`: returns `unknown_account` if absent.
-  - `List(ctx) ([]AccountSummary, error)`: returns sorted summaries without exposing secrets.
+  - `List(ctx) ([]AccountSummary, error)`: returns sorted summaries from metadata alone. An optional URL keeps only the accounts whose origins match it, using `internal/origin`.
 - Implement thread-safe `MemoryStore` for unit and integration tests (tests must never touch the real OS keychain).
 
 #### 3. Clean platform store build-tag seam (avoids merge conflicts across parallel tasks)
@@ -54,12 +75,13 @@ Build tags hide each file from checks on the other system, and CI runs `task cli
 
 ## Acceptance criteria
 
-- [ ] Account model stores alias, validated origins, username, password, optional TOTP config, and created_via provenance in one JSON payload per account
+- [ ] Each account is one store item whose metadata (origins, TOTP digits and period, created_via, saved_at) is readable without its secret (username, password, TOTP seed)
 - [ ] Service enforces whole-account save/replace with no in-place origin mutation and maps missing accounts to acrederr unknown_account
 - [ ] AccountSummary and error paths never expose passwords or TOTP seeds
 - [ ] Thread-safe MemoryStore and build-tagged platform store seams (store_darwin.go, store_linux.go, store_other.go) compile cleanly with CGO_ENABLED=0
 - [ ] Unit tests pass under task race and task ci
 - [ ] task cli:check vets and runs Staticcheck for both GOOS=darwin and GOOS=linux on any host
+- [ ] Lookup and List never call the Store method that reads secrets, and Reveal fails when the account was replaced after Lookup
 
 ## Definition of done
 
