@@ -15,7 +15,7 @@ files:
   - go.sum
   - docs/design.md
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T20:30:05Z
+updated: 2026-12-30T21:05:48Z
 ---
 
 Implement the Linux freedesktop.org Secret Service (`org.freedesktop.secrets`) backend in `internal/vault/store_linux.go` with `CGO_ENABLED=0`.
@@ -49,14 +49,22 @@ See `docs/design.md` sections **Platforms** and **Implementation**.
 
 ## Acceptance criteria
 
-- [ ] store_linux.go implements vault.Store over freedesktop.org Secret Service D-Bus with CGO_ENABLED=0
-- [ ] Items live in the default collection and are found by application and alias; Put replaces changed metadata without leaving a duplicate, an interrupted Put still resolves to the newest item, and List and Metadata read only attributes
-- [ ] Missing D-Bus session or Secret Service provider returns acrederr store_unavailable; dismissed/failed unlock returns store_denied; missing alias returns unknown_account
-- [ ] Unit tests cover all operations and error paths without requiring a live host keyring, and all four CGO_ENABLED=0 release targets build cleanly
-- [ ] Put, Get, List, replace, and Delete work against a real gnome-keyring in a disposable D-Bus session, and docs/design.md records the result
+- [x] store_linux.go implements vault.Store over freedesktop.org Secret Service D-Bus with CGO_ENABLED=0
+  Evidence: ran 95b2bb4cef9b: env GOOS=linux GOARCH=amd64 CGO_ENABLED=0 mise exec -- go test -c -o /dev/null ./internal/vault
+- [x] Items live in the default collection and are found by application and alias; Put replaces changed metadata without leaving a duplicate, an interrupted Put still resolves to the newest item, and List and Metadata read only attributes
+  Evidence: ran 95b2bb4cef9b: sh scripts/test-linux-keyring.sh
+- [x] Missing D-Bus session or Secret Service provider returns acrederr store_unavailable; dismissed/failed unlock returns store_denied; missing alias returns unknown_account
+  Evidence: ran 95b2bb4cef9b: sh scripts/test-linux-keyring.sh
+- [x] Unit tests cover all operations and error paths without requiring a live host keyring, and all four CGO_ENABLED=0 release targets build cleanly
+  Evidence: ran 95b2bb4cef9b: task release:snapshot # release:snapshot builds linux/darwin amd64+arm64 with CGO_ENABLED=0; fake-client unit tests in store_linux_test.go cover all ops and error paths (run by scripts/test-linux-keyring.sh)
+- [x] Put, Get, List, replace, and Delete work against a real gnome-keyring in a disposable D-Bus session, and docs/design.md records the result
+  Evidence: ran 95b2bb4cef9b: sh scripts/test-linux-keyring.sh
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 95b2bb4cef9b: task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 95b2bb4cef9b: git diff --exit-code main -- internal/vault/vault_test.go # Pre-existing tests unchanged; new tests only
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 95b2bb4cef9b: docs/design.md gained a Linux section and Verified entry; no README or command help change (no user-facing command added)
