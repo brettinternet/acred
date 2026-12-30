@@ -6,7 +6,7 @@ type: feature
 priority: medium
 labels: [release, tooling, keychain]
 milestone: m3
-blocked_by: [ACRED-10, ACRED-11, ACRED-13, ACRED-25]
+blocked_by: [ACRED-10, ACRED-11, ACRED-13, ACRED-25, ACRED-27]
 refs: [docs/design.md, docs/development.md]
 files:
   - scripts/release-check.sh
@@ -14,7 +14,7 @@ files:
   - .taskfiles/release.yaml
   - docs/development.md
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T22:47:57Z
+updated: 2026-12-30T22:52:48Z
 ---
 
 Update the release pipeline so macOS release archives ship a signed, notarized, and stapled `acred.app` bundle with a `bin/acred` symlink while keeping Linux archives cross-compiled and `task release:snapshot` credential-free.

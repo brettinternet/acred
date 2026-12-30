@@ -16,7 +16,7 @@ files:
   - README.md
   - docs/design.md
 created: 2026-12-30T22:47:56Z
-updated: 2026-12-30T22:47:57Z
+updated: 2026-12-30T22:52:47Z
 ---
 
 Let acred fill a registration form, and generate the password so that it never passes through the model.
@@ -26,7 +26,7 @@ Automating the setup of a local development environment includes creating the us
 
 ```
 save_account {"alias": "dev-user", "origins": ["http://localhost:*"], "username": "dev@example.com", "generate_password": true}
-fill         {"alias": "dev-user", "fields": ["username", "new-password"], "submit": true}
+fill         {"alias": "dev-user", "only": ["username", "new-password"], "submit": true}
 fill         {"alias": "dev-user"}
 ```
 
@@ -36,7 +36,7 @@ fill         {"alias": "dev-user"}
 ### Requirements
 
 #### 1. The `new-password` field
-- It writes the account's password, and only when listed by name. Signing in never fills it.
+- It writes the account's password, and only when named in `--only`. Signing in never fills it.
 - It matches one or two inputs with `autocomplete="new-password"` in one form, the second being the confirmation. If none is marked, it matches one or two password inputs in one form that are not marked `current-password`. Anything else is `ambiguous_field` or `no_field`.
 - A `username` listed with it is located relative to it, as it is to `password` when signing in.
 - Listing `password` and `new-password` together is a usage error: both are the same stored value.
@@ -60,7 +60,7 @@ Capturing a TOTP seed while enrolling, changing the password of an existing acco
 
 ## Acceptance criteria
 
-- [ ] new-password fills the account's password into the new password input and its confirmation, only when listed by name
+- [ ] new-password fills the account's password into the new password input and its confirmation, only when named in --only
 - [ ] account add --generate-password and save_account generate_password store a random password that is never printed, returned, or logged
 - [ ] An unclear form, such as a change-password form with three unmarked password inputs, is refused before the secret is read
 - [ ] An end-to-end test registers a user with a generated password and then signs in with it over MCP

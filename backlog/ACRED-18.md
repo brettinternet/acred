@@ -14,10 +14,11 @@ blocked_by:
   - ACRED-20
   - ACRED-25
   - ACRED-26
+  - ACRED-27
 refs: [docs/design.md, README.md, docs/development.md]
 files: [README.md, docs/development.md, docs/design.md, internal/cli/]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T22:47:57Z
+updated: 2026-12-30T22:52:48Z
 ---
 
 Update `README.md`, `docs/development.md`, `docs/design.md`, and CLI `--help` text so all user-facing docs accurately describe the implemented CLI and MCP interface.
@@ -28,7 +29,7 @@ See `AGENTS.md` (distinguish implemented behavior from proposed behavior) and `d
 ### Requirements
 - Update `README.md` with clear, concise usage instructions for implemented behavior only:
   - Registering accounts (`acred account add`, `list`, `rm`, `--field` and `--secret-field` named fields, built-in store and `--*-command` external credential managers).
-  - Filling credentials and TOTP via CLI (`acred fill <alias> [field...]`, `--target`, `--submit`, `--no-submit`, `--user-data-dir`, `--cdp-endpoint`).
+  - Filling credentials and TOTP via CLI (`acred fill [alias]`, `--only`, `--target`, `--submit`, `--no-submit`, `--user-data-dir`, `--cdp-endpoint`).
   - Forms other than sign-in: filling by field name, and registering a user with a generated password.
   - Checked-in MCP client configurations for Chrome DevTools MCP and Playwright MCP plus `acred mcp` and `--allow-save` / `--allow-save-alias` / `--allow-overwrite` policy examples.
   - Platform keychain notes (macOS signed bundle / Data Protection keychain, Linux Secret Service).
