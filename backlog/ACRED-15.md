@@ -1,7 +1,7 @@
 ---
 id: ACRED-15
 title: Support external credential manager commands via --*-command flags
-status: todo
+status: done
 type: feature
 priority: medium
 labels: [cli, keychain, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-8]
 refs: [docs/design.md]
 files: [internal/vault/, internal/fill/, internal/cli/]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T19:58:58Z
+updated: 2026-12-30T21:19:25Z
 ---
 
 Allow `acred account add` to register shell commands for username, password, and/or TOTP so `acred` can retrieve secrets from external credential managers (e.g. Bitwarden, 1Password, pass) at fill time.
@@ -42,16 +42,26 @@ See `docs/design.md` sections **Accounts and secrets → Other credential manage
 
 ## Acceptance criteria
 
-- [ ] acred account add supports --username-command, --password-command, and --totp-command and skips interactive prompts only for fields supplied as commands
-- [ ] Configured commands run through the shell with acred's environment only after origin, field, and submit-control checks succeed
-- [ ] TOTP commands still reserve and wait on the internal/totp queue before invoking the command
-- [ ] Failing or empty commands return acrederr source_failed reporting exit status alone with zero stdout/stderr leakage
-- [ ] Commands cannot be registered or executed from any MCP input
-- [ ] Unit tests pass under task race and task ci
-- [ ] Only the commands for the fields being filled run, with an empty stdin
+- [x] acred account add supports --username-command, --password-command, and --totp-command and skips interactive prompts only for fields supplied as commands
+  Evidence: ran 2d5933a35731: sh -c 'mise exec go -- go test -count=1 ./internal/cli -run '\''TestCommandAccountCommands|TestAccountCommands|TestRefusedCommandLines'\'''
+- [x] Configured commands run through the shell with acred's environment only after origin, field, and submit-control checks succeed
+  Evidence: ran 2d5933a35731: sh -c 'mise exec go -- go test -count=1 ./internal/fill -run '\''TestCommandsFillOnlyTheirFields|TestRefusalsRunNoCommand|TestCommandCancel'\'''
+- [x] TOTP commands still reserve and wait on the internal/totp queue before invoking the command
+  Evidence: ran 2d5933a35731: sh -c 'mise exec go -- go test -count=1 ./internal/fill -run TestTOTPCommandWaitsItsTurn'
+- [x] Failing or empty commands return acrederr source_failed reporting exit status alone with zero stdout/stderr leakage
+  Evidence: ran 2d5933a35731: sh -c 'mise exec go -- go test -count=1 ./internal/fill -run TestCommandFailureReportsExitStatusAlone'
+- [x] Commands cannot be registered or executed from any MCP input
+  Evidence: ran 2d5933a35731: sh -c 'mise exec go -- go test -count=1 ./internal/vault -run TestCommandAccounts'
+- [x] Unit tests pass under task race and task ci
+  Evidence: ran 2d5933a35731: sh -c 'mise exec -- task race ci'
+- [x] Only the commands for the fields being filled run, with an empty stdin
+  Evidence: ran 2d5933a35731: sh -c 'mise exec go -- go test -count=1 ./internal/fill -run '\''TestCommandsFillOnlyTheirFields|TestRefusalsRunNoCommand|TestCommandStdinIsEmpty'\'''
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 2d5933a35731: sh -c 'mise exec -- task ci'
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 2d5933a35731: sh -c 'test -z "$(git diff --numstat main..HEAD -- '\''*_test.go'\'' | awk '\''$2 != 0'\'')"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 2d5933a35731: README status, account add help, and docs/design.md Other credential managers updated to the implemented contract
