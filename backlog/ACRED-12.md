@@ -10,7 +10,7 @@ blocked_by: [ACRED-8, ACRED-9]
 refs: [docs/design.md]
 files: [internal/e2e/, .taskfiles/cli.yaml, mise.toml]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T22:09:21Z
+updated: 2026-12-30T22:10:57Z
 ---
 
 Build the self-contained First Milestone test web application and automated end-to-end verification suite exercising `acred` via CLI and MCP alongside Chrome DevTools MCP and headless Playwright MCP.
@@ -57,10 +57,14 @@ Add these to `task test:browser` from ACRED-6, which `ci.yaml` already runs. Pin
   Evidence: ran 9eb04d66b505: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestConcurrentTOTP$'\'' ./internal/e2e/'
 - [x] E2E tests verify two tabs on the same origin return ambiguous_tab without target and succeed with an explicit page or tab target ID
   Evidence: ran 9eb04d66b505: sh -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestMultiTab$'\'' ./internal/e2e/'
-- [ ] task ci passes cleanly
+- [x] task ci passes cleanly
+  Evidence: ran 9eb04d66b505: task ci
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 9eb04d66b505: task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 9eb04d66b505: sh -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func Test|^-.*\{page:|^\+.*t\.Skip\("'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 9eb04d66b505: docs/development.md describes test:browser, internal/e2e and testapp as implemented; no command help, README, or design contract changed
