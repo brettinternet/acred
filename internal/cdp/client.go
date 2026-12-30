@@ -1,0 +1,533 @@
+package cdp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/fill"
+)
+
+// Protocol messages carry secrets as call arguments. Nothing in this file may
+// log a message, its params, or its result.
+
+// detachTimeout bounds the best-effort detach in Realm.Close.
+const detachTimeout = 2 * time.Second
+
+// Chrome's messages for a realm whose document or tab is gone.
+var goneMessages = []string{
+	"Cannot find context with specified id",
+	"Inspected target navigated or closed",
+	"Execution context was destroyed",
+	"Session with given id not found",
+}
+
+var (
+	errClosed   = errors.New("browser connection closed")
+	errDetached = errors.New("target detached")
+)
+
+var (
+	_ fill.Browser = (*Client)(nil)
+	_ fill.Realm   = (*realm)(nil)
+)
+
+// Client is a CDP connection to one browser. It implements fill.Browser.
+type Client struct {
+	conn   *websocket.Conn
+	ctx    context.Context // lives as long as the connection
+	cancel context.CancelFunc
+	done   chan struct{}
+
+	mu       sync.Mutex
+	nextID   int64
+	pending  map[int64]*pendingCall
+	attached map[string]chan targetInfo // tab session -> page targets it auto-attached
+	err      error                      // set once the connection has ended
+}
+
+type pendingCall struct {
+	session string
+	ch      chan reply
+}
+
+type reply struct {
+	result json.RawMessage
+	err    error
+}
+
+type message struct {
+	ID        int64           `json:"id,omitempty"`
+	SessionID string          `json:"sessionId,omitempty"`
+	Method    string          `json:"method,omitempty"`
+	Params    json.RawMessage `json:"params,omitempty"`
+	Result    json.RawMessage `json:"result,omitempty"`
+	Error     *rpcError       `json:"error,omitempty"`
+}
+
+type rpcError struct {
+	Message string `json:"message"`
+}
+
+type request struct {
+	ID        int64  `json:"id"`
+	SessionID string `json:"sessionId,omitempty"`
+	Method    string `json:"method"`
+	Params    any    `json:"params,omitempty"`
+}
+
+type targetInfo struct {
+	TargetID string `json:"targetId"`
+	Type     string `json:"type"`
+	Subtype  string `json:"subtype"`
+	Title    string `json:"title"`
+	URL      string `json:"url"`
+}
+
+// commandError is a CDP error response. It holds the method and Chrome's
+// message, never the params.
+type commandError struct {
+	method  string
+	message string
+}
+
+func (e *commandError) Error() string { return e.method + ": " + e.message }
+
+func newClient(conn *websocket.Conn) *Client {
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &Client{
+		conn:     conn,
+		ctx:      ctx,
+		cancel:   cancel,
+		done:     make(chan struct{}),
+		pending:  map[int64]*pendingCall{},
+		attached: map[string]chan targetInfo{},
+	}
+	go c.readLoop()
+	return c
+}
+
+// Close closes the connection and fails every call still waiting.
+func (c *Client) Close() error {
+	err := c.conn.Close(websocket.StatusNormalClosure, "")
+	c.cancel()
+	<-c.done
+	if errors.Is(err, websocket.CloseError{Code: websocket.StatusNormalClosure}) {
+		return nil
+	}
+	return err
+}
+
+func (c *Client) readLoop() {
+	defer close(c.done)
+	for {
+		_, data, err := c.conn.Read(c.ctx)
+		if err != nil {
+			c.shutdown()
+			return
+		}
+		var m message
+		if json.Unmarshal(data, &m) != nil {
+			continue
+		}
+		switch {
+		case m.ID != 0:
+			c.deliver(m)
+		case m.Method == "Target.detachedFromTarget":
+			var p struct {
+				SessionID string `json:"sessionId"`
+			}
+			if json.Unmarshal(m.Params, &p) == nil {
+				c.failSession(p.SessionID)
+			}
+		case m.Method == "Target.attachedToTarget":
+			var p struct {
+				TargetInfo targetInfo `json:"targetInfo"`
+			}
+			if json.Unmarshal(m.Params, &p) == nil {
+				c.mu.Lock()
+				if ch, ok := c.attached[m.SessionID]; ok {
+					select {
+					case ch <- p.TargetInfo:
+					default:
+					}
+				}
+				c.mu.Unlock()
+			}
+		}
+	}
+}
+
+func (c *Client) deliver(m message) {
+	c.mu.Lock()
+	call, ok := c.pending[m.ID]
+	delete(c.pending, m.ID)
+	c.mu.Unlock()
+	if !ok {
+		return
+	}
+	if m.Error != nil {
+		call.ch <- reply{err: &commandError{message: m.Error.Message}}
+		return
+	}
+	call.ch <- reply{result: m.Result}
+}
+
+// failSession releases calls in flight on a detached session. Chrome never
+// answers them when a tab closes.
+func (c *Client) failSession(session string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, call := range c.pending {
+		if call.session == session {
+			delete(c.pending, id)
+			call.ch <- reply{err: errDetached}
+		}
+	}
+}
+
+func (c *Client) shutdown() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.err = errClosed
+	for id, call := range c.pending {
+		delete(c.pending, id)
+		call.ch <- reply{err: errClosed}
+	}
+}
+
+// send calls method on session ("" for the browser) and waits for the result.
+func (c *Client) send(ctx context.Context, session, method string, params any, result any) error {
+	call := &pendingCall{session: session, ch: make(chan reply, 1)}
+	c.mu.Lock()
+	if c.err != nil {
+		c.mu.Unlock()
+		return c.err
+	}
+	c.nextID++
+	id := c.nextID
+	c.pending[id] = call
+	c.mu.Unlock()
+
+	data, err := json.Marshal(request{ID: id, SessionID: session, Method: method, Params: params})
+	if err == nil {
+		// The connection's own context: a write cancelled midway closes the socket.
+		err = c.conn.Write(c.ctx, websocket.MessageText, data)
+		if err != nil {
+			err = errClosed
+		}
+	}
+	if err != nil {
+		c.forget(id)
+		return err
+	}
+
+	select {
+	case r := <-call.ch:
+		if r.err != nil {
+			if ce, ok := errors.AsType[*commandError](r.err); ok {
+				ce.method = method
+			}
+			return r.err
+		}
+		if result == nil {
+			return nil
+		}
+		return json.Unmarshal(r.result, result)
+	case <-ctx.Done():
+		c.forget(id)
+		return ctx.Err()
+	}
+}
+
+func (c *Client) forget(id int64) {
+	c.mu.Lock()
+	delete(c.pending, id)
+	c.mu.Unlock()
+}
+
+// Pages returns the browser's top-level pages.
+func (c *Client) Pages(ctx context.Context) ([]fill.Page, error) {
+	targets, err := c.targets(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	var pages []fill.Page
+	for _, t := range targets {
+		if isPage(t) {
+			pages = append(pages, fill.Page{ID: t.TargetID, URL: t.URL, Title: t.Title})
+		}
+	}
+	return pages, nil
+}
+
+func isPage(t targetInfo) bool { return t.Type == "page" && t.Subtype != "prerender" }
+
+func (c *Client) targets(ctx context.Context, withTabs bool) ([]targetInfo, error) {
+	var params any
+	if withTabs {
+		// The default filter omits tab targets.
+		params = map[string]any{"filter": []map[string]any{{}}}
+	}
+	var res struct {
+		TargetInfos []targetInfo `json:"targetInfos"`
+	}
+	if err := c.send(ctx, "", "Target.getTargets", params, &res); err != nil {
+		return nil, c.browserErr(err)
+	}
+	return res.TargetInfos, nil
+}
+
+// Open opens a private isolated world in the main frame of a page. targetID
+// may name the page or the tab that holds it.
+func (c *Client) Open(ctx context.Context, targetID string) (fill.Realm, error) {
+	targets, err := c.targets(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	pageID := ""
+	for _, t := range targets {
+		if t.TargetID != targetID {
+			continue
+		}
+		switch {
+		case isPage(t):
+			pageID = t.TargetID
+		case t.Type == "tab":
+			if pageID, err = c.tabPage(ctx, t.TargetID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if pageID == "" {
+		return nil, &acrederr.Error{
+			Code:    acrederr.NoMatchingTab,
+			Message: fmt.Sprintf("no page or tab with target ID %s", targetID),
+			Details: map[string]any{"target": targetID},
+		}
+	}
+
+	var attach struct {
+		SessionID string `json:"sessionId"`
+	}
+	err = c.send(ctx, "", "Target.attachToTarget", map[string]any{"targetId": pageID, "flatten": true}, &attach)
+	if err != nil {
+		return nil, c.realmErr(err)
+	}
+	r := &realm{c: c, session: attach.SessionID}
+	if r.object, err = c.isolatedGlobal(ctx, r.session); err != nil {
+		r.Close()
+		return nil, c.realmErr(err)
+	}
+	return r, nil
+}
+
+// tabPage returns the active page target of a tab target, which Chrome
+// reports only to a client attached to the tab.
+func (c *Client) tabPage(ctx context.Context, tabID string) (string, error) {
+	var attach struct {
+		SessionID string `json:"sessionId"`
+	}
+	err := c.send(ctx, "", "Target.attachToTarget", map[string]any{"targetId": tabID, "flatten": true}, &attach)
+	if err != nil {
+		return "", c.browserErr(err)
+	}
+	tab := attach.SessionID
+	ch := make(chan targetInfo, 8)
+	c.mu.Lock()
+	c.attached[tab] = ch
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.attached, tab)
+		c.mu.Unlock()
+		detach(c, tab)
+	}()
+
+	err = c.send(ctx, tab, "Target.setAutoAttach", map[string]any{
+		"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true,
+	}, nil)
+	if err != nil {
+		return "", c.browserErr(err)
+	}
+	for {
+		select {
+		case t := <-ch:
+			if isPage(t) {
+				return t.TargetID, nil
+			}
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+}
+
+// isolatedGlobal creates the acred world in the main frame and returns a
+// handle to its global object. The numeric context ID is used for this one
+// call only: Chrome reuses it across processes, so a later call by number can
+// run in the next document, while a call through the handle fails.
+func (c *Client) isolatedGlobal(ctx context.Context, session string) (string, error) {
+	var tree struct {
+		FrameTree struct {
+			Frame struct {
+				ID string `json:"id"`
+			} `json:"frame"`
+		} `json:"frameTree"`
+	}
+	if err := c.send(ctx, session, "Page.getFrameTree", nil, &tree); err != nil {
+		return "", err
+	}
+	var world struct {
+		ExecutionContextID int64 `json:"executionContextId"`
+	}
+	err := c.send(ctx, session, "Page.createIsolatedWorld", map[string]any{
+		"frameId":             tree.FrameTree.Frame.ID,
+		"worldName":           "acred",
+		"grantUniveralAccess": false, // sic, the protocol's spelling
+	}, &world)
+	if err != nil {
+		return "", err
+	}
+	var eval evalResult
+	err = c.send(ctx, session, "Runtime.evaluate", map[string]any{
+		"expression":    "globalThis",
+		"contextId":     world.ExecutionContextID,
+		"returnByValue": false,
+	}, &eval)
+	if err != nil {
+		return "", err
+	}
+	if err := eval.exception(); err != nil {
+		return "", err
+	}
+	if eval.Result.ObjectID == "" {
+		return "", errors.New("isolated world has no global object")
+	}
+	return eval.Result.ObjectID, nil
+}
+
+// browserErr maps a lost connection to browser_unavailable.
+func (c *Client) browserErr(err error) error {
+	if errors.Is(err, errClosed) || errors.Is(err, errDetached) {
+		return &acrederr.Error{
+			Code:    acrederr.BrowserUnavailable,
+			Message: "the browser connection closed",
+			Err:     err,
+		}
+	}
+	return err
+}
+
+// realmErr maps a document or tab that went away to fill.ErrGone.
+func (c *Client) realmErr(err error) error {
+	if errors.Is(err, errClosed) || errors.Is(err, errDetached) {
+		return fmt.Errorf("%w: %w", fill.ErrGone, err)
+	}
+	if ce, ok := errors.AsType[*commandError](err); ok {
+		for _, m := range goneMessages {
+			if strings.Contains(ce.message, m) {
+				return fmt.Errorf("%w: %s", fill.ErrGone, ce.message)
+			}
+		}
+	}
+	return err
+}
+
+func detach(c *Client, session string) {
+	ctx, cancel := context.WithTimeout(context.Background(), detachTimeout)
+	defer cancel()
+	_ = c.send(ctx, "", "Target.detachFromTarget", map[string]any{"sessionId": session}, nil)
+}
+
+type remoteObject struct {
+	ObjectID            string          `json:"objectId"`
+	Value               json.RawMessage `json:"value"`
+	UnserializableValue string          `json:"unserializableValue"`
+	Description         string          `json:"description"`
+}
+
+type evalResult struct {
+	Result           remoteObject `json:"result"`
+	ExceptionDetails *struct {
+		Text      string        `json:"text"`
+		Exception *remoteObject `json:"exception"`
+	} `json:"exceptionDetails"`
+}
+
+// exception reports a thrown script error by its message line only, so a
+// stack or source excerpt holding an argument cannot leak.
+func (e evalResult) exception() error {
+	d := e.ExceptionDetails
+	if d == nil {
+		return nil
+	}
+	msg := d.Text
+	if d.Exception != nil && d.Exception.Description != "" {
+		if desc, _, _ := strings.Cut(d.Exception.Description, "\n"); !strings.Contains(msg, desc) {
+			msg += " " + desc
+		}
+	}
+	return &ScriptError{Message: msg}
+}
+
+// ScriptError is an exception thrown by a function run in a realm.
+type ScriptError struct {
+	Message string
+}
+
+func (e *ScriptError) Error() string { return "page script: " + e.Message }
+
+// realm is an isolated world in one document, addressed by its global object handle.
+type realm struct {
+	c       *Client
+	session string
+	object  string
+	once    sync.Once
+}
+
+type callArgument struct {
+	Value any `json:"value"`
+}
+
+// Call runs function with this bound to the realm's global object and returns
+// its JSON result, awaiting a returned promise.
+func (r *realm) Call(ctx context.Context, function string, args ...any) (json.RawMessage, error) {
+	arguments := make([]callArgument, len(args))
+	for i, a := range args {
+		arguments[i] = callArgument{Value: a}
+	}
+	var res evalResult
+	err := r.c.send(ctx, r.session, "Runtime.callFunctionOn", map[string]any{
+		"functionDeclaration": function,
+		"objectId":            r.object,
+		"arguments":           arguments,
+		"returnByValue":       true,
+		"awaitPromise":        true,
+	}, &res)
+	if err != nil {
+		return nil, r.c.realmErr(err)
+	}
+	if err := res.exception(); err != nil {
+		return nil, err
+	}
+	if res.Result.UnserializableValue != "" {
+		return nil, fmt.Errorf("page script returned %s, which JSON cannot represent", res.Result.UnserializableValue)
+	}
+	if len(res.Result.Value) == 0 {
+		return json.RawMessage("null"), nil
+	}
+	return res.Result.Value, nil
+}
+
+// Close detaches from the page, best effort.
+func (r *realm) Close() error {
+	r.once.Do(func() { detach(r.c, r.session) })
+	return nil
+}
