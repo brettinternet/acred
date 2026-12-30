@@ -1,0 +1,403 @@
+package vault
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/totp"
+)
+
+const (
+	testPassword = "hunter2-correct-horse" // gitleaks:allow (test fixture)
+	testSeed     = "JBSWY3DPEHPK3PXP"
+)
+
+// secretReadCounter fails the test if anything reads a secret it should not.
+type secretReadCounter struct {
+	*MemoryStore
+	mu   sync.Mutex
+	gets int
+}
+
+func (c *secretReadCounter) Get(ctx context.Context, alias string) ([]byte, []byte, error) {
+	c.mu.Lock()
+	c.gets++
+	c.mu.Unlock()
+	return c.MemoryStore.Get(ctx, alias)
+}
+
+func newService(t *testing.T) (*Service, *secretReadCounter) {
+	t.Helper()
+	store := &secretReadCounter{MemoryStore: &MemoryStore{}}
+	clock := time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)
+	var mu sync.Mutex
+	return &Service{Store: store, Now: func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		clock = clock.Add(time.Nanosecond)
+		return clock
+	}}, store
+}
+
+func testAccount(t *testing.T) Account {
+	t.Helper()
+	c, err := totp.Parse("otpauth://totp/x?secret=" + testSeed + "&algorithm=SHA256&digits=8&period=60")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Account{
+		Alias:      "github",
+		Origins:    []string{"HTTPS://GitHub.com:443/", "https://github.com", "http://*.app.localhost:*"},
+		Username:   "octocat",
+		Password:   testPassword,
+		TOTP:       &c,
+		CreatedVia: CreatedViaCLI,
+	}
+}
+
+func TestSaveRevealRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	svc, store := newService(t)
+	in := testAccount(t)
+	if err := svc.Save(ctx, in, false); err != nil {
+		t.Fatal(err)
+	}
+
+	sum, err := svc.Lookup(ctx, "github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOrigins := []string{"https://github.com", "http://*.app.localhost:*"}
+	if fmt.Sprint(sum.Origins) != fmt.Sprint(wantOrigins) || !sum.HasTOTP || sum.TOTPDigits != 8 || sum.TOTPPeriod != time.Minute || sum.CreatedVia != CreatedViaCLI || sum.SavedAt.IsZero() {
+		t.Fatalf("summary = %+v", sum)
+	}
+
+	// Metadata alone is readable and holds no secret.
+	meta, err := store.Metadata(ctx, "github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{testPassword, "octocat", "seed"} {
+		if strings.Contains(string(meta), s) {
+			t.Errorf("metadata contains %q: %s", s, meta)
+		}
+	}
+
+	got, err := svc.Reveal(ctx, sum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Username != "octocat" || got.Password != testPassword || !got.SavedAt.Equal(sum.SavedAt) {
+		t.Fatalf("revealed %v", got)
+	}
+	at := time.Unix(1_700_000_000, 0)
+	if got.TOTP == nil || got.TOTP.Algorithm() != totp.SHA256 || got.TOTP.Code(at) != in.TOTP.Code(at) {
+		t.Fatalf("TOTP did not round-trip: %v", got.TOTP)
+	}
+}
+
+func TestLookupAndListNeverReadSecrets(t *testing.T) {
+	ctx := context.Background()
+	svc, store := newService(t)
+	if err := svc.Save(ctx, testAccount(t), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Lookup(ctx, "github"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.List(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.List(ctx, "https://github.com/login"); err != nil {
+		t.Fatal(err)
+	}
+	if store.gets != 0 {
+		t.Fatalf("Lookup/List read the secret %d times", store.gets)
+	}
+}
+
+func TestRevealFailsAfterReplace(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newService(t)
+	a := testAccount(t)
+	if err := svc.Save(ctx, a, false); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := svc.Lookup(ctx, "github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Origins = []string{"https://evil.example"}
+	a.Password = "replaced" // gitleaks:allow (test fixture)
+	if err := svc.Save(ctx, a, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Reveal(ctx, sum); err == nil || acrederr.CodeOf(err) != "" {
+		t.Fatalf("Reveal after replace: err = %v, want plain error", err)
+	}
+
+	// The replacement is whole: old origins and TOTP are gone.
+	a.TOTP = nil
+	if err := svc.Save(ctx, a, false); err != nil {
+		t.Fatal(err)
+	}
+	sum, err = svc.Lookup(ctx, "github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(sum.Origins) != "[https://evil.example]" || sum.HasTOTP {
+		t.Fatalf("after replace: %+v", sum)
+	}
+	got, err := svc.Reveal(ctx, sum)
+	if err != nil || got.TOTP != nil || got.Password != "replaced" {
+		t.Fatalf("Reveal = %v, %v", got, err)
+	}
+}
+
+func TestUnknownAccount(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newService(t)
+	_, lookupErr := svc.Lookup(ctx, "nope")
+	_, revealErr := svc.Reveal(ctx, AccountSummary{Alias: "nope"})
+	deleteErr := svc.Delete(ctx, "nope")
+	for name, err := range map[string]error{"Lookup": lookupErr, "Reveal": revealErr, "Delete": deleteErr} {
+		if !acrederr.IsCode(err, acrederr.UnknownAccount) {
+			t.Errorf("%s: err = %v, want unknown_account", name, err)
+		}
+	}
+
+	if err := svc.Save(ctx, testAccount(t), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(ctx, "github"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Lookup(ctx, "github"); !acrederr.IsCode(err, acrederr.UnknownAccount) {
+		t.Fatalf("Lookup after Delete: %v", err)
+	}
+}
+
+func TestSaveValidation(t *testing.T) {
+	ctx := context.Background()
+	tests := map[string]func(*Account){
+		"empty alias":        func(a *Account) { a.Alias = "" },
+		"alias space":        func(a *Account) { a.Alias = "my account" },
+		"alias slash":        func(a *Account) { a.Alias = "a/b" },
+		"alias backslash":    func(a *Account) { a.Alias = `a\b` },
+		"alias control":      func(a *Account) { a.Alias = "a\x00b" },
+		"alias dotdot":       func(a *Account) { a.Alias = ".." },
+		"no origins":         func(a *Account) { a.Origins = nil },
+		"origin path":        func(a *Account) { a.Origins = []string{"https://github.com/login"} },
+		"http not allowed":   func(a *Account) { a.Origins = []string{"http://dev.example"} },
+		"no username":        func(a *Account) { a.Username = "" },
+		"no password":        func(a *Account) { a.Password = "" },
+		"zero TOTP":          func(a *Account) { a.TOTP = &totp.Config{} },
+		"unknown created_by": func(a *Account) { a.CreatedVia = "web" },
+	}
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			svc, _ := newService(t)
+			a := testAccount(t)
+			mutate(&a)
+			err := svc.Save(ctx, a, false)
+			if err == nil {
+				t.Fatal("Save succeeded")
+			}
+			if strings.Contains(err.Error(), testPassword) || strings.Contains(err.Error(), testSeed) {
+				t.Fatalf("error exposes a secret: %v", err)
+			}
+		})
+	}
+}
+
+func TestAllowHTTPOriginSurvivesReload(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newService(t)
+	a := testAccount(t)
+	a.Origins = []string{"http://dev.example:8080"}
+	if err := svc.Save(ctx, a, true); err != nil {
+		t.Fatal(err)
+	}
+	list, err := svc.List(ctx, "http://dev.example:8080/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Alias != "github" {
+		t.Fatalf("List = %+v", list)
+	}
+	sum, err := svc.Lookup(ctx, "github")
+	if err != nil || !sum.Matches("http://dev.example:8080") {
+		t.Fatalf("Lookup = %+v, %v", sum, err)
+	}
+	if _, err := svc.Reveal(ctx, sum); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestListFiltersAndSorts(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newService(t)
+	for _, alias := range []string{"zeta", "alpha", "local"} {
+		a := testAccount(t)
+		a.Alias = alias
+		if alias == "local" {
+			a.Origins = []string{"http://localhost:*"}
+		}
+		if err := svc.Save(ctx, a, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := svc.List(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := aliases(all); got != "alpha,local,zeta" {
+		t.Fatalf("List = %s", got)
+	}
+	local, err := svc.List(ctx, "http://localhost:5173/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := aliases(local); got != "local" {
+		t.Fatalf("List(localhost) = %s", got)
+	}
+	if _, err := svc.List(ctx, "not a url"); err == nil {
+		t.Fatal("List accepted an invalid URL")
+	}
+}
+
+func aliases(s []AccountSummary) string {
+	var out []string
+	for _, a := range s {
+		out = append(out, a.Alias)
+	}
+	return strings.Join(out, ",")
+}
+
+// An item written by a newer acred must be refused, not read in part.
+func TestUnknownKeysFailToRead(t *testing.T) {
+	ctx := context.Background()
+	addKey := func(doc []byte) []byte {
+		var m map[string]any
+		if err := json.Unmarshal(doc, &m); err != nil {
+			t.Fatal(err)
+		}
+		m["future_field"] = "x"
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	for _, part := range []string{"metadata", "secret"} {
+		t.Run(part, func(t *testing.T) {
+			svc, store := newService(t)
+			if err := svc.Save(ctx, testAccount(t), false); err != nil {
+				t.Fatal(err)
+			}
+			meta, sec, err := store.MemoryStore.Get(ctx, "github")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if part == "metadata" {
+				meta = addKey(meta)
+			} else {
+				sec = addKey(sec)
+			}
+			if err := store.Put(ctx, "github", meta, sec); err != nil {
+				t.Fatal(err)
+			}
+			sum, err := svc.Lookup(ctx, "github")
+			if part == "metadata" {
+				if err == nil {
+					t.Fatal("Lookup read metadata with an unknown key")
+				}
+				if _, err := svc.List(ctx, ""); err == nil {
+					t.Fatal("List read metadata with an unknown key")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.Reveal(ctx, sum); err == nil || !strings.Contains(err.Error(), "future_field") {
+				t.Fatalf("Reveal err = %v, want unknown key error", err)
+			}
+		})
+	}
+}
+
+func TestSecretsNeverPrinted(t *testing.T) {
+	ctx := context.Background()
+	svc, store := newService(t)
+	a := testAccount(t)
+	if err := svc.Save(ctx, a, false); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := svc.Lookup(ctx, "github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	summaryJSON, err := json.Marshal(sum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	printed := []string{
+		fmt.Sprintf("%v %+v %#v %s %x", a, a, a, a, a),
+		fmt.Sprintf("%v %+v %#v", sum, sum, sum),
+		string(summaryJSON),
+	}
+
+	// A corrupt secret must not be echoed in the error.
+	meta, _, err := store.MemoryStore.Get(ctx, "github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(ctx, "github", meta, []byte(`{"username":"octocat","password":"`+testPassword+`"!!`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Reveal(ctx, sum); err == nil {
+		t.Fatal("Reveal read a corrupt secret")
+	} else {
+		printed = append(printed, err.Error())
+	}
+
+	for _, p := range printed {
+		if strings.Contains(p, testPassword) || strings.Contains(p, testSeed) {
+			t.Errorf("printed a secret: %s", p)
+		}
+	}
+}
+
+func TestMemoryStoreConcurrent(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newService(t)
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Go(func() {
+			a := testAccount(t)
+			a.Alias = fmt.Sprintf("acct-%d", i%4)
+			for range 50 {
+				if err := svc.Save(ctx, a, false); err != nil {
+					t.Error(err)
+					return
+				}
+				if sum, err := svc.Lookup(ctx, a.Alias); err == nil {
+					_, _ = svc.Reveal(ctx, sum)
+				}
+				if _, err := svc.List(ctx, ""); err != nil {
+					t.Error(err)
+					return
+				}
+				_ = svc.Delete(ctx, a.Alias)
+			}
+		})
+	}
+	wg.Wait()
+}

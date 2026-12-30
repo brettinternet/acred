@@ -3,6 +3,7 @@
 package totp
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -38,6 +40,24 @@ func (a Algorithm) String() string {
 	default:
 		return "SHA1"
 	}
+}
+
+// MarshalText encodes a as its name, such as SHA1.
+func (a Algorithm) MarshalText() ([]byte, error) { return []byte(a.String()), nil }
+
+// UnmarshalText accepts the names MarshalText produces.
+func (a *Algorithm) UnmarshalText(b []byte) error {
+	switch string(b) {
+	case "SHA1":
+		*a = SHA1
+	case "SHA256":
+		*a = SHA256
+	case "SHA512":
+		*a = SHA512
+	default:
+		return errors.New("totp: algorithm must be SHA1, SHA256, or SHA512")
+	}
+	return nil
 }
 
 func (a Algorithm) hash() func() hash.Hash {
@@ -73,6 +93,25 @@ func (c Config) Digits() int { return c.digits }
 
 // Period returns the length of one time step.
 func (c Config) Period() time.Duration { return c.period }
+
+// Secret returns a copy of the decoded seed, for the secret store only.
+// Never print, log, or return it to a caller.
+func (c Config) Secret() []byte { return bytes.Clone(c.secret) }
+
+// New rebuilds a Config from the parts a store kept. Errors never contain the secret.
+func New(secret []byte, algorithm Algorithm, digits int, period time.Duration) (Config, error) {
+	switch {
+	case len(secret) == 0:
+		return Config{}, errors.New("totp: secret is empty")
+	case algorithm < SHA1 || algorithm > SHA512:
+		return Config{}, errors.New("totp: algorithm must be SHA1, SHA256, or SHA512")
+	case digits < 6 || digits > 8:
+		return Config{}, errors.New("totp: digits must be 6, 7, or 8")
+	case period < time.Second || period%time.Second != 0 || period/time.Second > math.MaxInt32:
+		return Config{}, errors.New("totp: period must be a positive number of seconds")
+	}
+	return Config{secret: bytes.Clone(secret), algorithm: algorithm, digits: digits, period: period}, nil
+}
 
 func (c Config) String() string {
 	return fmt.Sprintf("totp.Config{algorithm: %s, digits: %d, period: %s, secret: [redacted]}", c.algorithm, c.digits, c.period)

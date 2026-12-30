@@ -1,0 +1,125 @@
+package vault
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/origin"
+)
+
+// Service reads and writes whole accounts in a Store.
+type Service struct {
+	Store Store
+	// Now is the clock for SavedAt. Nil means time.Now.
+	Now func() time.Time
+}
+
+// Save validates a whole account and creates or replaces its item in one write.
+// allowHTTP permits http origins on hosts that are not loopback; it is checked
+// only here. There is deliberately no way to change part of an account.
+func (s *Service) Save(ctx context.Context, a Account, allowHTTP bool) error {
+	a, err := a.validate(allowHTTP)
+	if err != nil {
+		return err
+	}
+	now := time.Now
+	if s.Now != nil {
+		now = s.Now
+	}
+	a.SavedAt = now().UTC()
+	meta, sec, err := a.encode()
+	if err != nil {
+		return err
+	}
+	return s.Store.Put(ctx, a.Alias, meta, sec)
+}
+
+// Lookup returns an account's summary without reading its secret.
+func (s *Service) Lookup(ctx context.Context, alias string) (AccountSummary, error) {
+	if err := ValidateAlias(alias); err != nil {
+		return AccountSummary{}, unknownAccount(alias, err)
+	}
+	meta, err := s.Store.Metadata(ctx, alias)
+	if err != nil {
+		return AccountSummary{}, mapNotFound(alias, err)
+	}
+	return decodeSummary(alias, meta)
+}
+
+// Reveal reads the whole account that summary describes. It fails if the
+// account was replaced since summary was read, so a new secret is never used
+// under origins that were checked for the old one; the caller should retry.
+func (s *Service) Reveal(ctx context.Context, summary AccountSummary) (Account, error) {
+	if err := ValidateAlias(summary.Alias); err != nil {
+		return Account{}, unknownAccount(summary.Alias, err)
+	}
+	meta, sec, err := s.Store.Get(ctx, summary.Alias)
+	if err != nil {
+		return Account{}, mapNotFound(summary.Alias, err)
+	}
+	a, cur, err := decodeAccount(summary.Alias, meta, sec)
+	if err != nil {
+		return Account{}, err
+	}
+	if !cur.SavedAt.Equal(summary.SavedAt) {
+		return Account{}, fmt.Errorf("account %q was replaced after it was checked; retry", summary.Alias)
+	}
+	return a, nil
+}
+
+// Delete removes an account.
+func (s *Service) Delete(ctx context.Context, alias string) error {
+	if err := ValidateAlias(alias); err != nil {
+		return unknownAccount(alias, err)
+	}
+	return mapNotFound(alias, s.Store.Delete(ctx, alias))
+}
+
+// List returns account summaries sorted by alias without reading any secret.
+// A non-empty pageURL keeps only the accounts that may be filled on its origin.
+func (s *Service) List(ctx context.Context, pageURL string) ([]AccountSummary, error) {
+	var pageOrigin string
+	if pageURL != "" {
+		var err error
+		if pageOrigin, err = origin.Normalize(pageURL); err != nil {
+			return nil, err
+		}
+	}
+	records, err := s.Store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	summaries := make([]AccountSummary, 0, len(records))
+	for _, r := range records {
+		sum, err := decodeSummary(r.Alias, r.Metadata)
+		if err != nil {
+			return nil, err
+		}
+		if pageOrigin == "" || sum.Matches(pageOrigin) {
+			summaries = append(summaries, sum)
+		}
+	}
+	slices.SortFunc(summaries, func(a, b AccountSummary) int { return strings.Compare(a.Alias, b.Alias) })
+	return summaries, nil
+}
+
+func mapNotFound(alias string, err error) error {
+	if errors.Is(err, ErrNotFound) {
+		return unknownAccount(alias, err)
+	}
+	return err
+}
+
+func unknownAccount(alias string, err error) error {
+	return &acrederr.Error{
+		Code:    acrederr.UnknownAccount,
+		Message: fmt.Sprintf("no account %q", alias),
+		Details: map[string]any{"alias": alias},
+		Err:     err,
+	}
+}
