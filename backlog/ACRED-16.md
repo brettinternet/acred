@@ -1,7 +1,7 @@
 ---
 id: ACRED-16
 title: Add MCP save_account tool with --allow-save, --allow-save-alias, and --allow-overwrite policy
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [mcp, cli, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-9]
 refs: [docs/design.md]
 files: [internal/cli/mcp.go, internal/cli/mcp_test.go, internal/origin/]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T22:59:45Z
+updated: 2026-12-30T23:00:53Z
 ---
 
 Add opt-in account creation/replacement over MCP via the `save_account` tool, gated by strict origin, alias, and overwrite policy flags on `acred mcp`.
@@ -40,25 +40,25 @@ See `docs/design.md` sections **Interface → Account changes over MCP** and **T
 ## Acceptance criteria
 
 - [x] save_account is absent from MCP tools/list unless at least one --allow-save pattern is passed to acred mcp
-  Evidence: ran de3d87f65254: mise exec go -- go test -count=1 -run '^(TestMCPTools|TestMCPSaveAccount)$' ./internal/cli
+  Evidence: ran 078fc1181006: mise exec go -- go test -count=1 -run '^(TestMCPTools|TestMCPSaveAccount)$' ./internal/cli
 - [x] Every origin of an account passed to save_account must match a configured --allow-save pattern (supporting * and host/port wildcards) or fail with not_permitted
-  Evidence: ran de3d87f65254: mise exec go -- go test -count=1 -run '^(TestMCPSaveAccount|TestSavePattern)$' ./internal/cli ./internal/origin
+  Evidence: ran 078fc1181006: mise exec go -- go test -count=1 -run '^(TestMCPSaveAccount|TestSavePattern)$' ./internal/cli ./internal/origin
 - [x] When --allow-save-alias is set, aliases failing all globs return not_permitted
-  Evidence: ran de3d87f65254: mise exec go -- go test -count=1 -run '^(TestMCPSaveAccount|TestMCPSavePolicyFlagsDoNotSplit)$' ./internal/cli
+  Evidence: ran 078fc1181006: mise exec go -- go test -count=1 -run '^(TestMCPSaveAccount|TestMCPSavePolicyFlagsDoNotSplit)$' ./internal/cli
 - [x] Without --allow-overwrite, save_account creates new aliases and replaces MCP-created accounts but refuses to overwrite CLI-created accounts with not_permitted; --allow-overwrite permits replacing CLI accounts
-  Evidence: ran de3d87f65254: mise exec go -- go test -count=1 -run '^(TestMCPSaveAccount|TestMCPSaveAccountOverwrite|TestSaveIfExcludesOtherSaves|TestLockFileGivesUp)$' ./internal/cli ./internal/vault
+  Evidence: ran 078fc1181006: mise exec go -- go test -count=1 -run '^(TestMCPSaveAccount|TestMCPSaveAccountOverwrite|TestSaveIfExcludesOtherSaves|TestLockFileGivesUp)$' ./internal/cli ./internal/vault
 - [x] save_account stores created_via=mcp as a whole account, rejects command fields, and never echoes secrets in responses or errors
-  Evidence: ran de3d87f65254: mise exec go -- go test -count=1 -run '^(TestMCPSaveAccount|TestMCPSaveAccountEchoesNothing)$' ./internal/cli
+  Evidence: ran 078fc1181006: mise exec go -- go test -count=1 -run '^(TestMCPSaveAccount|TestMCPSaveAccountEchoesNothing)$' ./internal/cli
 - [x] In-memory MCP tests pass under task race and task ci
-  Evidence: ran de3d87f65254: sh -c 'task race && task ci'
+  Evidence: ran 078fc1181006: sh -c 'task race && task ci'
 - [x] A save_account call with malformed arguments, such as a password of the wrong type, returns an error that does not contain the argument values
-  Evidence: ran de3d87f65254: mise exec go -- go test -count=1 -run '^TestMCPSaveAccountEchoesNothing$' ./internal/cli
+  Evidence: ran 078fc1181006: mise exec go -- go test -count=1 -run '^TestMCPSaveAccountEchoesNothing$' ./internal/cli
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran de3d87f65254: task ci
+  Evidence: ran 078fc1181006: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed 17c7a868433d: git diff main..HEAD: tests are additions; existing test code changed only by a variadic flags parameter on serveMCP, two cases added to TestSaveValidation, and envelope checks added to TestMCPSaveAccountEchoesNothing
+  Evidence: claimed c913a6e4ba2f: git diff main..HEAD: tests are additions; existing test code changed only by a variadic flags parameter on serveMCP, two cases added to TestSaveValidation, and envelope checks added to TestMCPSaveAccountEchoesNothing [Confirmed by the independent verifier at de3d87f; landed as 078fc118100625b138e60cacd8f5f321d3f604b9, unchanged apart from a rebase.]
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 17c7a868433d: README MCP section, docs/design.md and flag help describe the implemented behavior, including fixed protocol error text; task ci check:format passed
+  Evidence: claimed c913a6e4ba2f: README MCP section, docs/design.md and flag help describe the implemented behavior, including fixed protocol error text; task ci check:format passed [Confirmed by the independent verifier at de3d87f; landed as 078fc118100625b138e60cacd8f5f321d3f604b9, unchanged apart from a rebase.]
