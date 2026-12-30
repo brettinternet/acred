@@ -1,11 +1,11 @@
 ---
 id: ACRED-22
 title: Keep earlier prompt answers out of the password and TOTP prompts
-status: in-progress
+status: done
 priority: high
 milestone: m1
 created: 2026-12-30T21:09:42Z
-updated: 2026-12-30T22:36:00Z
+updated: 2026-12-30T22:36:47Z
 ---
 
 Found while verifying ACRED-8 (239c9b7).
@@ -16,15 +16,15 @@ Found while verifying ACRED-8 (239c9b7).
 ## Acceptance criteria
 
 - [x] Up and Down at the username, password, TOTP, and confirmation prompts never recall an earlier answer, and a test covers it
-  Evidence: ran 6afb69767cdc: mise exec -- go test ./internal/cli -run TestPromptsRecallNoEarlierAnswer -count=1 # verifier run
+  Evidence: ran ed8d405598ab: mise exec -- go test ./internal/cli -run TestPromptsRecallNoEarlierAnswer -count=1 # verifier run
 - [x] docs/design.md matches what usage and generic failures print with and without --json
-  Evidence: ran 6afb69767cdc: mise exec -- go test ./internal/cli -run 'TestRefusedCommandLines|TestUsageErrorsReturnExit2|TestReportAcredError' -count=1 # verifier run
+  Evidence: ran ed8d405598ab: mise exec -- go test ./internal/cli -run 'TestRefusedCommandLines|TestUsageErrorsReturnExit2|TestReportAcredError' -count=1 # verifier run
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 6afb69767cdc: mise exec -- task ci # verifier run
+  Evidence: ran ed8d405598ab: mise exec -- task ci # verifier run
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 6afb69767cdc: sh -c '! git diff main...HEAD -- "*_test.go" | rg -q -e "^-([^-]|$)" -e "^[+].*Skip"' # verifier run
+  Evidence: ran ed8d405598ab: sh -c '! git diff main...HEAD -- "*_test.go" | rg -q -e "^-([^-]|$)" -e "^[+].*Skip"' # verifier run
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 6afb69767cdc: mise exec -- task check:format # Reviewed branch diff: docs/design.md failure paragraph matches root.go behavior; no help or README change needed.
+  Evidence: ran ed8d405598ab: mise exec -- task check:format # Reviewed branch diff: docs/design.md failure paragraph matches root.go behavior; no help or README change needed.
