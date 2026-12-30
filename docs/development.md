@@ -14,7 +14,7 @@ task cli:run -- --help                 # run from source
 ShellCheck, and Worktrunk. `task init` is safe to rerun and starts no services.
 
 On macOS, `task cli:build` assembles and signs `acred.app` and links `bin/acred` into it when
-`packaging/macos/embedded.provisionprofile` (not in the repository yet) and a Developer ID
+`packaging/macos/embedded.provisionprofile` and a Developer ID
 Application identity listed in that profile both exist. `ACRED_CODESIGN_IDENTITY` and
 `ACRED_TEAM_ID` override the identity and Team ID. Otherwise `bin/acred` is a plain unsigned binary,
 which reports `store_unavailable` when it opens the store.
