@@ -1,7 +1,7 @@
 ---
 id: ACRED-5
 title: Implement Linux Secret Service keychain backend
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [keychain, security]
@@ -15,7 +15,7 @@ files:
   - go.sum
   - docs/design.md
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T19:58:59Z
+updated: 2026-12-30T20:30:05Z
 ---
 
 Implement the Linux freedesktop.org Secret Service (`org.freedesktop.secrets`) backend in `internal/vault/store_linux.go` with `CGO_ENABLED=0`.

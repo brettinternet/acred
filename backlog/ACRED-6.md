@@ -1,7 +1,7 @@
 ---
 id: ACRED-6
 title: Implement fill transport seam, tab selection, field detection, and fill/submit engine
-status: todo
+status: done
 type: feature
 priority: high
 labels: [cdp, security]
@@ -14,7 +14,7 @@ files:
   - Taskfile.dist.yaml
   - .github/workflows/ci.yaml
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T20:00:24Z
+updated: 2026-12-30T20:45:47Z
 ---
 
 Implement `internal/fill` on top of the `Browser`/`Realm` seam from ACRED-7: tab selection, isolated-realm embedded JavaScript page script, field & submit-control detection, and strict secret-handling fill/submit orchestration.
@@ -84,17 +84,28 @@ All DOM inspection, value setting, submission, and clearing runs inside the priv
 
 ## Acceptance criteria
 
-- [ ] internal/fill implements selection, detection, and fill/submit against the Browser and Realm interfaces with zero CDP dependency outside tests
-- [ ] Tab selection matches top-level origins without consulting focus and returns no_matching_tab or ambiguous_tab with candidate ID/URL/title details
-- [ ] Embedded isolated-realm JS script enforces self.origin, traverses main frame and open shadow roots, detects login/identifier-first/TOTP fields and the form's first submit button whether or not it is enabled, uses native value setter + input/change events, and clears lingering secrets after submit timeout
-- [ ] Strict execution order verifies origin, fields, and submit control before reserving a TOTP step or reading secrets
-- [ ] ErrGone up to and including the fill call returns navigated; ErrGone from any later call completes as success; Result never contains secrets
-- [ ] Unit tests pass under task race and task ci
-- [ ] An open dialog, before or after submit, ends in page_unresponsive within the deadline instead of a hang
-- [ ] task test:browser runs the page script in headless Chrome over the listed page shapes, locally and in ci.yaml
+- [x] internal/fill implements selection, detection, and fill/submit against the Browser and Realm interfaces with zero CDP dependency outside tests
+  Evidence: ran 1ab27f90ed93: sh -c 'deps=$(mise exec go -- go list -deps ./internal/fill) && ! echo "$deps" | grep -q internal/cdp && mise exec go -- go test -count=1 -v ./internal/fill'
+- [x] Tab selection matches top-level origins without consulting focus and returns no_matching_tab or ambiguous_tab with candidate ID/URL/title details
+  Evidence: ran 1ab27f90ed93: mise exec go -- go test -count=1 -v -run TestRefusalsSpendNothing ./internal/fill
+- [x] Embedded isolated-realm JS script enforces self.origin, traverses main frame and open shadow roots, detects login/identifier-first/TOTP fields and the form's first submit button whether or not it is enabled, uses native value setter + input/change events, and clears lingering secrets after submit timeout
+  Evidence: ran 1ab27f90ed93: mise exec -- task test:browser # independent verify
+- [x] Strict execution order verifies origin, fields, and submit control before reserving a TOTP step or reading secrets
+  Evidence: ran 1ab27f90ed93: mise exec go -- go test -count=1 -v -run 'TestRefusalsSpendNothing|TestTOTP' ./internal/fill
+- [x] ErrGone up to and including the fill call returns navigated; ErrGone from any later call completes as success; Result never contains secrets
+  Evidence: ran 1ab27f90ed93: mise exec go -- go test -count=1 -v -run 'TestRefusalsSpendNothing|TestAfterDetection|TestCancelClears' ./internal/fill
+- [x] Unit tests pass under task race and task ci
+  Evidence: ran 1ab27f90ed93: mise exec -- task race ci # independent verify
+- [x] An open dialog, before or after submit, ends in page_unresponsive within the deadline instead of a hang
+  Evidence: ran 1ab27f90ed93: mise exec go -- go test -count=1 -tags browser -v -run 'TestPageScript/alert|TestAfterDetection/dialog' ./internal/fill # independent verify
+- [x] task test:browser runs the page script in headless Chrome over the listed page shapes, locally and in ci.yaml
+  Evidence: ran 1ab27f90ed93: sh -c 'grep -q "run: task test:browser" .github/workflows/ci.yaml && mise exec -- task test:browser' # independent verify
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 1ab27f90ed93: mise exec -- task ci # independent verify
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 1ab27f90ed93: git diff --exit-code --diff-filter=DM main -- '*_test.go' # independent verify
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 1ab27f90ed93: No command added, so README and help are unchanged and still accurate; docs/design.md records the call deadline and field rules settled here; docs/development.md documents task test:browser.
