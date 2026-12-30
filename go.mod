@@ -2,4 +2,4 @@ module github.com/brettinternet/acred
 
 go 1.27
 
-require github.com/urfave/cli/v3 v3.14.0
+require github.com/urfave/cli/v3 v3.17.1
