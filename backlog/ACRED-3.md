@@ -1,7 +1,7 @@
 ---
 id: ACRED-3
 title: Implement account model, validation, and secret store abstraction
-status: todo
+status: done
 type: feature
 priority: high
 labels: [keychain, security, config]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-1, ACRED-2]
 refs: [docs/design.md]
 files: [internal/vault/, .taskfiles/cli.yaml]
 created: 2026-12-30T19:32:55Z
-updated: 2026-12-30T20:00:24Z
+updated: 2026-12-30T20:29:36Z
 ---
 
 Implement the core account schema, validation, service layer, in-memory test store, and platform store build-tag seams in `internal/vault`.
@@ -75,17 +75,28 @@ Build tags hide each file from checks on the other system, and CI runs `task cli
 
 ## Acceptance criteria
 
-- [ ] Each account is one store item whose metadata (origins, TOTP digits and period, created_via, saved_at) is readable without its secret (username, password, TOTP seed)
-- [ ] Service enforces whole-account save/replace with no in-place origin mutation and maps missing accounts to acrederr unknown_account
-- [ ] AccountSummary and error paths never expose passwords or TOTP seeds
-- [ ] Thread-safe MemoryStore and build-tagged platform store seams (store_darwin.go, store_linux.go, store_other.go) compile cleanly with CGO_ENABLED=0
-- [ ] Unit tests pass under task race and task ci
-- [ ] task cli:check vets and runs Staticcheck for both GOOS=darwin and GOOS=linux on any host
-- [ ] Lookup and List never call the Store method that reads secrets, and Reveal fails when the account was replaced after Lookup
-- [ ] A stored http origin saved with --allow-http still matches after reload, and an item with unknown keys fails to read instead of loading partially
+- [x] Each account is one store item whose metadata (origins, TOTP digits and period, created_via, saved_at) is readable without its secret (username, password, TOTP seed)
+  Evidence: ran 4900016e2519: sh -c 'mise exec go -- go test -count=1 ./internal/vault -run TestSaveRevealRoundTrip -v'
+- [x] Service enforces whole-account save/replace with no in-place origin mutation and maps missing accounts to acrederr unknown_account
+  Evidence: ran 4900016e2519: sh -c 'mise exec go -- go test -count=1 ./internal/vault -run '\''TestSaveRevealRoundTrip|TestRevealFailsAfterReplace|TestUnknownAccount|TestSaveValidation'\'' -v'
+- [x] AccountSummary and error paths never expose passwords or TOTP seeds
+  Evidence: ran 4900016e2519: sh -c 'mise exec go -- go test -count=1 ./internal/vault -run '\''TestSecretsNeverPrinted|TestSaveValidation|TestUnknownKeysFailToRead'\'' -v'
+- [x] Thread-safe MemoryStore and build-tagged platform store seams (store_darwin.go, store_linux.go, store_other.go) compile cleanly with CGO_ENABLED=0
+  Evidence: ran 4900016e2519: sh -c 'for os in darwin linux windows freebsd; do GOOS=$os CGO_ENABLED=0 mise exec go -- go build ./... || exit 1; done && mise exec go -- go test -race -count=1 ./internal/vault -run TestMemoryStoreConcurrent'
+- [x] Unit tests pass under task race and task ci
+  Evidence: ran 4900016e2519: sh -c 'task race && task ci'
+- [x] task cli:check vets and runs Staticcheck for both GOOS=darwin and GOOS=linux on any host
+  Evidence: ran 4900016e2519: sh -c 'task cli:check'
+- [x] Lookup and List never call the Store method that reads secrets, and Reveal fails when the account was replaced after Lookup
+  Evidence: ran 4900016e2519: sh -c 'mise exec go -- go test -count=1 ./internal/vault -run '\''TestLookupAndListNeverReadSecrets|TestRevealFailsAfterReplace'\'' -v'
+- [x] A stored http origin saved with --allow-http still matches after reload, and an item with unknown keys fails to read instead of loading partially
+  Evidence: ran 4900016e2519: sh -c 'mise exec go -- go test -count=1 ./internal/vault -run '\''TestAllowHTTPOriginSurvivesReload|TestUnknownKeysFailToRead'\'' -v'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 4900016e2519: sh -c 'task ci'
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 4900016e2519: sh -c 'test -z "$(git diff --name-only --diff-filter=DM "$(git merge-base main HEAD)"..HEAD -- "*_test.go")" && ! git diff "$(git merge-base main HEAD)"..HEAD -- "*_test.go" | grep -E "^\+.*t\.Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 61347a6e0229: sh -c 'test -z "$(git diff --name-only 6f39b2a..HEAD -- README.md docs/ cmd/ internal/cli/)"' # No README/docs/help changes on landed commit; docs/design.md matches metadata/secret split and store_unavailable stubs.
