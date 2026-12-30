@@ -1,25 +1,34 @@
 # acred design
 
-acred is a local Go CLI that fills saved credentials and time-based one-time passwords (TOTP) in Chrome. A thin Model Context Protocol (MCP) server exposes the same actions to coding agents. Once an account is configured and the OS permits access, sign-in requires no browser extension, keyboard shortcut, or separate vault unlock.
+acred is a local Go CLI that fills and submits saved credentials and time-based one-time passwords (TOTP) in Chrome. A thin Model Context Protocol (MCP) server exposes the same actions to coding agents. Once an account is configured and the OS permits access, sign-in requires no browser extension, keyboard shortcut, or separate vault unlock.
 
 Everything stays on the machine: secrets live in the operating system's secret store, the browser is reached over loopback, and acred talks to no network service.
 
 ## How it works
 
-The agent drives navigation and form submission through its own browser tool, such as Chrome DevTools MCP or Playwright MCP, headed or headless. acred connects independently to the same browser over the Chrome DevTools Protocol (CDP). acred does not launch, wrap, or depend on any particular browser tool.
+The agent drives navigation through its own browser tool, such as Chrome DevTools MCP or Playwright MCP, headed or headless. acred connects independently to the same browser over the Chrome DevTools Protocol (CDP). acred does not launch, wrap, or depend on any particular browser tool.
 
 1. A developer registers an account alias, its allowed login origins, and credentials through the local CLI.
 2. The agent opens the sign-in page and asks acred to fill a named account.
-3. acred finds the tab, checks the page origin, and identifies the intended fields before retrieving and entering the credentials. The agent submits the form.
-4. If prompted for a code, the agent requests a TOTP fill. acred checks the destination again, generates the code locally, and enters it. The agent submits and verifies the result.
+3. acred finds the tab, checks the page origin, and identifies the fields and the submit control before retrieving the credentials. It enters them, submits the form, and returns once the secrets have left the page.
+4. If prompted for a code, the agent requests a TOTP fill. acred checks the destination again, generates the code locally, enters it, and submits.
+5. The agent verifies the result.
 
-Keeping each fill separate lets the agent handle redirects and multi-page forms without embedding site-specific login scripts in acred.
+Keeping each step separate lets the agent handle redirects and multi-page forms without embedding site-specific login scripts in acred.
 
 ## Browser binding
 
-The profile directory is the rendezvous. Whoever starts the browser passes `--user-data-dir=<dir>` and `--remote-debugging-port=0`, and the browser writes the chosen port and a per-launch GUID to `<dir>/DevToolsActivePort`. acred reads that file and connects to exactly that endpoint. It never scans ports and never falls back to another browser.
+acred fills in exactly one browser, chosen by the first of these that is set:
 
-acred takes `<dir>` from `--user-data-dir`, then `ACRED_USER_DATA_DIR`, then the default `.acred/profile`. A relative path resolves against the working directory, which is how the browser tools resolve theirs. With the default, acred needs no flags and one checked-in configuration works unchanged in every checkout:
+1. `--cdp-endpoint` or `ACRED_CDP_ENDPOINT`: a loopback endpoint such as `http://127.0.0.1:9222`.
+2. `--user-data-dir` or `ACRED_USER_DATA_DIR`: a browser profile directory.
+3. The default profile directory, `.acred/profile` under the working directory.
+
+It never scans ports and never falls back to another browser.
+
+A profile directory works as a rendezvous. Whoever starts the browser passes `--user-data-dir=<dir>` and `--remote-debugging-port=0`, and the browser writes the chosen port and a per-launch GUID to `<dir>/DevToolsActivePort`. acred reads that file and connects to exactly that endpoint. A browser can leave the file behind when it exits. Because the browser rejects a WebSocket path with the wrong GUID, a stale file fails to connect instead of reaching another browser that later reused the port. A fixed endpoint has no such protection; it reaches whatever listens there.
+
+A relative directory resolves against the working directory, which is how the browser tools resolve theirs. With the default, acred needs no flags and one checked-in configuration works unchanged in every checkout:
 
 ```json
 {
@@ -59,21 +68,26 @@ Playwright MCP has no flag for browser arguments, so the port goes in its config
 { "browser": { "launchOptions": { "args": ["--remote-debugging-port=0"] } } }
 ```
 
-The default depends on the harness starting both servers in the workspace directory. Where it does not, or to keep the profile somewhere else, point the flag or the variable at the directory the browser tool uses. Any tool that can start a Chromium browser with those two flags, or attach to one started by hand, fits the same contract.
+The default depends on the harness starting both servers in the workspace directory. Any tool that can start a Chromium browser with those two flags, or attach to one started by hand, fits the same contract.
 
 When acred uses the default it writes `.acred/.gitignore` so the profile cannot be committed. The profile holds live session cookies, so keep it out of build contexts and archives as well.
 
-A browser can leave the port file behind when it exits. Because the browser rejects a WebSocket path with the wrong GUID, a stale file fails to connect instead of reaching another browser that later reused the port.
+## Workspaces and shared sessions
 
-## Parallel workspaces
+How browsers map to agents is the user's choice. The default gives every directory its own browser; the variables aim any number of agents at one.
 
-A workspace is a directory, and each one gets its own browser. Nothing is allocated or registered.
+One browser per workspace, the default:
 
-- Each Git worktree has its own `.acred/profile`, and therefore its own browser process, cookie jar, and debugging port. Removing the worktree removes the profile. A new worktree starts signed out, and signing it in is what acred is for.
-- Accounts belong to the user, not the workspace. One registration serves every worktree.
+- Each Git worktree has its own `.acred/profile`, and therefore its own browser process, cookie jar, and debugging port. Nothing is allocated or registered, and removing the worktree removes the profile. A new worktree starts signed out, and signing it in is what acred is for.
 - Development servers that use a different port or hostname per worktree are matched by loopback origin patterns, described under accounts.
-- A TOTP code is accepted once, so two agents signing in to the same account in the same period would collide. acred hands each code to one caller: it claims the time step by exclusively creating a marker file in the user cache directory, and a caller that loses the claim, or finds the step about to expire, waits for the next one.
 - Two agents started in the same directory share one profile, and the second browser fails to start on the profile lock. Give one of them its own directory.
+
+One shared browser:
+
+- Set `ACRED_USER_DATA_DIR` or `ACRED_CDP_ENDPOINT` once in the environment, and every acred process targets that browser, for example a long-lived session that stays signed in.
+- Agents then share tabs and cookies. When two of them have a tab on the same origin, tab selection refuses until the caller names a target.
+
+In both arrangements accounts belong to the user, so one registration serves every workspace, and the TOTP queue below keeps concurrent sign-ins to one account from colliding.
 
 ## Tab selection
 
@@ -83,19 +97,23 @@ If no tab matches, or more than one does, acred refuses and lists the candidates
 
 Browser tools expose target IDs only indirectly, which is why the ID is the fallback and not the default. Chrome DevTools MCP reports the tab target through `get_tab_id` when started with `--experimentalInteropTools`, a hidden flag that may change. Playwright MCP can return the current page's target through a CDP session in `browser_run_code_unsafe`.
 
-## Fill
+## Fill and submit
 
-One fill runs entirely inside a single isolated-world execution context, the mechanism extension content scripts use.
+One fill runs entirely inside a single private script realm bound to the page's current document. Over CDP that is an isolated world, the mechanism extension content scripts use.
 
-1. Attach to the target and create an isolated world in its main frame.
-2. Read `self.origin` in that world and require it to match one of the account's origins.
-3. Locate the fields in that world and hold handles to them.
-4. Only then read the secret from the store.
-5. Set each value through its handle with the native value setter, and dispatch `input` and `change`.
+1. Open a realm in the target's main frame.
+2. Read `self.origin` in the realm and require it to match one of the account's origins.
+3. Locate the fields and the submit control. The elements stay in the realm.
+4. For a TOTP fill, reserve a code.
+5. Only then read the secret, and set each field with the native value setter, dispatching `input` and `change`.
+6. Submit, unless the page already submitted itself when the last field was filled.
+7. Wait until the secret has left the page: the document was replaced, or the page removed or emptied the secret fields. After a few seconds, clear the secret fields that still hold it.
 
-The browser destroys the context when the frame loads a new document, so a navigation at any point after step 1 makes the remaining calls fail. The secret can only reach the document whose origin was checked, and only the element that was chosen. Typing through `Input.insertText` was rejected because it targets whatever holds focus, which the page can move.
+The browser destroys the realm when the frame loads a new document. Before step 6 that is a failure, so a navigation at any earlier point stops the fill, and the secret can only reach the document whose origin was checked and the element that was chosen. From step 6 on it is the expected outcome. Typing through `Input.insertText` was rejected because it targets whatever holds focus, which the page can move.
 
-Page scripts cannot see or tamper with the isolated world, but they do see the resulting field values. The dispatched events are untrusted (`isTrusted` is false); the rare site that requires trusted input is out of scope.
+Submitting is the default because it lets acred return with no secret left on the page for the agent's next snapshot to pick up. It can be turned off per call, for forms that need another step between filling and submitting; the values then stay in the page until the agent submits. Clearing can race a single-page application that reads the field late in a slow submission; such a site is filled with submit off.
+
+Page scripts cannot see or tamper with the realm, but they do see the resulting field values. The `input`, `change`, and `click` events acred dispatches are untrusted (`isTrusted` is false), while the `submit` event the browser fires in response is trusted. The rare site that requires trusted input is out of scope.
 
 ## Field detection
 
@@ -105,7 +123,15 @@ A login fill requires exactly one `input[type=password]` that is not `autocomple
 
 A TOTP fill requires one `autocomplete="one-time-code"` field, or failing that a single short numeric field whose name or label looks like a code, or a row of single-character boxes matching the code length.
 
-Zero or several candidates is a refusal that reports what was found, never a guess. The result states which fields were filled so the agent knows which step it is on.
+The submit control is the form's default button, meaning the first enabled submit button of the form that owns the fields. acred clicks it, as the browser does when Enter is pressed in a field. A form with no submit button is submitted directly. Fields outside any form have no submit control that can be chosen without guessing, so acred refuses with `no_submit_control` before reading a secret, and the caller may retry with submit off.
+
+Zero or several candidates is a refusal that reports what was found, never a guess. The result states which fields were filled and whether the form was submitted, so the agent knows which step it is on.
+
+## TOTP queue
+
+A code is accepted once, and there is one code per period, so concurrent sign-ins to one account have to take turns. acred queues them without a daemon. A caller reserves the earliest unreserved time step, starting from the current one, by exclusively creating a marker file for that account and step in the user cache directory. It then waits for the step to begin, generates the code, and fills. Callers are served one per period in the order they arrived. A step with too little time left is skipped, and a caller that dies wastes only its own step.
+
+The reservation is made after the origin and the fields have been checked, so a refusal does not consume a step. A caller whose turn is more than a minute away gets `totp_busy` and the time to retry, so a tool call does not hang.
 
 ## Accounts and secrets
 
@@ -120,33 +146,82 @@ An account changes only as a whole. Nothing edits origins in place, so a stored 
 
 At the terminal, secrets are entered at a prompt without echo. TOTP accepts an `otpauth://` URI or a bare base32 secret.
 
+### Other credential managers
+
+Any of the username, password, and TOTP fields can be a command instead of a stored value. acred runs it through the shell at fill time, with its own environment, and uses what it prints. This reaches any manager that has a CLI without acred knowing about it:
+
+```
+acred account add github --origin https://github.com \
+  --username-command 'bw get username 5f2c' \
+  --password-command 'bw get password 5f2c' \
+  --totp-command 'bw get totp 5f2c'
+```
+
+A TOTP command prints a current code, which is what these tools offer, so the seed stays in the manager. The queue still applies. The origins always stay in acred; it does not adopt a manager's own URL matching.
+
+Two consequences follow. The manager's unlock model applies, so the "no separate unlock" property holds only for the built-in store: Bitwarden, for instance, needs `BW_SESSION` in acred's environment. And whatever acred can run, an agent with a shell in the same environment can run too, with access to the whole vault, so point acred at a vault or service account that holds only what agents may use. A failing command is reported by exit status alone.
+
+Commands are registered only at the terminal. Nothing received over MCP is ever executed.
+
 ## Interface
 
 ```
 acred account add <alias> --origin <origin>... [--allow-http]
+        [--username-command <cmd>] [--password-command <cmd>] [--totp-command <cmd>]
 acred account list
 acred account rm <alias>
-acred fill login <alias> [--target <id>]
-acred fill totp  <alias> [--target <id>]
-acred mcp [--allow-account-changes]
+acred fill login <alias> [--target <id>] [--no-submit]
+acred fill totp  <alias> [--target <id>] [--no-submit]
+acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-overwrite]
 ```
 
-`fill` and `mcp` accept `--user-data-dir`.
+`fill` and `mcp` accept `--cdp-endpoint` and `--user-data-dir`.
 
-The MCP server exposes `fill_login`, `fill_totp`, and `list_accounts` (alias, origins, and whether TOTP is configured). By default it cannot create or change accounts.
+The MCP server exposes `fill_login`, `fill_totp`, and `list_accounts` (alias, origins, whether TOTP is configured, and where the account was created). The fill tools take `submit`, which defaults to true.
 
-Started with `--allow-account-changes`, it also exposes `save_account`, which creates or replaces a whole account from its arguments. This is for credentials the agent already holds, such as a seeded development login or an account it just signed up. The secrets then pass through the model and the harness logs, which is the one exception to the rule under trust boundaries, and the agent can overwrite any account, including one entered at the terminal.
+Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `navigated`, `unknown_account`, `no_totp`, `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`.
 
-Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `navigated`, `unknown_account`, `no_totp`, `store_unavailable`, `store_denied`.
+### Account changes over MCP
+
+By default the MCP server cannot create or change accounts. The user grants that in the server's arguments, as narrowly or broadly as they choose:
+
+- `--allow-save <pattern>` adds the `save_account` tool, which creates or replaces a whole account from its arguments, provided every origin of the account matches a pattern. Patterns use the origin syntax with the wildcards allowed on any host, and `*` alone matches everything. `--allow-save 'http://localhost:*'` confines the agent to accounts for local applications.
+- `--allow-save-alias <glob>` further requires the alias to match, for example `dev-*`.
+- `--allow-overwrite` lets `save_account` replace accounts entered at the terminal. Without it, the tool can create new aliases and replace accounts that were themselves saved over MCP. Each account records where it was created.
+
+A sandbox that should allow everything says so explicitly: `--allow-save '*' --allow-overwrite`.
+
+`save_account` is for credentials the agent already holds, such as a seeded development login or an account it just signed up. Its secrets pass through the model and the harness logs, which is the one exception to the rule under trust boundaries. The origin scope matters beyond tidiness: an agent steered by a malicious page could otherwise save an attacker's credentials for a real site, and a later sign-in would land in the attacker's account.
 
 ## Trust boundaries
 
-- Fill only in the browser named by the resolved profile directory. Require an origin match and refuse to fill if the target tab or fields are ambiguous.
+- Fill only in the one resolved browser. Require an origin match and refuse to fill if the target tab, the fields, or the submit control are ambiguous.
 - Return status and actionable errors only. Keep passwords, TOTP seeds, and codes out of arguments, logs, and tool responses.
 - Treat agents with browser debugging access as trusted. They can inspect populated fields and use authenticated sessions. The origin check guards against phishing, redirects, and mistakes; it does not contain an agent that has a shell and a debugger. Prefer dedicated, least-privileged test accounts.
-- Filled values can reach the model through the browser tool even though acred never returns them. Usernames and TOTP codes appear in plaintext in page snapshots. A password appears as one bullet per character in Chrome DevTools MCP, which reads the accessibility tree, and in plaintext in Playwright MCP, which reads live values. Login request bodies are readable through network inspection. The fill result tells the agent to submit without taking a snapshot first. The remaining exposure is accepted for the first version.
+- Keep secrets out of the model's view by default. A fill returns only after the password or code has left the page, so a snapshot taken afterward does not contain it. What remains: the username stays visible, login request bodies are readable through network inspection, and a page can copy a value elsewhere. With submit off the values stay in the page, where Playwright MCP snapshots show a password in plaintext and Chrome DevTools MCP shows one bullet per character.
 - Any local process can attach to a debugging port. The dedicated profile limits exposure to the sessions signed in there.
 - acred never emits a TOTP seed, only codes.
+
+## Transport
+
+`internal/fill` does not speak CDP. It depends on two interfaces that `internal/cdp` implements:
+
+```go
+type Browser interface {
+	Pages(ctx context.Context) ([]Page, error)              // top-level pages: ID, URL, title
+	Open(ctx context.Context, pageID string) (Realm, error) // private realm in the page's current document
+}
+
+type Realm interface {
+	// Call runs a function in the realm. It returns ErrGone once the document has been replaced.
+	Call(ctx context.Context, function string, args ...any) (json.RawMessage, error)
+	Close() error
+}
+```
+
+All page logic is one script loaded into the realm. Element references stay in the realm's own global object, so only JSON crosses the transport, including the secret as an argument. A different transport therefore needs three things: list pages, open a realm that page scripts cannot reach and that dies with its document, and call a function in it. WebDriver BiDi's sandboxed realms have that shape.
+
+The seam removes acred's dependence on CDP, not the browser's requirements. Another browser must also let a second client attach beside the agent's tool, which has not been established for any browser outside the Chromium family.
 
 ## Platforms
 
@@ -162,7 +237,9 @@ The secret store is the only operating-system-specific code.
 
 macOS and Linux are release targets. Linux needs a running keyring, which headless machines usually lack. Windows needs its backend and a release target, and nothing else.
 
-On macOS, acred calls Security.framework in process and never shells out to `/usr/bin/security`, which would put secrets in arguments and bind the item's access list to Apple's tool instead of acred. Go's linker ad-hoc signs binaries, which pins Keychain access to one build's hash and prompts again after every upgrade, so release and development builds must be signed with a Developer ID identity.
+On macOS, acred calls Security.framework in process and never shells out to `/usr/bin/security`, which would put secrets in arguments and bind the item's access list to Apple's tool instead of acred.
+
+Keychain access follows the code signature. Go's linker ad-hoc signs binaries, which pins access to one build's hash and prompts again after every upgrade. The release workflow therefore signs the macOS binaries with the project's Developer ID Application certificate, under a fixed identifier and the hardened runtime, and notarizes them. Items then trust acred's signing identity, and upgrades through Homebrew or mise do not prompt. The certificate and the notarization key are release secrets. A local build signs with the developer's own identity when one is present and otherwise stays ad-hoc signed, which works but prompts after each rebuild.
 
 ## Cryptography
 
@@ -179,19 +256,20 @@ Go, built with `CGO_ENABLED=0`, with the official `modelcontextprotocol/go-sdk` 
 ```
 cmd/acred        process entry point
 internal/cli     commands, flags, output, and the mcp subcommand
-internal/vault   secret store, one file per operating system
-internal/cdp     endpoint discovery and the CDP client
-internal/fill    tab selection, origin match, field detection, fill
-internal/totp    code generation and single issue
+internal/vault   accounts in the secret store, one file per operating system; secret commands
+internal/fill    tab selection, origin match, page script, fill and submit; defines Browser and Realm
+internal/cdp     browser resolution and the CDP implementation of Browser
+internal/totp    code generation and the queue
 ```
 
 ## First milestone
 
-Demonstrate a two-step login in a test application using the CLI and MCP, driven once by Chrome DevTools MCP and once by headless Playwright MCP. The test application serves a password page and a TOTP page on one loopback port and an unapproved origin on another. Verify that:
+Demonstrate a two-step login in a test application using the CLI and MCP, driven once by Chrome DevTools MCP and once by headless Playwright MCP. The test application serves a password page and a TOTP page on one loopback port and an unapproved origin on another. The milestone uses the built-in store and the default profile directory; secret commands, account saves over MCP, and the endpoint option follow it. Verify that:
 
 - a redirect to the unapproved origin stops the fill, including a navigation that lands between the origin check and the fill;
+- a snapshot taken by either tool after each fill contains neither the password nor the code;
 - two worktrees of one repository, using the same checked-in configuration, each fill only their own browser, and a stale port file is refused;
-- two concurrent TOTP fills for one account receive different codes;
+- two concurrent TOTP fills for one account are served in different periods;
 - two tabs on the same origin are refused without a target ID and filled correctly with one.
 
 ## Verified
@@ -201,11 +279,12 @@ Checked against Chrome 159, chrome-devtools-mcp 1.17.0, and Playwright MCP 0.0.8
 - Both tools resolve `.acred/profile` against their working directory and, given `--remote-debugging-port=0`, write `DevToolsActivePort` there. A second client connects alongside the tool. A wrong or missing GUID is rejected.
 - A page at `http://app.localhost:<port>` loads without a hosts entry and reports that origin.
 - A tab target ID from `get_tab_id`, and a page target ID from Playwright's `browser_run_code_unsafe`, each resolve to the right page from a second client. The tab target survives a cross-origin navigation.
-- An isolated-world context and its element handles fail with "Cannot find context" after both cross-origin and same-origin navigations.
-- Values set from the isolated world reach page listeners. Both tools keep working afterward, see the filled values as described under trust boundaries, and Playwright submits the form.
+- An isolated world fails with "Cannot find context" after both cross-origin and same-origin navigations. State kept in its global object is invisible to the page.
+- Values set from the isolated world reach page listeners, and both tools keep working afterward. Without a submit, Chrome DevTools MCP shows the password as bullets and Playwright MCP shows it in plaintext.
+- Clicking the default button from the isolated world submits a classic form with the button's value, and reaches both a `submit` handler and a button `click` handler in a single-page form. A form without a button submits directly. A page that submits itself on input is detected, and a field that keeps its value is cleared.
 
-Not verified: the Keychain cipher claim, which rests on third-party sources; the Linux and Windows stores; browsers other than Chrome; and Playwright's bundled Chromium.
+Not verified: the Keychain cipher claim, which rests on third-party sources; the Linux and Windows stores; browsers other than Chrome; Playwright's bundled Chromium; and the credential manager commands.
 
 ## Deferred
 
-Forms inside cross-origin iframes or closed shadow roots, passkeys, an explicit CDP endpoint in place of a profile directory, finding an ephemeral browser by process ancestry, a secret store for headless Linux, and redacting filled values from browser tool responses.
+Forms inside cross-origin iframes or closed shadow roots, passkeys, a transport other than CDP, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, a secret store for headless Linux, and the Data Protection keychain, which would mean shipping acred as a signed app bundle.
