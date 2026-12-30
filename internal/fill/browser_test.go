@@ -85,6 +85,57 @@ var pages = map[string]string{
 		document.querySelector("[name=pw]").addEventListener("input", () => alert("caps lock"));
 	</script>`,
 
+	"required-checkbox": `<form method="post" action="/done">` + creds +
+		`<input type="checkbox" name="terms" required><button>Sign in</button></form>`,
+
+	// The invalid control is outside the form element, and there is no button.
+	"required-outside": `<form id="f" method="post" action="/done">` + creds + `</form>
+		<input type="checkbox" name="terms" form="f" required>`,
+
+	// The page validates for itself and signs in by script, despite the
+	// unchecked box.
+	"script-signin": `<form>` + creds + `<input type="checkbox" required><button>Sign in</button></form><script>
+		const form = document.forms[0];
+		form.querySelector("button").addEventListener("click", async (e) => {
+			e.preventDefault();
+			form.checkValidity();
+			await fetch("/done", {method: "POST", body: new URLSearchParams(new FormData(form))});
+			form.elements.pw.value = "";
+		});
+	</script>`,
+
+	"delayed-submit": `<form method="post" action="/done">` + creds +
+		`<input type="checkbox" required><button>Sign in</button></form><script>
+		document.querySelector("button").addEventListener("click", (e) => {
+			e.preventDefault();
+			setTimeout(() => document.forms[0].requestSubmit(), 100);
+		});
+	</script>`,
+
+	"identifier-alert": `<form><input name="u" autocomplete="username"><button>Next</button></form><script>
+		document.forms[0].addEventListener("submit", (e) => { e.preventDefault(); alert("unknown user"); });
+	</script>`,
+
+	// Signed in by script, the page reveals its next step in the same form.
+	"next-step": `<form>` + creds + `<button>Sign in</button></form><script>
+		const form = document.forms[0];
+		form.querySelector("button").addEventListener("click", async (e) => {
+			e.preventDefault();
+			await fetch("/done", {method: "POST", body: new URLSearchParams(new FormData(form))});
+			form.insertAdjacentHTML("beforeend", '<input name="otp" required>');
+		});
+	</script>`,
+
+	"identifier-hidden-required": `<form><input name="u" autocomplete="username">
+		<input type="password" required hidden><button>Next</button></form><script>
+		document.querySelector("button").addEventListener("click", (e) => e.preventDefault());
+	</script>`,
+
+	// Named fields shadow the form properties the page script reads.
+	"shadowed-names": `<form method="post" action="/done">` + creds + `
+		<input type="hidden" name="getRootNode"><input type="hidden" name="isConnected">
+		<input type="hidden" name="addEventListener"><input type="hidden" name="elements"><button>Sign in</button></form>`,
+
 	"keeps-value": `<form>` + creds + `<button>Sign in</button></form><script>
 		document.forms[0].addEventListener("submit", (e) => e.preventDefault());
 	</script>`,
@@ -280,6 +331,15 @@ func TestPageScript(t *testing.T) {
 		{page: "disabled-button", filled: both, post: signin},
 		{page: "stays-disabled", code: acrederr.NoSubmitControl, values: []string{username, ""}},
 		{page: "self-submit", filled: both, post: login},
+		{page: "required-checkbox", code: acrederr.SubmitBlocked, values: []string{username, "", "on"}},
+		{page: "required-outside", code: acrederr.SubmitBlocked, values: []string{username, "", "on"}},
+		{page: "script-signin", filled: both, post: login},
+		{page: "delayed-submit", code: acrederr.SubmitBlocked, values: []string{username, "", "on"}},
+		{page: "identifier-alert", filled: []string{"username"}},
+		{page: "next-step", filled: both, post: login},
+		{page: "identifier-hidden-required", filled: []string{"username"}},
+		{page: "shadowed-names", filled: both, post: form("email", username, "pw", password,
+			"getRootNode", "", "isConnected", "", "addEventListener", "", "elements", "")},
 		{page: "alert-on-submit", code: acrederr.PageUnresponsive, submitted: true},
 		{page: "alert-on-input", code: acrederr.PageUnresponsive},
 		{page: "keeps-value", filled: both, values: []string{username, ""}},

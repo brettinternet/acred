@@ -23,6 +23,8 @@ const (
 	defaultCallTimeout = 5 * time.Second
 	defaultSubmitWait  = 4 * time.Second
 	pollInterval       = 50 * time.Millisecond
+	// blockCheckTimeout bounds the calls that follow a submit with no secret.
+	blockCheckTimeout = time.Second
 )
 
 // Filler fills and submits saved accounts in one browser.
@@ -237,10 +239,12 @@ func (f *Filler) fill(ctx context.Context, alias, kind string, opts Options) (re
 	}
 	hasSecret := args.Code != "" || args.Password != ""
 
-	// A caller that gives up must not leave a secret it meant to submit.
+	// A fill that was to submit and failed, by a script error or a caller giving
+	// up, must not leave the secret behind. An acrederr refusal has either
+	// cleared it in the page or found a page that cannot be reached.
 	s.inPage = hasSecret
 	defer func() {
-		if err != nil && opts.Submit && s.inPage && ctx.Err() != nil {
+		if _, refused := errors.AsType[*acrederr.Error](err); err != nil && !refused && opts.Submit && s.inPage {
 			_, _ = s.call(context.WithoutCancel(ctx), "clear", scriptArgs{})
 		}
 	}()
@@ -263,9 +267,14 @@ func (f *Filler) fill(ctx context.Context, alias, kind string, opts Options) (re
 	}
 	s.submitted = true
 	if !hasSecret {
-		return result, nil
+		s.timeout = min(s.timeout, blockCheckTimeout)
 	}
-	if err := f.awaitSecretGone(ctx, s); err != nil {
+	if err := f.awaitSubmit(ctx, s); err != nil {
+		// Without a secret only a blocked submit matters: a page that cannot
+		// answer, as with a dialog open, was still submitted.
+		if !hasSecret && !acrederr.IsCode(err, acrederr.SubmitBlocked) {
+			return result, nil
+		}
 		return submittedOr(result, err)
 	}
 	return result, nil
@@ -279,9 +288,10 @@ func submittedOr(result Result, err error) (Result, error) {
 	return Result{}, err
 }
 
-// awaitSecretGone waits for the page to drop the submitted secret, and clears it
-// if the page keeps it.
-func (f *Filler) awaitSecretGone(ctx context.Context, s *session) error {
+// awaitSubmit waits for the page to drop the submitted secret, and clears it if
+// the page keeps it. Without a secret it waits only while browser validation
+// appears to block the submit. It refuses a submit still blocked at the end.
+func (f *Filler) awaitSubmit(ctx context.Context, s *session) error {
 	wait := f.SubmitWait
 	if wait <= 0 {
 		wait = defaultSubmitWait

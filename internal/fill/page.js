@@ -5,6 +5,13 @@ function acred(op, arg) {
   const realm = this;
   const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
 
+  // A field's name or id shadows the form property of the same name, so forms
+  // are only read through the prototypes.
+  const getter = (type, name) => Object.getOwnPropertyDescriptor(type.prototype, name).get;
+  const listen = (target, type, listener, capture) =>
+    EventTarget.prototype.addEventListener.call(target, type, listener, capture);
+  const rootOf = (node) => Node.prototype.getRootNode.call(node);
+
   // Elements in tree order, descending into open shadow roots.
   function* walk(root) {
     for (const el of root.querySelectorAll("*")) {
@@ -170,7 +177,7 @@ function acred(op, arg) {
     const changed = recheck();
     if (changed.code) return changed;
     const chosen = realm.chosen;
-    chosen.form?.addEventListener("submit", () => (chosen.submitted = true), true);
+    if (chosen.form) listen(chosen.form, "submit", () => (chosen.submitted = true), true);
     if (chosen.username && arg.username !== undefined) set(chosen.username, arg.username);
     if (arg.password !== undefined) {
       // A handler for the username may have changed the field.
@@ -189,11 +196,47 @@ function acred(op, arg) {
 
   // The form's default button, enabled or not, as pressing Enter would use.
   function defaultButton(form) {
-    const controls = form
-      .getRootNode()
-      .querySelectorAll("button, input[type=submit i], input[type=image i]");
+    const controls = rootOf(form).querySelectorAll(
+      "button, input[type=submit i], input[type=image i]",
+    );
     return [...controls].find(
       (el) => el.form === form && (el.type === "submit" || el.type === "image"),
+    );
+  }
+
+  // Reading state fires no events in the page, as checkValidity() would.
+  const invalid = (form) => Element.prototype.matches.call(form, ":invalid");
+
+  // Whether browser validation stands in the way of a submit: no submit event
+  // was seen, validation applies, and the form is invalid both at the click and
+  // now. A page that prevented the click handles it by script, which counts only
+  // without a secret: with one, a script may still call requestSubmit().
+  function blocked() {
+    const { form, secrets, submitted, invalidAtClick, click } = realm.chosen;
+    return (
+      !submitted &&
+      invalidAtClick &&
+      !(secrets.length === 0 && click?.defaultPrevented) &&
+      !getter(HTMLFormElement, "noValidate").call(form) &&
+      !defaultButton(form)?.formNoValidate &&
+      invalid(form)
+    );
+  }
+
+  // Clears the secret fields, after the wait for a submit ran out or the fill
+  // failed, and reports a submit that validation blocked.
+  function giveUpWaiting() {
+    let wasBlocked = false;
+    try {
+      wasBlocked = blocked();
+    } finally {
+      clear(); // even if reading the form throws
+    }
+    if (!wasBlocked) return {};
+    return refuse(
+      "submit_blocked",
+      "the form does not pass browser validation and no submit was seen; " +
+        "any secret fields were cleared",
     );
   }
 
@@ -206,11 +249,13 @@ function acred(op, arg) {
     const deadline = performance.now() + 1000;
     for (;;) {
       if (selfSubmitted()) return {};
-      if (!form.isConnected || sent().some((el) => el.form !== form)) {
+      if (!getter(Node, "isConnected").call(form) || sent().some((el) => el.form !== form)) {
         return giveUp("the form changed while filling; the secret fields were cleared");
       }
       const button = defaultButton(form);
       if (!button?.matches(":disabled")) {
+        realm.chosen.invalidAtClick = invalid(form);
+        if (button) listen(button, "click", (e) => (realm.chosen.click = e), true);
         // From a timer, so that this call returns even if a handler opens a dialog.
         setTimeout(() => {
           if (button) HTMLElement.prototype.click.call(button);
@@ -241,8 +286,10 @@ function acred(op, arg) {
     case "submit":
       return submit();
     case "left":
-      return { left: left(realm.chosen.secrets) };
+      // Without a secret there is nothing to wait for unless the submit looks
+      // blocked.
+      return { left: left(sent()) || (!realm.chosen.secrets.length && !blocked()) };
     case "clear":
-      return clear();
+      return giveUpWaiting();
   }
 }

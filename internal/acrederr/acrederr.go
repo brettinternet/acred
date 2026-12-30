@@ -12,6 +12,7 @@ const (
 	NoField            = "no_field"
 	AmbiguousField     = "ambiguous_field"
 	NoSubmitControl    = "no_submit_control"
+	SubmitBlocked      = "submit_blocked"
 	Navigated          = "navigated"
 	PageUnresponsive   = "page_unresponsive"
 	UnknownAccount     = "unknown_account"
