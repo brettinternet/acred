@@ -72,6 +72,11 @@ tasks:
     cmd:
       task: cli:test
 
+  test:browser:
+    desc: Run the page script tests in headless Chrome (needs Chrome)
+    cmd:
+      task: cli:test:browser
+
   race:
     desc: Run Go tests with the race detector
     cmd:

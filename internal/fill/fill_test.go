@@ -1,0 +1,301 @@
+package fill
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/totp"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+const (
+	testPassword = "hunter2-secret"   // gitleaks:allow (test fixture)
+	testSeed     = "JBSWY3DPEHPK3PXP" // gitleaks:allow (test fixture)
+)
+
+// secretReads counts reads of an account's secret.
+type secretReads struct {
+	vault.MemoryStore
+	n int
+}
+
+func (s *secretReads) Get(ctx context.Context, alias string) ([]byte, []byte, error) {
+	s.n++
+	return s.MemoryStore.Get(ctx, alias)
+}
+
+// step is the fake realm's answer to one operation.
+type step struct {
+	reply scriptReply
+	err   error
+	hang  bool // never answer, as with an open dialog
+}
+
+type fakeBrowser struct {
+	pages   []Page
+	steps   map[string]step
+	ops     []string
+	code    string // the last code sent to the page
+	openErr error
+}
+
+func (b *fakeBrowser) Pages(context.Context) ([]Page, error) { return b.pages, nil }
+
+func (b *fakeBrowser) Open(context.Context, string) (Realm, error) { return b, b.openErr }
+
+func (b *fakeBrowser) Close() error { return nil }
+
+func (b *fakeBrowser) Call(ctx context.Context, _ string, args ...any) (json.RawMessage, error) {
+	op := args[0].(string)
+	b.ops = append(b.ops, op)
+	if code := args[1].(scriptArgs).Code; code != "" {
+		b.code = code
+	}
+	s := b.steps[op]
+	if s.hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if s.err != nil {
+		return nil, s.err
+	}
+	return json.Marshal(s.reply)
+}
+
+var loginPage = Page{ID: "P1", URL: "https://example.com/login", Title: "Sign in"}
+
+type fixture struct {
+	filler  *Filler
+	browser *fakeBrowser
+	store   *secretReads
+	cache   string
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	fx := &fixture{
+		browser: &fakeBrowser{pages: []Page{loginPage}, steps: map[string]step{
+			"origin": {reply: scriptReply{Origin: "https://example.com"}},
+			"detect": {reply: scriptReply{Filled: []string{"username", "password"}}},
+			"left":   {reply: scriptReply{Left: true}},
+		}},
+		store: &secretReads{},
+		cache: t.TempDir(),
+	}
+	accounts := &vault.Service{Store: fx.store}
+	config, err := totp.Parse(testSeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []vault.Account{
+		{Alias: "site", TOTP: &config},
+		{Alias: "plain"},
+	} {
+		a.Origins, a.Username, a.Password, a.CreatedVia = []string{"https://example.com"}, "ann", testPassword, vault.CreatedViaCLI
+		if err := accounts.Save(t.Context(), a, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := func() time.Time { return time.Unix(3_000_000, 0) } // the start of a step
+	fx.filler = &Filler{
+		Browser:     fx.browser,
+		Accounts:    accounts,
+		Queue:       &totp.Queue{CacheDir: fx.cache, Now: now},
+		CallTimeout: 50 * time.Millisecond,
+		SubmitWait:  10 * time.Millisecond,
+	}
+	return fx
+}
+
+// reserved reports whether any TOTP step was taken.
+func (fx *fixture) reserved(t *testing.T) bool {
+	t.Helper()
+	entries, err := os.ReadDir(fx.cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(entries) > 0
+}
+
+func wantError(t *testing.T, err error, code string) *acrederr.Error {
+	t.Helper()
+	e, ok := errors.AsType[*acrederr.Error](err)
+	if !ok || e.Code != code {
+		t.Fatalf("error = %v, want %s", err, code)
+	}
+	return e
+}
+
+func TestRefusalsSpendNothing(t *testing.T) {
+	other := Page{ID: "P2", URL: "https://other.example/", Title: "Other"}
+	second := Page{ID: "P3", URL: "https://example.com:443/again"}
+	refusal := func(code string) step { return step{reply: scriptReply{Code: code}} }
+
+	tests := []struct {
+		code       string
+		name       string
+		setup      func(*fakeBrowser)
+		target     string
+		alias      string
+		candidates []Page
+	}{
+		{code: acrederr.UnknownAccount, alias: "nobody"},
+		{
+			code: acrederr.NoMatchingTab, name: "none",
+			setup:      func(b *fakeBrowser) { b.pages = []Page{other} },
+			candidates: []Page{other},
+		},
+		{
+			code: acrederr.NoMatchingTab, name: "unknown target", target: "nope",
+			setup:      func(b *fakeBrowser) { b.openErr = &acrederr.Error{Code: acrederr.NoMatchingTab} },
+			candidates: []Page{loginPage},
+		},
+		{
+			code:       acrederr.AmbiguousTab,
+			setup:      func(b *fakeBrowser) { b.pages = []Page{loginPage, other, second} },
+			candidates: []Page{loginPage, second},
+		},
+		{
+			code: acrederr.OriginNotAllowed, target: "P2",
+			setup: func(b *fakeBrowser) { b.steps["origin"] = step{reply: scriptReply{Origin: "https://other.example"}} },
+		},
+		{code: acrederr.NoField, setup: func(b *fakeBrowser) { b.steps["detect"] = refusal(acrederr.NoField) }},
+		{code: acrederr.AmbiguousField, setup: func(b *fakeBrowser) { b.steps["detect"] = refusal(acrederr.AmbiguousField) }},
+		{code: acrederr.NoSubmitControl, setup: func(b *fakeBrowser) { b.steps["detect"] = refusal(acrederr.NoSubmitControl) }},
+		{code: acrederr.Navigated, name: "at open", setup: func(b *fakeBrowser) { b.openErr = fmt.Errorf("x: %w", ErrGone) }},
+		{code: acrederr.Navigated, name: "at origin", setup: func(b *fakeBrowser) { b.steps["origin"] = step{err: ErrGone} }},
+		{code: acrederr.Navigated, name: "at detect", setup: func(b *fakeBrowser) { b.steps["detect"] = step{err: ErrGone} }},
+		{code: acrederr.PageUnresponsive, setup: func(b *fakeBrowser) { b.steps["detect"] = step{hang: true} }},
+		{code: acrederr.NoTOTP, alias: "plain"},
+	}
+	for _, tc := range tests {
+		t.Run(strings.TrimSpace(tc.code+" "+tc.name), func(t *testing.T) {
+			fx := newFixture(t)
+			if tc.setup != nil {
+				tc.setup(fx.browser)
+			}
+			alias := tc.alias
+			if alias == "" {
+				alias = "site"
+			}
+			_, err := fx.filler.TOTP(t.Context(), alias, Options{TargetID: tc.target, Submit: true})
+			e := wantError(t, err, tc.code)
+			if tc.candidates != nil {
+				if got := e.Details["candidates"].([]Page); !slices.Equal(got, tc.candidates) {
+					t.Errorf("candidates = %v, want %v", got, tc.candidates)
+				}
+			}
+			if fx.store.n != 0 || fx.reserved(t) || slices.Contains(fx.browser.ops, "fill") {
+				t.Errorf("secret reads = %d, reserved = %v, ops = %v", fx.store.n, fx.reserved(t), fx.browser.ops)
+			}
+		})
+	}
+}
+
+func TestTOTP(t *testing.T) {
+	fx := newFixture(t)
+	fx.browser.steps["detect"] = step{reply: scriptReply{Filled: []string{"totp"}}}
+	result, err := fx.filler.TOTP(t.Context(), "site", Options{Submit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Submitted || !slices.Equal(result.Filled, []string{"totp"}) || len(fx.browser.code) != 6 {
+		t.Fatalf("result = %+v, code = %q", result, fx.browser.code)
+	}
+
+	// The fields are checked again after the wait, before the secret is read.
+	fx.filler.Queue.Now = func() time.Time { return time.Unix(3_000_030, 0) }
+	fx.browser.steps["check"] = step{reply: scriptReply{Code: acrederr.NoField}}
+	reads := fx.store.n
+	_, err = fx.filler.TOTP(t.Context(), "site", Options{Submit: true})
+	wantError(t, err, acrederr.NoField)
+	if fx.store.n != reads {
+		t.Error("secret read although the fields changed")
+	}
+
+	for err == nil || acrederr.IsCode(err, acrederr.NoField) {
+		_, err = fx.filler.Queue.Reserve("site", 30*time.Second)
+	}
+	_, err = fx.filler.TOTP(t.Context(), "site", Options{Submit: true})
+	wantError(t, err, acrederr.TOTPBusy)
+}
+
+func TestAfterDetection(t *testing.T) {
+	gone := step{err: ErrGone}
+	hang := step{hang: true}
+	tests := []struct {
+		name      string
+		steps     map[string]step
+		noSubmit  bool
+		code      string // empty for success
+		submitted bool
+		lastOp    string
+	}{
+		{name: "submitted", submitted: true, lastOp: "left"},
+		{name: "no submit leaves values", noSubmit: true, lastOp: "fill"},
+		{name: "gone at fill", steps: map[string]step{"fill": gone}, code: acrederr.Navigated, lastOp: "fill"},
+		{name: "gone at submit", steps: map[string]step{"submit": gone}, submitted: true, lastOp: "submit"},
+		{name: "gone while waiting", steps: map[string]step{"left": gone}, submitted: true, lastOp: "left"},
+		{name: "kept value is cleared", steps: map[string]step{"left": {}}, submitted: true, lastOp: "clear"},
+		{name: "gone at clear", steps: map[string]step{"left": {}, "clear": gone}, submitted: true, lastOp: "clear"},
+		{name: "dialog at fill", steps: map[string]step{"fill": hang}, code: acrederr.PageUnresponsive, lastOp: "fill"},
+		{name: "dialog at submit", steps: map[string]step{"submit": hang}, code: acrederr.PageUnresponsive, lastOp: "submit"},
+		{name: "dialog after submit", steps: map[string]step{"left": hang}, code: acrederr.PageUnresponsive, submitted: true, lastOp: "left"},
+		{
+			name:  "button stays disabled",
+			steps: map[string]step{"submit": {reply: scriptReply{Code: acrederr.NoSubmitControl}}},
+			code:  acrederr.NoSubmitControl, lastOp: "submit",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newFixture(t)
+			for op, s := range tc.steps {
+				fx.browser.steps[op] = s
+			}
+			result, err := fx.filler.Login(t.Context(), "site", Options{Submit: !tc.noSubmit})
+			if tc.code == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result.Submitted != tc.submitted || result.Origin != "https://example.com" || result.TargetID != "P1" {
+					t.Errorf("result = %+v", result)
+				}
+			} else {
+				e := wantError(t, err, tc.code)
+				if tc.code == acrederr.PageUnresponsive && e.Details["submitted"] != tc.submitted {
+					t.Errorf("details = %v, want submitted %v", e.Details, tc.submitted)
+				}
+			}
+			if got := fx.browser.ops[len(fx.browser.ops)-1]; got != tc.lastOp {
+				t.Errorf("ops = %v, want last %s", fx.browser.ops, tc.lastOp)
+			}
+			if out := fmt.Sprintf("%+v %v", result, err); strings.Contains(out, testPassword) {
+				t.Errorf("secret in output: %s", out)
+			}
+		})
+	}
+}
+
+// A caller that cancels after submitting must not leave the password behind.
+func TestCancelClears(t *testing.T) {
+	fx := newFixture(t)
+	fx.filler.SubmitWait = time.Minute
+	fx.browser.steps["left"] = step{}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := fx.filler.Login(ctx, "site", Options{Submit: true}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v", err)
+	}
+	if got := fx.browser.ops[len(fx.browser.ops)-1]; got != "clear" {
+		t.Errorf("last op = %s, want clear", got)
+	}
+}
