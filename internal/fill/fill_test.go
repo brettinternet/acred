@@ -74,7 +74,7 @@ func (b *fakeBrowser) Call(ctx context.Context, _ string, args ...any) (json.Raw
 	return json.Marshal(s.reply)
 }
 
-var loginPage = Page{ID: "P1", URL: "https://example.com/login", Title: "Sign in"}
+var loginPage = Page{ID: "P1", URL: "https://example.com/login"}
 
 type fixture struct {
 	filler  *Filler
@@ -139,7 +139,7 @@ func wantError(t *testing.T, err error, code string) *acrederr.Error {
 }
 
 func TestRefusalsSpendNothing(t *testing.T) {
-	other := Page{ID: "P2", URL: "https://other.example/", Title: "Other"}
+	other := Page{ID: "P2", URL: "https://other.example/"}
 	second := Page{ID: "P3", URL: "https://example.com:443/again"}
 	refusal := func(code string) step { return step{reply: scriptReply{Code: code}} }
 

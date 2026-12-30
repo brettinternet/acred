@@ -87,7 +87,6 @@ type targetInfo struct {
 	TargetID string `json:"targetId"`
 	Type     string `json:"type"`
 	Subtype  string `json:"subtype"`
-	Title    string `json:"title"`
 	URL      string `json:"url"`
 }
 
@@ -262,7 +261,7 @@ func (c *Client) Pages(ctx context.Context) ([]fill.Page, error) {
 	var pages []fill.Page
 	for _, t := range targets {
 		if isPage(t) {
-			pages = append(pages, fill.Page{ID: t.TargetID, URL: t.URL, Title: t.Title})
+			pages = append(pages, fill.Page{ID: t.TargetID, URL: t.URL})
 		}
 	}
 	return pages, nil

@@ -10,16 +10,16 @@ import (
 // ErrGone is returned by Realm.Call once the realm's document has been replaced or its tab closed.
 var ErrGone = errors.New("realm gone")
 
-// Page is a top-level page in the bound browser.
+// Page is a top-level page in the bound browser. It has no title: Chrome makes
+// one from the URL of a page that sets none, which may hold a password.
 type Page struct {
-	ID    string `json:"id"`
-	URL   string `json:"url"`
-	Title string `json:"title"`
+	ID  string `json:"id"`
+	URL string `json:"url"`
 }
 
 // Browser lists pages and opens private realms in them.
 type Browser interface {
-	Pages(ctx context.Context) ([]Page, error)              // top-level pages: ID, URL, title
+	Pages(ctx context.Context) ([]Page, error)              // top-level pages: ID, URL
 	Open(ctx context.Context, pageID string) (Realm, error) // private realm in the page's current document
 }
 

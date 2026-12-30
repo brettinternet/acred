@@ -92,7 +92,7 @@ In both arrangements accounts belong to the user, so one registration serves eve
 
 The account already says where it may be filled, so acred usually needs no tab identifier: it fills the one tab in the bound browser whose top-level origin is allowed for the account. Focus is never consulted.
 
-If no tab matches, or more than one does, acred refuses and lists the candidates by CDP target ID, URL, and title. The URL is given without its query, fragment, or user info, where a form submitted by GET leaves a password or code. Chrome titles a page that has none by its URL, and keeps that title when the page rewrites the URL, so a title that looks like the tab's URL is omitted. A title the page itself sets is passed through as it is, whatever it says. The caller then retries with an explicit target ID. CDP target IDs are the only identifier two CDP clients share. acred accepts either a page target or a tab target; the tab target stays stable across navigations.
+If no tab matches, or more than one does, acred refuses and lists the candidates by CDP target ID and redacted URL. An `http` or `https` URL is given without its query, fragment, or user info, where a form submitted by GET leaves a password or code, and any other URL, such as `view-source:`, `data:`, or `file:`, by its scheme alone. Titles are left out, because Chrome makes one from the URL of a page that sets none and keeps it after the URL changes, so no rule can tell that it holds no secret. The caller then retries with an explicit target ID. CDP target IDs are the only identifier two CDP clients share. acred accepts either a page target or a tab target; the tab target stays stable across navigations.
 
 Browser tools expose target IDs only indirectly, which is why the ID is the fallback and not the default. Chrome DevTools MCP reports the tab target through `get_tab_id` when started with `--experimentalInteropTools`, a hidden flag that may change. Playwright MCP can return the current page's target through a CDP session in `browser_run_code_unsafe`.
 
@@ -234,7 +234,7 @@ A sandbox that should allow everything says so explicitly: `--allow-save '*' --a
 
 ```go
 type Browser interface {
-	Pages(ctx context.Context) ([]Page, error)              // top-level pages: ID, URL, title
+	Pages(ctx context.Context) ([]Page, error)              // top-level pages: ID, URL
 	Open(ctx context.Context, pageID string) (Realm, error) // private realm in the page's current document
 }
 

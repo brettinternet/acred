@@ -87,7 +87,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{
 		store:   &vault.MemoryStore{},
 		prompt:  &fakePrompter{},
-		browser: &fakeBrowser{pages: []fill.Page{{ID: "P1", URL: "https://example.com/login", Title: "Sign in"}}},
+		browser: &fakeBrowser{pages: []fill.Page{{ID: "P1", URL: "https://example.com/login"}}},
 	}
 	h.deps = Dependencies{
 		OpenStore: func() (vault.Store, error) { return h.store, nil },
@@ -321,7 +321,7 @@ func TestFillRefusals(t *testing.T) {
 		t.Fatalf("totp = %q", out)
 	}
 
-	h.browser.pages = append(h.browser.pages, fill.Page{ID: "P2", URL: "https://example.com/", Title: "Home"})
+	h.browser.pages = append(h.browser.pages, fill.Page{ID: "P2", URL: "https://example.com/"})
 	out, _ = h.run(t, ExitError, "--json", "fill", "login", "site")
 	var env errorEnvelope
 	if err := json.Unmarshal([]byte(out), &env); err != nil {
@@ -332,7 +332,7 @@ func TestFillRefusals(t *testing.T) {
 	}
 	out, errOut := h.run(t, ExitError, "fill", "login", "site")
 	if out != "" || !strings.Contains(errOut, "(ambiguous_tab)") ||
-		!strings.Contains(errOut, `{"id":"P2","url":"https://example.com/","title":"Home"}`) {
+		!strings.Contains(errOut, `{"id":"P2","url":"https://example.com/"}`) {
 		t.Fatalf("human: stdout=%q stderr=%q", out, errOut)
 	}
 

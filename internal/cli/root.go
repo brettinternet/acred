@@ -172,7 +172,7 @@ func reportError(out, errOut io.Writer, jsonMode bool, err error) int {
 // payloadOf is what a caller is told about err.
 func payloadOf(err error) errorPayload {
 	if ae, ok := errors.AsType[*acrederr.Error](err); ok {
-		return errorPayload{Code: ae.Code, Message: ae.Error(), Details: redactCandidates(ae.Details)}
+		return errorPayload{Code: ae.Code, Message: ae.Error(), Details: ae.Details}
 	}
 	if _, ok := errors.AsType[*usageError](err); ok || isFlagError(err) {
 		return errorPayload{Code: "usage", Message: err.Error()}

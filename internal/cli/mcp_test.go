@@ -191,32 +191,32 @@ func TestMCPErrors(t *testing.T) {
 	}
 
 	browser = h.browser
-	// A form submitted by GET leaves the password in the URL, which also titles
-	// a page that has no title.
-	leaked := "example.com/login?password=" + testPassword
-	h.browser.pages = append(h.browser.pages, fill.Page{ID: "P2", URL: "https://" + leaked + "#" + testPassword, Title: leaked})
+	// A form submitted by GET leaves the password in the URL, and a tab's URL
+	// may be of a kind that holds it elsewhere.
+	get := "?password=" + testPassword + "#" + testPassword
+	h.browser.pages = append(h.browser.pages, fill.Page{ID: "P2", URL: "https://ann:" + testPassword + "@example.com/login" + get})
 	e := s.fail(t, "fill_login", map[string]any{"alias": "site"})
 	if candidates, _ := e.Details["candidates"].([]any); e.Code != acrederr.AmbiguousTab || len(candidates) != 2 {
 		t.Fatalf("ambiguous = %+v", e)
 	}
 
-	// history.replaceState cleans the URL but not the URL Chrome titled the page
-	// by, which has escapes decoded and a punycode host in Unicode.
 	h.browser.pages = append(h.browser.pages,
-		fill.Page{ID: "P3", URL: "http://www.localhost:3000/replaced", Title: "localhost:3000/a b?pw=" + testPassword},
-		fill.Page{ID: "P4", URL: "http://xn--bcher-kva.localhost/", Title: "bücher.localhost/?pw=a " + testPassword},
-		fill.Page{ID: "P5", URL: "https://example.org/", Title: "Why? example.org - Sign in"})
+		fill.Page{ID: "P3", URL: "view-source:http://ann:" + testPassword + "@localhost/login" + get},
+		fill.Page{ID: "P4", URL: "data:text/html,x" + get},
+		fill.Page{ID: "P5", URL: "blob:https://example.com/" + testPassword},
+		fill.Page{ID: "P6", URL: "file:///tmp/u.html" + get},
+		fill.Page{ID: "P7", URL: "about:blank" + get})
 	e = s.fail(t, "fill_login", map[string]any{"alias": "elsewhere"})
-	var titles []string
+	var urls []string
 	candidates, _ := e.Details["candidates"].([]any)
 	for _, c := range candidates {
 		page, _ := c.(map[string]any)
-		title, _ := page["title"].(string)
-		titles = append(titles, title)
+		url, _ := page["url"].(string)
+		urls = append(urls, url)
 	}
-	// Page-authored titles stay: they tell two tabs on one origin apart.
-	if want := []string{"Sign in", "", "", "", "Why? example.org - Sign in"}; e.Code != acrederr.NoMatchingTab || !slices.Equal(titles, want) {
-		t.Fatalf("no matching tab = %q, want %q", titles, want)
+	want := []string{"https://example.com/login", "https://example.com/login", "view-source:", "data:", "blob:", "file:", "about:"}
+	if e.Code != acrederr.NoMatchingTab || !slices.Equal(urls, want) {
+		t.Fatalf("no matching tab = %q, want %q", urls, want)
 	}
 
 	// Failures without a stable code of their own.

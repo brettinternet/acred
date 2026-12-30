@@ -19,8 +19,9 @@ grep -q 'acred account' "$smoke_dir/help.txt"
 acred fill --help > "$smoke_dir/help.txt"
 grep -q 'acred fill' "$smoke_dir/help.txt"
 
-# Over stdio, mcp writes nothing but protocol messages to stdout, with no browser
-# and, in this environment, no store. The sleep lets the replies leave before EOF.
+# Over stdio, mcp writes nothing but protocol messages to stdout, with no browser.
+# No tool is called, so the store is never opened. The sleep lets the replies
+# leave before EOF.
 (
   cd "$smoke_dir"
   {
