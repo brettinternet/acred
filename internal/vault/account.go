@@ -26,13 +26,22 @@ const (
 	CreatedViaMCP = "mcp"
 )
 
-// Account is a whole account. It never prints its password or TOTP seed.
+// Account is a whole account. It never prints its password, TOTP seed, or commands.
+//
+// Each of the username, password, and TOTP may instead be a shell command that
+// prints it at fill time (see RunCommand). A field has a value or a command.
 type Account struct {
-	Alias      string
-	Origins    []string
-	Username   string
-	Password   string
-	TOTP       *totp.Config // nil when the account has no TOTP
+	Alias    string
+	Origins  []string
+	Username string
+	Password string
+	TOTP     *totp.Config // nil when the account has no TOTP seed
+
+	// Commands are accepted only on accounts created at the terminal.
+	UsernameCommand string
+	PasswordCommand string
+	TOTPCommand     string // prints a current code of DefaultDigits and DefaultPeriod
+
 	CreatedVia string
 	SavedAt    time.Time // set by Service.Save; ignored on input
 }
@@ -87,9 +96,12 @@ type totpMetadata struct {
 
 // secret is the document kept in the item's secret.
 type secret struct {
-	Username string      `json:"username"`
-	Password string      `json:"password"`
-	TOTP     *totpSecret `json:"totp,omitempty"`
+	Username        string      `json:"username"`
+	Password        string      `json:"password"`
+	TOTP            *totpSecret `json:"totp,omitempty"`
+	UsernameCommand string      `json:"username_command,omitempty"`
+	PasswordCommand string      `json:"password_command,omitempty"`
+	TOTPCommand     string      `json:"totp_command,omitempty"`
 }
 
 type totpSecret struct {
@@ -147,11 +159,22 @@ func (a Account) validate(allowHTTP bool) (Account, error) {
 		return Account{}, err
 	}
 	a.Origins = origins
-	if a.Username == "" {
-		return Account{}, errors.New("username is empty")
+	for _, f := range []struct{ name, value, command string }{
+		{"username", a.Username, a.UsernameCommand},
+		{"password", a.Password, a.PasswordCommand},
+	} {
+		if f.value == "" && f.command == "" {
+			return Account{}, fmt.Errorf("%s is empty", f.name)
+		}
+		if f.value != "" && f.command != "" {
+			return Account{}, fmt.Errorf("%s has both a value and a command", f.name)
+		}
 	}
-	if a.Password == "" {
-		return Account{}, errors.New("password is empty")
+	if a.TOTP != nil && a.TOTPCommand != "" {
+		return Account{}, errors.New("TOTP has both a seed and a command")
+	}
+	if a.CreatedVia != CreatedViaCLI && a.UsernameCommand+a.PasswordCommand+a.TOTPCommand != "" {
+		return Account{}, errors.New("commands are registered only at the terminal")
 	}
 	if a.TOTP != nil {
 		// Rebuilding through New rejects a zero or hand-made Config.
@@ -170,10 +193,16 @@ func (a Account) validate(allowHTTP bool) (Account, error) {
 // encode serializes a validated account.
 func (a Account) encode() (meta, sec []byte, err error) {
 	m := metadata{Origins: a.Origins, CreatedVia: a.CreatedVia, SavedAt: a.SavedAt.UTC().Format(time.RFC3339Nano)}
-	s := secret{Username: a.Username, Password: a.Password}
+	s := secret{
+		Username: a.Username, Password: a.Password,
+		UsernameCommand: a.UsernameCommand, PasswordCommand: a.PasswordCommand, TOTPCommand: a.TOTPCommand,
+	}
 	if a.TOTP != nil {
 		m.TOTP = &totpMetadata{Digits: a.TOTP.Digits(), PeriodSeconds: int64(a.TOTP.Period() / time.Second)}
 		s.TOTP = &totpSecret{Seed: a.TOTP.Secret(), Algorithm: a.TOTP.Algorithm()}
+	}
+	if a.TOTPCommand != "" {
+		m.TOTP = &totpMetadata{Digits: totp.DefaultDigits, PeriodSeconds: int64(totp.DefaultPeriod / time.Second)}
 	}
 	if meta, err = json.Marshal(m); err != nil {
 		return nil, nil, fmt.Errorf("encode metadata of %q: %w", a.Alias, err)
@@ -245,14 +274,17 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 		return Account{}, AccountSummary{}, fmt.Errorf("secret of account %q is malformed", alias)
 	}
 	a := Account{
-		Alias:      alias,
-		Origins:    sum.Origins,
-		Username:   s.Username,
-		Password:   s.Password,
-		CreatedVia: sum.CreatedVia,
-		SavedAt:    sum.SavedAt,
+		Alias:           alias,
+		Origins:         sum.Origins,
+		Username:        s.Username,
+		Password:        s.Password,
+		UsernameCommand: s.UsernameCommand,
+		PasswordCommand: s.PasswordCommand,
+		TOTPCommand:     s.TOTPCommand,
+		CreatedVia:      sum.CreatedVia,
+		SavedAt:         sum.SavedAt,
 	}
-	if (s.TOTP != nil) != sum.HasTOTP {
+	if (s.TOTP != nil || s.TOTPCommand != "") != sum.HasTOTP {
 		return Account{}, AccountSummary{}, fmt.Errorf("account %q: TOTP metadata and secret disagree", alias)
 	}
 	if s.TOTP != nil {

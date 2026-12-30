@@ -154,7 +154,7 @@ An origin is an exact serialized origin such as `https://github.com`: a scheme, 
 
 An account changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP seed in particular, cannot be pointed at a new origin without supplying it again.
 
-`account add` with an existing alias replaces the account, after confirmation; declining exits with status 1 and changes nothing. It needs a terminal, where secrets are entered at a prompt without echo, and is a usage error (status 2) without one. TOTP accepts an `otpauth://` URI or a bare base32 secret.
+`account add` with an existing alias replaces the account, after confirmation; declining exits with status 1 and changes nothing. It needs a terminal, where secrets are entered at a prompt without echo, and is a usage error (status 2) without one, even when every field is a command and nothing is left to prompt for. TOTP accepts an `otpauth://` URI or a bare base32 secret.
 
 ### Named fields
 
@@ -176,11 +176,15 @@ acred account add github --origin https://github.com \
   --totp-command 'bw get totp 5f2c'
 ```
 
-A TOTP command prints a current code, which is what these tools offer, so the seed stays in the manager. The queue still applies. The origins always stay in acred; it does not adopt a manager's own URL matching.
+`account add` prompts only for the fields that have no command, so literal values and commands can be mixed. The command strings are kept in the item's secret.
 
-Two consequences follow. The manager's unlock model applies, so the "no separate unlock" property holds only for the built-in store: Bitwarden, for instance, needs `BW_SESSION` in acred's environment. And whatever acred can run, an agent with a shell in the same environment can run too, with access to the whole vault, so point acred at a vault or service account that holds only what agents may use. A failing command is reported by exit status alone.
+A command runs through `sh -c` only after the page has passed every check, and only for a field being filled: the username step of an identifier-first sign-in does not run the password command. Its stdin is empty, it cannot prompt at the terminal, its stderr is discarded, and it has 10 seconds, past which acred kills it and its child processes. The value is what it prints, less one trailing newline, so a command whose output has further lines must select the right one, for example `pass show site | head -n 1`.
 
-Commands are registered only at the terminal. Nothing received over MCP is ever executed.
+A TOTP command prints a current code, which is what these tools offer, so the seed stays in the manager. The account is taken to use 6-digit codes and a 30-second period. The queue still applies, and the command runs once the reserved period begins. The origins always stay in acred; it does not adopt a manager's own URL matching.
+
+Two consequences follow. The manager's unlock model applies, so the "no separate unlock" property holds only for the built-in store: Bitwarden, for instance, needs `BW_SESSION` in acred's environment. And whatever acred can run, an agent with a shell in the same environment can run too, with access to the whole vault, so point acred at a vault or service account that holds only what agents may use. A command that fails, cannot start, times out, or prints nothing is `source_failed`, reported by exit status alone.
+
+Commands are registered only at the terminal; an account saved any other way cannot hold one. Nothing received over MCP is ever executed.
 
 ## Interface
 
@@ -339,7 +343,7 @@ Checked with a plain CDP client against headless Chrome 159:
 - In a form whose first submit button is disabled until the password has a value, the first enabled button before filling was a second, unrelated one. The first button became enabled shortly after the fill.
 - `Target.getTargets` omits tab targets unless given a filter.
 
-Not verified: the Data Protection keychain design, which follows Apple's documentation (TN3137 and "Signing a daemon with a restricted entitlement") but could not be exercised without a provisioning profile for acred; the Linux and Windows stores; browsers other than Chrome; Playwright's bundled Chromium; and the credential manager commands.
+Not verified: the Data Protection keychain design, which follows Apple's documentation (TN3137 and "Signing a daemon with a restricted entitlement") but could not be exercised without a provisioning profile for acred; the Linux and Windows stores; browsers other than Chrome; Playwright's bundled Chromium; and the commands of real credential managers.
 
 ## Deferred
 

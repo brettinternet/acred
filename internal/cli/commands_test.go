@@ -193,6 +193,36 @@ func TestAccountCommands(t *testing.T) {
 	}
 }
 
+func TestCommandAccountCommands(t *testing.T) {
+	h := newHarness(t)
+	// Only the fields without a command are prompted for.
+	h.prompt.answers = []string{"ann", testSeed}
+	h.run(t, ExitOK, "account", "add", "mixed", "--origin", "https://example.com", "--password-command", "echo pw")
+	if got := strings.Join(h.prompt.asked, " "); got != "line secret" {
+		t.Fatalf("prompts = %q", got)
+	}
+
+	h.prompt.asked = nil
+	all := []string{
+		"account", "add", "all", "--origin", "https://example.com",
+		"--username-command", "echo ann", "--password-command", "echo pw", "--totp-command", "echo 123456",
+	}
+	h.run(t, ExitOK, all...)
+	if len(h.prompt.asked) != 0 {
+		t.Fatalf("prompts = %q", h.prompt.asked)
+	}
+	out, _ := h.run(t, ExitOK, "--json", "account", "list")
+	if !strings.Contains(out, `{"alias":"all","origins":["https://example.com"],"has_totp":true,"created_via":"cli"}`) {
+		t.Fatalf("list = %q", out)
+	}
+
+	// Commands are still registered only at a terminal.
+	h.prompt.noTerminal = true
+	h.run(t, ExitUsage, all...)
+	h.prompt.noTerminal = false
+	h.run(t, ExitUsage, "account", "add", "empty", "--origin", "https://example.com", "--password-command", " ")
+}
+
 // An alias that urfave would take for its help command still reaches the action.
 func TestAliasNamedHelp(t *testing.T) {
 	h := newHarness(t)

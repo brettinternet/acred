@@ -375,6 +375,49 @@ func TestSecretsNeverPrinted(t *testing.T) {
 	}
 }
 
+// Only an account created at the terminal may hold commands, and like other
+// secrets they are never printed.
+func TestCommandAccounts(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newService(t)
+	const command = "printf command-string-marker"
+	a := Account{
+		Alias: "cmd", Origins: []string{"https://example.com"}, CreatedVia: CreatedViaCLI,
+		UsernameCommand: command, PasswordCommand: command, TOTPCommand: command,
+	}
+	for _, mcp := range []Account{
+		{UsernameCommand: command, Password: testPassword},
+		{Username: "ann", PasswordCommand: command},
+		{Username: "ann", Password: testPassword, TOTPCommand: command},
+	} {
+		mcp.Alias, mcp.Origins, mcp.CreatedVia = a.Alias, a.Origins, CreatedViaMCP
+		if err := svc.Save(ctx, mcp, false); err == nil || !strings.Contains(err.Error(), "terminal") {
+			t.Fatalf("saved a command over MCP: %v", err)
+		}
+	}
+
+	if err := svc.Save(ctx, a, false); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := svc.Lookup(ctx, "cmd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sum.HasTOTP || sum.TOTPDigits != 6 || sum.TOTPPeriod != 30*time.Second {
+		t.Fatalf("summary = %+v", sum)
+	}
+	got, err := svc.Reveal(ctx, sum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.UsernameCommand != command || got.PasswordCommand != command || got.TOTPCommand != command || got.TOTP != nil {
+		t.Fatal("commands did not survive the round trip")
+	}
+	if p := fmt.Sprintf("%v %+v %#v %s %x", got, got, got, got, got); strings.Contains(p, "command-string-marker") {
+		t.Fatalf("printed a command: %s", p)
+	}
+}
+
 func TestMemoryStoreConcurrent(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newService(t)

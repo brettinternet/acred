@@ -44,6 +44,7 @@ type fakeBrowser struct {
 	steps   map[string]step
 	ops     []string
 	code    string // the last code sent to the page
+	filled  scriptArgs
 	openErr error
 }
 
@@ -58,6 +59,9 @@ func (b *fakeBrowser) Call(ctx context.Context, _ string, args ...any) (json.Raw
 	b.ops = append(b.ops, op)
 	if code := args[1].(scriptArgs).Code; code != "" {
 		b.code = code
+	}
+	if op == "fill" {
+		b.filled = args[1].(scriptArgs)
 	}
 	s := b.steps[op]
 	if s.hang {
