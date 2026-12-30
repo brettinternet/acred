@@ -1,0 +1,67 @@
+---
+id: ACRED-8
+title: Implement account and fill CLI subcommands
+status: todo
+type: feature
+priority: high
+labels: [cli, security]
+milestone: m1
+blocked_by: [ACRED-1, ACRED-2, ACRED-3, ACRED-6, ACRED-7]
+refs: [docs/design.md]
+files: [internal/cli/, scripts/smoke.sh, go.mod, go.sum]
+created: 2026-12-30T19:32:56Z
+updated: 2026-12-30T19:34:32Z
+---
+
+Implement the `acred account` and `acred fill` command trees in `internal/cli` using `urfave/cli/v3`.
+
+### Design reference
+See `docs/design.md` sections **Interface**, **Accounts and secrets**, **Browser binding**, and **Trust boundaries**.
+
+### Requirements
+
+#### 1. Account commands
+- `acred account add <alias> --origin <origin>... [--allow-http]`
+  - Require `<alias>` and at least one `--origin` (repeatable flag). Usage errors return `ExitUsage` (`2`).
+  - **Trust boundary**: NEVER provide `--password` or `--totp` flags so secrets never enter argv or shell history.
+  - Prompt at the terminal:
+    - Username (prompt on stderr so `--json` stdout stays clean).
+    - Password without echo (via `golang.org/x/term.ReadPassword` when stdin is a TTY, with an injectable prompt reader in tests).
+    - Optional TOTP (`otpauth://` URI or bare base32, without echo; empty input skips TOTP).
+  - Validate origins via `internal/origin`, parse optional TOTP via `internal/totp`, and save whole account via `internal/vault` with `CreatedVia: "cli"`.
+  - Output account summary (human or `--json`), never echoing secrets.
+- `acred account list`
+  - Output sorted accounts with `alias`, `origins`, `has_totp`, and `created_via` (human table or `--json`). Zero secrets.
+- `acred account rm <alias>`
+  - Delete account from vault; return `unknown_account` if not found.
+
+#### 2. Fill commands
+- `acred fill login <alias> [--target <id>] [--no-submit] [--user-data-dir <dir>]`
+- `acred fill totp <alias> [--target <id>] [--no-submit] [--user-data-dir <dir>]`
+  - `--user-data-dir` also reads `ACRED_USER_DATA_DIR` env var.
+  - Opens platform vault store, connects browser via `internal/cdp`, invokes `internal/fill`.
+  - On success: print concise human status (filled fields, submitted boolean, origin, target) or structured `--json` result — NEVER any secret.
+  - On failure: emit stable `acrederr` code, message, and recovery details (e.g., candidate tabs for `ambiguous_tab`/`no_matching_tab`, retry time for `totp_busy`) and return `ExitError` (`1`).
+
+#### 3. Testability & smoke script
+- Introduce a clean dependency-injection seam (e.g. `Dependencies` struct for vault store, browser opener, TOTP queue dir/clock, and secret prompter) used by `RunWithDeps` while keeping `cli.Run` simple for `cmd/acred/main.go`.
+- Update `scripts/smoke.sh` to verify `acred account --help` and `acred fill --help` (without touching any real keychain or browser).
+
+### Verification
+- CLI tests using `vault.MemoryStore` and fake `fill.Browser` covering all subcommands, human & JSON output, exit codes (`0`/`1`/`2`), secret non-leakage in stdout/stderr, and refusal codes.
+- Run `task ci`.
+
+## Acceptance criteria
+
+- [ ] acred account add prompts without echo for password and optional TOTP (never accepting secrets via flags/args) and stores whole accounts with created_via=cli
+- [ ] acred account list prints alias, origins, has_totp, and created_via in human and --json formats with zero secret output
+- [ ] acred account rm deletes an account or returns unknown_account
+- [ ] acred fill login and acred fill totp support --target, --no-submit, and --user-data-dir / ACRED_USER_DATA_DIR, outputting structured status or stable error codes with recovery details
+- [ ] CLI tests cover human/JSON output, exit codes 0/1/2, and secret non-leakage without touching real OS keychain or Chrome
+- [ ] scripts/smoke.sh and task ci pass
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

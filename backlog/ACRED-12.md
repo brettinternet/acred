@@ -1,0 +1,56 @@
+---
+id: ACRED-12
+title: Build First Milestone E2E test app and Chrome/MCP verification suite
+status: todo
+type: test
+priority: high
+labels: [cdp, mcp, totp, security]
+milestone: m1
+blocked_by: [ACRED-4, ACRED-5, ACRED-8, ACRED-9, ACRED-11]
+refs: [docs/design.md]
+files: [internal/e2e/, .taskfiles/cli.yaml]
+created: 2026-12-30T19:34:02Z
+updated: 2026-12-30T19:34:02Z
+---
+
+Build the self-contained First Milestone test web application and automated end-to-end verification suite exercising `acred` via CLI and MCP alongside Chrome DevTools MCP and headless Playwright MCP.
+
+### Design reference
+See `docs/design.md` sections **First milestone**, **Workspaces and shared sessions**, **Fill and submit**, and **Verified**.
+
+### Requirements
+
+#### 1. Local test application (`internal/e2e`)
+Serve deterministic HTTP test pages on loopback:
+- Approved origin (loopback port A): two-step login flow (Step 1: username + password form → Step 2: TOTP verification form validating RFC 6238 code against the test seed → authenticated landing page), plus routes for:
+  - identifier-first form, open shadow DOM form, buttonless form, self-submitting SPA form, multi-box TOTP form, and form-less fields;
+  - mid-fill redirect/navigation trap (navigates to unapproved origin or reloads between origin check and fill).
+- Unapproved origin (loopback port B): looks like a login page on a different port/origin.
+
+#### 2. Automated E2E verification scenarios
+Gate browser-launching tests cleanly (e.g. `task test:e2e` / `ACRED_E2E_CHROME=1`) so `task ci` stays fast and deterministic without requiring Chrome in minimal containers, while running full verification against real headless Chrome locally:
+1. **Two-step login + TOTP via CLI and `acred mcp`**, driven once by Chrome DevTools MCP and once by headless Playwright MCP using `.acred/profile` + `--remote-debugging-port=0`; assert accessibility/DOM snapshots taken by either tool after each fill contain neither the password nor the TOTP code.
+2. **Origin & navigation protection**: redirect to the unapproved origin stops the fill (`origin_not_allowed`), and a navigation landing between the origin check and fill aborts with `navigated` without leaking secrets.
+3. **Workspace isolation & stale port file**: two separate workspace directories (simulating two Git worktrees) with identical `.acred/profile` configuration each fill only their own browser; a stale `DevToolsActivePort` (exited browser or wrong GUID) is refused with `browser_unavailable`.
+4. **Concurrent TOTP queue**: two concurrent TOTP fills for one account are served in different time periods (both succeed with distinct codes).
+5. **Multi-tab disambiguation**: two tabs open on the same allowed origin fail with `ambiguous_tab` (returning candidate IDs/URLs/titles) without `--target`, and succeed when retried with an explicit page target ID or tab target ID.
+
+### Verification
+- Run the E2E suite against real headless Chrome, Chrome DevTools MCP, and Playwright MCP; record concrete command output as evidence.
+- Run `task ci` to ensure default unit/race/smoke checks stay green.
+
+## Acceptance criteria
+
+- [ ] Local test web app serves two-step password + TOTP login on an approved loopback origin, unapproved origin on a second port, and mid-fill navigation trap
+- [ ] E2E tests verify two-step login and TOTP via both CLI and acred mcp with Chrome DevTools MCP and headless Playwright MCP, asserting post-fill snapshots contain neither password nor code
+- [ ] E2E tests verify redirect to unapproved origin returns origin_not_allowed and mid-fill navigation returns navigated without writing secrets to the new document
+- [ ] E2E tests verify two workspace directories each fill only their own .acred/profile browser and a stale DevToolsActivePort fails with browser_unavailable
+- [ ] E2E tests verify two concurrent TOTP fills for one account receive codes from distinct periods
+- [ ] E2E tests verify two tabs on the same origin return ambiguous_tab without target and succeed with an explicit page or tab target ID
+- [ ] task ci passes cleanly
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

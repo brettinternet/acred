@@ -1,0 +1,60 @@
+---
+id: ACRED-2
+title: Implement TOTP parsing, code generation, and lockless queue
+status: todo
+type: feature
+priority: high
+labels: [totp, security]
+milestone: m1
+blocked_by: [ACRED-1]
+refs: [docs/design.md]
+files: [internal/totp/]
+created: 2026-12-30T19:32:55Z
+updated: 2026-12-30T19:34:32Z
+---
+
+Implement RFC 6238 TOTP configuration parsing, code generation, and the lockless marker-file queue in `internal/totp`.
+
+### Design reference
+See `docs/design.md` sections **TOTP queue**, **Accounts and secrets**, **Trust boundaries**, **Cryptography**, and **Implementation**.
+
+### Requirements
+
+#### 1. Parsing and code generation (Go standard library only)
+- Accept either an `otpauth://totp/...` URI or a bare base32 secret:
+  - `otpauth://totp/...`: extract `secret` (required), `algorithm` (optional: `SHA1` default, `SHA256`, `SHA512`), `digits` (optional: default `6`, allow `6`–`8`), `period` (optional: default `30`, positive integer seconds). Reject `otpauth://hotp/...`, unsupported algorithms, invalid base32, or out-of-range parameters.
+  - Bare base32 secret: case-insensitive, ignore spaces and hyphens, tolerate omitted `=` padding; default to SHA-1, 6 digits, 30s period.
+- Implement RFC 6238 HOTP/TOTP generation using `crypto/hmac`, `crypto/sha1`, `crypto/sha256`, `crypto/sha512`, and `encoding/base32` (no external TOTP dependency).
+- Generate zero-padded codes for a specific `time.Time` or time step `step = floor(unix / period)`.
+- **Trust boundary**: never expose raw secrets/seeds in `String()`, `GoString()`, error messages, or logs.
+
+#### 2. Lockless marker-file TOTP queue
+A TOTP code is accepted once per period, so concurrent sign-ins to one account must take turns without a daemon:
+- Queue directory defaults to `<os.UserCacheDir()>/acred/totp/<sha256(alias)>/` (hashing the alias prevents path traversal or OS case-sensitivity issues), with injectable cache dir and clock for tests.
+- Reservation algorithm:
+  1. Compute current step `s = floor(now / period)`. If the time remaining in step `s` is too short (e.g. `< 5s` safety margin, configurable for tests), start from `s + 1`.
+  2. Scan forward from the starting step while `stepStart - now <= 60s`.
+  3. Attempt to reserve step `k` by atomically creating marker file `<dir>/<k>` with `os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)`.
+  4. On `os.ErrExist`, advance to `k + 1`.
+  5. If no step within 60 seconds is free, return `*acrederr.Error` with code `totp_busy` and `Details` containing `retry_after_seconds` and `retry_at` (RFC 3339 UTC) without creating a marker.
+- Return a `Reservation` holding the reserved step, its start time, and `Wait(ctx) error` which sleeps until the step begins (honoring `ctx.Done()`). A caller that dies or cancels wastes only its own reserved step.
+- Opportunistically prune expired marker files (`step < currentStep - 1`) so the cache directory does not accumulate unbounded files.
+
+### Verification
+- RFC 6238 test vectors for SHA-1, SHA-256, and SHA-512; `otpauth://` and bare base32 parsing (valid & invalid cases); seed redaction checks.
+- Deterministic queue tests with fake clock + temp dir: step-boundary skip, concurrent reservations claiming distinct consecutive steps, `totp_busy` when >60s out, cancellation, and expired marker cleanup.
+- Run `task race` and `task ci`.
+
+## Acceptance criteria
+
+- [ ] RFC 6238 TOTP generation matches standard test vectors for SHA-1, SHA-256, and SHA-512 with configurable digits and period using only Go stdlib
+- [ ] Parser accepts otpauth://totp URIs and bare base32 secrets (case-insensitive, unpadded, whitespace-tolerant) and rejects hotp or invalid inputs without leaking the secret in errors
+- [ ] Lockless marker-file queue atomically reserves consecutive periods across concurrent callers using O_CREATE|O_EXCL in the user cache directory
+- [ ] Queue skips a current period with insufficient remaining time and returns acrederr totp_busy with retry timing when the earliest available turn is more than 60 seconds away
+- [ ] Unit tests pass under task race and task ci
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

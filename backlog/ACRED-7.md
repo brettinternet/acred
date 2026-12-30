@@ -1,0 +1,77 @@
+---
+id: ACRED-7
+title: Implement browser profile resolution and minimal CDP client
+status: todo
+type: feature
+priority: high
+labels: [cdp, security]
+milestone: m1
+blocked_by: [ACRED-1, ACRED-6]
+refs: [docs/design.md]
+files: [internal/cdp/, go.mod, go.sum]
+created: 2026-12-30T19:32:56Z
+updated: 2026-12-30T19:34:32Z
+---
+
+Implement browser profile resolution and the hand-written CDP client implementing `fill.Browser` and `fill.Realm` in `internal/cdp`.
+
+### Design reference
+See `docs/design.md` sections **Browser binding**, **Workspaces and shared sessions**, **Tab selection**, **Transport**, **Implementation**, and **Verified**.
+
+### Requirements
+
+#### 1. Browser profile binding (M1: profile directory + default)
+Resolve the browser profile directory without ever scanning ports or falling back to another browser:
+1. Explicit `UserDataDir` option (from `--user-data-dir` or `ACRED_USER_DATA_DIR`), resolved relative to working directory.
+2. Default `.acred/profile` under the working directory.
+   - When using the default profile directory, ensure `.acred/.gitignore` exists (creating `.acred/` if needed and writing an ignore rule for `profile/` or `*`) so live session cookies cannot be committed. Do NOT write `.gitignore` into arbitrary user-specified `--user-data-dir` paths.
+- Structure the resolver cleanly so M2 (ACRED-14) can insert `--cdp-endpoint` / `ACRED_CDP_ENDPOINT` as priority #1 without rewriting CDP dialing.
+
+#### 2. `DevToolsActivePort` parsing and loopback WebSocket dialing
+- Read `<profileDir>/DevToolsActivePort`:
+  - Line 1: decimal TCP port (1–65535).
+  - Line 2: WebSocket path containing Chrome's per-launch GUID (e.g. `/devtools/browser/<guid>`).
+- Dial `ws://127.0.0.1:<port><path>` directly over a pure-Go WebSocket library (`github.com/coder/websocket`, `CGO_ENABLED=0`).
+- Missing/malformed `DevToolsActivePort` or rejected WebSocket handshake (e.g., stale file with wrong GUID from an exited browser) returns `*acrederr.Error` with code `browser_unavailable` and actionable guidance.
+
+#### 3. Minimal hand-written CDP client (`fill.Browser` and `fill.Realm`)
+Keep it small (~12 CDP methods) and NEVER log CDP protocol traffic (which carries secrets):
+- JSON-RPC message multiplexer over a single browser WebSocket connection correlating request `id` and flattened `sessionId`, respecting `ctx.Done()`.
+- `Pages(ctx)`: invoke `Target.getTargets`, filter to top-level `type == "page"` targets, returning `[]fill.Page` (`ID`, `URL`, `Title`).
+- `Open(ctx, targetID)`:
+  - Accept EITHER a **page target ID** OR a **tab target ID** (needed for Chrome DevTools MCP `get_tab_id` and Playwright MCP CDP session targets):
+    - Query `Target.getTargets` (or check target type); if `targetID` is a `tab` target, attach to the tab target (`Target.attachToTarget`) / query its child targets (`Target.getTargets` / `Target.setAutoAttach`) to resolve its active `page` target ID.
+  - Attach to the page target via `Target.attachToTarget` with `flatten: true` to get a `sessionId`.
+  - Get main frame ID via `Page.getFrameTree`.
+  - Create private isolated world via `Page.createIsolatedWorld` (`frameId`, `worldName: "acred"`, `grantUniveralAccess: false`) → `executionContextId`.
+  - Obtain a remote object handle for `globalThis` in that isolated world (`Runtime.evaluate` with `expression: "globalThis"`, `contextId: executionContextId`, `returnByValue: false`).
+- `Realm.Call(ctx, function, args...)`:
+  - Call `Runtime.callFunctionOn` with `objectId: globalObjectID`, `functionDeclaration: function`, `arguments` marshaled as `CallArgument{Value: arg}`, `returnByValue: true`, `awaitPromise: true`.
+  - Map context-destroyed / `"Cannot find context"` / detached-session / closed-target CDP errors to `fill.ErrGone`.
+  - Surface JS `exceptionDetails` as clean errors without dumping secret arguments.
+- `Realm.Close()`: detach session via `Target.detachFromTarget` (best-effort with short timeout).
+- `Client.Close()`: close WebSocket cleanly.
+
+### Verification
+- Unit tests with an in-process `httptest` WebSocket mock CDP server covering:
+  - `DevToolsActivePort` parsing, missing file, malformed port, and rejected handshake (stale GUID) → `browser_unavailable`.
+  - Default `.acred/profile` creates `.acred/.gitignore`; custom `--user-data-dir` does not.
+  - `Pages()` filtering of `type == "page"` targets.
+  - `Open()` with both a page target ID and a tab target ID.
+  - `Realm.Call()` argument passing, return JSON decoding, and `"Cannot find context"` / detach → `fill.ErrGone`.
+- Run `task race` and `task ci`.
+
+## Acceptance criteria
+
+- [ ] Resolver binds --user-data-dir / ACRED_USER_DATA_DIR or default .acred/profile without scanning ports or falling back, writing .acred/.gitignore when using the default profile
+- [ ] DevToolsActivePort parser reads port and GUID WebSocket path, dialing loopback directly and mapping missing files or rejected GUID handshakes to acrederr browser_unavailable
+- [ ] CDP client implements fill.Browser and fill.Realm with CGO_ENABLED=0 and never logs protocol payloads
+- [ ] Open resolves both page target IDs and tab target IDs, creates a main-frame isolated world, and executes Realm.Call via Runtime.callFunctionOn
+- [ ] CDP context-destroyed, Cannot find context, and target-detached errors map to fill.ErrGone
+- [ ] Mock WebSocket CDP tests pass under task race and task ci
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
