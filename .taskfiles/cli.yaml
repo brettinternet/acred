@@ -1,0 +1,56 @@
+---
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+vars:
+  GO_FILES_CMD: find . \( -type d \( -name .git -o -name .worktrees -o -name bin -o -name dist -o -name vendor -o -name testdata \) -prune \) -o -type f -name '*.go'
+
+tasks:
+  init:
+    desc: Initialize the Go workspace
+    cmd:
+      task: setup
+
+  setup:
+    desc: Download Go modules
+    cmd: mise exec go -- go mod download
+
+  tidy:
+    desc: Reconcile Go module dependencies
+    cmd: mise exec go -- go mod tidy
+
+  build:
+    desc: Build bin/acred
+    cmds:
+      - mkdir -p bin
+      - >-
+        CGO_ENABLED=0 mise exec go -- go build -trimpath
+        -ldflags "-X main.buildVersion=${VERSION:-dev} -X main.buildCommit=${BUILD_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)} -X main.buildTime=${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+        -o bin/acred ./cmd/acred
+
+  run:
+    desc: Run acred from source
+    cmd: mise exec go -- go run ./cmd/acred {{.CLI_ARGS}}
+
+  check:
+    desc: Run Go formatting, module, vet, and Staticcheck checks
+    cmds:
+      - test -z "$({{.GO_FILES_CMD}} -exec mise exec go -- gofmt -l {} +)"
+      - mise exec go -- go mod tidy -diff
+      - mise exec go -- go mod verify
+      - mise exec go -- go vet ./...
+      - mise exec staticcheck -- staticcheck ./...
+
+  fix:
+    desc: Format Go files
+    cmd: "{{.GO_FILES_CMD}} -exec mise exec go -- gofmt -w {} +"
+
+  test:
+    desc: "Run Go tests (PKG selects packages; extra Go flags follow --)"
+    vars:
+      PKG: '{{.PKG | default "./..."}}'
+    cmd: mise exec go -- go test {{.PKG}} {{.CLI_ARGS}}
+
+  race:
+    desc: Run Go tests with the race detector
+    cmd: mise exec go -- go test -race ./...

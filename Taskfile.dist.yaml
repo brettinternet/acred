@@ -4,6 +4,7 @@ version: "3"
 
 includes:
   setup: .taskfiles/setup.yaml
+  cli: .taskfiles/cli.yaml
 
 tasks:
   default:
@@ -11,10 +12,11 @@ tasks:
     cmd: task -l
 
   init:
-    desc: Install pinned tools and Git hooks
+    desc: Install pinned tools, Go modules, and Git hooks
     aliases: [setup]
     cmds:
       - task: setup:init
+      - task: cli:init
 
   check:staged:
     desc: Run fast pre-commit checks scoped to staged files
@@ -45,6 +47,7 @@ tasks:
   check:
     desc: Run all static checks
     cmds:
+      - task: cli:check
       - task: check:scripts
       - task: check:format
       - task: changelog:check
@@ -52,14 +55,35 @@ tasks:
   fix:
     desc: Auto-format project files
     cmds:
+      - task: cli:fix
       - mise exec prettier -- prettier --write .
 
+  test:
+    desc: Run all Go tests
+    cmd:
+      task: cli:test
+
+  race:
+    desc: Run Go tests with the race detector
+    cmd:
+      task: cli:race
+
+  smoke:
+    desc: Exercise the built binary in an isolated environment
+    cmds:
+      - task: cli:build
+      - sh scripts/smoke.sh
+
   security:
-    desc: Scan Git history for leaked secrets
-    cmd: mise exec betterleaks -- betterleaks git --redact --verbose --no-banner
+    desc: Scan Git history for leaked secrets and Go code for reachable vulnerabilities
+    cmds:
+      - mise exec betterleaks -- betterleaks git --redact --verbose --no-banner
+      - mise exec go:golang.org/x/vuln/cmd/govulncheck -- govulncheck ./...
 
   ci:
     desc: Full local and CI gate
     cmds:
       - task: security
       - task: check
+      - task: race
+      - task: smoke
