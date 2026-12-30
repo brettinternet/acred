@@ -302,7 +302,7 @@ func storeError(ctx context.Context, err error) error {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	}
-	message := "the Secret Service failed; check that the keyring service (GNOME Keyring or KWallet) is healthy"
+	message := "the Secret Service failed; retry, and if it keeps failing check that the keyring service (GNOME Keyring or KWallet) is healthy"
 	switch name := dbusErrorName(err); {
 	case errors.Is(err, context.DeadlineExceeded): // callTimeout; ctx is still live
 		message = "the Secret Service did not answer in time; restart the keyring service (GNOME Keyring or KWallet)"

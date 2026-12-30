@@ -355,7 +355,7 @@ Checked with a plain CDP client against headless Chrome 159:
 
 Checked with `scripts/test-linux-keyring.sh`, against gnome-keyring 48.0 under `dbus-run-session` with a throwaway keyring in a Debian 13 container (linux/arm64):
 
-- Save, read, list, replace with the same and with changed metadata, and removal work through the backend, and a replacement leaves one item. Concurrent saves and reads of one alias all succeed. Without the alias-first ordering above, the same load crashed the daemon.
+- Save, read, list, replace with the same and with changed metadata, and removal work through the backend, and a replacement leaves one item. A few concurrent saves and reads of one alias all succeed; under many constant writers a call can fail with `store_unavailable`, and a retry fixes it. Without the alias-first ordering above, the same load crashed the daemon.
 
 Checked once by hand in the same container:
 
