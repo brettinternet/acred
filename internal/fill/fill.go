@@ -281,6 +281,10 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 			if err := reveal(); err != nil {
 				return Result{}, err
 			}
+			// Nor does a page that left while they ran.
+			if _, err := s.call(ctx, "check", args); err != nil {
+				return Result{}, err
+			}
 		}
 		if reservation, err = f.Queue.Reserve(alias, account.TOTPPeriod); err != nil {
 			return Result{}, err

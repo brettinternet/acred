@@ -65,7 +65,9 @@ function acred(op, arg) {
     if (found.length === 0) {
       const names = broad ? /otp|code|2fa|mfa|token/i : /otp|2fa|mfa/i;
       found = inputs.filter((el) => {
-        if (!["text", "tel", "number"].includes(el.type) || single(el)) return false;
+        if (!["text", "tel", "number"].includes(el.type) || single(el) || markedUsername(el)) {
+          return false;
+        }
         const max = el.maxLength;
         if (max >= 0 && (max < digits || max > 10)) return false;
         const text = `${el.name} ${el.id} ${label(el)} ${el.placeholder}`;
@@ -87,14 +89,14 @@ function acred(op, arg) {
     return { all: fits.flat(), fields: fits.length > 1 ? null : (fits[0] ?? []) };
   }
 
+  const markedUsername = (el) => autocomplete(el).some((t) => t === "username" || t === "email");
+
   function isUsername(el) {
     if (el.type !== "email" && el.type !== "text") return false;
     const text = `${el.name} ${el.id} ${label(el)}`;
     if (/search/i.test(text)) return false;
     return (
-      el.type === "email" ||
-      autocomplete(el).some((t) => t === "username" || t === "email") ||
-      /user|e-?mail|log-?in|identifier/i.test(text)
+      el.type === "email" || markedUsername(el) || /user|e-?mail|log-?in|identifier/i.test(text)
     );
   }
 
@@ -104,10 +106,14 @@ function acred(op, arg) {
     const unmistakable = findCode(inputs, arg.digits, false);
     const isCode = (el) =>
       unmistakable.all.includes(el) || autocomplete(el).includes("one-time-code");
-    const secret = inputs.filter((el) => el.type === "password" && !isCode(el));
-    const passwords = secret.filter((el) => !autocomplete(el).includes("new-password"));
-    const asksNew = passwords.length === 0 && secret.length > 0;
-    const newOnly = () => refuse("no_field", "the page asks for a new password", secret);
+    const isNew = (el) => autocomplete(el).includes("new-password");
+    const passwords = inputs.filter((el) => el.type === "password" && !isCode(el) && !isNew(el));
+    // A page that shows the password as typed has it in a text input.
+    const created = inputs.filter(
+      (el) => (el.type === "password" || el.type === "text") && isNew(el) && !isCode(el),
+    );
+    const asksNew = passwords.length === 0 && created.length > 0;
+    const newOnly = () => refuse("no_field", "the page asks for a new password", created);
     const users = inputs.filter((el) => !isCode(el) && isUsername(el));
     const password = passwords.length === 1 ? passwords[0] : undefined;
     // Beside a password the username is the field before it, marked or not.
@@ -159,7 +165,23 @@ function acred(op, arg) {
     const have = (name) => arg.have.includes(name);
     if (severalUsers && (have("username") || !code.all.length)) return several("username", users);
     if (!code.fields && (have("totp") || (!password && !username))) return several(what, code.all);
-    const otp = code.fields?.length ? code.fields : undefined;
+    let otp = code.fields?.length ? code.fields : undefined;
+    // A code asked for in another form is not part of this sign-in.
+    if (password && otp && otp[0].form !== password.form) otp = undefined;
+    // "Login code" reads as a username and as a code.
+    if (
+      !password &&
+      username &&
+      have("totp") &&
+      !unmistakable.all.length &&
+      findCode([username], arg.digits, true).fields?.length
+    ) {
+      return refuse(
+        "ambiguous_field",
+        "the field may take a username or a verification code; name the field to fill",
+        [username],
+      );
+    }
     if (!password && username && otp && username.form !== otp[0].form) {
       return refuse(
         "ambiguous_field",

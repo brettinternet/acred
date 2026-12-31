@@ -132,6 +132,19 @@ func TestNoValue(t *testing.T) {
 	}
 }
 
+// A page that leaves while a password command runs must not spend a code.
+func TestPageGoneAfterCommandsSpendsNoCode(t *testing.T) {
+	fx := newFixture(t)
+	fx.commands(t, "", "echo pw", "echo 123456")
+	fx.browser.steps["detect"] = step{reply: scriptReply{Filled: []string{"password", "totp"}}}
+	fx.browser.steps["check"] = step{err: ErrGone}
+	_, err := fx.filler.Fill(t.Context(), Options{Alias: "cmd"})
+	wantError(t, err, acrederr.Navigated)
+	if fx.reserved(t) {
+		t.Error("a code was reserved")
+	}
+}
+
 // A password command that fails beside a code must not spend the code.
 func TestFailedCommandSpendsNoCode(t *testing.T) {
 	fx := newFixture(t)

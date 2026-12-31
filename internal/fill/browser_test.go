@@ -151,6 +151,17 @@ var pages = map[string]string{
 
 	"confirm": `<form method="post" action="/done"><input name="pw" type="password"><button>Confirm</button></form>`,
 
+	"login-code": `<form method="post" action="/done"><input name="login_code"><button>Verify</button></form>`,
+
+	"signup-shown": `<form method="post" action="/done"><input name="email" type="email">
+		<input name="pw" autocomplete="new-password"><button>Sign up</button></form>`,
+
+	"login-and-code": `<form method="post" action="/done">` + creds + `<button>Sign in</button></form>
+		<form method="post" action="/done"><input name="otp"><button>Verify</button></form>`,
+
+	"marked-username": `<form method="post" action="/done"><input name="mfa-username" autocomplete="username">
+		<input name="pw" type="password"><button>Sign in</button></form>`,
+
 	"keeps-value": `<form>` + creds + `<button>Sign in</button></form><script>
 		document.forms[0].addEventListener("submit", (e) => e.preventDefault());
 	</script>`,
@@ -258,6 +269,12 @@ func TestPageScript(t *testing.T) {
 		{page: "confirm", only: []string{"password"}, filled: []string{"password"}, values: []string{password}},
 		{page: "confirm", name: "submitted", only: []string{"password"}, submit: &yes,
 			filled: []string{"password"}, post: form("pw", password)},
+		{page: "login-code", code: acrederr.AmbiguousField, values: []string{""}},
+		{page: "login-code", name: "named", only: totpOnly, submit: &yes, filled: totpOnly,
+			post: form("login_code", code)},
+		{page: "signup-shown", code: acrederr.NoField, values: []string{"", ""}},
+		{page: "login-and-code", filled: both, post: login},
+		{page: "marked-username", filled: both, post: form("mfa-username", username, "pw", password)},
 		{page: "login", name: "listed field missing", only: []string{"password", "totp"},
 			code: acrederr.NoField, values: []string{"", ""}},
 	}
