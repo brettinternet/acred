@@ -31,8 +31,8 @@ type Client interface {
 	// Checks is doctor's. readErr, if set, is why Accounts just failed, and the
 	// store is then not asked again.
 	Checks(ctx context.Context, readErr error) []Check
-	// Fill fills as a person. When ctx is cancelled, a fill that was to submit
-	// returns only once the secret fields are cleared.
+	// Fill fills as a person. When ctx is cancelled, a fill that has not ended
+	// returns only once it has tried to clear the secrets it wrote.
 	Fill(ctx context.Context, options fill.Options) (fill.Result, error)
 	// View says what an account holds, without any secret.
 	View(ctx context.Context, alias string) ([]Value, error)

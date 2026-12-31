@@ -78,7 +78,7 @@ There is no passphrase, and no SSH server in acred.
 - Any other failure stays in the status line, message and code, until the next key.
 - `F` offers the fields of the account that an input takes, so not `passkey`, and `new-password`, whether to submit, and the tab. The defaults are those of the CLI: none chosen is a sign-in, which submits, and a chosen field turns submit off until it is turned on. `space` changes an option, and `h` and `l` also change the tab. `password` and `new-password` are one value, so choosing one drops the other. `enter` fills.
 - A fill that succeeds says what was filled and whether it was submitted, until the next key.
-- `esc` cancels. A fill that was to submit clears the secret fields first; any other leaves what it wrote.
+- `esc` cancels. A fill that has not ended [clears the secrets it wrote](design.md#fill-and-submit) first, whether or not it was to submit.
 - Quitting, a signal, and a lost SSH connection cancel it too, and **acred does not exit until that clearing has ended**.
 
 ## An account

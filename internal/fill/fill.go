@@ -604,12 +604,12 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	hasSecret := args.Code != "" || args.Password != "" ||
 		slices.ContainsFunc(args.Named, func(f scriptField) bool { return f.Secret && f.Value != "" })
 
-	// A fill that was to submit and failed, by a script error or a caller giving
-	// up, must not leave the secret behind. An acrederr refusal has either
-	// cleared it in the page or found a page that cannot be reached.
+	// A fill that did not end, by a refusal, a script error, a deadline, or a
+	// caller giving up, must not leave the secret behind, whether or not it was
+	// to submit. The page script clears only what this fill wrote.
 	s.inPage = hasSecret
 	defer func() {
-		if _, refused := errors.AsType[*acrederr.Error](err); err != nil && !refused && submit && s.inPage {
+		if err != nil && s.inPage {
 			_, _ = s.call(context.WithoutCancel(ctx), "clear", scriptArgs{})
 		}
 	}()

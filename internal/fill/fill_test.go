@@ -260,14 +260,14 @@ func TestAfterDetection(t *testing.T) {
 	}{
 		{name: "submitted", submitted: true, lastOp: "left"},
 		{name: "no submit leaves values", noSubmit: true, lastOp: "fill"},
-		{name: "gone at fill", steps: map[string]step{"fill": gone}, code: acrederr.Navigated, lastOp: "fill"},
+		{name: "gone at fill", steps: map[string]step{"fill": gone}, code: acrederr.Navigated, lastOp: "clear"},
 		{name: "gone at submit", steps: map[string]step{"submit": gone}, submitted: true, lastOp: "submit"},
 		{name: "gone while waiting", steps: map[string]step{"left": gone}, submitted: true, lastOp: "left"},
 		{name: "kept value is cleared", steps: map[string]step{"left": {}}, submitted: true, lastOp: "clear"},
 		{name: "gone at clear", steps: map[string]step{"left": {}, "clear": gone}, submitted: true, lastOp: "clear"},
-		{name: "dialog at fill", steps: map[string]step{"fill": hang}, code: acrederr.PageUnresponsive, lastOp: "fill"},
-		{name: "dialog at submit", steps: map[string]step{"submit": hang}, code: acrederr.PageUnresponsive, lastOp: "submit"},
-		{name: "dialog after submit", steps: map[string]step{"left": hang}, code: acrederr.PageUnresponsive, submitted: true, lastOp: "left"},
+		{name: "dialog at fill", steps: map[string]step{"fill": hang}, code: acrederr.PageUnresponsive, lastOp: "clear"},
+		{name: "dialog at submit", steps: map[string]step{"submit": hang}, code: acrederr.PageUnresponsive, lastOp: "clear"},
+		{name: "dialog after submit", steps: map[string]step{"left": hang}, code: acrederr.PageUnresponsive, submitted: true, lastOp: "clear"},
 		{
 			name:  "blocked by validation",
 			steps: map[string]step{"left": {}, "clear": {reply: scriptReply{Code: acrederr.SubmitBlocked}}},
@@ -276,7 +276,7 @@ func TestAfterDetection(t *testing.T) {
 		{
 			name:  "button stays disabled",
 			steps: map[string]step{"submit": {reply: scriptReply{Code: acrederr.NoSubmitControl}}},
-			code:  acrederr.NoSubmitControl, lastOp: "submit",
+			code:  acrederr.NoSubmitControl, lastOp: "clear",
 		},
 	}
 	for _, tc := range tests {
@@ -309,15 +309,16 @@ func TestAfterDetection(t *testing.T) {
 	}
 }
 
-// A script error from the submit or any later call must not leave the password
+// A script error from the fill or any later call must not leave the password
 // behind.
 func TestScriptErrorClears(t *testing.T) {
-	for _, op := range []string{"fill", "submit", "left"} {
+	for _, op := range []string{"fill", "fill without submit", "submit", "left"} {
 		t.Run(op, func(t *testing.T) {
+			op, noSubmit := strings.CutSuffix(op, " without submit")
 			fx := newFixture(t)
 			thrown := errors.New("page script: TypeError")
 			fx.browser.steps[op] = step{err: thrown}
-			if _, err := fx.signIn(t.Context(), "site", true); !errors.Is(err, thrown) {
+			if _, err := fx.signIn(t.Context(), "site", !noSubmit); !errors.Is(err, thrown) {
 				t.Fatalf("error = %v", err)
 			}
 			if got := fx.browser.ops[len(fx.browser.ops)-1]; got != "clear" {

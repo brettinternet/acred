@@ -880,8 +880,10 @@ function acred(op, arg) {
     return `the page put ${what} back, so it is still in the page`;
   };
 
+  // Empties the inputs this fill put a secret in, and those holding a copy. A
+  // chosen input it has not reached may hold what the person typed.
   function clear() {
-    for (const el of new Set([...realm.chosen.secrets, ...holding()])) {
+    for (const el of new Set([...(realm.chosen.wrote ?? []), ...holding()])) {
       if (el.isConnected && value.get.call(el) !== "") set(el, "");
     }
     return {};
@@ -904,6 +906,11 @@ function acred(op, arg) {
     for (const { field, el } of chosen.named) {
       if (!field.secret) chosen.before.set(el, values.get(field.name));
     }
+    chosen.wrote = new Set();
+    const put = (el, v) => {
+      chosen.wrote.add(el);
+      set(el, v);
+    };
     // A handler for an earlier field may have changed a later one, so each
     // named field's type is checked again as it is set.
     const setNamed = (secret) =>
@@ -911,7 +918,7 @@ function acred(op, arg) {
         .filter((n) => n.field.secret === secret)
         .every(({ field, el, type }) => {
           if (el.type !== type) return false;
-          set(el, values.get(field.name));
+          (secret ? put : set)(el, values.get(field.name));
           return true;
         });
     const moved = () => {
@@ -929,12 +936,12 @@ function acred(op, arg) {
         clear();
         return settle().then(() => refuse("no_field", `the new password changed; ${cleared()}`));
       }
-      set(el, arg.password);
+      put(el, arg.password);
     }
     if (!setNamed(true)) return moved();
     if (arg.code !== undefined) {
       const split = chosen.otp.length > 1;
-      chosen.otp.forEach((el, i) => set(el, split ? arg.code[i] : arg.code));
+      chosen.otp.forEach((el, i) => put(el, split ? arg.code[i] : arg.code));
     }
     const checked = created || chosen.named.length > 0;
     if (selfSubmitted()) return { submitted: true };
