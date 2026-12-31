@@ -1,7 +1,7 @@
 ---
 id: ACRED-34
 title: Add the extension transport with a native host, a socket, and a Chromium extension
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [extension, security, cli]
@@ -19,7 +19,7 @@ files:
   - docs/design.md
   - docs/development.md
 created: 2026-12-31T00:04:09Z
-updated: 2026-12-31T00:04:18Z
+updated: 2026-12-31T03:00:18Z
 ---
 
 Add a second transport that reaches a browser through an extension, so that acred can fill where there is no debugging port: a person's everyday profile now, and browsers outside the Chromium family later.
