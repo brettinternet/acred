@@ -85,8 +85,11 @@ type (
 		copy     clipboard.Copy
 		err      error
 	}
-	clearedMsg struct{ send bool }
-	secondMsg  struct{}
+	clearedMsg struct {
+		id   int
+		send bool
+	}
+	secondMsg struct{}
 )
 
 // awaited runs f off the update loop. acred does not end while it runs.
@@ -305,7 +308,7 @@ func (m *model) conceal() {
 
 // tick asks for the next second while something is timed.
 func (m *model) tick() tea.Cmd {
-	if m.ticking || m.shown == nil && m.copied == nil {
+	if m.ticking || m.shown == nil && m.copied == nil && m.clearing == 0 {
 		return nil
 	}
 	m.ticking = true
@@ -315,6 +318,11 @@ func (m *model) tick() tea.Cmd {
 // second hides and clears what has had its time.
 func (m *model) second() tea.Cmd {
 	m.ticking = false
+	// A second is many frames, so the space sent then is written by now.
+	if m.clearing != 0 {
+		m.clipboard.Cleared(m.clearing)
+		m.clearing = 0
+	}
 	now := m.now()
 	if m.shown != nil && !now.Before(m.shown.until) {
 		m.shown = nil
@@ -327,12 +335,18 @@ func (m *model) second() tea.Cmd {
 	// Clearing with OSC 52 does not wait; the others do.
 	if c.terminal {
 		if m.clipboard.Clear(c.id) {
-			return tea.SetClipboard(" ")
+			return m.sendSpace(c.id)
 		}
 		return nil
 	}
 	board := m.clipboard
-	return m.awaited(func() tea.Msg { return clearedMsg{board.Clear(c.id)} })
+	return m.awaited(func() tea.Msg { return clearedMsg{c.id, board.Clear(c.id)} })
+}
+
+// sendSpace clears the secret of id on the terminal's clipboard.
+func (m *model) sendSpace(id int) tea.Cmd {
+	m.clearing = id
+	return tea.SetClipboard(" ")
 }
 
 func secondsUntil(now, t time.Time) int {
@@ -411,6 +425,7 @@ func (m *model) accountBody(height int) []string {
 
 	var lines []string
 	first, last := 0, 0 // of the selected value
+	top, end := 0, 0    // of the shown value
 	// add draws one value, wrapped, with its note at the right.
 	add := func(selected bool, label, value string, valueStyle style, note string) {
 		fill, marker := style{}, span{" ", style{}}
@@ -463,13 +478,18 @@ func (m *model) accountBody(height int) []string {
 				value = "••••••"
 			}
 		}
-		if sh := m.shown; sh != nil && sh.field == v.Name {
+		sh := m.shown
+		if sh != nil && sh.field == v.Name {
 			value, valueStyle = sh.value, t.text
 			if !sh.codeEnds.IsZero() {
 				value, note = grouped(value), strconv.Itoa(secondsUntil(m.now(), sh.codeEnds))+"s"
 			}
 		}
+		from := len(lines)
 		add(i == a.cursor, labelOf(v.Name), value, valueStyle, note)
+		if sh != nil && sh.field == v.Name {
+			top, end = from, len(lines)
+		}
 	}
 	for i, site := range s.Origins {
 		label := ""
@@ -487,7 +507,19 @@ func (m *model) accountBody(height int) []string {
 		// The selected value whole, or else its start.
 		start = clamp(last-room+1, 0, first)
 	}
-	return append(rows, lines[start:min(len(lines), start+room)]...)
+	stop := min(len(lines), start+room)
+	visible := slices.Clone(lines[start:stop])
+	// A part of a value must not pass for all of it.
+	if top < stop && end > start {
+		cut := fitSpans([]span{{"   … cut off", t.warning}}, m.width, style{})
+		if top < start {
+			visible[0] = cut
+		}
+		if end > stop {
+			visible[len(visible)-1] = cut
+		}
+	}
+	return append(rows, visible...)
 }
 
 // grouped splits a code in two, as it is read.

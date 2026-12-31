@@ -84,7 +84,9 @@ func Run(ctx context.Context, options Options) error {
 	m.clipboard = clipboard.New(os.Getenv, runtime.GOOS)
 	// However the program ends, what runs is cancelled. acred waits for a fill to
 	// clear the page and for a question to be withdrawn, and takes what it copied
-	// off the clipboard, before it exits.
+	// off the clipboard, before it exits. Only here is that done for an end: the
+	// program drops what it has not written when it stops, so it sends nothing
+	// that has to arrive.
 	defer func() {
 		cancel()
 		m.awaitRunning()
@@ -180,6 +182,7 @@ type model struct {
 	clipboard *clipboard.Clipboard
 	now       func() time.Time
 	ticking   bool
+	clearing  int // the secret a space was just sent for, else 0
 	spinning  bool
 	frame     int // of the spinner
 
@@ -280,6 +283,10 @@ func (m *model) reloadTabs() tea.Cmd {
 
 // Update handles one message. It calls nothing that may wait.
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Once quitting, nothing starts or is shown.
+	if m.quitting {
+		return m, nil
+	}
 	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -340,7 +347,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.second()
 	case clearedMsg:
 		if msg.send {
-			cmd = tea.SetClipboard(" ")
+			cmd = m.sendSpace(msg.id)
 		}
 	case tabsTickMsg:
 		cmd = tea.Batch(tabsTick(), m.loadTabs())
@@ -351,6 +358,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyPressMsg:
 		cmd = m.key(msg)
+	}
+	if m.quitting {
+		return m, cmd
 	}
 	// Leaving the account hides what it showed.
 	if m.screen != accountScreen {
@@ -374,11 +384,6 @@ func keyName(msg tea.KeyPressMsg) string {
 
 func (m *model) quit() tea.Cmd {
 	m.quitting = true
-	// Run clears the other clipboards once the program has ended. This one takes
-	// the program.
-	if m.copied != nil && m.copied.terminal && m.clipboard.Clear(0) {
-		return tea.Sequence(tea.SetClipboard(" "), tea.Quit)
-	}
 	return tea.Quit
 }
 

@@ -14,32 +14,40 @@ import (
 
 // View draws the screen, no row wider than the window.
 func (m *model) View() tea.View {
-	var body []string
+	var body, notice []string
+	left, height := m.statusLeft(), m.bodyRows()
+	// What the account says is read whole: where it was copied, and why not. The
+	// account is drawn above it, so that it covers no part of a shown value.
+	if m.screen == accountScreen && !m.filtering && m.revealing == nil &&
+		(m.failed != nil || m.done != "" || m.copied != nil) && spansWidth(left) > m.width-1 {
+		notice, left = m.notice(height, left), nil
+		height -= len(notice)
+	}
 	switch m.screen {
 	case statusScreen:
 		body = m.pageBody("status", m.statusLines())
 	case helpScreen:
 		body = m.pageBody("keyboard shortcuts", m.helpLines())
 	case accountScreen:
-		body = m.accountBody(m.bodyRows())
+		body = m.accountBody(height)
+		if notice != nil {
+			for len(body) < height {
+				body = append(body, "")
+			}
+			body = append(body[:height], notice...)
+		}
 	default:
 		body = m.listBody()
 		if m.panel != nil {
 			body = m.overPanel(body, m.bodyRows())
 		}
 	}
-	left := m.statusLeft()
-	// What the account says is read whole: where it was copied, and why not.
-	if m.screen == accountScreen && !m.filtering && m.revealing == nil &&
-		(m.failed != nil || m.done != "" || m.copied != nil) && spansWidth(left) > m.width-1 {
-		body, left = m.overNotice(body, m.bodyRows(), left), nil
-	}
 	rows := []string{m.titleRow()}
 	if m.gap() {
 		rows = append(rows, "")
 	}
 	rows = append(rows, body...)
-	height := max(1, m.height-1)
+	height = max(1, m.height-1)
 	rows = rows[:min(len(rows), height)]
 	for len(rows) < height {
 		rows = append(rows, "")
@@ -66,9 +74,9 @@ func (m *model) bodyRows() int {
 	return max(1, rows)
 }
 
-// overNotice draws a status that is wider than its line, wrapped, over the
-// bottom of body.
-func (m *model) overNotice(body []string, height int, status []span) []string {
+// notice is a status that is wider than its line, wrapped, in at most height
+// rows.
+func (m *model) notice(height int, status []span) []string {
 	var text strings.Builder
 	for _, part := range status[1:] {
 		text.WriteString(part.text)
@@ -81,10 +89,7 @@ func (m *model) overNotice(body []string, height int, status []span) []string {
 		}
 		lines = append(lines, fitSpans([]span{mark, {line, m.theme.text}}, m.width, style{}))
 	}
-	for len(body) < height {
-		body = append(body, "")
-	}
-	return append(body[:max(0, height-len(lines))], lines...)
+	return lines[:min(len(lines), height)]
 }
 
 // listLayout describes the rows of the list below its title.

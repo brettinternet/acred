@@ -108,16 +108,28 @@ func (c *Clipboard) keep(secret bool, clear func() bool) int {
 // Clear takes the secret of id off the clipboard, or with 0 whichever is on it,
 // and does nothing if there is none or another copy came after. send says that
 // the program has to do it, by sending a space as OSC 52: an empty one does not
-// pass through tmux, and terminals differ on what it means.
+// pass through tmux, and terminals differ on what it means. Such a secret is
+// kept until Cleared, since a program that ends can drop what it was sending.
 func (c *Clipboard) Clear(id int) (send bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.clear == nil || id != 0 && id != c.copies {
 		return false
 	}
-	send = c.clear()
-	c.clear = nil
+	if send = c.clear(); !send {
+		c.clear = nil
+	}
 	return send
+}
+
+// Cleared records that the space the program sent to clear the secret of id has
+// been written.
+func (c *Clipboard) Cleared(id int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if id == c.copies {
+		c.clear = nil
+	}
 }
 
 // tmuxCopy has tmux put value on its client's clipboard and keep no buffer of

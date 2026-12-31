@@ -461,19 +461,30 @@ func TestSecretsDoNotStay(t *testing.T) {
 		}
 	}
 
-	// Quitting clears before the program ends.
+	// The space of the 45 seconds is Run's to write until it has had time to be
+	// written, since a program that quits drops it.
 	press(t, m, "p")
-	_, cmd := m.Update(tea.KeyPressMsg{Text: "q", Code: 'q'})
-	sequence := reflect.ValueOf(cmd())
-	if sequence.Kind() != reflect.Slice || sequence.Len() != 2 {
-		t.Fatalf("q runs %T", cmd())
+	pass(45 * time.Second)
+	if !m.clipboard.Clear(0) {
+		t.Fatal("a quit would not clear what is being cleared")
 	}
-	step := func(i int) tea.Msg { return sequence.Index(i).Interface().(tea.Cmd)() }
-	if got := fmt.Sprint(step(0)); got != " " {
-		t.Fatalf("q sends %q first", got)
+	pass(time.Second)
+	if m.clipboard.Clear(0) {
+		t.Fatal("a quit would clear again")
 	}
-	if _, ok := step(1).(tea.QuitMsg); !ok {
-		t.Fatal("q does not quit")
+
+	// Quitting leaves the clearing to Run, which writes it however many keys come.
+	press(t, m, "p")
+	q := tea.KeyPressMsg{Text: "q", Code: 'q'}
+	_, first := m.Update(q)
+	if _, second := m.Update(q); second != nil {
+		t.Fatalf("a second q runs %T", second())
+	}
+	if _, ok := first().(tea.QuitMsg); !ok {
+		t.Fatalf("q runs %T", first())
+	}
+	if !m.clipboard.Clear(0) {
+		t.Fatal("nothing is left for Run to clear")
 	}
 }
 
