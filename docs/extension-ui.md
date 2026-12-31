@@ -53,7 +53,7 @@ When the browser finds no native host, the popup shows only how to install acred
 - **Add** offers the tab's origin as the site and its host as the name, unless a listed account has that name. The focus starts on Username, so the usual case is two pastes and Enter.
 - **Replace** is what `⋯` opens. acred reads no secret back and changes an account only as a whole, so the form does not claim to edit: its title and button say "Replace", the sites are filled in, and the rest is empty. It carries the one piece of helper text in the design, "Enter everything again. What is left empty is removed.", since an account would otherwise lose its TOTP secret silently.
 - **Remove account** is on the same form. The first press changes it to "Remove _name_?", and the second removes. Moving the focus away resets it.
-- **Open in window** opens the same form in a small window, about as wide as the popup, which stays open while the person copies from elsewhere. Only the site and the name go with it, never what was typed, so it sits at the top, to be used before typing.
+- **Open in window** opens the same form in a small window, about as wide as the popup, which stays open while the person copies from elsewhere. With the browser fullscreen on macOS it opens as a fullscreen window of its own. Only the site and the name go with it, never what was typed, so it sits at the top, to be used before typing.
 - There is no button to reveal a typed password. A page snapshot taken by an agent shows a password input as bullets, and a revealed one in plaintext.
 
 A popup closes when it loses the focus, as it may to the system's confirmation. The worker therefore owns a save or a removal, as it already owns a fill:

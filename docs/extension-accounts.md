@@ -52,7 +52,7 @@ One form for both, with a "Save" button.
 - **Show**, beside the label of a password or a secret field, shows what was typed. It is there only once something was, because a saved value is shown in the account's view.
 - **Add field** adds a row with a name, a value, and "Secret", and puts the focus on the name. "Secret" starts checked: a field that is not secret is in what [agents can list](design.md#named-fields), so that is a choice and not a default. An empty row is ignored.
 - `✕` removes a named field. An existing one keeps its name and whether it is secret; to change either, remove it and add another.
-- **Name** can be changed, which renames the account. **Agents** is whether agents may use it: "Can use it", "Ask me", or "Never". Each site has a choice: "Only this host", "Whole website", or "Whole website, agents too". The picture was drawn before these.
+- **Name** can be changed, which renames the account. **Agents** is whether agents may use it: "Can use it", "Ask me", or "Never", which are stored as `allow`, `confirm`, and `deny`. Each site has a choice: "Only this host", "Whole website", or "Whole website, agents too". The picture was drawn before these.
 - A value from a command is a disabled input that says "From a command". It stays, and is changed at the terminal.
 - **Remove account** is at the end of the edit form, pressed twice as today.
 - **Open in window** takes only the account's name, or for a new one its name and sites. The window asks acred for the rest.
@@ -88,7 +88,7 @@ extension:
 
 - `reveal` covers showing and copying a password, a TOTP code, and a secret named field. A username and a field that is not secret need no approval.
 - `confirm`, the default, asks each time, as the fingerprint does in other password managers. `allow` does not ask. `deny` leaves out "Show" and "Copy" beside secrets.
-- `fill` is about the fills that a person starts in the browser. `allow`, the default, does not ask, since filling is what acred is opened for. `confirm` asks once for each sign-in, before anything is read. It is for a computer that others can sit down at, and is no lock: `acred fill` in a terminal does not ask.
+- `fill` is about the fills that a person starts in the browser. `allow`, the default, does not ask, since filling is what acred is opened for. `confirm` asks once for each sign-in, before anything is read. A fill that follows a save which the person approved in the same action, as when a password is generated or changed, is not asked about again. It is for a computer that others can sit down at, and is no lock: `acred fill` in a terminal does not ask.
 - Editing needs no setting of its own. It can do no more than `save` already allows, but for adding a site, which always asks.
 - All are in the [configuration file](design.md#configuration) only. The extension's own settings are out of the question: an agent that debugs the browser could change them.
 - On Linux there is [no way to ask](design.md#the-confirmation) yet, so `confirm` refuses, and showing needs `allow`.
@@ -102,10 +102,10 @@ extension:
 
 ## When the popup closes
 
-A popup closes when it loses the focus, as it may to the approval. The worker carries on, as for a [save](extension-ui.md#add-replace-and-remove):
+A popup closes when it loses the focus. It stays open behind the system's dialog, but the person may click elsewhere while they are asked. The worker carries on, as for a [save](extension-ui.md#add-replace-and-remove):
 
 - A copy ends with `✓` on the toolbar button.
-- A value to show has nowhere to go. The worker opens the popup again on that account and hands it over once. If the popup cannot be opened within a few seconds, the worker drops the value and marks `!`.
+- A value to show has nowhere to go. The worker drops it and marks `!`, and the person asks again. It does not open the popup again, since the approval itself does not close it.
 - What was typed in the form is lost if the popup closed, unless the save succeeded. "Open in window" avoids that.
 
 ## Messages
@@ -160,6 +160,7 @@ Seeing or copying a TOTP secret; setting a command; and keeping drafts, which ho
 
 - The picture of all accounts is drawn with [`extension/style.css`](../extension/style.css) and a few rules more, in Chromium.
 - The picture of an account is drawn with [`extension/style.css`](../extension/style.css) and a few rules more, in Chromium. The edit form with two named fields is 643px tall, so it scrolls a little in a popup, which is at most 600px. "Save" is in view without scrolling.
+- By hand in Chrome on macOS, on 2026-12-31: the popup stays open behind the Touch ID dialog of a save.
 - A saved secret as described, in Chromium: focus, arrows, and select-all keep it; typing at the start, middle, or end, and inserting text at once, replace the whole of it; Backspace and Delete clear it. Undo does not bring it back, hence "Restore".
 
-Not checked: whether a page can keep `Esc` from closing the popup, so that it empties the search first; whether the popup stays open behind the Touch ID dialog, and whether `chrome.action.openPopup` works right after it (if neither holds, a value can be shown only in a window); writing the pasteboard from a host that the browser started; and copying from the popup without the `clipboardWrite` permission.
+Not checked: whether a page can keep `Esc` from closing the popup, so that it empties the search first; writing the pasteboard from a host that the browser started; and copying from the popup without the `clipboardWrite` permission.

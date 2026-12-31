@@ -717,7 +717,7 @@ Checked with the extension in ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 
 - The page script tests and the sign-in with its navigations pass through the extension, and a two-step sign-in completes in a browser started with no debugging port.
 - The worker and its host outlive 75 seconds of idleness, and the worker starts a new host after its host is killed.
 
-The tests of the transport grant their loopback sites in the manifest of a copy of the extension, since the click that grants a site cannot be made headless. That click is not verified.
+The tests of the transport grant their loopback sites in the manifest of a copy of the extension, since the click that grants a site cannot be made headless. That click was checked by hand, as below.
 
 Checked there with the [popup](#filling-as-a-person), headless, the extension granted no site:
 
@@ -733,11 +733,13 @@ Checked with [changing accounts](#changing-accounts) in the same browser, headle
 - A save whose popup closes while the question is open applies if approved, and if not, is shown as refused when the popup next opens.
 - The form opens in a window with the name and the site, without what else was typed, and closes once it has saved.
 - A save or removal driven through the worker over CDP is not applied without the approval, a second one is refused while the first is asked about, and ending the worker's connection withdraws the question.
-- The site access is asked for by the checkbox, during the key press. The prompt itself cannot be answered headless, and taking access back is not verified.
+- The site access is asked for by the checkbox, during the key press. The prompt itself cannot be answered headless. It and taking access back were checked by hand, as below.
 
 Checked by hand on macOS 27.2 with the signed bundle, a throwaway store, and `go run -tags handcheck ./internal/confirm/handcheck bin/acred`, after `task cli:build`: a save approved with Touch ID and a replacement approved with the login password apply; a canceled removal and a canceled save do not; and a question left alone closes after two minutes and changes nothing. Each dialog names acred and shows the operation, the alias, and every origin, a line near the limit whole.
 
-Not verified: the dialog raised by a host that a browser started, whether the popup stays open behind it, the form's window beside a fullscreen browser, and an approval with an Apple Watch.
+Checked by hand on 2026-12-31 in Chrome on macOS, with the extension loaded unpacked and the test application of `task extension:dev`: a save from the popup raises the dialog of a host that the browser started and applies once approved with Touch ID, and the popup stays open behind the dialog. The checkbox asks for access to the site, and clearing it takes the site off the list in Settings. The form's window saves after a copy from another application. With the browser fullscreen, that window opens as a fullscreen window of its own and not as a small one, and still saves.
+
+Not verified: an approval with an Apple Watch.
 
 Checked by hand on the published v0.1.0 for Apple silicon: the signature, the stapled ticket, and `spctl`, which accepts the bundle as notarized with the quarantine attribute set by hand.
 

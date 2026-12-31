@@ -8,7 +8,7 @@ The terminal UI (TUI) is for a person who works with acred in a terminal, on thi
 
 1. **Fill first.** Opening it and pressing Enter signs in.
 2. **Never wait.** Every store and browser call runs outside the update loop. Moving, going back, and quitting work while one runs.
-3. **The same operations.** It is the terminal client of [design.md](design.md#clients), with the same origin check, TOTP queue, results, and errors as the CLI.
+3. **The same operations.** It is the terminal client of [design.md](design.md#clients), with the same origin check, TOTP queue, results, and errors as the CLI. It is a person's client, as the popup is, with a grant of its own: what an account allows agents does not apply to it, as it does to `acred fill`.
 4. **A secret is drawn only when asked for.** Not as it is typed or copied, and not its length.
 5. **Color is never the only signal.** Marks and words carry it under `NO_COLOR` too.
 
@@ -18,7 +18,7 @@ The terminal UI (TUI) is for a person who works with acred in a terminal, on thi
 
 ## Over SSH
 
-The SSH login is the authentication. The TUI has the access that `acred fill` has in the same shell, and asks for nothing more: a lock on the TUI alone would be passed by running `acred fill` beside it.
+The SSH login is the authentication. The TUI has the access that the shell already gives, and asks for nothing more: a lock on the TUI alone would be passed by running acred's commands beside it.
 
 | Where                                                | The store                                                                                                                                                                   |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -169,7 +169,7 @@ So over SSH the value lands on the clipboard of the computer the person sits at,
  ctrl+s save  ctrl+t source  ctrl+o show  ctrl+r restore  esc discard
 ```
 
-One form adds and edits. Adding starts with nothing saved. A changed name renames the account. **Agents** is whether agents may use it: `allow`, `ask`, or `never`. `ctrl+t` changes it, and on a site changes how much of the website it covers: `only this host`, `whole website`, or `whole website, agents too`.
+One form adds and edits. Adding starts with nothing saved. A changed name renames the account. **Agents** is whether agents may use it: `allow`, `confirm`, or `deny`, the words of [`extension.save`](design.md#configuration). `ctrl+t` changes it, and on a site changes how much of the website it covers: `only this host`, `whole website`, or `whole website, agents too`.
 
 - **Add** offers the origin of an open tab that no account fits, if there is exactly one, and suggests the alias as `account add` does. What a site becomes is shown as it is typed. An alias that is taken is refused at its field, since `e` is how an account is changed.
 - **Edit** (`e`) opens filled in, and **what is not touched stays**. A saved secret is eight bullets marked `saved`, and its value is not in the form. The first key replaces the whole of it. Clearing a field removes it, and it then says `removed when saved`. `ctrl+r` puts back what was saved, in any field.
@@ -202,7 +202,7 @@ The checks of [`acred doctor`](design.md#doctor), with the same messages, codes,
 
 To be made in `design.md` as each part is built:
 
-- **Clients.** Two new operations. `view` returns the username and what the metadata holds. `reveal` returns one value of one account. The terminal's grant has both, and only the TUI calls them. A password or secret named field takes what `tui.reveal` says, and is `not_permitted` without it. No command prints a stored secret. The extension gets the same two [by its own setting](extension-accounts.md#changes-to-the-contract), and the MCP server neither.
+- **Clients.** Two new operations. `view` returns the username and what the metadata holds. `reveal` returns one value of one account. The TUI has a grant of its own, a person's, which has both. The grant of the other terminal commands has neither, so no command prints a stored secret. A password or secret named field takes what `tui.reveal` says, and is `not_permitted` without it. The extension gets the same two [by its own setting](extension-accounts.md#changes-to-the-contract), and the MCP server neither.
 - **An account changes only as a whole**, and a stored secret cannot be pointed at a new origin without supplying it again. In the TUI the second part becomes: without supplying it again, or answering the question that names the origin. `account add` keeps the rule as it is.
 - **Trust boundaries.** Until now nothing handed a stored secret back except into a page on an allowed origin. A process that can run acred at a pseudo-terminal, such as an agent with a shell, can now work the TUI: read usernames, codes, and passwords, and let an account be filled on another site. `confirm` does not hold against it, since it can also set `tui.reveal` for itself. It could already fill into a browser of its own making and read the page, so this makes an existing way shorter rather than opening the first. What contains an agent is still what it may run: give it the MCP server and no shell.
 - **Interface.** `acred` without arguments at a terminal opens the TUI.
