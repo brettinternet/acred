@@ -39,7 +39,7 @@ The heading is the tab's host, with `http://` in front when the page is not HTTP
 - While a fill runs, its row says "Filling…" and the others are disabled.
 - On success the popup closes, which gives the keyboard back to the page. If the form was submitted, the toolbar button shows `✓` for a few seconds.
 - Where acred [cannot safely submit](design.md#filling-as-a-person), as on a sign-up page or a form that asks for more, it fills what it can, and the next empty input of the page has the focus, so the person types on and presses the button. That counts as success, without the `✓`.
-- On failure the message is between the list and the footer, followed by its code in the quiet color.
+- On failure the message is between the list and the footer, [worded](#failures) without its code.
 - If the accounts cannot be listed, the reason and "Retry" take their place.
 - With no accounts, "Add account" is the main button and has the focus. On a page that is not a website, the popup says "No site to fill" and offers only Settings.
 - "Allow agents on this site" is the browser's site access for the tab's site, as a checkbox: checking asks the browser, and clearing revokes.
@@ -77,6 +77,18 @@ A save that fails leaves the form as it was, with the focus on the button that s
 
 What the browser also opens from its own menu: the browser name that `--extension` takes, and the sites agents may use, each with "Remove". Both are rarely changed, so they are not in the popup.
 
+## Failures
+
+The list, the form, and the settings show a failure the same way, as a sentence in the `bad` color.
+
+- **No code.** Codes are for programs: the CLI, MCP, and the host's answers carry them, and the popup drops them.
+- **What is wrong, then what to do**, if there is something a person can do here: "The form is not complete. Finish it, then fill again."
+- **One message for everyone.** acred words it once, for the popup, the terminal UI, the CLI, and MCP. Advice that needs an option, such as which fields to list or to turn submit off, is not in the message but in `details.advice`, which the CLI and the terminal UI print after it.
+- **The name only where no row has it**, as after a removal or on another site: "work: this account has no TOTP secret." A message says "this account", not the name, and no message repeats a value of an account or text from the page. Where acred cannot open a damaged or outdated account, the file it names is as it is stored.
+- **What may be left behind is said:** that a password may still be in the page, or that a change may not have been made.
+- **Two lines**, unless it carries a path or a command that the person needs.
+- The popup starts it with a capital, unless it starts with "acred", and ends it with a period, unless it ends in a path. A line break or tab reads as a space. A failure that acred has no words of its own for, such as one of the operating system, is shown as acred gave it.
+
 ## Keeping still
 
 A message has a place of its own, kept while it is empty, so it pushes nothing away.
@@ -96,7 +108,7 @@ One stylesheet, [`extension/style.css`](../extension/style.css), shared by both 
 | ------- | --------- | --------- | ------------------------------------------------ |
 | `paper` | `#fff`    | `#1e1e1e` | background, and text on the main button          |
 | `ink`   | `#1a1a1a` | `#ececec` | text, and the main button                        |
-| `quiet` | `#666`    | `#a3a3a3` | labels, `TOTP`, codes, secondary buttons         |
+| `quiet` | `#666`    | `#a3a3a3` | labels, `TOTP`, secondary buttons                |
 | `line`  | `#dcdcdc` | `#3d3d3d` | the one divider, above the footer                |
 | `edge`  | `#8a8a8a` | `#7a7a7a` | borders of inputs                                |
 | `wash`  | `#f2f2f2` | `#2c2c2c` | hover, the account `Enter` fills, the command    |

@@ -815,7 +815,7 @@ function acred(op, arg) {
       !again.code &&
       !same(again) &&
       realm.chosen.passwords.every((el) => again.passwords.includes(el));
-    const retry = more ? "; try again to fill them all" : "";
+    const retry = more ? "; retry to fill them all" : "";
     return refuse(
       "no_field",
       `the password fields changed; ${cleared()}${retry}`,
