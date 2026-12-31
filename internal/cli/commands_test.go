@@ -28,13 +28,24 @@ type fakePrompter struct {
 	noTerminal bool
 	answers    []string
 	asked      []string // "line" or "secret" per prompt
+	prompts    []string
+	said       []string
 }
 
 func (p *fakePrompter) Terminal() bool { return !p.noTerminal }
 func (p *fakePrompter) Close() error   { return nil }
 
-func (p *fakePrompter) Line(context.Context, string) (string, error)   { return p.next("line") }
-func (p *fakePrompter) Secret(context.Context, string) (string, error) { return p.next("secret") }
+func (p *fakePrompter) Say(message string) { p.said = append(p.said, message) }
+
+func (p *fakePrompter) Line(_ context.Context, prompt string) (string, error) {
+	p.prompts = append(p.prompts, prompt)
+	return p.next("line")
+}
+
+func (p *fakePrompter) Secret(_ context.Context, prompt string) (string, error) {
+	p.prompts = append(p.prompts, prompt)
+	return p.next("secret")
+}
 
 func (p *fakePrompter) next(kind string) (string, error) {
 	p.asked = append(p.asked, kind)
@@ -189,7 +200,7 @@ func TestAccountCommands(t *testing.T) {
 		t.Fatal("password was not replaced")
 	}
 
-	out, _ = h.run(t, ExitOK, "--json", "account", "rm", "site")
+	out, _ = h.run(t, ExitOK, "--json", "account", "rm", "site", "--yes")
 	if out != `{"removed":"site"}`+"\n" {
 		t.Fatalf("rm = %q", out)
 	}
@@ -229,12 +240,132 @@ func TestCommandAccountCommands(t *testing.T) {
 	h.run(t, ExitUsage, "account", "add", "empty", "--origin", "https://example.com", "--password-command", " ")
 }
 
+func TestAccountAddAsks(t *testing.T) {
+	h := newHarness(t)
+	// Everything left out, with a refused answer before each that can be wrong.
+	h.prompt.answers = []string{
+		testPassword, "localhost:3000/login?x=1", // site
+		"a/" + testPassword, "", // alias: refused, then the suggestion
+		"ann", testPassword, "not base32!", testSeed,
+	}
+	out, _ := h.run(t, ExitOK, "account", "add")
+	if want := "Saved account \"localhost-3000\" for http://localhost:3000 with username, password, totp\n"; out != want {
+		t.Fatalf("add = %q, want %q", out, want)
+	}
+	said := strings.Join(h.prompt.said, "\n")
+	if len(h.prompt.said) != 3 || strings.Contains(said, testPassword) || strings.Contains(said, "not base32") {
+		t.Fatalf("said = %q", said)
+	}
+	if h.password(t, "localhost-3000") != testPassword {
+		t.Fatal("the password typed before the bad TOTP secret was lost")
+	}
+
+	// A taken suggestion is not offered again, and a typed alias replaces it.
+	h.prompt.answers, h.prompt.prompts = []string{"localhost:3000", "mine", "", "", "", "ann", "", ""}, nil
+	h.run(t, ExitOK, "account", "add")
+	if h.prompt.prompts[1] != "Alias [localhost-3000-2]: " {
+		t.Fatalf("prompts = %q", h.prompt.prompts)
+	}
+	out, _ = h.run(t, ExitOK, "--json", "account", "ls", "--url", "http://localhost:3000")
+	if !strings.Contains(out, `{"alias":"mine","origins":["http://localhost:3000"],"fields":["username"]`) {
+		t.Fatalf("list = %q", out)
+	}
+
+	// Typing an existing alias at the prompt still asks before replacing it.
+	// With no question, the answers left would complete the account.
+	h.prompt.answers = []string{"evil.example", "mine", "n", testPassword, "", ""}
+	h.run(t, ExitError, "account", "add")
+	if len(h.prompt.answers) != 3 {
+		t.Fatalf("declining left the answers %q", h.prompt.answers)
+	}
+
+	// Cancelling while being asked again saves nothing.
+	for _, answers := range [][]string{{testPassword}, {"x.example", "a b"}, {"x.example", "", "", "", "bad!"}, {"x.example", "", "", "", ""}} {
+		h.prompt.answers = answers
+		h.run(t, ExitError, "account", "add")
+	}
+	if out, _ = h.run(t, ExitOK, "--json", "account", "list", "--url", "https://x.example"); out != `{"accounts":[]}`+"\n" {
+		t.Fatalf("a cancelled add saved %q", out)
+	}
+}
+
+// cancelledStore is asked for an account just as acred is told to stop.
+type cancelledStore struct {
+	vault.Store
+	cancel context.CancelFunc
+}
+
+func (s cancelledStore) Metadata(ctx context.Context, _ string) ([]byte, error) {
+	s.cancel()
+	return nil, ctx.Err()
+}
+
+// A cancelled lookup must not count as an account that has the suggested alias,
+// or the search for a free one never ends.
+func TestAccountAddCancelledLookup(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	h.deps.OpenStore = func() (vault.Store, error) { return cancelledStore{h.store, cancel}, nil }
+	h.prompt.answers = []string{"site.example"}
+	done := make(chan int, 1)
+	go func() {
+		done <- RunWithDeps(ctx, []string{"acred", "account", "add"}, BuildInfo{}, h.deps, io.Discard, io.Discard)
+	}()
+	select {
+	case code := <-done:
+		if code == ExitOK {
+			t.Fatal("a cancelled add succeeded")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("account add did not stop")
+	}
+}
+
+func TestAccountRemove(t *testing.T) {
+	h := newHarness(t)
+	out, errOut := h.run(t, ExitOK, "account", "list")
+	if out != "" || !strings.Contains(errOut, "acred account add") {
+		t.Fatalf("empty list: stdout=%q stderr=%q", out, errOut)
+	}
+	if _, errOut = h.run(t, ExitOK, "account", "list", "--url", "https://example.com"); !strings.Contains(errOut, "match") {
+		t.Fatalf("empty list --url: stderr=%q", errOut)
+	}
+	h.add(t, "site", "example.com", "")
+
+	// An unknown alias is reported before any question, and is not repeated.
+	h.prompt.asked = nil
+	_, errOut = h.run(t, ExitError, "account", "rm", testPassword)
+	if !strings.Contains(errOut, "(unknown_account)") || len(h.prompt.asked) != 0 {
+		t.Fatalf("unknown: stderr=%q, asked %q", errOut, h.prompt.asked)
+	}
+	// Neither JSON output nor a script is asked.
+	h.run(t, ExitUsage, "--json", "account", "rm", "site")
+	h.prompt.noTerminal = true
+	h.run(t, ExitUsage, "account", "rm", "site")
+	h.prompt.noTerminal = false
+	if len(h.prompt.asked) != 0 {
+		t.Fatalf("asked %q", h.prompt.asked)
+	}
+	for _, answers := range [][]string{{""}, {"no"}, nil} {
+		h.prompt.answers = answers
+		h.run(t, ExitError, "account", "rm", "site")
+	}
+	if h.password(t, "site") != testPassword {
+		t.Fatal("removed without a yes")
+	}
+	h.prompt.answers = []string{"y"}
+	h.run(t, ExitOK, "account", "remove", "site")
+	h.add(t, "site", "example.com", "")
+	h.prompt.noTerminal = true
+	h.run(t, ExitOK, "account", "rm", "site", "--yes")
+}
+
 // An alias that urfave would take for its help command still reaches the action.
 func TestAliasNamedHelp(t *testing.T) {
 	h := newHarness(t)
 	for _, alias := range []string{"h", "help"} {
 		h.add(t, alias, "https://example.com", "")
-		h.run(t, ExitOK, "account", "rm", alias)
+		h.run(t, ExitOK, "account", "rm", alias, "--yes")
 		out, _ := h.run(t, ExitError, "--json", "fill", alias)
 		if !strings.Contains(out, `"code":"unknown_account"`) {
 			t.Fatalf("fill %s = %q", alias, out)
@@ -251,7 +382,9 @@ func TestRefusedCommandLines(t *testing.T) {
 		"no alias":          {"account", "add", "--origin", "https://example.com"},
 		"bad alias":         {"account", "add", "a/b", "--origin", "https://example.com"},
 		"no origin":         {"account", "add", "site"},
-		"origin with path":  {"account", "add", "site", "--origin", "https://example.com/login"},
+		"bare word origin":  {"account", "add", "site", "--origin", testPassword},
+		"wildcard origin":   {"account", "add", "site", "--origin", "https://*." + testPassword},
+		"secret alias":      {"account", "add", "a/" + testPassword},
 		"http not allowed":  {"account", "add", "site", "--origin", "http://dev.example"},
 		"bad url":           {"account", "list", "--url", "example.com"},
 		"url password":      {"account", "list", "--url", "https://bob:" + testPassword + "@example.com:x/"},
@@ -277,6 +410,8 @@ func TestRefusedCommandLines(t *testing.T) {
 	for name, args := range tests {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
+			// What is left out is asked for only at a terminal.
+			h.prompt.noTerminal = name == "no alias" || name == "no origin"
 			opened := 0
 			h.deps.OpenStore = func() (vault.Store, error) { opened++; return h.store, nil }
 			out, _ := h.run(t, ExitUsage, append([]string{"--json"}, args...)...)

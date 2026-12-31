@@ -18,7 +18,17 @@ import (
 func mcpCommand(build BuildInfo, deps Dependencies, errOut io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:  "mcp",
-		Usage: "Serve the list and fill actions to agents over MCP on stdio",
+		Usage: "Let an agent list accounts and sign in (an MCP server on stdio)",
+		Description: `An agent's tool starts this command; you do not run it by hand. Add it to the
+tool's MCP configuration:
+
+   {"mcpServers": {"acred": {"command": "acred", "args": ["mcp"]}}}
+
+The agent can list accounts and fill them, and acred returns no password to it.
+It cannot save accounts unless --allow-save names the sites it may save. For
+example, to allow only apps on this machine:
+
+   acred mcp --allow-save 'http://localhost:*'`,
 		Flags: append(savePolicyFlags(), bindingFlags()...),
 		// Each --allow-save and --allow-save-alias is one value: splitting
 		// 'dev-*,*' on the comma would allow every alias.

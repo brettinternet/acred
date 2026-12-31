@@ -29,11 +29,15 @@ mise trust && mise exec -- task init && task cli:build    # from source → bin/
 ## Usage
 
 ```sh
-acred account add github --origin https://github.com   # prompts; an empty answer leaves a value out
+acred account add                                      # asks for the site, alias, and values
 acred fill                                             # sign in on the one tab that fits a saved account
 acred fill github                                      # the same, naming the account
 acred fill github --only password --submit             # confirm the password
 ```
+
+`account add` takes a host (`github.com`, `localhost:3000`), a page URL, or an origin as the site,
+and prints the origin it saved. `account list` (`ls`) shows accounts without their secrets, and
+`account rm` (`remove`) asks before deleting; scripts pass `--yes`.
 
 A fill signs in: it fills the username, password, and code fields the page shows, and submits. With
 `--only` it fills exactly those fields and does not submit unless told to. See
