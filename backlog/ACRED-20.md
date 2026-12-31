@@ -1,7 +1,7 @@
 ---
 id: ACRED-20
 title: Support named account fields on any form
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [cli, mcp, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-25]
 refs: [docs/design.md]
 files: [internal/vault/, internal/fill/, internal/cli/, docs/design.md]
 created: 2026-12-30T19:58:59Z
-updated: 2026-12-31T04:31:26Z
+updated: 2026-12-31T04:36:47Z
 ---
 
 Let an account hold any number of named fields beyond username, password, and TOTP, the way a password manager does, and fill them with `acred fill` (ACRED-25).
@@ -45,25 +45,25 @@ Selects, checkboxes, commands as the source of a named field, and changing one f
 ## Acceptance criteria
 
 - [x] acred account add stores --field name=value and the names of --secret-field in metadata and secret field values in the secret; listings show plain values and only the names of secret fields
-  Evidence: ran 3a87ab0e5905: mise exec go -- go test -count=1 -run NamedField ./internal/vault ./internal/cli
+  Evidence: ran 829b5a1bd73f: mise exec go -- go test -count=1 -run NamedField ./internal/vault ./internal/cli
 - [x] Signing in fills inputs that exactly match a field name before choosing the username field, acred fill --only <name> fills them on any form, and both report which fields were filled
-  Evidence: ran 3a87ab0e5905: mise exec go -- go test -tags browser -count=1 -run TestPageScript ./internal/fill/
+  Evidence: ran 829b5a1bd73f: mise exec go -- go test -tags browser -count=1 -run TestPageScript ./internal/fill/
 - [x] When signing in, unmatched fields are skipped and a page with only named fields can be filled; several matches return ambiguous_field
-  Evidence: ran 3a87ab0e5905: mise exec go -- go test -tags browser -count=1 -run TestPageScript ./internal/fill/
+  Evidence: ran 829b5a1bd73f: mise exec go -- go test -tags browser -count=1 -run TestPageScript ./internal/fill/
 - [x] Secret fields are read last, never returned or logged, and cleared like passwords after submit
-  Evidence: ran 3a87ab0e5905: mise exec go -- go test -tags browser -count=1 -run 'TestPageScript|NamedField' ./internal/vault ./internal/cli ./internal/fill
+  Evidence: ran 829b5a1bd73f: mise exec go -- go test -tags browser -count=1 -run 'TestPageScript|NamedField' ./internal/vault ./internal/cli ./internal/fill
 - [x] task test:browser covers a three-field login form
-  Evidence: ran 3a87ab0e5905: task test:browser
+  Evidence: ran 829b5a1bd73f: task test:browser
 - [x] save_account accepts fields and secret_fields under the --allow-save policy and never echoes secret values
-  Evidence: ran 3a87ab0e5905: mise exec go -- go test -count=1 -run TestMCPNamedFields ./internal/cli
+  Evidence: ran 829b5a1bd73f: mise exec go -- go test -count=1 -run TestMCPNamedFields ./internal/cli
 - [x] task race and task ci pass
-  Evidence: ran 3a87ab0e5905: sh -c 'task race && task ci'
+  Evidence: ran 829b5a1bd73f: sh -c 'task race && task ci'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 3a87ab0e5905: task ci
+  Evidence: ran 829b5a1bd73f: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed 3a87ab0e5905: base main c3e1c36: git diff main HEAD on *_test.go only adds tests, except two existing cases that passed a secret as an --only name and now pass "pin=<secret>"; the no-echo assertion for a plain word moved to a no_value case in TestFillRefusals
+  Evidence: claimed c636b3654791: base main c3e1c36: git diff main HEAD on *_test.go only adds tests, except two existing cases that passed a secret as an --only name and now pass "pin=<secret>"; the no-echo assertion for a plain word moved to a no_value case in TestFillRefusals [Confirmed by the independent verifier at fba4e98; landed as 829b5a1bd73fb2d16ce4eade8f82a8a1dcf59eb1, rebased onto main; finding F7 settled as a documented limit, as for a new password, in the last commit; read by the supervisor.]
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 3a87ab0e5905: base main c3e1c36: docs/design.md, README "Fill other fields", account add, fill, --only, and MCP help match the built behavior, including the after-submit limit stated in design.md; prettier passes in task ci
+  Evidence: claimed c636b3654791: base main c3e1c36: docs/design.md, README "Fill other fields", account add, fill, --only, and MCP help match the built behavior, including the after-submit limit stated in design.md; prettier passes in task ci [Confirmed by the independent verifier at fba4e98; landed as 829b5a1bd73fb2d16ce4eade8f82a8a1dcf59eb1, rebased onto main; finding F7 settled as a documented limit, as for a new password, in the last commit; read by the supervisor.]
