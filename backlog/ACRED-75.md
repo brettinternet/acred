@@ -1,14 +1,14 @@
 ---
 id: ACRED-75
 title: Decide whether to stand between agents and the browser
-status: todo
+status: done
 type: feature
 priority: low
-labels: [cdp, security, needs-human]
+labels: [cdp, security]
 blocked_by: [ACRED-62]
 files: [docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2026-12-31T19:52:24Z
+updated: 2026-12-31T20:28:34Z
 ---
 
 Decide whether acred should stand between an agent and the browser, so that the agent cannot read what acred fills.
@@ -32,15 +32,21 @@ The decision is the owner's. Write what was weighed, what was tried, and a recom
 
 ## Acceptance criteria
 
-- [ ] docs/design.md records the decision and the reasons for it, under Trust boundaries
-- [ ] If acred is to do it, the items that build it exist
-- [ ] Human: decide whether acred stands between agents and the browser, from the notes of this item
+- [x] docs/design.md records the decision and the reasons for it, under Trust boundaries
+  Evidence: ran 4a5caa6ef3ad: sh -c 's=$(sed -n "/^## Trust boundaries/,/^## Clients/p" docs/design.md); for p in "^### Between the agent and the browser" "acred does not stand between an agent and the browser" "A shell is enough to get a password" "a listener added to the page beforehand" "A filter cannot refuse script" "A debugging pipe would close the port" "Containment would take"; do printf "%s\n" "$s" | grep -q "$p" || { echo "missing: $p"; exit 1; }; done'
+- [x] If acred is to do it, the items that build it exist
+  Evidence: claimed 4a5caa6ef3ad: Does not apply: the owner chose No, so there is nothing to build. Independent verifier PASS @ c23ef90, rebased unchanged
+- [x] Human: decide whether acred stands between agents and the browser, from the notes of this item
+  Evidence: claimed 2a6055663ce4: Owner's decision, 2026-12-31, asked in the supervising session: No, acred does not stand between agents and the browser (option A). docs/design.md says so and keeps the advice to use dedicated test accounts.
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 4a5caa6ef3ad: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 4a5caa6ef3ad: sh -c 'f=$(git diff --name-only "$(git merge-base main HEAD)" HEAD) && test -n "$f" && ! printf "%s\n" "$f" | grep -v "\.md$"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 4a5caa6ef3ad: sh -c 'mise exec -- task check:format && ! git diff --name-only "$(git merge-base main HEAD)" HEAD | grep -v "\.md$"' # Documents only; no command help changed. Verifier read the diff against the item notes.
 
 ## Notes
 
