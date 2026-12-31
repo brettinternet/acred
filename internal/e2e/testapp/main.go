@@ -12,13 +12,6 @@ import (
 	"net/http"
 
 	"github.com/brettinternet/acred/internal/e2e"
-	"github.com/brettinternet/acred/internal/totp"
-)
-
-const (
-	username = "ann@example.com"
-	password = "correct horse"    // gitleaks:allow (fake test account)
-	seed     = "JBSWY3DPEHPK3PXP" // gitleaks:allow (fake test account)
 )
 
 func main() {
@@ -26,10 +19,6 @@ func main() {
 	unapprovedPort := flag.Int("unapproved-port", 8766, "loopback port of the unapproved origin")
 	flag.Parse()
 
-	config, err := totp.Parse(seed)
-	if err != nil {
-		log.Fatal(err)
-	}
 	listen := func(port int) (net.Listener, string) {
 		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 		if err != nil {
@@ -39,7 +28,10 @@ func main() {
 	}
 	approved, approvedURL := listen(*approvedPort)
 	unapproved, unapprovedURL := listen(*unapprovedPort)
-	app := &e2e.App{Username: username, Password: password, TOTP: config, UnapprovedURL: unapprovedURL}
+	app, err := e2e.NewExample(unapprovedURL)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	fmt.Printf(`approved origin    %s
 unapproved origin  %s
@@ -53,7 +45,7 @@ reload, when /trap/spring is requested.
 
 To try the extension, load bin/extension unpacked and point your browsers at this
 build with: bin/acred extension install
-`, approvedURL, unapprovedURL, username, password, seed, e2e.AccountID)
+`, approvedURL, unapprovedURL, e2e.FakeUsername, e2e.FakePassword, e2e.FakeSeed, e2e.AccountID)
 
 	failed := make(chan error)
 	go func() { failed <- http.Serve(approved, app.Approved()) }()

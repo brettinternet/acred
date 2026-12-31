@@ -304,6 +304,12 @@ func startTool(t *testing.T, kind toolKind, dir string) *browserTool {
 	cmd := exec.Command("bun", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS=1")
+	return launchTool(t, kind, cmd)
+}
+
+// launchTool connects to the browser tool that cmd runs.
+func launchTool(t *testing.T, kind toolKind, cmd *exec.Cmd) *browserTool {
+	t.Helper()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 

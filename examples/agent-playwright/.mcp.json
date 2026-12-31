@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "bunx",
+      "args": [
+        "@playwright/mcp@latest",
+        "--user-data-dir=.acred/profile",
+        "--config=playwright-mcp.json"
+      ]
+    },
+    "acred": { "command": "acred", "args": ["mcp"], "env": { "ACRED_CONFIG": "acred.yaml" } }
+  }
+}

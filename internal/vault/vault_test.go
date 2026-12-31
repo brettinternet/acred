@@ -542,20 +542,20 @@ func TestStoredFormatCharacterAliasCanBeRemoved(t *testing.T) {
 func TestLockFileGivesUp(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	unlock, err := lockFile(t.Context(), time.Second)
+	unlock, err := lockFile(t.Context(), "", time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lockFile(t.Context(), 30*time.Millisecond); !acrederr.IsCode(err, acrederr.StoreUnavailable) {
+	if _, err := lockFile(t.Context(), "", 30*time.Millisecond); !acrederr.IsCode(err, acrederr.StoreUnavailable) {
 		t.Fatalf("held lock: %v", err)
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := lockFile(cancelled, time.Second); !errors.Is(err, context.Canceled) {
+	if _, err := lockFile(cancelled, "", time.Second); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled: %v", err)
 	}
 	unlock()
-	again, err := lockFile(t.Context(), time.Second)
+	again, err := lockFile(t.Context(), "", time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

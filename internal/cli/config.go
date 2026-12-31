@@ -36,7 +36,8 @@ const (
 	extensionKey   = browserKey + "." + extensionFlag
 	// The top-level extension is what the extension may do; browser.extension
 	// names an instance to fill.
-	saveKey = extensionFlag + ".save"
+	saveKey     = extensionFlag + ".save"
+	cacheDirKey = "cache-dir"
 )
 
 // setting is one key of the configuration file: a mapping of keys, or, without
@@ -65,6 +66,7 @@ var configSettings = setting{keys: map[string]setting{
 		}},
 		extensionFlag: {check: extension.CheckName},
 	}},
+	cacheDirKey: {},
 	extensionFlag: {keys: map[string]setting{
 		"save": {def: saveConfirm, oneOf: []string{saveConfirm, saveAllow, saveDeny}},
 	}},
@@ -102,8 +104,8 @@ func withConfig(cmd *urfave.Command) {
 		}
 		action, reports := sub.Action, sub.Name == "doctor"
 		// The browser's host reads the file for each request, and must serve the
-		// socket whatever it says.
-		if sub.Name == "version" || sub.Name == nativeHost {
+		// socket whatever it says. The example site reads no configuration.
+		if sub.Name == "version" || sub.Name == nativeHost || sub.Name == exampleSite {
 			continue
 		}
 		sub.Action = func(ctx context.Context, c *urfave.Command) error {

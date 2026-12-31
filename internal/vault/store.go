@@ -52,6 +52,8 @@ type Options struct {
 	// Path is the file store's directory and KeyFile the file holding its key.
 	// A relative one resolves against the working directory.
 	Path, KeyFile string
+	// CacheDir holds the save lock; empty for the user cache directory.
+	CacheDir string
 }
 
 // Info describes the store that Open opens for o.
@@ -69,6 +71,14 @@ func Available(name string) bool {
 
 // Open opens the selected store.
 func Open(o Options) (Store, error) {
+	store, err := open(o)
+	if locked, ok := store.(interface{ useCacheDir(string) }); ok {
+		locked.useCacheDir(o.CacheDir)
+	}
+	return store, err
+}
+
+func open(o Options) (Store, error) {
 	switch o.Name {
 	case "", PlatformStore().Name:
 		return newPlatformStore()

@@ -1,0 +1,29 @@
+#!/bin/sh
+# A stand-in for 1Password's op that answers the three references of this
+# example with the fake account of acred example-site.
+set -eu
+
+case "$*" in
+'read op://dev/example/username') echo ann@example.com ;;
+'read op://dev/example/password') echo 'correct horse' ;; # gitleaks:allow
+'read op://dev/example/one-time password?attribute=otp')
+	# The TOTP code now (RFC 6238). The key is the site's TOTP secret in hex.
+	counter=$(printf '%016x' $(($(date +%s) / 30)))
+	hmac=$(
+		while [ -n "$counter" ]; do
+			rest=${counter#??}
+			printf "\\$(printf '%03o' "0x${counter%"$rest"}")"
+			counter=$rest
+		done |
+			openssl dgst -sha1 -mac HMAC -macopt hexkey:48656c6c6f21deadbeef -binary | # gitleaks:allow
+			od -An -v -tx1 | tr -d ' \n'
+	)
+	offset=$((0x${hmac#???????????????????????????????????????} * 2))
+	word=$(printf '%s' "$hmac" | cut -c "$((offset + 1))-$((offset + 8))")
+	printf '%06d\n' $(((0x$word & 0x7fffffff) % 1000000))
+	;;
+*)
+	echo "op stand-in: unknown reference" >&2
+	exit 1
+	;;
+esac

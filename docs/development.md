@@ -53,7 +53,8 @@ which on macOS reports `store_unavailable` when it opens the store.
 ## Structure
 
 - `cmd/acred`: process entry point, signal handling, and `-ldflags` build metadata.
-- `internal/e2e`: the end-to-end tests and their test application (`testapp` serves it).
+- `internal/e2e`: the end-to-end tests and their test application (`testapp` serves it, and
+  `acred example-site` the pages the examples use).
 - `internal/chrometest`: headless Chrome or Chromium for tests, over each transport.
 - `extension/`: the browser extension, whose interface [extension-ui.md](extension-ui.md) describes. Its
   content script is `internal/fill/page.js`, copied at build.
@@ -120,6 +121,15 @@ mise exec -- task extension:dev
 Load `bin/extension` unpacked, or reload it after a rebuild, and run `bin/acred extension install` once.
 That points your browsers at this build until another acred runs `extension install`. An account you
 save goes to your configured store.
+
+### Examples
+
+`task test:browser` also follows every directory of [`examples/`](../examples/README.md) as its README
+says, with acred compiled from the checkout: it runs the shell blocks and console commands, opens the
+pages, starts the servers of each `.mcp.json` and the workflow of `ci`, and compares their output with
+what the README shows. `account add` needs a terminal, so `save_account` stands in for it, or for an
+account of commands, the store itself. `task test` checks that the configurations in the README are
+those of the examples.
 
 ### The compiled program on Linux
 

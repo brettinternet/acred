@@ -64,6 +64,9 @@ the file store.
 
 ## Quickstart
 
+To try it first on a site that acred serves itself, run the [sign-in example](examples/sign-in). All
+[examples](examples) use a store, key, and browser profile of their own.
+
 Save an account. The password and TOTP secret are not echoed:
 
 ```console
@@ -97,6 +100,9 @@ acred account rm github                       # remove one, after asking
 `--help` on any command lists the rest.
 
 ## Agents
+
+To see it work as it is, run an example with [Chrome DevTools MCP](examples/agent-devtools),
+[Playwright MCP](examples/agent-playwright), or an agent that [saves accounts](examples/agent-save).
 
 Give the agent a browser tool and acred, bound to the same profile. This configuration works unchanged
 in every checkout and worktree, each with its own browser:
