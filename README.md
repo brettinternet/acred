@@ -156,7 +156,9 @@ See [registration](docs/design.md#registration).
 ## Fill your everyday browser
 
 A browser with no debugging port takes the [acred extension](docs/design.md#browser-extension). From a
-checkout, build it, load `bin/extension` unpacked, and allow each site in its popup:
+checkout, build it and load `bin/extension` unpacked. Its button lists the accounts for the page and
+fills the one you choose (`Alt+Shift+F` fills the only one). For `acred` and agents to fill there
+too, allow the site in the popup:
 
 ```sh
 mise exec -- task extension:build && acred extension install    # no release archive has the extension

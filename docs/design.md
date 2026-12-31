@@ -363,7 +363,7 @@ The repository publishes the file's definition as a JSON Schema, [`schema/config
 - The file is read strictly. An unknown key, a key given twice, a value of the wrong type, alias, merge key, or second document is refused, and so is a file that cannot be read, is not a regular file, is larger than 64 KiB, or that its group or others may write to, since whoever writes it chooses the browser that receives passwords. Each is a usage error naming the file and, where there is one, the key and line, but no value, which may be a secret put in the wrong place. A value is never converted: `user-data-dir: 9222` is refused. Words such as `yes` and `on` are strings, as in YAML 1.2.
 - An empty file, or one with only comments, sets nothing. So does a missing file, including one that `ACRED_CONFIG` names, which `doctor` warns about. A link to a missing file is an error.
 - An empty `ACRED_CONFIG` counts as unset. A relative `XDG_CONFIG_HOME` is ignored, as the XDG specification says, and so is a relative `HOME`, so the default never depends on the working directory.
-- `account add`, `list`, and `rm`, `fill`, and `mcp` load it first, `mcp` at startup only. `--help`, `--version`, `version`, and shell completion do not read it, so they work while it is being repaired.
+- `account add`, `list`, and `rm`, `fill`, and `mcp` load it first, `mcp` at startup only, and the extension's [native host](#browser-extension) reads it for each request of its popup. `--help`, `--version`, `version`, and shell completion do not read it, so they work while it is being repaired.
 - Accounts are not in it. Nothing in the file adds an origin or names a secret, so the store remains the only place an account's policy lives.
 - There is no file per workspace. A repository chooses its browser through the arguments of the MCP server it configures, or the environment, and so cannot change a user's file.
 
@@ -373,7 +373,7 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 
 - Fill only in the one resolved browser. Require an origin match and refuse to fill if the target tab, the fields, or the submit control are ambiguous.
 - Return status and actionable errors only. Keep passwords, TOTP seeds, and codes out of arguments, logs, and tool responses.
-- Treat agents with browser debugging access as trusted. They can inspect populated fields and use authenticated sessions. The origin check guards against phishing, redirects, and mistakes; it does not contain an agent that has a shell and a debugger. Prefer dedicated, least-privileged test accounts.
+- Treat agents with browser debugging access as trusted. They can inspect populated fields and use authenticated sessions, and where the acred extension is, operate its popup and ask its host, from its worker, to list and fill. The origin check guards against phishing, redirects, and mistakes; it does not contain an agent that has a shell and a debugger. Prefer dedicated, least-privileged test accounts.
 - Keep secrets out of the model's view by default. A fill returns only after the password or code has left the page, so a snapshot taken afterward does not contain it. What remains: the username stays visible, login request bodies are readable through network inspection, and a page can copy a value elsewhere. With submit off the values stay in the page, where Playwright MCP snapshots show a password in plaintext and Chrome DevTools MCP shows one bullet per character.
 - Any local process can attach to a debugging port. The dedicated profile limits exposure to the sessions signed in there.
 - acred never emits a TOTP seed, only codes.
@@ -381,6 +381,21 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 - Any process of the same user can connect to the extension's socket and have the page script find, fill, and submit sign-in fields in tabs on granted sites, with values of its own. That is less than a debugging port gives, but an everyday profile had neither before.
 - A process of the same user can also take an instance's name, with a socket of its own, and be handed what acred fills there, as it can with a CDP endpoint.
 - An everyday profile holds a person's real sessions, and fills there land among them. Dedicated, least-privileged accounts matter more there, not less.
+
+## Clients
+
+The terminal, the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, and `remove`, which have one implementation and give the same result and error documents. A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
+
+| Operation | Terminal                | MCP server                             | Extension                         |
+| --------- | ----------------------- | -------------------------------------- | --------------------------------- |
+| `list`    | yes                     | yes                                    | yes                               |
+| `fill`    | yes                     | yes                                    | in the tab where the person asked |
+| `save`    | yes, including commands | as `--allow-save` permits, no commands | no                                |
+| `remove`  | yes                     | no                                     | no                                |
+
+No grant reads a secret back, and there is no operation for it. A client that shows secrets would need a new operation and belongs outside the browser. A further client, such as a desktop application, is one more adapter and one more column. It can also run the CLI with `--json`, which prints these documents already.
+
+Each account records the client that saved it. `--allow-overwrite` is what lets the MCP server replace an account saved at the terminal.
 
 ## Transport
 
@@ -420,13 +435,13 @@ acred fill ── socket ──▶ acred native-host ◀── native messaging 
 (store, origins, fill)   (started by the browser)                   (extension)        (content script)
 ```
 
-- The extension is a worker, the page script as a content script, and a popup. It stores nothing but its name. Its ID is fixed by a public key in its manifest. `task extension:build` assembles it in `bin/extension`, to be loaded unpacked; it is not published to a store.
+- The extension is a worker, the page script as a content script, and a popup. It is both a transport and a [client](#clients). It stores nothing but its name. Its ID is fixed by a public key in its manifest. `task extension:build` assembles it in `bin/extension`, to be loaded unpacked; it is not published to a store.
 - The native host is acred itself, started by the browser when the extension connects and stopped when the browser closes the connection. The browser passes it the caller's origin as its first argument, which is how acred knows to run as `native-host`, and it refuses any extension but acred's.
 - `acred extension install` writes the manifest that lets a browser start the host, naming the acred that ran, into the user data directory of each of Google Chrome, Chrome Beta, Chromium, Edge, and Brave that exists, or of the one `--browser` names. It writes nothing if a file of that name is not acred's. `acred extension uninstall` removes what `install` wrote. A browser started with another `--user-data-dir` reads manifests from that directory instead, which `install` does not write.
 
 The open native messaging port keeps the worker running. After the host exits, the worker reconnects with a growing delay, and a browser start starts it again, as does a change of tab while no retry is pending.
 
-Messages in both directions are `{"id", "op", "args"}`, answered by `{"id", "result"}` or by `{"id", "error"}` with the error document of the CLI, each framed by a length in native byte order. The extension's first message carries a protocol version, the page script's digest, the instance name, and the browser's product. The host reads no more than 8 MiB from the browser and 1 MiB from the socket, and sends the browser no more than 1 MiB, which is its limit. The worker answers a call whose reply would be too long with a failure, and reads the page script again before each injection, refusing one that changed since it reported the digest.
+Messages in both directions are `{"id", "op", "args"}`, answered by `{"id", "result"}` or by `{"id", "error"}` with the error document of the CLI, each framed by a length in native byte order. The host asks the extension for `pages`, `open`, `call`, and `close`, and the extension asks the host for `list` and `fill`. Each side numbers its own requests: a message with an `op` is a request, and one without is an answer. The extension's first message carries a protocol version, the page script's digest, the instance name, and the browser's product. The host reads no more than 8 MiB from the browser and 1 MiB from the socket, and sends the browser no more than 1 MiB, which is its limit. The worker answers a call whose reply would be too long with a failure, and reads the page script again before each injection, refusing one that changed since it reported the digest.
 
 A content script runs in an isolated world, the same kind of realm acred opens over CDP, so the fill is the same code. `Open` injects the script into the tab's main frame, where it opens a port to the worker, and `Call` is a message on that port. Each realm has its own object for the chosen elements. The browser closes the port when the document is replaced or the tab closes, which is `ErrGone`. A lost connection to the host is not: it is `browser_unavailable`, since the document may still hold what was filled. The origin is still read inside the realm and checked by acred, not by the extension.
 
@@ -434,7 +449,19 @@ A local acred process reaches the host through a Unix socket named for the exten
 
 The socket carries four operations and nothing else: list pages, open a realm, call it, close it. No account can be listed, saved, or removed through it. Page URLs are redacted as tab selection redacts them. A connection reaches only the realms it opened, which close when it ends.
 
-The extension has access only to the sites a person granted, one at a time with "Allow this site" in its popup, and never to all sites by default. `Pages` lists the tabs on granted sites alone. A fill on a tab of another site, or of an account none of whose origins was granted, is refused with `not_permitted`. The access a click on the toolbar button gives to a tab does not count. The worker checks the grant again before each call, so revoking a site ends the realms open there with `not_permitted`.
+The extension has access only to the sites a person granted, one at a time with "Allow this site" in its popup, and never to all sites by default. `Pages` lists the tabs on granted sites alone. A fill on a tab of another site, or of an account none of whose origins was granted, is refused with `not_permitted`. The access a click on the toolbar button gives to a tab does not count for the socket, only for a fill the person [starts](#filling-as-a-person). The worker checks the grant again before each call, so revoking a site ends the realms open there with `not_permitted`.
+
+### Filling as a person
+
+The toolbar button opens a popup that lists the accounts that may be filled on the active tab's origin, which the browser gives, never the page: each alias, its origins, and whether it has TOTP. Nothing else of an account is sent to the browser, so no username, and no named field. Choosing one fills it in that tab. The shortcut, `Alt+Shift+F` unless changed in the browser's extension shortcuts, fills at once when exactly one account fits, and otherwise opens the popup. Either is the [`fill`](#interface) of the CLI with the tab as its target, so the origin check, field detection, TOTP queue, submit, wait for the secret to leave, result, and failure codes are the same.
+
+The fill runs in the native host over the browser's own stream and needs no socket, as a further connection of the relay with realms, limits, and request numbers of its own. The host is started by the browser, with none of acred's variables, so the store is the one the [configuration file](#configuration) selects, and a command of an account runs with the browser's environment.
+
+The click or the shortcut gives the extension access to the tab, so the fill needs no grant of the site. The host marks the operations of its own fill with the tab, and the worker lets only those, for that tab and while that fill runs, use the access. Nothing from the socket carries the mark, so a socket client cannot use it. A site that was not granted stays unlisted and refused to the socket before, during, and after.
+
+One such fill runs at a time, and another asked for meanwhile is ignored. It goes on if the popup closes, as it may while a fill waits a minute or less for a code. How it ended, the alias with the fields filled and whether the form was submitted, or the failure's code and message, is shown by the popup, or if that was closed, marked on the toolbar button (`✓` or `!`) and shown when it next opens. The worker keeps it in memory only, until it is shown, and it holds no secret. A shortcut that finds several accounts or none opens the popup instead of showing a failure.
+
+Nothing a page does can list or fill. The content script takes messages only over the port it opens to the worker, the worker takes `list` and `fill` only from the extension's own pages, and the extension names no `externally_connectable` or `web_accessible_resources`. Names and messages go into the popup as text.
 
 ## Stores
 
@@ -628,42 +655,15 @@ Checked with the extension in ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 
 - The page script tests and the sign-in with its navigations pass through the extension, and a two-step sign-in completes in a browser started with no debugging port.
 - The worker and its host outlive 75 seconds of idleness, and the worker starts a new host after its host is killed.
 
-The tests grant their loopback sites in the manifest of a copy of the extension, since the click that grants a site cannot be made headless. That click, and a fill in a headed everyday profile, are not verified.
+The tests of the transport grant their loopback sites in the manifest of a copy of the extension, since the click that grants a site cannot be made headless. That click is not verified.
+
+Checked there with the [popup](#filling-as-a-person), headless, the extension granted no site:
+
+- `Extensions.triggerAction`, over `--remote-debugging-pipe` with `--enable-unsafe-extension-debugging`, clicks the toolbar button: it opens the popup and gives access to the tab, and the access stays across a same-origin navigation. The popup lists, and signs in to the test application in two steps with a code, including while closed. The socket lists and opens nothing meanwhile.
+- `chrome.action.openPopup` opens the popup without a user gesture, and gives no access.
+- The shortcut is registered, but no key sent over CDP reaches it, so the test dispatches the command to the worker's listener. A real key press, and a fill in a headed everyday profile, are not verified.
 
 Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
-
-## Planned: transports and clients
-
-Not implemented yet. Three parts of acred change for reasons outside it: where accounts are kept, how a page is reached, and who asks. The first two are done, under [transport](#transport) and [stores](#stores). Each is one seam with one contract, one explicit way to choose an implementation, and one suite of tests that every implementation passes. Accounts, origins, field detection, the fill sequence, the TOTP queue, and the failure codes are written once, against the contracts.
-
-```
-clients       terminal        MCP server        extension
-                     \            |            /
-operations            list   fill   save   remove
-                     /                         \
-stores        keychain | secret-service | file    transports    cdp | extension
-```
-
-The same rules hold at each seam:
-
-- An implementation is compiled into acred and has a name. Which one runs is decided by a flag, a variable, or the [configuration file](#configuration), with a default per platform. acred never moves from the selected one to another when it fails.
-- An implementation says what it guarantees and [`doctor`](#doctor) reports it, so the rest of acred assumes nothing beyond the contract.
-- Adding one is a package, a name, and a pass through the suite.
-
-### Clients
-
-Every client calls the same four operations and receives the same result and error documents. A client is an adapter with a grant: it decodes a request, refuses with `not_permitted` what its grant leaves out, and encodes the answer (ACRED-35).
-
-| Operation | Terminal                | MCP server                             | Extension                             |
-| --------- | ----------------------- | -------------------------------------- | ------------------------------------- |
-| `list`    | yes                     | yes                                    | yes                                   |
-| `fill`    | yes                     | yes                                    | in the tab where the person asked     |
-| `save`    | yes, including commands | as `--allow-save` permits, no commands | as `extension.save` says, no commands |
-| `remove`  | yes                     | no                                     | as `extension.save` says              |
-
-No grant reads a secret back, and there is no operation for it. A client that shows secrets would need a new operation and belongs outside the browser. A further client, such as a desktop application, is one more adapter and one more column. It can also run the CLI with `--json`, which prints these documents already.
-
-Each account records the client that saved it. `--allow-overwrite` is what lets the MCP server replace an account saved by another client.
 
 ## Planned: configuration
 
@@ -676,17 +676,9 @@ extension: # ACRED-36
 
 `doctor` will print these too, and where each came from.
 
-## Planned: extension clients
+## Planned: saving from the extension
 
-Not implemented yet (ACRED-35, ACRED-36). The [extension](#browser-extension) is a transport today. It becomes a client as well.
-
-### Filling as a person
-
-The toolbar button lists the accounts that may be filled on the current tab, and choosing one fills it. A keyboard shortcut fills at once when exactly one account fits. This is the [`fill`](#interface) operation an agent calls over MCP, with the tab the person is on as its target. The origin check, field detection, TOTP queue, submit, and wait for the secret to leave are the same, and so are the result and the failure codes, which the extension shows.
-
-A fill started by a person needs no grant of the site, because the click gives access to that tab.
-
-Nothing a page does can start a fill. The content script takes messages only from the worker, and the worker takes requests only from the extension's own pages.
+Not implemented yet (ACRED-36). The extension lists and fills, and saves and removes nothing.
 
 ### Changing accounts
 
