@@ -190,7 +190,7 @@ A fill looks the item up directly by name and reads only the metadata until the 
 
 The username is in the metadata, and only there, so that a list can tell two accounts of one site apart without reading a secret. One being saved is at most 512 bytes of UTF-8 with no control characters, and a refusal does not repeat it. An account saved while the secret still held the username lists without one, and still fills it; saving it again moves the username.
 
-People are shown it, in the [popup](#filling-as-a-person) and by `account list` when its output is a terminal, as `from a command` where a command prints it; no command runs to list. Agents are not given it: `list_accounts`, the answer of `save_account`, `--json` output, and a list to a pipe leave it out. That keeps it out of a transcript, and is no [boundary](#trust-boundaries) against an agent with a shell.
+People are shown it, in the [popup](#filling-as-a-person), in the [terminal UI](#terminal-ui), and by `account list` when its output is a terminal, as `from a command` where a command prints it; no command runs to list. Agents are not given it: `list_accounts`, the answer of `save_account`, `--json` output, and a list to a pipe leave it out. That keeps it out of a transcript, and is no [boundary](#trust-boundaries) against an agent with a shell.
 
 Metadata is not confidential. The file store keeps it readable, and a Linux keyring may store attributes unencrypted, so usernames and the list of origins can be readable on disk there.
 
@@ -282,6 +282,8 @@ Commands are registered only at the terminal; an account saved any other way can
 ## Interface
 
 ```
+acred
+acred tui [--store <name>]
 acred doctor
 acred account add [<name>] [--site <site>]... [--allow-http] [--generate-password]
         [--field <name>=<value>]... [--secret-field <name>]...
@@ -295,7 +297,7 @@ acred fill [<name>] [--only <field>[,<field>...]] [--target <id>] [--submit | --
 acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-overwrite]
 ```
 
-`fill`, `mcp`, and `doctor` accept `--cdp-endpoint`, `--user-data-dir`, and `--extension`. These and the `account` commands accept `--store <name>`, which selects the [store](#stores).
+`fill`, `mcp`, `doctor`, and `tui` accept `--cdp-endpoint`, `--user-data-dir`, and `--extension`. These and the `account` commands accept `--store <name>`, which selects the [store](#stores).
 
 | Scenario                       | Command                                        |
 | ------------------------------ | ---------------------------------------------- |
@@ -316,6 +318,12 @@ Failures carry a stable code and the facts needed to recover: `browser_unavailab
 A wrong name is `unknown_account` even when no browser is running.
 
 On success, `--json` prints `{"alias", "origins", "fields", "values", "created_via"}` for `account add`, where `values`, the further fields that are not secret, is left out when there are none, `{"accounts":[…]}` of the same objects for `account list`, `{"checks":[{"alias", "field", "status"}]}` for `account check` (with no error document after it when a command failed), `{"removed":<alias>}` for `account rm`, `{"installed":[…]}` for `extension install`, `{"removed":[…], "kept":[…]}` for `extension uninstall`, and `{"alias", "target", "origin", "filled", "submitted"}` for a fill.
+
+### Terminal UI
+
+`acred` with no arguments, when stdin and stdout are both terminals, shows the terminal UI, and prints help otherwise. `acred tui` shows it too and takes `--store` and the browser binding flags; without a terminal, or with `--json`, it is a usage error. It lists each account with its username, sites, fields, and the number of open tabs of the bound browser it may be filled on, and shows the checks of [`doctor`](#doctor). It changes and fills nothing. [tui.md](tui.md) describes its screens and keys, and the parts still proposed.
+
+It reads the store when it starts and on `r`, never on a timer, and each time runs doctor's checks after. A read that failed is reported by the `store` check without asking the store again, so that a keyring prompt that was dismissed does not come back. It reads the tabs, with their redacted URLs, every 5 seconds, one request at a time, writing nothing. Text from accounts, pages, and errors is drawn with control, invisible format, and other non-graphic characters escaped. It removes `TEA_TRACE` from its environment, which would log everything typed.
 
 ### Account changes over MCP
 
@@ -385,7 +393,7 @@ The repository publishes the file's definition as a JSON Schema, [`schema/config
 - The file is read strictly. An unknown key, a key given twice, a value of the wrong type, alias, merge key, or second document is refused, and so is a file that cannot be read, is not a regular file, is larger than 64 KiB, or that its group or others may write to, since whoever writes it chooses the browser that receives passwords. Each is a usage error naming the file and, where there is one, the key and line, but no value, which may be a secret put in the wrong place. A value is never converted: `user-data-dir: 9222` is refused. Words such as `yes` and `on` are strings, as in YAML 1.2.
 - An empty file, or one with only comments, sets nothing. So does a missing file, including one that `ACRED_CONFIG` names, which `doctor` warns about. A link to a missing file is an error.
 - An empty `ACRED_CONFIG` counts as unset. A relative `XDG_CONFIG_HOME` is ignored, as the XDG specification says, and so is a relative `HOME`, so the default never depends on the working directory.
-- `account add`, `list`, `check`, and `rm`, `fill`, `mcp`, `doctor`, and `extension install` and `uninstall` load it first, `mcp` at startup only, and the extension's [native host](#browser-extension) reads it for each request of its pages. `--help`, `--version`, `version`, and shell completion do not read it, so they work while it is being repaired.
+- `account add`, `list`, `check`, and `rm`, `fill`, `mcp`, `doctor`, `tui`, `acred` when it opens the terminal UI, and `extension install` and `uninstall` load it first, `mcp` at startup only, and the extension's [native host](#browser-extension) reads it for each request of its pages. `--help`, `--version`, `version`, and shell completion do not read it, so they work while it is being repaired.
 - Accounts are not in it. Nothing in the file adds an origin or names a secret, so the store remains the only place an account's policy lives.
 - There is no file per workspace. A repository chooses its browser through the arguments of the MCP server it configures, or the environment, and so cannot change a user's file.
 
@@ -418,18 +426,18 @@ Containment would take acred becoming the agent's only browser tool, with no scr
 
 ## Clients
 
-The terminal, the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, and `remove`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
+The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, and `remove`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
 
-| Operation | Terminal                | MCP server                             | Extension                         |
-| --------- | ----------------------- | -------------------------------------- | --------------------------------- |
-| `list`    | yes                     | yes                                    | yes                               |
-| `fill`    | yes                     | yes                                    | in the tab where the person asked |
-| `save`    | yes, including commands | as `--allow-save` permits, no commands | as `extension.save` says          |
-| `remove`  | yes                     | no                                     | as `extension.save` says          |
+| Operation | Terminal                | Terminal UI | MCP server                             | Extension                         |
+| --------- | ----------------------- | ----------- | -------------------------------------- | --------------------------------- |
+| `list`    | yes                     | yes         | yes                                    | yes                               |
+| `fill`    | yes                     | no          | yes                                    | in the tab where the person asked |
+| `save`    | yes, including commands | no          | as `--allow-save` permits, no commands | as `extension.save` says          |
+| `remove`  | yes                     | no          | no                                     | as `extension.save` says          |
 
 No grant reads a secret back, and there is no operation for it. A client that shows secrets would need a new operation and belongs outside the browser. A further client, such as a desktop application, is one more adapter and one more column. It can also run the CLI with `--json`, which prints these documents already.
 
-A terminal UI, with operations of its own for looking at an account and for showing and copying a stored value, is proposed in [tui.md](tui.md) and not implemented.
+Filling and changing accounts in the terminal UI, and operations of its own for looking at an account and for showing and copying a stored value, are proposed in [tui.md](tui.md) and not implemented.
 
 Each account records the client that saved it. Its `created_via` is `cli`, `mcp`, or `extension`, and `--allow-overwrite` is what lets the MCP server replace an account saved by another. An earlier build refuses to read an account saved by the extension.
 
@@ -705,6 +713,7 @@ Go, built with `CGO_ENABLED=0`, with the official `modelcontextprotocol/go-sdk` 
 ```
 cmd/acred          process entry point
 internal/cli       commands, flags, output, and the mcp subcommand
+internal/tui       the terminal UI, over an interface that internal/cli implements
 internal/confirm   asking the person outside the browser about a change
 internal/acrederr  stable failure codes shared by every package
 internal/origin    account origin parsing and matching

@@ -1,0 +1,492 @@
+// Package tui is acred's terminal UI, a client for the person at the terminal.
+package tui
+
+import (
+	"context"
+	"errors"
+	"image/color"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
+
+	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/origin"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+// Client is acred's operations, as the person at the terminal may use them.
+// Any call may wait a long time, as a locked keyring does for a person.
+type Client interface {
+	Accounts(ctx context.Context) ([]vault.AccountSummary, error) // no secret is read
+	Tabs(ctx context.Context) (Browser, error)                    // name, and pages with redacted URLs
+	// Checks is doctor's. readErr, if set, is why Accounts just failed, and the
+	// store is then not asked again.
+	Checks(ctx context.Context, readErr error) []Check
+}
+
+// Browser is the bound browser and its open tabs.
+type Browser struct {
+	Name  string
+	Pages []fill.Page
+}
+
+// Check is one finding of doctor.
+type Check struct {
+	Name, Status, Code, Message, Fix string
+}
+
+// Statuses of a Check.
+const (
+	StatusOK   = "ok"
+	StatusWarn = "warn"
+	StatusFail = "fail"
+)
+
+// Options is what the terminal UI is started with.
+type Options struct {
+	Client  Client
+	Store   string // the store's name
+	SSHHost string // this machine's name in an SSH session, else empty
+	// Resume reopens the TUI after a terminal restarts, from the directory Dir.
+	Resume []string
+	Dir    string
+	Input  io.Reader
+	Output io.Writer
+}
+
+const tabsInterval = 5 * time.Second
+
+// Run shows the terminal UI until the person quits or ctx is cancelled.
+func Run(ctx context.Context, options Options) error {
+	// Bubble Tea logs everything typed to the file this names.
+	if err := os.Unsetenv("TEA_TRACE"); err != nil {
+		return err
+	}
+	program := tea.NewProgram(newModel(ctx, options),
+		// The caller's context is how a signal stops acred.
+		tea.WithContext(ctx), tea.WithoutSignalHandler(),
+		tea.WithInput(options.Input), tea.WithOutput(options.Output),
+		// Until the output says its size, which one that is not a terminal never does.
+		tea.WithWindowSize(80, 24))
+	_, err := program.Run()
+	if errors.Is(err, tea.ErrProgramKilled) && ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+type screen int
+
+const (
+	listScreen screen = iota
+	statusScreen
+	helpScreen
+)
+
+type (
+	accountsMsg struct {
+		generation int
+		accounts   []vault.AccountSummary
+		err        error
+	}
+	checksMsg struct {
+		generation int
+		checks     []Check
+	}
+	tabsMsg struct {
+		browser Browser
+		err     error
+	}
+	tabsTickMsg struct{}
+)
+
+type model struct {
+	ctx     context.Context
+	options Options
+	client  Client
+
+	width, height int
+	theme         theme
+	profile       colorprofile.Profile
+	dark          bool
+	background    color.Color
+
+	screen   screen
+	helpFrom screen
+	scroll   int // of the status and help screens
+
+	// The store's answers. A list stays in view after a later read fails.
+	accounts   []vault.AccountSummary
+	loaded     bool
+	answered   bool
+	storeErr   error
+	reading    bool
+	generation int
+	cancelRead context.CancelFunc
+
+	checks      []Check
+	checking    bool
+	checkRun    int
+	cancelCheck context.CancelFunc
+
+	browser     Browser
+	tabsSeen    bool
+	tabsErr     error
+	readingTabs bool
+
+	alias     string // of the selected account, kept across reads
+	cursor    int
+	offset    int
+	filter    lineInput
+	filtering bool
+
+	message  string
+	quitting bool
+}
+
+func newModel(ctx context.Context, options Options) *model {
+	m := &model{ctx: ctx, options: options, client: options.Client, width: 80, height: 24, dark: true}
+	m.theme = newTheme(m.profile, m.dark, nil)
+	return m
+}
+
+// Init reads the store and the tabs.
+func (m *model) Init() tea.Cmd {
+	return tea.Batch(m.loadAccounts(), m.loadTabs(), tabsTick())
+}
+
+func tabsTick() tea.Cmd {
+	return tea.Tick(tabsInterval, func(time.Time) tea.Msg { return tabsTickMsg{} })
+}
+
+// loadAccounts reads the store, one read at a time. The checks follow it, so
+// that a locked keyring is not asked twice at once.
+func (m *model) loadAccounts() tea.Cmd {
+	if m.reading {
+		return nil
+	}
+	m.stopChecks()
+	m.reading = true
+	m.generation++
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.cancelRead = cancel
+	generation, client := m.generation, m.client
+	return func() tea.Msg {
+		accounts, err := client.Accounts(ctx)
+		return accountsMsg{generation, accounts, err}
+	}
+}
+
+func (m *model) loadChecks() tea.Cmd {
+	m.stopChecks()
+	m.checking = true
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.cancelCheck = cancel
+	run, client := m.checkRun, m.client
+	readErr := m.storeErr
+	return func() tea.Msg { return checksMsg{run, client.Checks(ctx, readErr)} }
+}
+
+// stopChecks cancels running checks, whose answer is then out of date.
+func (m *model) stopChecks() {
+	if m.cancelCheck != nil {
+		m.cancelCheck()
+		m.cancelCheck = nil
+	}
+	m.checking = false
+	m.checkRun++
+}
+
+func (m *model) stopRead() {
+	m.cancelRead()
+	m.reading = false
+	m.generation++
+}
+
+func (m *model) loadTabs() tea.Cmd {
+	if m.readingTabs {
+		return nil
+	}
+	m.readingTabs = true
+	ctx, client := m.ctx, m.client
+	return func() tea.Msg {
+		browser, err := client.Tabs(ctx)
+		return tabsMsg{browser, err}
+	}
+}
+
+// Update handles one message. It calls nothing that may wait.
+func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = max(1, msg.Width), max(1, msg.Height)
+	case tea.ColorProfileMsg:
+		m.profile = msg.Profile
+		m.theme = newTheme(m.profile, m.dark, m.background)
+		if !m.theme.mono {
+			// Ask once the terminal can show color, so palettes match its background.
+			cmd = tea.RequestBackgroundColor
+		}
+	case tea.BackgroundColorMsg:
+		m.dark, m.background = msg.IsDark(), msg.Color
+		m.theme = newTheme(m.profile, m.dark, m.background)
+	case accountsMsg:
+		if msg.generation != m.generation {
+			return m, nil
+		}
+		m.cancelRead()
+		m.reading, m.storeErr = false, msg.err
+		if msg.err == nil {
+			m.accounts, m.loaded = msg.accounts, true
+			m.reselect()
+		} else if !m.answered {
+			m.screen, m.filtering, m.scroll = statusScreen, false, 0
+		}
+		m.answered = true
+		cmd = m.loadChecks()
+	case checksMsg:
+		if msg.generation != m.checkRun {
+			return m, nil
+		}
+		m.cancelCheck()
+		m.checks, m.checking = msg.checks, false
+	case tabsMsg:
+		m.readingTabs, m.tabsSeen, m.tabsErr = false, true, msg.err
+		if msg.err == nil {
+			m.browser = msg.browser
+		}
+	case tabsTickMsg:
+		cmd = tea.Batch(tabsTick(), m.loadTabs())
+	case tea.PasteMsg:
+		if m.filtering {
+			line, _, _ := strings.Cut(msg.Content, "\n")
+			m.editFilter("", strings.TrimSuffix(line, "\r"))
+		}
+	case tea.KeyPressMsg:
+		cmd = m.key(msg)
+	}
+	m.clampScroll()
+	return m, cmd
+}
+
+// keyName normalizes terminals that report shifted letters as modifiers.
+func keyName(msg tea.KeyPressMsg) string {
+	name := msg.String()
+	if rest, ok := strings.CutPrefix(name, "shift+"); ok && len(rest) == 1 && rest[0] >= 'a' && rest[0] <= 'z' {
+		return strings.ToUpper(rest)
+	}
+	return name
+}
+
+func (m *model) quit() tea.Cmd {
+	m.quitting = true
+	return tea.Quit
+}
+
+func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
+	key := keyName(msg)
+	m.message = ""
+	if key == "ctrl+c" {
+		return m.quit()
+	}
+	if m.filtering {
+		switch key {
+		case "enter":
+			m.filtering = false
+		case "esc":
+			m.filtering = false
+			m.setFilter(lineInput{})
+		case "down", "ctrl+n":
+			m.move(1)
+		case "up", "ctrl+p":
+			m.move(-1)
+		default:
+			m.editFilter(key, msg.Text)
+		}
+		return nil
+	}
+	switch key {
+	case "q":
+		return m.quit()
+	case "r":
+		return tea.Batch(m.loadAccounts(), m.loadTabs())
+	case "?":
+		if m.screen == helpScreen {
+			m.screen = m.helpFrom
+		} else {
+			m.helpFrom, m.screen = m.screen, helpScreen
+		}
+		m.scroll = 0
+		return nil
+	case "s":
+		if m.screen != statusScreen {
+			m.screen, m.scroll = statusScreen, 0
+		}
+		return nil
+	case "esc":
+		m.back()
+		return nil
+	}
+	if m.screen != listScreen {
+		if delta, ok := listMove(key, m.pageRows()); ok {
+			m.scroll = clamp(clamp(m.scroll, 0, m.maxScroll())+delta, 0, m.maxScroll())
+		}
+		return nil
+	}
+	if delta, ok := listMove(key, m.listLayout().rows); ok {
+		m.move(delta)
+	} else if key == "/" {
+		m.filtering = true
+	}
+	return nil
+}
+
+// awaitingChecks reports that the screen waits for the checks, which run
+// unwatched elsewhere.
+func (m *model) awaitingChecks() bool { return m.checking && m.screen == statusScreen }
+
+// back cancels what runs and is waited for, else goes back, else clears the
+// filter.
+func (m *model) back() {
+	switch {
+	case m.reading:
+		m.stopRead()
+		m.message = "Cancelled"
+	case m.awaitingChecks():
+		m.stopChecks()
+		m.message = "Cancelled"
+	case m.screen == helpScreen:
+		m.screen, m.scroll = m.helpFrom, 0
+	case m.screen == statusScreen:
+		m.screen, m.scroll = listScreen, 0
+	default:
+		m.setFilter(lineInput{})
+	}
+}
+
+// listMove maps vim, less, and arrow navigation keys to a cursor delta.
+func listMove(key string, page int) (int, bool) {
+	page = max(1, page)
+	switch key {
+	case "j", "down", "ctrl+n":
+		return 1, true
+	case "k", "up", "ctrl+p":
+		return -1, true
+	case "ctrl+d":
+		return max(1, page/2), true
+	case "ctrl+u":
+		return -max(1, page/2), true
+	case "ctrl+f", "pgdown":
+		return page, true
+	case "ctrl+b", "pgup":
+		return -page, true
+	case "g", "home":
+		return -1 << 30, true
+	case "G", "end":
+		return 1 << 30, true
+	}
+	return 0, false
+}
+
+// visible is the accounts that the filter keeps, by name, username, and site.
+func (m *model) visible() []vault.AccountSummary {
+	want := strings.ToLower(m.filter.text)
+	if want == "" {
+		return m.accounts
+	}
+	var kept []vault.AccountSummary
+	for _, a := range m.accounts {
+		if slices.ContainsFunc(append([]string{a.Alias, username(a)}, a.Origins...), func(text string) bool {
+			return strings.Contains(strings.ToLower(text), want)
+		}) {
+			kept = append(kept, a)
+		}
+	}
+	return kept
+}
+
+func (m *model) editFilter(key, text string) {
+	line := m.filter
+	if _, changed := line.edit(key, text); changed {
+		m.setFilter(line)
+	} else {
+		m.filter = line
+	}
+}
+
+func (m *model) setFilter(line lineInput) {
+	m.filter = line
+	m.reselect()
+}
+
+// reselect keeps the selection on the same account, or near its row if the
+// account is not shown.
+func (m *model) reselect() {
+	shown := m.visible()
+	if i := slices.IndexFunc(shown, func(a vault.AccountSummary) bool { return a.Alias == m.alias }); i >= 0 {
+		m.cursor = i
+		return
+	}
+	m.cursor = clamp(m.cursor, 0, max(0, len(shown)-1))
+	if len(shown) > 0 {
+		m.alias = shown[m.cursor].Alias
+	}
+}
+
+func (m *model) move(delta int) {
+	shown := m.visible()
+	if len(shown) == 0 {
+		return
+	}
+	m.cursor = clamp(m.cursor+delta, 0, len(shown)-1)
+	m.alias = shown[m.cursor].Alias
+}
+
+// fits counts the open tabs a may be filled on.
+func (m *model) fits(a vault.AccountSummary) int {
+	count := 0
+	for _, page := range m.browser.Pages {
+		if o, err := origin.Normalize(page.URL); err == nil && a.Matches(o) {
+			count++
+		}
+	}
+	return count
+}
+
+func username(a vault.AccountSummary) string {
+	if a.UsernameFromCommand {
+		return "from a command"
+	}
+	return a.Username
+}
+
+// scrollOffset keeps a selection visible with a little context, moving the
+// window only when the selection approaches an edge.
+func scrollOffset(offset, selected, total, rows int) int {
+	rows = max(1, rows)
+	if total <= rows {
+		return 0
+	}
+	margin := min(2, (rows-1)/2)
+	if selected-margin < offset {
+		offset = selected - margin
+	}
+	if selected+margin >= offset+rows {
+		offset = selected + margin - rows + 1
+	}
+	return clamp(offset, 0, total-rows)
+}
+
+func (m *model) clampScroll() {
+	m.offset = scrollOffset(m.offset, m.cursor, len(m.visible()), m.listLayout().rows)
+}
+
+func clamp(value, low, high int) int {
+	return min(max(value, low), high)
+}

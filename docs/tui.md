@@ -1,6 +1,6 @@
 # Terminal UI
 
-Proposed, and not implemented. [design.md](design.md) describes how acred behaves today and stays the design of record for its security. Where this document changes that behavior, it says so under [Changes to the contract](#changes-to-the-contract).
+Partly implemented: [opening it](#starting-it), the [list of accounts](#accounts) with their open tabs, its filter, help, and [Status](#status). Filling, opening an account, copying, changing accounts, and `tui.reveal` are proposed, and their keys do nothing yet. [design.md](design.md) describes how acred behaves today and stays the design of record for its security. Where this document changes that behavior, it says so under [Changes to the contract](#changes-to-the-contract).
 
 The terminal UI (TUI) is for a person who works with acred in a terminal, on this machine or over SSH: to see the accounts, sign in on an open tab, see or copy a value, change accounts, and find out what is wrong. Looking at an account and editing it work as they do [in the extension](extension-accounts.md).
 
@@ -48,11 +48,11 @@ There is no passphrase, and no SSH server in acred.
 ```
 
 - The title names the store and the bound browser, so that a fill never goes to one the person cannot see, and `ssh` with the host name in an SSH session. A store or browser that fails is marked there with `✗`.
-- TAB says how many open tabs of the bound browser the account may be filled on. It is blank when there are none, and `—` when the browser does not answer.
-- As the window narrows, FIELDS goes first, then SITE shrinks, and then USERNAME goes. NAME and TAB stay. The two lines of detail appear only when there is room.
+- TAB says how many open tabs of the bound browser the account may be filled on. It is blank when there are none, `…` until the browser has answered once, and `—` when it does not answer.
+- As the window narrows, a long SITE is cut first, then FIELDS goes, then SITE shrinks further, and then USERNAME goes. NAME and TAB stay. A site that is cut loses its `https://`. The two lines of detail appear only when there is room.
 - Tabs are read again every 5 seconds, and after a fill. The store is read at the start, on `r`, and after a change, and never on a timer, since listing a locked Linux keyring asks for it to be unlocked.
 - Reading tabs writes nothing. Like `doctor`, it does not create `.acred/.gitignore`; a fill does.
-- With no accounts, the list says so and offers `a`.
+- With no accounts, the list says so and names `acred account add`; once accounts can be added here, it offers `a`.
 - If the store fails at the start, Status opens in place of the list.
 
 | Key                                       | Does                                                  |
@@ -188,7 +188,7 @@ An account saved or edited here has `created_via` `cli`. The rules of an edit, w
 
 ## Status
 
-The checks of [`acred doctor`](design.md#doctor), with the same messages, codes, and fixes, wrapped to the window. `r` runs them again.
+The checks of [`acred doctor`](design.md#doctor), with the same messages, codes, and fixes, wrapped to the window. They run after each read of the store, so opening Status reads nothing, and `r` runs them again.
 
 ## Handling secrets
 

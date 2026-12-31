@@ -59,6 +59,7 @@ which on macOS reports `store_unavailable` when it opens the store.
 - `extension/`: the browser extension, whose interface [extension-ui.md](extension-ui.md) describes. Its
   content script is `internal/fill/page.js`, copied at build.
 - `internal/e2e/demo`: the shell that `docs/demo.tape` records.
+- `internal/tui`: the terminal UI (Bubble Tea), over a `Client` interface that `internal/cli` implements.
 - `internal/cli`: `urfave/cli/v3` command tree, flags, human/JSON output, and exit codes (`0` ok,
   `1` runtime error, `2` usage error).
 

@@ -93,6 +93,7 @@ acred fill                                    # fill and submit whatever step th
 acred fill github                             # the same, naming the account
 acred fill github --only password --submit    # confirm the password
 acred doctor                                  # what is wrong with the store or browser, and the fix
+acred                                         # accounts, their open tabs, and doctor's checks, in a terminal UI
 acred account list                            # saved accounts and usernames, without their secrets
 acred account rm github                       # remove one, after asking
 ```
