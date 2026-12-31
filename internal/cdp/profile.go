@@ -123,9 +123,12 @@ func connectProfile(ctx context.Context, p Profile) (*Client, error) {
 // activePortCause says why reading dir/DevToolsActivePort failed.
 func activePortCause(dir string, err error) error {
 	info, statErr := os.Stat(dir)
+	_, linkErr := os.Lstat(dir)
 	switch {
-	// ENOTDIR is a path that goes through a file.
-	case errors.Is(statErr, syscall.ENOTDIR), statErr == nil && !info.IsDir():
+	// ENOTDIR is a path that goes through a file, and ELOOP a link to itself. A
+	// path that exists but leads nowhere is a broken link.
+	case errors.Is(statErr, syscall.ENOTDIR), errors.Is(statErr, syscall.ELOOP),
+		errors.Is(statErr, fs.ErrNotExist) && linkErr == nil, statErr == nil && !info.IsDir():
 		return ErrNotDirectory
 	case errors.Is(statErr, fs.ErrPermission), errors.Is(err, fs.ErrPermission):
 		return ErrNoAccess

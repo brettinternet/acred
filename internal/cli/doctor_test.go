@@ -140,6 +140,11 @@ func TestDoctorBrowserCauses(t *testing.T) {
 		// The fix is pasted into a shell.
 		{name: "quoted path", message: "no profile directory", fix: `it'\''s $(here)' --remote-debugging-port=0`,
 			args: []string{"--user-data-dir", "it's $(here)"}},
+		{name: "broken link", message: "not a directory", fix: "choose another directory", setup: func(t *testing.T) {
+			if err := os.Symlink("gone", "link"); err != nil {
+				t.Fatal(err)
+			}
+		}, args: []string{"--user-data-dir", "link"}},
 		{name: "no port file", message: "no DevToolsActivePort", fix: "quit any browser", setup: func(t *testing.T) {
 			write(t, filepath.Join(".acred", "profile", "Local State"), "{}")
 		}},
@@ -200,6 +205,12 @@ func TestDoctorReport(t *testing.T) {
 		t.Fatalf("human = %q", out)
 	}
 
+	// No page reaches the JSON either.
+	out, _ = h.run(t, ExitOK, "--json", "doctor")
+	if strings.Contains(out, "private.example") {
+		t.Fatalf("json = %q", out)
+	}
+
 	// Only the shape a browser uses is repeated, since a listener can echo the
 	// request it was sent.
 	for _, hostile := range []string{
@@ -209,12 +220,6 @@ func TestDoctorReport(t *testing.T) {
 		if _, got = h.doctor(t, ExitOK); got.Status != statusWarn || got.Details["product"] != nil || strings.Contains(got.Message, "token") {
 			t.Fatalf("%q = %+v", hostile, got)
 		}
-	}
-
-	// No page reaches the JSON either.
-	out, _ = h.run(t, ExitOK, "--json", "doctor")
-	if strings.Contains(out, "private.example") {
-		t.Fatalf("json = %q", out)
 	}
 
 	// The text of a failed connection can echo what the listener was sent.
@@ -227,7 +232,7 @@ func TestDoctorReport(t *testing.T) {
 	h.deps.ProbeBrowser = working
 
 	// A warning is not a failure.
-	browser = fakeProbed{err: errors.New("no such method")}
+	browser = fakeProbed{err: errors.New("no such method " + testPassword)} // run fails on it
 	if _, got = h.doctor(t, ExitOK); got.Status != statusWarn {
 		t.Fatalf("browser = %+v", got)
 	}
