@@ -710,13 +710,19 @@ function acred(op, arg) {
     }
     const checked = created || chosen.named.length > 0;
     if (!checked || selfSubmitted()) return { submitted: selfSubmitted() };
+    // A page may format a value that is not secret, as with dashes in an account
+    // ID, and it still holds it.
+    const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    const holding = ({ field, el }) => {
+      const want = values.get(field.name);
+      const has = value.get.call(el);
+      return has === want || (!field.secret && bare(want) !== "" && bare(has) === bare(want));
+    };
     // After named fields were written: refuses, having cleared the secret
     // fields, unless their inputs are still there holding the values.
     const lost = () => {
       if (selfSubmitted()) return;
-      const gone = chosen.named.filter(
-        ({ field, el }) => !el.isConnected || value.get.call(el) !== values.get(field.name),
-      );
+      const gone = chosen.named.filter((n) => !n.el.isConnected || !holding(n));
       if (!gone.length) return;
       clear();
       return refuse(
