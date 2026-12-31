@@ -319,6 +319,48 @@ var pages = map[string]string{
 		});
 	</script>`,
 
+	// The same when signing in, where nothing was submitted either.
+	"signin-replaced-shown": `<form method="post" action="/done">` + creds + `<button>Sign in</button></form><script>
+		document.querySelector("[name=pw]").addEventListener("input", (e) => {
+			const copy = e.target.cloneNode();
+			copy.type = "text";
+			copy.value = e.target.value;
+			e.target.replaceWith(copy);
+		});
+	</script>`,
+
+	"signin-replaced-named": `<form method="post" action="/done"><input name="account">` + creds + `</form><script>
+		document.querySelector("[name=pw]").addEventListener("input", (e) => {
+			const copy = e.target.cloneNode();
+			copy.type = "text";
+			copy.value = e.target.value;
+			e.target.replaceWith(copy);
+		});
+	</script>`,
+
+	"signin-replaced-empty": `<form method="post" action="/done">` + creds + `<button>Sign in</button></form><script>
+		document.querySelector("[name=pw]").addEventListener("input", (e) => e.target.replaceWith(e.target.cloneNode()));
+	</script>`,
+
+	// The page signs in by script as the password is filled, with no submit event.
+	"input-signin-removed": `<form>` + creds + `<button>Sign in</button></form><script>
+		const form = document.forms[0];
+		form.querySelector("[name=pw]").addEventListener("input", () => {
+			fetch("/done", {method: "POST", body: new URLSearchParams(new FormData(form))});
+			form.replaceWith("Signing in");
+		});
+	</script>`,
+
+	"input-signin-emptied": `<form><input type="hidden" name="realm" value="admin">` + creds +
+		`<button>Sign in</button></form><script>
+		const form = document.forms[0];
+		form.querySelector("[name=pw]").addEventListener("input", (e) => {
+			if (!e.target.value) return;
+			fetch("/done", {method: "POST", body: new URLSearchParams(new FormData(form))});
+			e.target.value = "";
+		});
+	</script>`,
+
 	"replaced-one": register + newPassword + newAgain + `</form><script>
 		document.querySelector("[name=pw]").addEventListener("input", (e) => {
 			const copy = e.target.cloneNode();
@@ -589,6 +631,7 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 		"words":    {Values: map[string]string{"account": "not a number"}},
 		"keys":     {Values: map[string]string{"company": "Acme, Inc."}, SecretValues: map[string]string{"API key": password}},
 		"pin":      {Username: username, Password: password, SecretValues: map[string]string{"pin": "4321"}},
+		"weak":     {Username: "admin", Password: "admin"}, // gitleaks:allow (test fixture)
 		"plain-pw": {Username: username, Password: password, Values: map[string]string{"pw": "plain"}},
 		"coded":    {TOTP: &config, Values: map[string]string{"code": "X1", "pin": "99"}},
 		"uncoded":  {Values: map[string]string{"code": "X1"}},
@@ -668,6 +711,15 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 		{page: "required-checkbox", code: acrederr.SubmitBlocked, values: []string{username, "", "on"}},
 		{page: "required-outside", code: acrederr.SubmitBlocked, values: []string{username, "", "on"}},
 		{page: "script-signin", filled: both, post: login},
+		{page: "signin-replaced-shown", code: acrederr.NoField, values: []string{username, ""}},
+		{page: "signin-replaced-shown", name: "no submit", submit: &no, code: acrederr.NoField, values: []string{username, ""}},
+		{page: "signin-replaced-empty", code: acrederr.NoField, values: []string{username, ""}},
+		{page: "signin-replaced-named", alias: "worded", submit: &no, code: acrederr.NoField,
+			values: []string{"A1", username, ""}},
+		{page: "input-signin-removed", filled: both, post: login},
+		// The password is also the username, and a value the page came with.
+		{page: "input-signin-emptied", alias: "weak", filled: both,
+			post: form("realm", "admin", "email", "admin", "pw", "admin"), values: []string{"admin", "admin", ""}},
 		{page: "delayed-submit", code: acrederr.SubmitBlocked, values: []string{username, "", "on"}},
 		{page: "identifier-alert", filled: []string{"username"}},
 		{page: "next-step", filled: both, post: login},

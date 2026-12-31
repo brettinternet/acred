@@ -631,11 +631,16 @@ function acred(op, arg) {
   const sent = () => (realm.chosen.secrets.length ? realm.chosen.secrets : realm.chosen.all);
 
   // The inputs that hold a secret this fill has written and must not leave
-  // behind, whichever they are: a new password or a secret named field. None
-  // when the fill writes neither.
+  // behind, whichever they are: a password or a secret named field. None when
+  // the fill writes neither. A weak password may also be the username, or what
+  // an input held all along, which is no copy of it.
   const holding = () => {
-    const { written } = realm.chosen;
-    return written ? allInputs().filter((el) => written.includes(value.get.call(el))) : [];
+    const { written, before } = realm.chosen;
+    if (!written) return [];
+    return allInputs().filter((el) => {
+      const v = value.get.call(el);
+      return written.includes(v) && (el.type === "password" || before.get(el) !== v);
+    });
   };
 
   // An input a new password could go into, as a page replacing one would show.
@@ -647,13 +652,21 @@ function acred(op, arg) {
         !maskedCode(el) &&
         !autocomplete(el).some((t) => t === "current-password" || t === "one-time-code")));
 
+  // Whether the page put another password input in place of a filled one.
+  const replaced = () =>
+    realm.chosen.passwords.some((el) => !el.isConnected) &&
+    allInputs().some(
+      (el) =>
+        el.type === "password" && !realm.chosen.before.has(el) && !maskedCode(el) && shown(el),
+    );
+
   // Whether the page has submitted before acred did. Fields gone or empty show
   // it, but a secret may only have moved to another input.
   function selfSubmitted() {
     const { submitted, fresh } = realm.chosen;
     if (submitted) return true;
     if (!left(sent()) || holding().length) return false;
-    return fresh === undefined || !allInputs().some(takesNew);
+    return fresh === undefined ? !replaced() : !allInputs().some(takesNew);
   }
 
   // What to say after clear().
@@ -682,8 +695,14 @@ function acred(op, arg) {
     if (long) return long;
     const values = new Map((arg.named ?? []).map((f) => [f.name, f.value]));
     const secrets = chosen.named.filter((n) => n.field.secret).map((n) => values.get(n.field.name));
-    if (created) secrets.push((chosen.fresh = arg.password));
+    if (created) chosen.fresh = arg.password;
+    if (chosen.passwords.length) secrets.push(arg.password);
     if (secrets.length) chosen.written = secrets;
+    chosen.before = new Map(allInputs().map((el) => [el, value.get.call(el)]));
+    if (chosen.username) chosen.before.set(chosen.username, arg.username);
+    for (const { field, el } of chosen.named) {
+      if (!field.secret) chosen.before.set(el, values.get(field.name));
+    }
     // A handler for an earlier field may have changed a later one, so each
     // named field's type is checked again as it is set.
     const setNamed = (secret) =>
@@ -721,7 +740,19 @@ function acred(op, arg) {
       chosen.otp.forEach((el, i) => set(el, split ? arg.code[i] : arg.code));
     }
     const checked = created || chosen.named.length > 0;
-    if (!checked || selfSubmitted()) return { submitted: selfSubmitted() };
+    if (selfSubmitted()) return { submitted: true };
+    // After signing in: refuses, having cleared the password, if its input is
+    // gone with nothing submitted.
+    const swapped = async () => {
+      if (selfSubmitted() || chosen.passwords.every((el) => el.isConnected)) return;
+      clear();
+      await settle();
+      return refuse(
+        "no_field",
+        `the page replaced the password field as it was filled; ${cleared()}`,
+      );
+    };
+    if (!checked) return swapped().then((refusal) => refusal ?? { submitted: false });
     // A page may format a value that is not secret, as with dashes in an account
     // ID, and it still holds it.
     const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -747,7 +778,7 @@ function acred(op, arg) {
       );
     };
     // The submit checks again, after any wait for its button.
-    chosen.verify = async () => (created ? await verify() : undefined) ?? lost();
+    chosen.verify = async () => (await (created ? verify() : swapped())) ?? lost();
     return settle()
       .then(chosen.verify)
       .then((refusal) => refusal ?? { submitted: selfSubmitted() });
