@@ -19,6 +19,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/brettinternet/acred/internal/cdp"
+	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -32,6 +33,7 @@ const (
 	storeTypeKey   = storeKey + ".type"
 	storePathKey   = storeKey + ".path"
 	storeKeyKey    = storeKey + ".key-file"
+	extensionKey   = browserKey + "." + extensionFlag
 )
 
 // setting is one key of the configuration file: a mapping of keys, or, without
@@ -58,6 +60,7 @@ var configSettings = setting{keys: map[string]setting{
 			_, err := cdp.ParseEndpoint(raw)
 			return err
 		}},
+		extensionFlag: {check: extension.CheckName},
 	}},
 }}
 
@@ -311,7 +314,7 @@ func decodeSetting(node *yaml.Node, key string, s setting, values map[string]str
 		}
 		seen[name.Value] = true
 		if s.atMostOne && len(seen) > 1 {
-			return at(key, name.Line, "takes one of "+strings.Join(names, " or ")+", not both", "keep one key in "+key)
+			return at(key, name.Line, "takes one of "+strings.Join(names, " or ")+", not two", "keep one key in "+key)
 		}
 		if problem := decodeSetting(value, child, sub, values); problem != nil {
 			return problem

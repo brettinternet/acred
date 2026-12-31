@@ -16,6 +16,7 @@ import (
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/cdp"
+	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
 )
@@ -54,7 +55,14 @@ type ProbedBrowser interface {
 	io.Closer
 }
 
-func probeBrowser(ctx context.Context, binding cdp.Binding) (ProbedBrowser, error) {
+func probeBrowser(ctx context.Context, binding Binding) (ProbedBrowser, error) {
+	if binding.Extension != "" {
+		client, err := extension.Dial(ctx, binding.Extension)
+		if err != nil {
+			return nil, err
+		}
+		return client, nil
+	}
 	client, err := binding.Probe(ctx)
 	if err != nil {
 		return nil, err
@@ -257,7 +265,7 @@ func storeFix(info vault.StoreInfo, err error) string {
 // checkBrowser connects to the bound browser and counts its pages. bindingErr
 // is why the binding was refused, if it was. No page URL or title, and no text
 // from a failed connection, reaches the result.
-func checkBrowser(ctx context.Context, deps Dependencies, binding cdp.Binding, bindingErr error) check {
+func checkBrowser(ctx context.Context, deps Dependencies, binding Binding, bindingErr error) check {
 	source := binding.Setting
 	if source == "" {
 		source = binding.SelectedBy
@@ -270,6 +278,9 @@ func checkBrowser(ctx context.Context, deps Dependencies, binding cdp.Binding, b
 	switch {
 	case bindingErr != nil:
 		bound = "CDP endpoint"
+	case binding.Extension != "":
+		bound = binding.Extension
+		result.Details["extension"] = bound
 	case binding.Endpoint != nil:
 		bound = binding.Endpoint.String()
 		result.Details["cdp_endpoint"] = bound
@@ -298,7 +309,11 @@ func checkBrowser(ctx context.Context, deps Dependencies, binding cdp.Binding, b
 		pages, err = browser.Pages(probeCtx)
 	}
 	if err != nil {
-		return fail(browserFailure(binding, err))
+		if binding.Extension != "" {
+			return fail("no browser answers through the extension of that name",
+				"start the browser in which the acred extension has that name, after `acred extension install`")
+		}
+		return fail(browserFailure(binding.Binding, err))
 	}
 
 	result.Details["pages"] = len(pages)

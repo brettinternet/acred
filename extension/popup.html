@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>acred</title>
+  <style>
+    body {
+      width: 18rem;
+      margin: 0.75rem;
+      font:
+        13px system-ui,
+        sans-serif;
+      color-scheme: light dark;
+    }
+    form,
+    li {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+    }
+    input,
+    li span {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    ul {
+      list-style: none;
+      padding: 0;
+    }
+    li {
+      margin-block: 0.25rem;
+    }
+  </style>
+  <form id="rename">
+    <input
+      id="name"
+      aria-label="Name"
+      required
+      maxlength="32"
+      pattern="[a-z0-9][a-z0-9_\-]*"
+      autocomplete="off"
+    />
+    <button>Rename</button>
+  </form>
+  <p id="state" role="status"></p>
+  <ul id="sites" aria-label="Allowed sites"></ul>
+  <button id="allow" disabled>Allow this site</button>
+  <script src="popup.js"></script>
+</html>

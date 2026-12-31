@@ -27,6 +27,7 @@ var Transports = []struct {
 		chrome := Start(t)
 		return Transport{Chrome: chrome, Browser: chrome.Client, Env: "ACRED_USER_DATA_DIR", Value: chrome.Dir}
 	}},
+	{"extension", startExtensionTransport},
 }
 
 // Open is OpenTab, also returning the ID the transport gives the new page.

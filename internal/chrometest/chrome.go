@@ -61,28 +61,28 @@ func Binary(t *testing.T) string {
 // Start runs Chrome until the test ends.
 func Start(t *testing.T) Chrome {
 	t.Helper()
+	return start(t, nil, nil)
+}
+
+// start is Start with more of a command line, and with the files to write into
+// the new profile first.
+func start(t *testing.T, more []string, files map[string][]byte) Chrome {
+	t.Helper()
 	bin := Binary(t)
 	// Not t.TempDir: Chrome's children may still be writing when it is removed.
 	dir, err := os.MkdirTemp("", "acred-chrome-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := []string{
-		"--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir,
-		"--no-first-run", "--no-default-browser-check", "--use-mock-keychain",
-	}
-	if runtime.GOOS == "linux" {
-		args = append(args, "--no-sandbox")
-	}
+	writeFiles(t, dir, files)
+	args := append(headless(dir), "--remote-debugging-port=0")
+	args = append(args, more...)
 	cmd := exec.Command(bin, append(args, "about:blank")...)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_ = cmd.Process.Signal(os.Interrupt)
-		timer := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
-		_ = cmd.Wait()
-		timer.Stop()
+		interrupt(cmd)
 		_ = os.RemoveAll(dir)
 	})
 
@@ -103,6 +103,39 @@ func Start(t *testing.T) Chrome {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// headless is the command line of a browser on the profile at dir.
+func headless(dir string) []string {
+	args := []string{
+		"--headless=new", "--user-data-dir=" + dir,
+		"--no-first-run", "--no-default-browser-check", "--use-mock-keychain",
+	}
+	if runtime.GOOS == "linux" {
+		args = append(args, "--no-sandbox")
+	}
+	return args
+}
+
+func writeFiles(t *testing.T, dir string, files map[string][]byte) {
+	t.Helper()
+	for name, content := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// interrupt stops a browser and waits for it.
+func interrupt(cmd *exec.Cmd) {
+	_ = cmd.Process.Signal(os.Interrupt)
+	timer := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
+	_ = cmd.Wait()
+	timer.Stop()
 }
 
 // OpenTab opens address in a new tab, waits for it to load, and closes it when

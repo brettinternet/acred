@@ -1,0 +1,171 @@
+package chrometest
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/brettinternet/acred/internal/extension"
+	"github.com/brettinternet/acred/internal/fill"
+)
+
+// Instance is the name the extension takes in a test browser.
+const Instance = "chromium"
+
+// Extension is a headless Chromium with the acred extension loaded and a host
+// manifest in its own profile.
+type Extension struct {
+	Chrome // the debugging port, for tests to drive and observe
+	Client *extension.Client
+}
+
+// root is the module's directory.
+func root() string {
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(file), "..", "..")
+}
+
+// SkipWithoutExtensions skips a test in Google Chrome, which ignores
+// --load-extension.
+func SkipWithoutExtensions(t *testing.T) {
+	t.Helper()
+	version, err := exec.Command(Binary(t), "--version").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasPrefix(string(version), "Google Chrome") {
+		t.Skip("Google Chrome loads no unpacked extension; set CHROME_PATH to a Chromium")
+	}
+}
+
+// PrepareExtension builds acred and a copy of the extension, and gives the test
+// a HOME of its own for the sockets. It returns the extension's directory and
+// the profile's files: the host manifest naming that acred.
+//
+// A person grants a site with a click that a headless browser cannot make, so
+// the copy's manifest holds access to hosts from the start.
+func PrepareExtension(t *testing.T, hosts ...string) (dir string, profile map[string][]byte) {
+	t.Helper()
+	SkipWithoutExtensions(t)
+	// Not under t.TempDir, so that the socket's path is short enough.
+	work, err := os.MkdirTemp("/tmp", "acred-x-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(work) })
+
+	acred := filepath.Join(work, "acred")
+	build := exec.Command("go", "build", "-o", acred, "./cmd/acred")
+	build.Dir = root()
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build acred: %v\n%s", err, out)
+	}
+
+	dir = filepath.Join(work, "extension")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sources, err := filepath.Glob(filepath.Join(root(), "extension", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range sources {
+		data, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(source) == "manifest.json" {
+			var manifest map[string]any
+			if err := json.Unmarshal(data, &manifest); err != nil {
+				t.Fatal(err)
+			}
+			patterns := []string{}
+			for _, host := range hosts {
+				patterns = append(patterns, "http://"+host+"/*")
+			}
+			manifest["host_permissions"] = patterns
+			if data, err = json.Marshal(manifest); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(source)), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "page.js"), []byte(fill.Script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The browser passes its HOME to the host, which puts the socket under it.
+	t.Setenv("HOME", work)
+	return dir, map[string][]byte{
+		"NativeMessagingHosts/" + extension.HostName + ".json": extension.HostManifest(acred),
+	}
+}
+
+// StartExtension runs such a Chromium until the test ends and connects to it
+// through the extension, which has access to hosts.
+func StartExtension(t *testing.T, hosts ...string) Extension {
+	t.Helper()
+	dir, profile := PrepareExtension(t, hosts...)
+	chrome := start(t, []string{"--load-extension=" + dir}, profile)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		client, err := extension.Dial(ctx, Instance)
+		cancel()
+		if err == nil {
+			t.Cleanup(func() { _ = client.Close() })
+			return Extension{Chrome: chrome, Client: client}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the extension did not connect: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// LaunchWithoutDebugging runs such a Chromium on address with no debugging port,
+// so that nothing can reach it but the extension. It returns the profile
+// directory, and stops the browser when the test ends or at stop, which returns
+// what the browser and the host it started wrote to stderr.
+func LaunchWithoutDebugging(t *testing.T, address string, hosts ...string) (profile string, stop func() string) {
+	t.Helper()
+	dir, files := PrepareExtension(t, hosts...)
+	bin := Binary(t)
+	profile, err := os.MkdirTemp("", "acred-chrome-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(profile) })
+	writeFiles(t, profile, files)
+	var stderr bytes.Buffer
+	cmd := exec.Command(bin, append(headless(profile), "--enable-logging=stderr", "--load-extension="+dir, address)...)
+	cmd.Stderr = &stderr
+	// A process left holding the pipe must not hang the test.
+	cmd.WaitDelay = 5 * time.Second
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stopped := sync.OnceValue(func() string {
+		interrupt(cmd)
+		return stderr.String()
+	})
+	t.Cleanup(func() { _ = stopped() })
+	return profile, stopped
+}
+
+func startExtensionTransport(t *testing.T) Transport {
+	t.Helper()
+	x := StartExtension(t, "127.0.0.1")
+	return Transport{Chrome: x.Chrome, Browser: x.Client, Env: "ACRED_EXTENSION", Value: Instance}
+}

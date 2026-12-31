@@ -251,7 +251,10 @@ func (v *view) call(function string, args ...any) (json.RawMessage, error) {
 		return nil, err
 	}
 	defer realm.Close()
-	return realm.Call(ctx, function, args...)
+	// Run is not part of fill.Realm, which runs the page script only.
+	return realm.(interface {
+		Run(context.Context, string, ...any) (json.RawMessage, error)
+	}).Run(ctx, function, args...)
 }
 
 // settle draws until a page that is still loading has had time to appear.

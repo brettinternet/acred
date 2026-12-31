@@ -10,7 +10,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	urfave "github.com/urfave/cli/v3"
 
-	"github.com/brettinternet/acred/internal/cdp"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/origin"
 )
@@ -85,7 +84,7 @@ type fillInput struct {
 
 // newMCPServer builds the server. Its tool calls are cancelled with ctx, so a
 // fill that is waiting when the server is stopped cleans up and returns.
-func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, binding cdp.Binding, policy savePolicy) *mcp.Server {
+func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, binding Binding, policy savePolicy) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "acred", Version: build.Version}, nil)
 	server.AddReceivingMiddleware(cancelWith(ctx), structuredToolErrors)
 

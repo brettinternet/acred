@@ -1,0 +1,130 @@
+//go:build browser
+
+// What only the extension transport does.
+package e2e_test
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/chrometest"
+	"github.com/brettinternet/acred/internal/extension"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+// TestExtensionWithoutCDP signs in to a browser that has no debugging port, so
+// that acred can have made no call over CDP.
+func TestExtensionWithoutCDP(t *testing.T) {
+	e := newEnv(t)
+	t.Chdir(t.TempDir())
+	profile, stop := chrometest.LaunchWithoutDebugging(t, e.approved+"/login", "127.0.0.1")
+
+	// Only the extension can say what the browser shows.
+	shows := func(path string) {
+		t.Helper()
+		eventually(t, "a tab at "+path, func() bool {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			client, err := extension.Dial(ctx, chrometest.Instance)
+			if err != nil {
+				return false
+			}
+			defer client.Close()
+			pages, err := client.Pages(ctx)
+			return err == nil && len(pages) == 1 && pages[0].URL == e.approved+path
+		})
+	}
+	shows("/login")
+	e.cli(t, "", "fill", "--extension", chrometest.Instance)
+	shows("/totp")
+	e.cli(t, "", "fill", alias, "--extension", chrometest.Instance)
+	eventually(t, "the code", func() bool { return len(accepted(e.app, "/totp")) == 1 })
+	if logins := accepted(e.app, "/login"); len(logins) != 1 {
+		t.Fatalf("accepted %d passwords, want 1: %v", len(logins), e.app.Posts())
+	}
+	shows("/home")
+
+	if _, err := os.Stat(filepath.Join(profile, "DevToolsActivePort")); !os.IsNotExist(err) {
+		t.Fatalf("the browser has a debugging port: %v", err)
+	}
+	// Neither the browser, whose log holds the host's stderr, nor what the
+	// extension keeps holds a secret.
+	e.noSecrets(t, stop())
+	kept := filepath.Join(profile, "Default", "Local Extension Settings", extension.ID)
+	err := filepath.WalkDir(kept, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		e.noSecrets(t, string(data))
+		return err
+	})
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}
+
+func TestExtensionSiteAccessAndName(t *testing.T) {
+	e := newEnv(t)
+	t.Chdir(t.TempDir())
+	// The application at 127.0.0.1 is granted, and at localhost it is not.
+	x := chrometest.StartExtension(t, "127.0.0.1")
+	ungranted := strings.Replace(e.approved, "127.0.0.1", "localhost", 1)
+	store, err := e.deps.OpenStore(vault.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = (&vault.Service{Store: store}).Save(t.Context(), vault.Account{
+		Alias: "elsewhere", Origins: []string{ungranted}, Username: username, Password: password,
+		CreatedVia: vault.CreatedViaCLI,
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := chrometest.Transport{Chrome: x.Chrome, Browser: x.Client}
+	id, page := transport.Open(t, e.approved+"/login")
+	t.Setenv("ACRED_EXTENSION", chrometest.Instance)
+
+	x.Eval(t, id, fmt.Sprintf(`function () { location.href = %q }`, ungranted+"/login"))
+	eventually(t, "the ungranted page", func() bool {
+		return x.Eval(t, id, `function () { return document.readyState === "complete" && location.hostname }`) == `"localhost"`
+	})
+	e.cli(t, acrederr.NotPermitted, "fill", "elsewhere")
+	e.cli(t, acrederr.NotPermitted, "fill", "elsewhere", "--target", page)
+	if got := x.Eval(t, id, chrometest.Values); got != `["",""]` || len(e.app.Posts()) != 0 {
+		t.Fatalf("values = %s, posts = %v", got, e.app.Posts())
+	}
+
+	// The popup renames the instance.
+	popup := x.OpenTab(t, extension.Origin+"popup.html")
+	x.Eval(t, popup, `function () {
+		const name = document.getElementById("name");
+		if (!name.value) return false;
+		name.value = "work";
+		document.getElementById("rename").requestSubmit();
+		return true;
+	}`)
+	eventually(t, "the new name", func() bool {
+		x.Eval(t, popup, `function () {
+			const name = document.getElementById("name");
+			if (!name.value) return;
+			name.value = "work";
+			document.getElementById("rename").requestSubmit();
+		}`)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		client, err := extension.Dial(ctx, "work")
+		if err != nil {
+			return false
+		}
+		return client.Close() == nil
+	})
+	e.cli(t, acrederr.BrowserUnavailable, "fill", "elsewhere")
+}

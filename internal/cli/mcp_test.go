@@ -18,7 +18,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/brettinternet/acred/internal/acrederr"
-	"github.com/brettinternet/acred/internal/cdp"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
 )
@@ -175,7 +174,7 @@ func TestMCPErrors(t *testing.T) {
 	h.add(t, "plain", "https://example.com", "")
 	h.add(t, "elsewhere", "https://elsewhere.example", "")
 	var browser Browser = h.browser
-	h.deps.OpenBrowser = func(context.Context, cdp.Binding) (Browser, error) { return browser, nil }
+	h.deps.OpenBrowser = func(context.Context, Binding) (Browser, error) { return browser, nil }
 	s := serveMCP(t, h.deps)
 
 	for range 2 { // take every period a caller may wait for
@@ -334,7 +333,7 @@ func TestMCPStartsWithoutStoreOrBrowser(t *testing.T) {
 		}
 		return h.store, nil
 	}
-	h.deps.OpenBrowser = func(ctx context.Context, binding cdp.Binding) (Browser, error) {
+	h.deps.OpenBrowser = func(ctx context.Context, binding Binding) (Browser, error) {
 		if !running {
 			return OpenBrowser(ctx, binding) // no browser wrote this profile
 		}
@@ -377,8 +376,8 @@ func TestMCPEndpoint(t *testing.T) {
 	t.Chdir(t.TempDir())
 	h := newHarness(t)
 	h.add(t, "site", "https://example.com", "")
-	var bound []cdp.Binding
-	h.deps.OpenBrowser = func(_ context.Context, binding cdp.Binding) (Browser, error) {
+	var bound []Binding
+	h.deps.OpenBrowser = func(_ context.Context, binding Binding) (Browser, error) {
 		bound = append(bound, binding)
 		return h.browser, nil
 	}
@@ -410,7 +409,7 @@ func TestMCPStopCancelsCalls(t *testing.T) {
 	h := newHarness(t)
 	h.add(t, "site", "https://example.com", "")
 	browser := hungBrowser{h.browser, make(chan struct{})}
-	h.deps.OpenBrowser = func(context.Context, cdp.Binding) (Browser, error) { return browser, nil }
+	h.deps.OpenBrowser = func(context.Context, Binding) (Browser, error) { return browser, nil }
 	s := serveMCP(t, h.deps)
 
 	go func() {
