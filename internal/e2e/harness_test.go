@@ -58,6 +58,7 @@ func newEnv(t *testing.T) *env {
 	for _, name := range []string{"ACRED_STORE", "ACRED_STORE_PATH", "ACRED_STORE_KEY_FILE"} {
 		t.Setenv(name, "")
 	}
+	t.Setenv("ACRED_EXTENSION", "")
 	// Never the user's own configuration file.
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("ACRED_CONFIG", "")

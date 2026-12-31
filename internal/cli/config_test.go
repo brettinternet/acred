@@ -33,10 +33,11 @@ func TestConfigRefused(t *testing.T) {
 		content string
 		want    string
 	}{
-		{"extension: {}\n", "extension: line 1: unknown key"},
+		{"plugin: {}\n", "plugin: line 1: unknown key"},
 		{"store:\n  passphrase: hunter2\n", "store.passphrase: line 2: unknown key"},
 		{"store:\n  type: hunter2\n", "store.type: line 2: want one of keychain, secret-service, file"},
-		{"browser:\n  extension: chromium\n", "browser.extension: line 2: unknown key"},
+		{"browser:\n  profile: chromium\n", "browser.profile: line 2: unknown key"},
+		{"browser:\n  extension: ../hunter2\n", "browser.extension: line 2: an extension"},
 		{"browser:\n  user-data-dir: a\n  user-data-dir: a\n", "browser.user-data-dir: line 3: the key is given twice"},
 		{"browser: {}\nbrowser: {}\n", "browser: line 2: the key is given twice"},
 		{"browser:\n  user-data-dir: true\n", "browser.user-data-dir: line 2: want a string"},
@@ -266,6 +267,7 @@ func TestConfigSamples(t *testing.T) {
 		"browser:\n  user-data-dir: /home/ann/profile\n",
 		"store:\n  type: file\n  path: /var/lib/agent/vault\n  key-file: /run/secrets/acred\n",
 		"browser:\n  cdp-endpoint: http://127.0.0.1:9222\n",
+		"browser:\n  extension: chromium\n",
 	} {
 		var document map[string]any
 		if err := yaml.Unmarshal([]byte(sample), &document); err != nil {

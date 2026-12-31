@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brettinternet/acred/internal/cdp"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/totp"
 	"github.com/brettinternet/acred/internal/vault"
@@ -66,20 +65,21 @@ type fakeBrowser struct {
 
 func (b *fakeBrowser) Pages(context.Context) ([]fill.Page, error) { return b.pages, nil }
 func (b *fakeBrowser) Close() error                               { return nil }
+func (b *fakeBrowser) ScriptDigest() string                       { return fill.ScriptDigest() }
 
 func (b *fakeBrowser) Open(_ context.Context, id string) (fill.Realm, error) {
 	b.opened = id
 	return b, nil
 }
 
-func (b *fakeBrowser) Call(_ context.Context, _ string, args ...any) (json.RawMessage, error) {
-	raw, err := json.Marshal(args)
+func (b *fakeBrowser) Call(_ context.Context, op string, arg any) (json.RawMessage, error) {
+	raw, err := json.Marshal([]any{op, arg})
 	if err != nil {
 		return nil, err
 	}
 	b.sent = append(b.sent, string(raw))
 	var parsed struct{ Only []string }
-	data, _ := json.Marshal(args[1])
+	data, _ := json.Marshal(arg)
 	_ = json.Unmarshal(data, &parsed)
 	filled := parsed.Only
 	if filled == nil {
@@ -92,7 +92,7 @@ type harness struct {
 	store   *vault.MemoryStore
 	prompt  *fakePrompter
 	browser *fakeBrowser
-	bound   []cdp.Binding // the binding of each browser opened
+	bound   []Binding // the binding of each browser opened
 	deps    Dependencies
 }
 
@@ -104,6 +104,7 @@ func newHarness(t *testing.T) *harness {
 	for _, name := range []string{"ACRED_STORE", "ACRED_STORE_PATH", "ACRED_STORE_KEY_FILE"} {
 		t.Setenv(name, "")
 	}
+	t.Setenv("ACRED_EXTENSION", "")
 	// Never the user's own configuration file.
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", "")
@@ -115,7 +116,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	h.deps = Dependencies{
 		OpenStore: func(vault.Options) (vault.Store, error) { return h.store, nil },
-		OpenBrowser: func(_ context.Context, binding cdp.Binding) (Browser, error) {
+		OpenBrowser: func(_ context.Context, binding Binding) (Browser, error) {
 			h.bound = append(h.bound, binding)
 			return h.browser, nil
 		},
@@ -619,7 +620,7 @@ func TestFillRefusals(t *testing.T) {
 	}
 
 	// A wrong alias is reported as such with no browser.
-	h.deps.OpenBrowser = func(context.Context, cdp.Binding) (Browser, error) { return nil, errors.New("not running") }
+	h.deps.OpenBrowser = func(context.Context, Binding) (Browser, error) { return nil, errors.New("not running") }
 	out, _ = h.run(t, ExitError, "--json", "fill", "nobody")
 	if !strings.Contains(out, `"code":"unknown_account"`) {
 		t.Fatalf("wrong alias = %q", out)

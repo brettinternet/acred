@@ -11,7 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	urfave "github.com/urfave/cli/v3"
 
-	"github.com/brettinternet/acred/internal/cdp"
+	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/totp"
 	"github.com/brettinternet/acred/internal/vault"
@@ -31,13 +31,15 @@ type Dependencies struct {
 	// store is the one the command line selected; see selectStore.
 	store storeSelection
 	// OpenBrowser connects to the bound browser.
-	OpenBrowser func(ctx context.Context, binding cdp.Binding) (Browser, error)
+	OpenBrowser func(ctx context.Context, binding Binding) (Browser, error)
 	// ProbeBrowser connects to the bound browser for doctor, writing nothing.
-	ProbeBrowser func(ctx context.Context, binding cdp.Binding) (ProbedBrowser, error)
+	ProbeBrowser func(ctx context.Context, binding Binding) (ProbedBrowser, error)
 	Queue        *totp.Queue
 	Prompter     Prompter
 	// MCPTransport carries the mcp command's protocol.
 	MCPTransport mcp.Transport
+	// Stdin carries the native-host command's protocol.
+	Stdin io.Reader
 }
 
 func (d Dependencies) accounts() (*vault.Service, error) {
@@ -139,7 +141,7 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 }
 
 // fillAccount opens the store and the browser for one fill and closes them after.
-func fillAccount(ctx context.Context, deps Dependencies, binding cdp.Binding, opts fill.Options) (fill.Result, error) {
+func fillAccount(ctx context.Context, deps Dependencies, binding Binding, opts fill.Options) (fill.Result, error) {
 	accounts, err := deps.accounts()
 	if err != nil {
 		return fill.Result{}, err
@@ -161,14 +163,29 @@ func fillAccount(ctx context.Context, deps Dependencies, binding cdp.Binding, op
 }
 
 // OpenBrowser connects to the bound browser, as acred does.
-func OpenBrowser(ctx context.Context, binding cdp.Binding) (Browser, error) {
+func OpenBrowser(ctx context.Context, binding Binding) (Browser, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
-	client, err := binding.Connect(dialCtx)
-	if err != nil {
-		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-			return nil, binding.Unavailable(err, "%s did not answer within %s", binding, connectTimeout)
+	var browser Browser
+	var err error
+	if binding.Extension != "" {
+		browser, err = opened(extension.Dial(dialCtx, binding.Extension))
+	} else {
+		browser, err = opened(binding.Connect(dialCtx))
+	}
+	if err != nil && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		message := fmt.Sprintf("%s did not answer within %s", binding, connectTimeout)
+		if binding.Extension != "" {
+			return nil, extension.Unavailable(binding.Extension, err, message)
 		}
+		return nil, binding.Unavailable(err, "%s", message)
+	}
+	return browser, err
+}
+
+// opened returns no Browser rather than a nil client in one.
+func opened[C Browser](client C, err error) (Browser, error) {
+	if err != nil {
 		return nil, err
 	}
 	return client, nil

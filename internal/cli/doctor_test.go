@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/brettinternet/acred/internal/acrederr"
-	"github.com/brettinternet/acred/internal/cdp"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
 )
@@ -183,12 +182,12 @@ func TestDoctorBrowserCauses(t *testing.T) {
 
 func TestDoctorReport(t *testing.T) {
 	h := doctorHarness(t)
-	var probed []cdp.Binding
+	var probed []Binding
 	browser := fakeProbed{
 		product: "Chrome/1.2",
 		pages:   []fill.Page{{ID: "P1", URL: "https://private.example/reset?token=abc"}},
 	}
-	h.deps.ProbeBrowser = func(_ context.Context, b cdp.Binding) (ProbedBrowser, error) {
+	h.deps.ProbeBrowser = func(_ context.Context, b Binding) (ProbedBrowser, error) {
 		probed = append(probed, b)
 		return browser, nil
 	}
@@ -227,7 +226,7 @@ func TestDoctorReport(t *testing.T) {
 
 	// The text of a failed connection can echo what the listener was sent.
 	working := h.deps.ProbeBrowser
-	h.deps.ProbeBrowser = func(context.Context, cdp.Binding) (ProbedBrowser, error) {
+	h.deps.ProbeBrowser = func(context.Context, Binding) (ProbedBrowser, error) {
 		return nil, errors.New("answered " + testPassword) // run fails on it
 	}
 	_, got = h.doctor(t, ExitError)

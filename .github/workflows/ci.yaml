@@ -90,6 +90,7 @@ jobs:
         with:
           chrome-version: 1739867 # Chromium 159 snapshot, by commit position
 
+      # The extension transport is tested only here: Chrome ignores --load-extension.
       - name: Run browser tests in headless Chromium
         if: runner.os == 'Linux'
         env:

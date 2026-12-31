@@ -371,7 +371,7 @@ func TestOpen(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := r.Call(ctx, "function(a, b) { return [a, b] }", "x", 2)
+			got, err := r.Call(ctx, "x", 2)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -424,7 +424,7 @@ func TestCallGone(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := r.Call(testContext(t), "function() {}"); !errors.Is(err, fill.ErrGone) {
+			if _, err := r.Call(testContext(t), "origin", nil); !errors.Is(err, fill.ErrGone) {
 				t.Fatalf("Call = %v, want ErrGone", err)
 			}
 		})
@@ -442,7 +442,7 @@ func TestCallReleasedByDetach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Call(testContext(t), "function() {}"); !errors.Is(err, fill.ErrGone) {
+	if _, err := r.Call(testContext(t), "origin", nil); !errors.Is(err, fill.ErrGone) {
 		t.Fatalf("Call = %v, want ErrGone", err)
 	}
 }
@@ -457,7 +457,7 @@ func TestCallReleasedBySocketClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Call(testContext(t), "function() {}"); !errors.Is(err, fill.ErrGone) {
+	if _, err := r.Call(testContext(t), "origin", nil); !errors.Is(err, fill.ErrGone) {
 		t.Fatalf("Call = %v, want ErrGone", err)
 	}
 	if _, err := c.Pages(testContext(t)); !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
@@ -485,7 +485,7 @@ func TestCallException(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = r.Call(testContext(t), "function(s) { x() }", secret)
+	_, err = r.Call(testContext(t), "fill", secret)
 	if _, ok := errors.AsType[*ScriptError](err); !ok {
 		t.Fatalf("Call = %v, want *ScriptError", err)
 	}
@@ -504,7 +504,7 @@ func TestCallContextCancel(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	if _, err := r.Call(ctx, "function() {}"); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := r.Call(ctx, "origin", nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Call = %v, want deadline exceeded", err)
 	}
 	// The connection stays usable.

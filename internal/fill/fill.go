@@ -2,7 +2,6 @@ package fill
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,9 +15,6 @@ import (
 	"github.com/brettinternet/acred/internal/totp"
 	"github.com/brettinternet/acred/internal/vault"
 )
-
-//go:embed page.js
-var pageScript string
 
 const (
 	defaultCallTimeout = 5 * time.Second
@@ -59,6 +55,21 @@ type Result struct {
 	Origin    string   `json:"origin"`
 	Filled    []string `json:"filled"` // field names
 	Submitted bool     `json:"submitted"`
+}
+
+// checkScript refuses a browser that runs another page script than the one
+// acred was built with.
+func checkScript(digest string) error {
+	want := ScriptDigest()
+	if digest == want {
+		return nil
+	}
+	return &acrederr.Error{
+		Code: acrederr.BrowserUnavailable,
+		Message: fmt.Sprintf("the browser runs the page script with SHA-256 %q, and acred was built with %q; "+
+			"update the acred extension and acred to the same version, then reload the extension", digest, want),
+		Details: map[string]any{"browser_script": digest, "acred_script": want},
+	}
 }
 
 // ParseOnly checks the names of the fields to fill, and returns each once in
@@ -110,7 +121,7 @@ func (s *session) call(ctx context.Context, op string, args scriptArgs) (scriptR
 	callCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	var reply scriptReply
-	raw, err := s.realm.Call(callCtx, pageScript, op, args)
+	raw, err := s.realm.Call(callCtx, op, args)
 	if err != nil {
 		return reply, s.fail(ctx, err)
 	}
@@ -159,6 +170,9 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	s := &session{timeout: f.CallTimeout}
 	if s.timeout <= 0 {
 		s.timeout = defaultCallTimeout
+	}
+	if err := checkScript(f.Browser.ScriptDigest()); err != nil {
+		return Result{}, err
 	}
 	submit := len(opts.Only) == 0
 	if opts.Submit != nil {
@@ -429,7 +443,7 @@ func (f *Filler) pairs(ctx context.Context, tabs []Page) ([]pair, error) {
 		}
 		for _, account := range accounts {
 			if account.Matches(o) {
-				pairs = append(pairs, pair{Alias: account.Alias, ID: p.ID, URL: redactURL(p.URL), account: account})
+				pairs = append(pairs, pair{Alias: account.Alias, ID: p.ID, URL: RedactURL(p.URL), account: account})
 			}
 		}
 	}
@@ -473,6 +487,9 @@ func (f *Filler) selectTab(ctx context.Context, s *session, account vault.Accoun
 	case 1:
 		return matches[0].ID, nil
 	case 0:
+		if err := f.permitted(ctx, s, account.Origins); err != nil {
+			return "", err
+		}
 		return "", noMatchingTab(fmt.Sprintf("no tab is on an origin of account %q", account.Alias), pages)
 	}
 	return "", &acrederr.Error{
@@ -480,6 +497,20 @@ func (f *Filler) selectTab(ctx context.Context, s *session, account vault.Accoun
 		Message: fmt.Sprintf("%d tabs are on an origin of account %q; pass a target ID", len(matches), account.Alias),
 		Details: map[string]any{"candidates": candidates(matches)},
 	}
+}
+
+// permitted refuses a browser that could not have listed a tab of the origins.
+func (f *Filler) permitted(ctx context.Context, s *session, origins []string) error {
+	access, ok := f.Browser.(Access)
+	if !ok {
+		return nil
+	}
+	callCtx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	if err := access.Permitted(callCtx, origins); err != nil {
+		return s.fail(ctx, err)
+	}
+	return nil
 }
 
 func (f *Filler) pages(ctx context.Context, s *session) ([]Page, error) {
@@ -523,15 +554,15 @@ func noMatchingTab(message string, pages []Page) error {
 func candidates(pages []Page) []Page {
 	listed := make([]Page, len(pages))
 	for i, p := range pages {
-		listed[i] = Page{ID: p.ID, URL: redactURL(p.URL)}
+		listed[i] = Page{ID: p.ID, URL: RedactURL(p.URL)}
 	}
 	return listed
 }
 
-// redactURL keeps the scheme, host, and path of an http or https URL. Any other
+// RedactURL keeps the scheme, host, and path of an http or https URL. Any other
 // kind, such as view-source or data, may hold a secret anywhere after its
 // scheme, so only the scheme is kept.
-func redactURL(raw string) string {
+func RedactURL(raw string) string {
 	u, err := url.Parse(raw)
 	switch {
 	case err != nil || u.Scheme == "":

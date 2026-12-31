@@ -112,6 +112,8 @@ Defaults can be set in ~/.config/acred/config.yaml.`,
 			fillCommand(deps, out),
 			mcpCommand(build, deps, errOut),
 			doctorCommand(deps, out),
+			extensionCommand(out),
+			nativeHostCommand(deps, out),
 		},
 	}
 	handleUsage(root)
@@ -153,6 +155,7 @@ func Run(ctx context.Context, args []string, build BuildInfo, in io.Reader, out,
 		Queue:        &totp.Queue{},
 		Prompter:     &terminal{in: in, errOut: errOut},
 		MCPTransport: stdioTransport(os.Stdin, os.Stdout),
+		Stdin:        in,
 	}, out, errOut)
 }
 
@@ -163,7 +166,7 @@ func RunWithDeps(ctx context.Context, args []string, build BuildInfo, deps Depen
 	}
 
 	root := NewRootCommand(build, deps, out, errOut)
-	err := root.Run(ctx, args)
+	err := root.Run(ctx, hostArgs(args))
 	if err == nil {
 		return ExitOK
 	}

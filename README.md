@@ -4,7 +4,7 @@
 
 `acred` signs coding agents in to websites without handing them the password. It fills saved
 usernames, passwords, and one-time codes in Chrome from your operating system's secret store, and only
-on the sites each account allows. There is no browser extension, cloud service, or vault to unlock.
+on the sites each account allows. There is no cloud service or vault to unlock.
 
 ![Two fills sign in with a password and a code, and a third refuses a look-alike site](docs/demo.gif)
 
@@ -122,6 +122,16 @@ applications, and nothing else:
 Secrets saved this way pass through the model. See
 [account changes over MCP](docs/design.md#account-changes-over-mcp).
 
+## Fill your everyday browser
+
+A browser with no debugging port takes the [acred extension](docs/design.md#browser-extension). From a
+checkout, build it, load `bin/extension` unpacked, and allow each site in its popup:
+
+```sh
+task extension:build && acred extension install
+acred fill --extension chrome
+```
+
 ## Use your password manager
 
 Any field can be a command that runs when it is filled, so the value stays where it is:
@@ -166,7 +176,7 @@ Flags and variables cover everything. To make a browser or secret store the defa
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json
 browser:
-    cdp-endpoint: http://127.0.0.1:9222 # or user-data-dir
+    cdp-endpoint: http://127.0.0.1:9222 # or user-data-dir, or extension
 ```
 
 See [configuration](docs/design.md#configuration).

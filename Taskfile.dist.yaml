@@ -82,6 +82,12 @@ tasks:
     cmd:
       task: cli:test:compiled
 
+  extension:build:
+    desc: Assemble the browser extension in bin/extension, to load unpacked
+    cmds:
+      - mkdir -p bin/extension
+      - cp extension/manifest.json extension/*.js extension/*.html internal/fill/page.js bin/extension/
+
   race:
     desc: Run Go tests with the race detector
     cmd:

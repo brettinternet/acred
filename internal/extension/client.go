@@ -1,0 +1,288 @@
+package extension
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/fill"
+)
+
+// closeTimeout bounds the best-effort close of a realm.
+const closeTimeout = 2 * time.Second
+
+var errClosed = errors.New("extension connection closed")
+
+var (
+	_ fill.Browser = (*Client)(nil)
+	_ fill.Access  = (*Client)(nil)
+	_ fill.Realm   = (*realm)(nil)
+)
+
+// Client is a connection to the browser of one instance. It implements
+// fill.Browser.
+type Client struct {
+	name     string
+	conn     net.Conn
+	greeting hello
+
+	writeMu sync.Mutex
+	mu      sync.Mutex
+	nextID  int64
+	pending map[int64]chan message
+	err     error
+}
+
+// ConnectFix is what to do when no browser answers. The popup knows of causes
+// that acred cannot, such as a host that refused the extension's protocol.
+const ConnectFix = "start the browser in which the acred extension has that name, after `acred extension install`; " +
+	"the extension's popup shows why a browser is not connected"
+
+// Unavailable is a browser_unavailable failure that says which instance is bound.
+func Unavailable(name string, err error, message string) *acrederr.Error {
+	return &acrederr.Error{
+		Code:    acrederr.BrowserUnavailable,
+		Message: fmt.Sprintf("no browser connection through extension %q: %s", name, message),
+		Details: map[string]any{"extension": name},
+		Err:     err,
+	}
+}
+
+// Dial connects to the instance with the given name.
+func Dial(ctx context.Context, name string) (*Client, error) {
+	c := &Client{name: name, pending: map[int64]chan message{}}
+	if err := c.dial(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, Unavailable(name, err, err.Error()+"; "+ConnectFix)
+	}
+	go c.read()
+	return c, nil
+}
+
+// dial connects and reads the host's greeting.
+func (c *Client) dial(ctx context.Context) (err error) {
+	dir, err := SocketDir()
+	if err != nil {
+		return err
+	}
+	path, err := socketPath(dir, c.name)
+	if err != nil {
+		return err
+	}
+	uid := os.Getuid()
+	if err := checkDir(dir, uid); err != nil {
+		return err
+	}
+	if c.conn, err = (&net.Dialer{}).DialContext(ctx, "unix", path); err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = c.conn.Close()
+		}
+	}()
+	if err := checkPeer(c.conn, uid); err != nil {
+		return err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = c.conn.SetReadDeadline(time.Unix(1, 0)) })
+	first, err := readFrame(c.conn, fromBrowserLimit)
+	if !stop() {
+		return context.Cause(ctx)
+	}
+	if err != nil {
+		return fmt.Errorf("no greeting from the host: %w", err)
+	}
+	if json.Unmarshal(first.Result, &c.greeting) != nil || c.greeting.Protocol != protocolVersion {
+		return errors.New("the host speaks another protocol version")
+	}
+	return nil
+}
+
+// Close closes the connection, which closes its realms.
+func (c *Client) Close() error { return c.conn.Close() }
+
+// ScriptDigest is the one the extension reported of the page script it runs.
+func (c *Client) ScriptDigest() string { return c.greeting.Script }
+
+// Product is how the browser names itself.
+func (c *Client) Product(context.Context) (string, error) { return c.greeting.Product, nil }
+
+func (c *Client) read() {
+	for {
+		m, err := readFrame(c.conn, fromBrowserLimit)
+		c.mu.Lock()
+		if err != nil {
+			c.err = errClosed
+			for id, ch := range c.pending {
+				delete(c.pending, id)
+				close(ch)
+			}
+			c.mu.Unlock()
+			return
+		}
+		if ch, ok := c.pending[m.ID]; ok {
+			delete(c.pending, m.ID)
+			ch <- m
+		}
+		c.mu.Unlock()
+	}
+}
+
+// send asks the host for one operation. A refusal comes back as *acrederr.Error.
+func (c *Client) send(ctx context.Context, op string, args socketArgs) (json.RawMessage, error) {
+	data, err := json.Marshal(args)
+	if err != nil {
+		return nil, fmt.Errorf("encode %s arguments: invalid value", op)
+	}
+	ch := make(chan message, 1)
+	c.mu.Lock()
+	if c.err != nil {
+		c.mu.Unlock()
+		return nil, c.err
+	}
+	c.nextID++
+	id := c.nextID
+	c.pending[id] = ch
+	c.mu.Unlock()
+	forget := func() {
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+	}
+
+	c.writeMu.Lock()
+	_ = c.conn.SetWriteDeadline(time.Now().Add(sendTimeout))
+	err = writeFrame(c.conn, message{ID: id, Op: op, Args: data}, toBrowserLimit)
+	c.writeMu.Unlock()
+	if err != nil {
+		forget()
+		return nil, errClosed
+	}
+	select {
+	case m, ok := <-ch:
+		switch {
+		case !ok:
+			return nil, errClosed
+		case m.Error != nil:
+			return nil, &acrederr.Error{Code: m.Error.Code, Message: m.Error.Message, Details: m.Error.Details}
+		}
+		return m.Result, nil
+	case <-ctx.Done():
+		forget()
+		return nil, ctx.Err()
+	}
+}
+
+// lost maps a lost connection to browser_unavailable.
+func (c *Client) lost(err error) error {
+	if errors.Is(err, errClosed) {
+		return Unavailable(c.name, err, "the connection closed")
+	}
+	return err
+}
+
+func (c *Client) list(ctx context.Context, origins []string) (pageList, error) {
+	var list pageList
+	result, err := c.send(ctx, opPages, socketArgs{Origins: origins})
+	if err != nil {
+		return list, c.lost(err)
+	}
+	if err := json.Unmarshal(result, &list); err != nil {
+		return list, Unavailable(c.name, err, "the host listed no pages")
+	}
+	return list, nil
+}
+
+// Pages returns the tabs the extension has access to.
+func (c *Client) Pages(ctx context.Context) ([]fill.Page, error) {
+	list, err := c.list(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	pages := make([]fill.Page, len(list.Pages))
+	for i, p := range list.Pages {
+		pages[i] = fill.Page{ID: p.ID, URL: p.URL}
+	}
+	return pages, nil
+}
+
+// Permitted refuses with not_permitted when the extension has access to none of
+// the origins, so that no tab of them can be listed.
+func (c *Client) Permitted(ctx context.Context, origins []string) error {
+	list, err := c.list(ctx, origins)
+	if err != nil || list.Permitted {
+		return err
+	}
+	return &acrederr.Error{
+		Code: acrederr.NotPermitted,
+		Message: "the acred extension has no access to the account's sites; " +
+			"open one in the browser, click the acred button, and allow the site",
+		Details: map[string]any{"extension": c.name, "origins": origins},
+	}
+}
+
+// Open opens a realm in the tab's main frame.
+func (c *Client) Open(ctx context.Context, pageID string) (fill.Realm, error) {
+	result, err := c.send(ctx, opOpen, socketArgs{Page: pageID})
+	if err != nil {
+		return nil, c.realmErr(err)
+	}
+	var opened socketArgs
+	if err := json.Unmarshal(result, &opened); err != nil {
+		return nil, Unavailable(c.name, err, "the host opened no realm")
+	}
+	return &realm{c: c, id: opened.Realm}, nil
+}
+
+// realmErr maps a document or tab that went away to fill.ErrGone. A lost
+// connection says nothing about the document, which may still hold what was
+// filled, so it is never ErrGone.
+func (c *Client) realmErr(err error) error {
+	switch {
+	case acrederr.IsCode(err, acrederr.Navigated):
+		return fmt.Errorf("%w: %s", fill.ErrGone, err.Error())
+	case errors.Is(err, errClosed):
+		return Unavailable(c.name, err, "the connection closed; values may still be in the page")
+	}
+	return err
+}
+
+type realm struct {
+	c    *Client
+	id   string
+	once sync.Once
+}
+
+// Call runs an operation of the page script.
+func (r *realm) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
+	data, err := json.Marshal(arg)
+	if err != nil {
+		return nil, fmt.Errorf("encode %s argument: invalid value", op)
+	}
+	result, err := r.c.send(ctx, opCall, socketArgs{Realm: r.id, Op: op, Arg: data})
+	if err != nil {
+		return nil, r.c.realmErr(err)
+	}
+	if len(result) == 0 {
+		result = json.RawMessage("null")
+	}
+	return result, nil
+}
+
+// Close closes the realm, best effort.
+func (r *realm) Close() error {
+	r.once.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+		defer cancel()
+		_, _ = r.c.send(ctx, opClose, socketArgs{Realm: r.id})
+	})
+	return nil
+}
