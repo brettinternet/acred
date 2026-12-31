@@ -8,6 +8,11 @@
   logs, and tool responses.
 - Distinguish implemented behavior from proposed behavior in docs and help text. Do not add stub
   commands that pretend to succeed.
+- acred has no users yet, so backward compatibility is not required. Change commands, flags,
+  configuration, MCP tools, messages, and stored formats to what is best now, without migrations,
+  aliases, deprecations, or support for what an earlier build wrote or sent. Still refuse what does
+  not match with an error that names the fix, and never misread or silently drop a stored account.
+  This holds until the user says otherwise.
 
 ## Tooling & Fast Feedback
 
