@@ -1,4 +1,4 @@
-// Command testapp serves the First Milestone test application on two loopback
+// Command testapp serves the end-to-end test application on two loopback
 // ports and prints the fake account that signs in to it:
 //
 //	go run ./internal/e2e/testapp

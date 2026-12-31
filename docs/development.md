@@ -10,8 +10,9 @@ task cli:build                         # writes bin/acred
 task cli:run -- --help                 # run from source
 ```
 
-`mise.toml` pins Go, Bun, Staticcheck, `govulncheck`, Task, Lefthook, Betterleaks, git-cliff, Prettier,
-ShellCheck, and Worktrunk. `task init` is safe to rerun and starts no services.
+`mise.toml` pins Go, Bun, Staticcheck, `govulncheck`, Task, Betterleaks, git-cliff, Prettier, and
+ShellCheck, and takes the latest Lefthook, Worktrunk, and `bl`. `task init` is safe to rerun and
+starts no services.
 
 On macOS, `task cli:build` assembles and signs `acred.app` and links `bin/acred` into it when
 `packaging/macos/embedded.provisionprofile` and a Developer ID

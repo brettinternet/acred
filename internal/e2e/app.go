@@ -1,4 +1,4 @@
-// Package e2e is the test web application of the First Milestone and, under
+// Package e2e is the test web application of the end-to-end tests and, under
 // the browser build tag, the tests that sign in to it through acred. Its
 // testdata/mcp directory pins the browser tools those tests drive.
 package e2e

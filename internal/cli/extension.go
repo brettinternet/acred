@@ -43,6 +43,8 @@ func extensionCommand(out io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:  "extension",
 		Usage: "Let browsers with the acred extension start acred",
+		Description: `No release archive has the extension. In a checkout of acred, build it
+with "task extension:build" and load bin/extension unpacked in the browser.`,
 		Commands: []*urfave.Command{
 			{
 				Name:  "install",
