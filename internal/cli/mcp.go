@@ -20,7 +20,8 @@ func mcpCommand(build BuildInfo, deps Dependencies, errOut io.Writer) *urfave.Co
 		Name:  "mcp",
 		Usage: "Let an agent list accounts and sign in (an MCP server on stdio)",
 		Description: `An agent's tool starts this command; you do not run it by hand. Add it to the
-tool's MCP configuration:
+tool's MCP configuration (its browser and store can also be set in
+~/.config/acred/config.yaml):
 
    {"mcpServers": {"acred": {"command": "acred", "args": ["mcp"]}}}
 
@@ -29,7 +30,7 @@ It cannot save accounts unless --allow-save names the sites it may save. For
 example, to allow only apps on this machine:
 
    acred mcp --allow-save 'http://localhost:*'`,
-		Flags: append(savePolicyFlags(), bindingFlags()...),
+		Flags: append(append(savePolicyFlags(), bindingFlags()...), storeFlag()),
 		// Each --allow-save and --allow-save-alias is one value: splitting
 		// 'dev-*,*' on the comma would allow every alias.
 		DisableSliceFlagSeparator: true,
@@ -42,6 +43,10 @@ example, to allow only apps on this machine:
 				return err
 			}
 			binding, err := resolveBinding(ctx, cmd)
+			if err != nil {
+				return err
+			}
+			deps, err := deps.selectStore(ctx, cmd)
 			if err != nil {
 				return err
 			}

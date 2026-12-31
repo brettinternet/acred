@@ -23,7 +23,7 @@ mise use -g github:brettinternet/acred@latest
 ```
 
 On macOS the keychain opens only to a [signed build](docs/development.md#setup). On Linux, acred needs a
-Secret Service keyring such as GNOME Keyring.
+Secret Service keyring such as GNOME Keyring, or the [file store](#machines-without-a-keyring).
 
 ## Quickstart
 
@@ -135,6 +135,20 @@ acred account add github --origin github.com \
 
 See [other credential managers](docs/design.md#other-credential-managers).
 
+## Machines without a keyring
+
+CI runners, containers, and SSH-only servers can keep accounts in encrypted files. acred never picks
+this store by itself:
+
+```sh
+(umask 077; openssl rand -base64 32 > ~/.acred-key)
+export ACRED_STORE=file ACRED_STORE_KEY_FILE="$HOME/.acred-key"
+acred account add
+```
+
+The accounts are only as protected as the key file, so deliver it apart from the data, for example as
+a CI or container secret. See [file store](docs/design.md#file-store).
+
 ## Choose the sites
 
 | `--origin`                        | Fills on                                          |
@@ -146,7 +160,7 @@ See [other credential managers](docs/design.md#other-credential-managers).
 
 ## Configuration
 
-Flags and variables cover everything. To make a browser the default everywhere, name it in
+Flags and variables cover everything. To make a browser or secret store the default everywhere, name it in
 `~/.config/acred/config.yaml`:
 
 ```yaml

@@ -66,6 +66,7 @@ For subdomains that cannot be listed ahead of time, start an https host with "*.
 Use the narrowest wildcard that works: any subdomain it covers, including an
 abandoned one, can receive the password.`,
 				Flags: []urfave.Flag{
+					storeFlag(),
 					&urfave.StringSliceFlag{Name: "origin", Usage: "site the account may be filled on (repeatable; asked for if left out)"},
 					&urfave.BoolFlag{Name: "allow-http", Usage: "permit an http site that is not on this machine"},
 					&urfave.StringFlag{Name: "username-command", Usage: "shell command that prints the username at fill time"},
@@ -85,6 +86,7 @@ abandoned one, can receive the password.`,
 				Description: `   acred account list
    acred account ls --url https://github.com/login    only those for this page`,
 				Flags: []urfave.Flag{
+					storeFlag(),
 					&urfave.StringFlag{Name: "url", Usage: "only accounts that may be filled on this page"},
 				},
 				Action: func(ctx context.Context, cmd *urfave.Command) error {
@@ -101,6 +103,7 @@ abandoned one, can receive the password.`,
    acred account rm github
    acred account remove github --yes`,
 				Flags: []urfave.Flag{
+					storeFlag(),
 					&urfave.BoolFlag{Name: "yes", Usage: "delete without asking"},
 				},
 				Action: func(ctx context.Context, cmd *urfave.Command) error {
@@ -150,11 +153,19 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 			return &usageError{msg: "--" + flag + " is empty"}
 		}
 	}
+	deps, err := deps.selectStore(ctx, cmd)
+	if err != nil {
+		return err
+	}
 	if !deps.Prompter.Terminal() {
 		return &usageError{msg: "account add needs a terminal, and stdin is not one"}
 	}
 	accounts, err := deps.accounts()
 	if err != nil {
+		return err
+	}
+	// Before anything is typed for a save that would fail.
+	if err := accounts.CheckKey(); err != nil {
 		return err
 	}
 	defer deps.Prompter.Close()
@@ -355,6 +366,10 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 			return &usageError{msg: "--url must be an http or https URL"}
 		}
 	}
+	deps, err := deps.selectStore(ctx, cmd)
+	if err != nil {
+		return err
+	}
 	accounts, err := deps.accounts()
 	if err != nil {
 		return err
@@ -401,6 +416,10 @@ func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 		return &usageError{msg: "expected exactly one <alias> argument"}
 	}
 	alias := cmd.Args().First()
+	deps, err := deps.selectStore(ctx, cmd)
+	if err != nil {
+		return err
+	}
 	accounts, err := deps.accounts()
 	if err != nil {
 		return err
@@ -410,7 +429,7 @@ func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 	if acrederr.IsCode(err, acrederr.UnknownAccount) {
 		return unknownAlias()
 	}
-	if _, coded := errors.AsType[*acrederr.Error](err); coded {
+	if _, coded := errors.AsType[*acrederr.Error](err); coded && !errors.Is(err, vault.ErrDamaged) {
 		return err
 	}
 	if !cmd.Bool("yes") {

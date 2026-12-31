@@ -66,6 +66,15 @@ func (s *Service) SaveIf(ctx context.Context, a Account, allowHTTP bool, mayRepl
 	return decodeSummary(a.Alias, meta)
 }
 
+// CheckKey reports why the store's key cannot be used, for a store that has a
+// key of acred's to check.
+func (s *Service) CheckKey() error {
+	if keyed, ok := s.Store.(interface{ CheckKey() error }); ok {
+		return keyed.CheckKey()
+	}
+	return nil
+}
+
 // Lookup returns an account's summary without reading its secret.
 func (s *Service) Lookup(ctx context.Context, alias string) (AccountSummary, error) {
 	if err := ValidateAlias(alias); err != nil {
@@ -93,7 +102,9 @@ func (s *Service) Reveal(ctx context.Context, summary AccountSummary) (Account, 
 	if err != nil {
 		return Account{}, err
 	}
-	if !cur.SavedAt.Equal(summary.SavedAt) {
+	// The origins are compared too: a store may check its metadata against the
+	// secret only in this read.
+	if !cur.SavedAt.Equal(summary.SavedAt) || !slices.Equal(cur.Origins, summary.Origins) {
 		return Account{}, fmt.Errorf("account %q was replaced after it was checked; retry", summary.Alias)
 	}
 	return a, nil

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/brettinternet/acred/internal/acrederr"
 )
 
 // ErrNotFound is returned by a Store when no item has the alias.
@@ -19,7 +21,7 @@ type Record struct {
 }
 
 // Store keeps one item per alias. Lookup is always by exact alias.
-// Platform stores report failures as store_unavailable or store_denied *acrederr.Error.
+// The stores other than MemoryStore report failures as store_unavailable or store_denied *acrederr.Error.
 type Store interface {
 	List(ctx context.Context) ([]Record, error)                                 // metadata only
 	Metadata(ctx context.Context, alias string) ([]byte, error)                 // metadata only
@@ -34,8 +36,47 @@ type Store interface {
 // lockWait is how long a save waits for another process's save to finish.
 const lockWait = 10 * time.Second
 
-// Open opens the operating system's secret store.
-func Open() (Store, error) { return newPlatformStore() }
+// The names a store is selected by.
+const (
+	StoreKeychain      = "keychain"
+	StoreSecretService = "secret-service"
+	StoreFile          = "file"
+)
+
+// StoreNames lists every store, on whichever system it is available.
+func StoreNames() []string { return []string{StoreKeychain, StoreSecretService, StoreFile} }
+
+// Options selects a store.
+type Options struct {
+	Name string // empty for the operating system's store
+	// Path is the file store's directory and KeyFile the file holding its key.
+	// A relative one resolves against the working directory.
+	Path, KeyFile string
+}
+
+// Info describes the store that Open opens for o.
+func (o Options) Info() StoreInfo {
+	if o.Name == StoreFile {
+		return fileStoreInfo()
+	}
+	return PlatformStore()
+}
+
+// Available reports whether this system has the named store.
+func Available(name string) bool {
+	return name == PlatformStore().Name || name == StoreFile && hasFileStore
+}
+
+// Open opens the selected store.
+func Open(o Options) (Store, error) {
+	switch o.Name {
+	case "", PlatformStore().Name:
+		return newPlatformStore()
+	case StoreFile:
+		return newFileStore(o.Path, o.KeyFile)
+	}
+	return nil, &acrederr.Error{Code: acrederr.StoreUnavailable, Message: "this system has no " + o.Name + " store"}
+}
 
 // MemoryStore is a Store in memory for tests. It is safe for concurrent use.
 // The zero value is ready to use.

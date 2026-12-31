@@ -55,6 +55,9 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	t.Setenv("ACRED_CDP_ENDPOINT", "")
 	t.Setenv("ACRED_USER_DATA_DIR", "")
+	for _, name := range []string{"ACRED_STORE", "ACRED_STORE_PATH", "ACRED_STORE_KEY_FILE"} {
+		t.Setenv(name, "")
+	}
 	// Never the user's own configuration file.
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("ACRED_CONFIG", "")
@@ -84,7 +87,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.deps = cli.Dependencies{
-		OpenStore:   func() (vault.Store, error) { return store, nil },
+		OpenStore:   func(vault.Options) (vault.Store, error) { return store, nil },
 		OpenBrowser: cli.OpenBrowser,
 		Queue:       &totp.Queue{CacheDir: e.queueDir},
 	}

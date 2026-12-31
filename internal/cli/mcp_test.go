@@ -304,7 +304,7 @@ func TestMCPListAccounts(t *testing.T) {
 	h.add(t, "site", "https://example.com", testSeed)
 	h.add(t, "other", "https://other.example", "")
 	store := &secretReads{Store: h.store}
-	h.deps.OpenStore = func() (vault.Store, error) { return store, nil }
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return store, nil }
 	s := serveMCP(t, h.deps)
 
 	got := s.call(t, false, "list_accounts", map[string]any{"url": "https://example.com/login?next=/"})
@@ -328,7 +328,7 @@ func TestMCPStartsWithoutStoreOrBrowser(t *testing.T) {
 	h := newHarness(t)
 	h.add(t, "site", "https://example.com", "")
 	locked, running := true, false
-	h.deps.OpenStore = func() (vault.Store, error) {
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) {
 		if locked {
 			return nil, &acrederr.Error{Code: acrederr.StoreUnavailable, Message: "no store"}
 		}

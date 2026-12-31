@@ -2,7 +2,7 @@
 
 acred is a local Go CLI that fills and submits saved credentials and time-based one-time passwords (TOTP) in Chrome. A thin Model Context Protocol (MCP) server exposes the same actions to coding agents. Once an account is configured and the OS permits access, sign-in requires no browser extension, keyboard shortcut, or separate vault unlock.
 
-Everything stays on the machine: secrets live in the operating system's secret store, the browser is reached over loopback, and acred talks to no network service.
+Everything stays on the machine: secrets live in the operating system's secret store, or in [encrypted files](#file-store) if the user chooses, the browser is reached over loopback, and acred talks to no network service.
 
 ## How it works
 
@@ -234,7 +234,7 @@ acred fill [<alias>] [--only <field>[,<field>...]] [--target <id>] [--submit | -
 acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-overwrite]
 ```
 
-`fill` and `mcp` accept `--cdp-endpoint` and `--user-data-dir`.
+`fill` and `mcp` accept `--cdp-endpoint` and `--user-data-dir`. These, `doctor`, and the `account` commands accept `--store <name>`, which selects the [store](#stores).
 
 | Scenario                       | Command                                        |
 | ------------------------------ | ---------------------------------------------- |
@@ -271,7 +271,7 @@ A sandbox that should allow everything says so explicitly: `--allow-save '*' --a
 
 ### Doctor
 
-acred depends on a store and a browser that it does not start. `acred doctor` says which of them is missing, or what is wrong with the [configuration file](#configuration), and what to do about it. It takes the browser binding flags of a fill.
+acred depends on a store and a browser that it does not start. `acred doctor` says which of them is missing, or what is wrong with the [configuration file](#configuration), and what to do about it. It takes the browser binding flags of a fill and `--store`.
 
 ```
 $ acred doctor
@@ -283,17 +283,17 @@ fail  browser  /work/app/.acred/profile (default): there is no profile directory
 
 Each check is `{"name", "status", "code", "message", "fix", "details"}`: a status of `ok`, `warn`, or `fail`, the stable failure code where one applies, and a fix the user can act on as written. `--json` prints `{"checks":[…]}`. The exit status is 1 if any check failed, with the report still on stdout and no error document after it. A bad command line is a usage error, as elsewhere. So is a broken configuration file, but `doctor` still reports it: the report holds the `config` check alone, failed with code `usage`, a message naming the file and key, and a fix, and the exit status is 2. The other checks do not run, since no setting can be trusted and none may fall back to its default.
 
-| Check     | Passes when                                         | Failures it tells apart                                                                                                                                                                                                                                                                         |
-| --------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config`  | the file is read, or there is none                  | warns for a missing file that `ACRED_CONFIG` names; fails for any file that is refused                                                                                                                                                                                                          |
-| `store`   | the platform's store answers a metadata listing     | on macOS, an unsigned or unprofiled build, no keychain, a locked one, and denied access; on Linux, no session bus, no Secret Service provider, no default collection, and a dismissed prompt                                                                                                    |
-| `browser` | the bound browser takes a connection and lists tabs | for a profile directory, no directory, a path that is not one or may not be read, no `DevToolsActivePort`, an unreadable one, one naming a port where nothing listens, and one naming a port that something else answers; for an endpoint, a host that is not loopback and a refused connection |
+| Check     | Passes when                                                                         | Failures it tells apart                                                                                                                                                                                                                                                                                                                                     |
+| --------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`  | the file is read, or there is none                                                  | warns for a missing file that `ACRED_CONFIG` names; fails for any file that is refused                                                                                                                                                                                                                                                                      |
+| `store`   | the selected store answers a metadata listing, and the file store's key can be used | on macOS, an unsigned or unprofiled build, no keychain, a locked one, and denied access; on Linux, no session bus, no Secret Service provider, no default collection, and a dismissed prompt; for the file store, a key file that is not named, is missing, is not a key, or that others can read, a directory that others can reach, and a damaged account |
+| `browser` | the bound browser takes a connection and lists tabs                                 | for a profile directory, no directory, a path that is not one or may not be read, no `DevToolsActivePort`, an unreadable one, one naming a port where nothing listens, and one naming a port that something else answers; for an endpoint, a host that is not loopback and a refused connection                                                             |
 
-The details of `store` are its name, how it was selected, whether other processes of the same user can read an item (`same_user_access`), and whether a replacement is atomic (`atomic_replace`). Those of `browser` are how the binding was selected (`flag`, `variable`, `file`, or `default`, with the flag, variable, or key in `setting`), the profile directory or endpoint, the browser's product and version, and the number of open pages. No page URL or title appears. The product and version are text from whatever listens on the port, so only the shape browsers use is repeated: a short name of letters, digits, and spaces, a slash, and a version of digits and dots. A browser that lists its pages gets `warn` if it does not say what it is, or if its version request fails or times out.
+The details of `config` are the file it looked for (`path`, absent if there is nowhere to look) and whether there is one (`found`). Those of `store` are its name (`store`), how it was selected (`selected_by`, and `setting` as for the browser), whether other processes of the same user can read an item (`same_user_access`), whether a replacement is atomic (`atomic_replace`), and how what a listing reads is stored (`metadata_at_rest`). The file store adds its directory (`path`), the key file if one is named (`key_file`), and `protection`, which is that of the key file. A key that is the wrong one passes, since only opening an account would tell. When a keyring does not work, the fix also names the file store. Those of `browser` are how the binding was selected (`flag`, `variable`, `file`, or `default`, with the flag, variable, or key in `setting`), the profile directory or endpoint, the browser's product and version, and the number of open pages. No page URL or title appears. The product and version are text from whatever listens on the port, so only the shape browsers use is repeated: a short name of letters, digits, and spaces, a slash, and a version of digits and dots. A browser that lists its pages gets `warn` if it does not say what it is, or if its version request fails or times out.
 
 `doctor` looks only at what is selected. It never reads a secret, starts a browser, scans ports, or tries another store, though a fix may name one. Unlike a fill, it writes nothing, not even `.acred/.gitignore`. Listing a locked Linux keyring asks for it to be unlocked, as every operation does. It is not an MCP tool, because tool errors already carry these facts.
 
-Not implemented yet: checks of the file store (ACRED-32), and the extension, with the host manifests installed and the instances connected (ACRED-34).
+Not implemented yet: checks of the extension, with the host manifests installed and the instances connected (ACRED-34).
 
 ## Configuration
 
@@ -301,14 +301,18 @@ One optional file holds preferences: `$XDG_CONFIG_HOME/acred/config.yaml`, by de
 
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json
+store:
+    type: file # keychain, secret-service, or file
+    path: /var/lib/agent/vault # file store only
+    key-file: /run/secrets/acred # file store only
 browser: # at most one key
     user-data-dir: /home/ann/.cache/acred/profile # or cdp-endpoint
 ```
 
 The repository publishes the file's definition as a JSON Schema, [`schema/config.schema.json`](../schema/config.schema.json), which names every key, its values, and its default. The first line of the example points an editor at it for completion and validation. A test fails when the schema and the settings acred reads differ, so a key cannot be added to one and not the other.
 
-- Every setting resolves the same way: a flag, then a variable, then the file, then the default. The keys carry the names of the flags, and a higher level replaces the browser binding whole.
-- A relative `user-data-dir` resolves against the working directory, as the flag does. `~` and variables are not expanded, since no shell reads the file. A `cdp-endpoint` follows the [rules of the flag](#browser-binding), and one that is not loopback is a usage error like any other bad value.
+- Every setting resolves the same way: a flag, then a variable, then the file, then the default. The browser keys carry the names of the flags, and a higher level replaces the browser binding whole. The three `store` keys are resolved one at a time, as described under [stores](#stores).
+- A relative `user-data-dir`, `store.path`, or `store.key-file` resolves against the working directory, as the flag does. `~` and variables are not expanded, since no shell reads the file. A `cdp-endpoint` follows the [rules of the flag](#browser-binding), and one that is not loopback is a usage error like any other bad value.
 - The file is read strictly. An unknown key, a key given twice, a value of the wrong type, alias, merge key, or second document is refused, and so is a file that cannot be read, is not a regular file, is larger than 64 KiB, or that its group or others may write to, since whoever writes it chooses the browser that receives passwords. Each is a usage error naming the file and, where there is one, the key and line, but no value, which may be a secret put in the wrong place. A value is never converted: `user-data-dir: 9222` is refused. Words such as `yes` and `on` are strings, as in YAML 1.2.
 - An empty file, or one with only comments, sets nothing. So does a missing file, including one that `ACRED_CONFIG` names, which `doctor` warns about. A link to a missing file is an error.
 - An empty `ACRED_CONFIG` counts as unset. A relative `XDG_CONFIG_HOME` is ignored, as the XDG specification says, and so is a relative `HOME`, so the default never depends on the working directory.
@@ -346,13 +350,55 @@ type Realm interface {
 
 All page logic is one script loaded into the realm. Element references stay in the realm's own global object, so only JSON crosses the transport, including the secret as an argument. A different transport therefore needs three things: list pages, open a realm that page scripts cannot reach and that dies with its document, and call a function in it. WebDriver BiDi's sandboxed realms have that shape.
 
-The seam removes acred's dependence on CDP, not the browser's requirements. Another browser must also let a second client attach beside the agent's tool, which has not been established for any browser outside the Chromium family. A second transport, through a browser extension, is [planned](#planned-stores-transports-and-clients).
+The seam removes acred's dependence on CDP, not the browser's requirements. Another browser must also let a second client attach beside the agent's tool, which has not been established for any browser outside the Chromium family. A second transport, through a browser extension, is [planned](#planned-transports-and-clients).
+
+## Stores
+
+A store keeps two opaque values per alias, the metadata and the secret, and never interprets them, so the origin rules stay acred's whatever holds the bytes. The contract is `vault.Store`: list and read metadata, read one whole item, create or replace one whole item, delete, and lock out other savers. One test suite runs against every implementation.
+
+| Name             | Keeps accounts in                  | Default on |
+| ---------------- | ---------------------------------- | ---------- |
+| `keychain`       | the macOS Data Protection keychain | macOS      |
+| `secret-service` | Secret Service on the session bus  | Linux      |
+| `file`           | [encrypted files](#file-store)     | nowhere    |
+
+A store is selected by `--store`, else `ACRED_STORE`, else `store.type` in the [configuration file](#configuration), else the operating system's. Selecting a store the platform lacks, or an unknown name, is a usage error. acred never moves from the selected store to another when it fails. [`doctor`](#doctor) reports what the selected one guarantees.
+
+`store.path` (`ACRED_STORE_PATH`) and `store.key-file` (`ACRED_STORE_KEY_FILE`) are separate settings, each from its variable or else the file, so one may come from each. They have no flags. They are the file store's alone and are ignored, not refused, when another store is selected, so that a flag or variable can choose another store without editing the file. Setting them does not select the file store. An empty variable counts as unset.
+
+A credential manager with its own data model does not become a store. It is reached per field through [commands](#other-credential-managers), which keeps the origins in acred.
+
+### File store
+
+For machines with no keychain or keyring, such as CI runners, containers, and servers reached only over SSH, on macOS and Linux. It is never chosen for the user: with no keyring acred fails with `store_unavailable`, as an unsigned macOS build does, so that secrets are not quietly kept under weaker protection.
+
+```sh
+(umask 077; openssl rand -base64 32 > ~/.acred-key)
+export ACRED_STORE=file ACRED_STORE_KEY_FILE="$HOME/.acred-key"
+```
+
+**It protects an account exactly as well as the key file is protected.** It is meant for a key delivered apart from the data, such as a CI secret, a container secret, or a systemd credential. A key kept beside the data under the same user adds nothing to file permissions.
+
+The key file holds 32 random bytes in standard base64, with an optional trailing newline, and anything else is refused. There is no default location and no passphrase: a headless machine has nobody to type one, so nothing is derived from a password. A key file that its group or others can read or write is refused. A symbolic link is followed, since mounted secrets are reached through links, and the mode of the file it names counts. A secret mounted with a wider mode, as Docker's and Kubernetes' are by default (0444 or 0644), needs a narrower one (`mode: 0400` or `defaultMode: 0400`, with an owner that acred runs as), or a private copy: `(umask 077; cat /run/secrets/acred > ~/.acred-key)`. A CI secret held in a variable is written the same way: `(umask 077; printf '%s\n' "$KEY" > ~/.acred-key)`. Listing and removing accounts need no key; saving and filling read it each time.
+
+The directory is `$XDG_DATA_HOME/acred/vault` by default, or `~/.local/share/acred/vault`; a relative `XDG_DATA_HOME` or `HOME` is ignored, and with neither there is no default. acred creates it with mode 0700 at the first save and writes files with mode 0600. It refuses, with `store_denied`, a directory that is a symbolic link, that another user owns, or that its group or others can use.
+
+Each account is one file, named for the SHA-256 of its alias, so that aliases differing only in case or Unicode normalization never share one. It holds a format version, the alias, the metadata, and the secret sealed with AES-256-GCM under a random nonce. Everything before the nonce, each part preceded by its length, is the associated data. Opening it therefore fails, with `store_denied`, if the version, alias, metadata, or secret was changed or the key is another, and nothing is filled. A listing does not open the seal: it shows changed metadata as it stands, and a file it cannot parse, or one under another alias's name, fails the whole listing with `store_denied`, naming the file. `account rm` removes a damaged account by its alias.
+
+A save writes a temporary file in the directory, syncs it, renames it over the account's, and syncs the directory, so a replacement is atomic. A listing ignores what an interrupted save leaves, and a later save or removal deletes it once it is an hour old.
+
+Limits:
+
+- Random 96-bit nonces allow about 2^32 saves under one key (NIST SP 800-38D). acred does not count them.
+- Nothing detects a whole file replaced by an older copy of itself, or deleted.
+- Aliases, origins, and the other metadata are readable by whoever can read the files.
+- There is no key rotation. To change the key, remove the accounts and add them again.
 
 ## Platforms
 
 Any Chromium-based browser that honors the two flags fits, on any operating system. Tested: Google Chrome 159 on macOS and Linux, ungoogled Chromium 159 on macOS, and Debian's Chromium 156 on Linux; CI is set up to run the browser tests on Linux against Chrome and a Chromium 159 snapshot. Firefox and Safari do not speak CDP, and the Firefox and WebKit builds Playwright drives use a private protocol that a second client cannot join, so they are out of scope.
 
-The secret store is the only operating-system-specific code.
+The secret stores and the save lock are the only operating-system-specific code. These are the defaults:
 
 | System  | Store                                   | Access by other processes of the same user |
 | ------- | --------------------------------------- | ------------------------------------------ |
@@ -360,7 +406,7 @@ The secret store is the only operating-system-specific code.
 | Linux   | Secret Service (GNOME Keyring, KWallet) | Allowed while the keyring is unlocked      |
 | Windows | Credential Manager                      | Allowed                                    |
 
-macOS and Linux are release targets. Linux needs a running keyring, which headless machines usually lack; the [file store](#planned-file-store) is planned for them. Windows needs its backend and a release target, and nothing else.
+macOS and Linux are release targets. Linux needs a running keyring, which headless machines usually lack; the [file store](#file-store) is for them. Windows needs its backend, a release target, and a lock and permission checks for the file store.
 
 ### Linux
 
@@ -402,6 +448,8 @@ This has consequences:
 
 acred performs no asymmetric cryptography of its own. On macOS, secrets at rest are in the Data Protection keychain, which Apple documents as AES-256-GCM with keys protected by the Secure Enclave. The login keychain was rejected because third-party analyses describe it as 3DES-CBC under a PBKDF2-SHA1 key.
 
+The [file store](#file-store) seals secrets with AES-256-GCM under a 256-bit random key and uses no asymmetric operation.
+
 These classical constraints are imposed from outside and accepted:
 
 - TOTP is HMAC-SHA1 with most issuers (RFC 6238). acred honors SHA-256 and SHA-512 when the `otpauth://` URI asks for them.
@@ -417,7 +465,7 @@ cmd/acred          process entry point
 internal/cli       commands, flags, output, and the mcp subcommand
 internal/acrederr  stable failure codes shared by every package
 internal/origin    account origin parsing and matching
-internal/vault     accounts in the secret store, one file per operating system; secret commands
+internal/vault     accounts and the stores that keep them; secret commands
 internal/fill      tab selection, origin match, page script, fill and submit; defines Browser and Realm
 internal/cdp       browser resolution and the CDP implementation of Browser
 internal/totp      code generation and the queue
@@ -462,6 +510,8 @@ Checked once by hand in the same container:
 - With no provider installed, and with a provider that has no default collection, reads report `store_unavailable`.
 - With the collection locked and no display for the unlock prompt, gnome-keyring dismisses the prompt and reads report `store_denied`.
 
+Checked with `task test:compiled` in a Debian 13 container (linux/arm64) with Debian's Chromium and no D-Bus session bus: with the default store, `doctor` reports `store_unavailable` and names the file store; with `ACRED_STORE=file`, the compiled program adds an account at a pseudo-terminal, replaces it, lists it, signs in to the test application with it in two steps, and removes it.
+
 Checked against the live Data Protection keychain on macOS 27.2.1 (arm64), with `task cli:build` signing `acred.app` with the Developer ID identity and the committed profile, and a temporary account with made-up credentials:
 
 - `bin/acred`, a symlink into the bundle, passes `codesign --verify --deep --strict`. Through it, `account add`, `account list`, a password fill, a TOTP fill, a sign-in over `mcp`, and `account rm` saved, listed, read, and deleted the account against the test application in headless Chrome, with no macOS access prompt. Replacing the account with different origins left one entry with the new ones.
@@ -495,9 +545,9 @@ Not implemented yet.
 
 Registering a development user will name its field: `acred fill dev-user --only username,new-password` writes the account's password into the new password input and its confirmation, which signing in never does. acred will be able to generate that password when the account is saved, so an agent can register a user without the password passing through the model (ACRED-26). An agent saving an account still needs `--allow-save`.
 
-## Planned: stores, transports, and clients
+## Planned: transports and clients
 
-Not implemented yet. Three parts of acred change for reasons outside it: where accounts are kept, how a page is reached, and who asks. Each is one seam with one contract, one explicit way to choose an implementation, and one suite of tests that every implementation passes. Accounts, origins, field detection, the fill sequence, the TOTP queue, and the failure codes are written once, against the contracts.
+Not implemented yet. Three parts of acred change for reasons outside it: where accounts are kept, how a page is reached, and who asks. The first is done, under [stores](#stores). Each is one seam with one contract, one explicit way to choose an implementation, and one suite of tests that every implementation passes. Accounts, origins, field detection, the fill sequence, the TOTP queue, and the failure codes are written once, against the contracts.
 
 ```
 clients       terminal        MCP server        extension
@@ -512,20 +562,6 @@ The same rules hold at each seam:
 - An implementation is compiled into acred and has a name. Which one runs is decided by a flag, a variable, or the [configuration file](#configuration), with a default per platform. acred never moves from the selected one to another when it fails.
 - An implementation says what it guarantees and [`doctor`](#doctor) reports it, so the rest of acred assumes nothing beyond the contract.
 - Adding one is a package, a name, and a pass through the suite.
-
-### Stores
-
-The contract is `vault.Store` as it is today: list and read metadata, read one whole item, create or replace one whole item, delete, and lock out other savers. A store keeps two opaque values per alias and never interprets them, so the origin rules stay acred's whatever holds the bytes.
-
-| Name             | Keeps accounts in                      | Default on |
-| ---------------- | -------------------------------------- | ---------- |
-| `keychain`       | the macOS Data Protection keychain     | macOS      |
-| `secret-service` | Secret Service on the session bus      | Linux      |
-| `file`           | [encrypted files](#planned-file-store) | nowhere    |
-
-A store is selected by `--store`, `ACRED_STORE`, or `store.type` (ACRED-32). Stores differ, and report, in whether other processes of the same user can read an item, whether metadata is readable at rest, and whether a replacement is atomic. The tests that hold for any store become one suite, run against each.
-
-A credential manager with its own data model does not become a store. It is reached per field through [commands](#other-credential-managers), which keeps the origins in acred.
 
 ### Transports
 
@@ -570,13 +606,9 @@ Each account records the client that saved it. `--allow-overwrite` is what lets 
 
 ## Planned: configuration
 
-Not implemented yet (ACRED-32, ACRED-34, ACRED-36). These keys join the [configuration file](#configuration) and its schema:
+Not implemented yet (ACRED-34, ACRED-36). These keys join the [configuration file](#configuration) and its schema:
 
 ```yaml
-store: # ACRED-32
-    type: file # keychain, secret-service, or file
-    path: /var/lib/agent/vault # file store only
-    key-file: /run/secrets/acred # file store only
 browser:
     extension: chromium # ACRED-34; instead of user-data-dir or cdp-endpoint
 extension: # ACRED-36
@@ -584,16 +616,6 @@ extension: # ACRED-36
 ```
 
 `doctor` will print these too, and where each came from.
-
-## Planned: file store
-
-Not implemented yet (ACRED-32). A store for machines with no keychain or keyring, such as CI runners, containers, and servers reached only over SSH. It is selected by name and never chosen for the user. With no keyring acred still fails with `store_unavailable`, as an unsigned macOS build does, so that secrets are not quietly kept under weaker protection.
-
-- Each account is one file in a directory private to the user. A save writes a temporary file and renames it, so a replacement is atomic, which Secret Service cannot offer.
-- The metadata is in the clear, as it may be in a keyring's attributes, and listing needs no key. The secret is sealed with AES-256-GCM under a random nonce, with the alias and the metadata as associated data. Changing an origin on disk therefore breaks the seal, and the account fails to read instead of filling somewhere new.
-- The key is 32 random bytes, base64-encoded in a file that the configuration names. There is no default location and no passphrase: a headless machine has nobody to type one, so nothing is derived from a password. A key file that others can read is refused.
-
-The store protects an account exactly as well as the key file is protected. It is meant for a key delivered apart from the data, such as a CI secret, a container secret, or a systemd credential. A key kept beside the data under the same user adds nothing to file permissions.
 
 ## Planned: browser extension
 

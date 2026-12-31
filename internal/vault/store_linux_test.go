@@ -120,86 +120,6 @@ func (f *fakeSecretService) delete(_ context.Context, path dbus.ObjectPath) erro
 	return nil
 }
 
-func meta(second int) []byte {
-	return fmt.Appendf(nil, `{"saved_at":"2026-01-02T03:04:%02dZ"}`, second)
-}
-
-// exerciseStore runs the Store contract against a fake or a real keyring.
-func exerciseStore(t *testing.T, store Store, alias string) {
-	t.Helper()
-	ctx := context.Background()
-	other := alias + "-other"
-	must := func(err error) {
-		t.Helper()
-		if err != nil {
-			t.Fatalf("%v: %v", err, errors.Unwrap(err))
-		}
-	}
-	check := func(wantMeta []byte, wantSecret string) {
-		t.Helper()
-		m, sec, err := store.Get(ctx, alias)
-		must(err)
-		if string(m) != string(wantMeta) || string(sec) != wantSecret {
-			t.Fatalf("Get = %s, %d bytes", m, len(sec))
-		}
-		m, err = store.Metadata(ctx, alias)
-		must(err)
-		if string(m) != string(wantMeta) {
-			t.Fatalf("Metadata = %s", m)
-		}
-		records, err := store.List(ctx)
-		must(err)
-		var got []string
-		for _, r := range records {
-			if strings.HasPrefix(r.Alias, alias) {
-				got = append(got, r.Alias+"="+string(r.Metadata))
-			}
-		}
-		want := fmt.Sprintf("[%s=%s %s=%s]", alias, wantMeta, other, meta(1))
-		if fmt.Sprint(got) != want {
-			t.Fatalf("List = %v, want %s", got, want)
-		}
-	}
-
-	must(store.Put(ctx, other, meta(1), []byte(`{"p":"other"}`)))
-	must(store.Put(ctx, alias, meta(1), []byte(`{"p":"one"}`)))
-	check(meta(1), `{"p":"one"}`)
-	must(store.Put(ctx, alias, meta(1), []byte(`{"p":"same-metadata"}`)))
-	check(meta(1), `{"p":"same-metadata"}`)
-	must(store.Put(ctx, alias, meta(2), []byte(`{"p":"two"}`)))
-	check(meta(2), `{"p":"two"}`)
-
-	must(store.Delete(ctx, alias))
-	_, _, getErr := store.Get(ctx, alias)
-	_, metaErr := store.Metadata(ctx, alias)
-	for _, err := range []error{getErr, metaErr, store.Delete(ctx, alias)} {
-		if !errors.Is(err, ErrNotFound) {
-			t.Fatalf("after Delete: %v", err)
-		}
-	}
-	must(store.Delete(ctx, other))
-
-	// Concurrent saves and reads of one alias all succeed, though items vanish under them.
-	var wg sync.WaitGroup
-	for writer := range 2 {
-		wg.Go(func() {
-			for i := range 20 {
-				if err := store.Put(ctx, alias, meta(writer*20+i), []byte(`{}`)); err != nil {
-					t.Errorf("concurrent Put: %v: %v", err, errors.Unwrap(err))
-				}
-				if _, _, err := store.Get(ctx, alias); err != nil {
-					t.Errorf("concurrent Get: %v: %v", err, errors.Unwrap(err))
-				}
-				if _, err := store.List(ctx); err != nil {
-					t.Errorf("concurrent List: %v: %v", err, errors.Unwrap(err))
-				}
-			}
-		})
-	}
-	wg.Wait()
-	must(store.Delete(ctx, alias))
-}
-
 func TestSecretServiceStore(t *testing.T) {
 	f := &fakeSecretService{}
 	exerciseStore(t, f.store(), "github")
@@ -361,7 +281,7 @@ func TestSecretServiceUnresponsiveBus(t *testing.T) {
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+socket)
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	store, err := Open()
+	store, err := Open(Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +330,7 @@ func TestSecretServiceHeadless(t *testing.T) {
 	for name, address := range map[string]string{"unset": "", "no bus": "unix:path=/nonexistent/bus"} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("DBUS_SESSION_BUS_ADDRESS", address)
-			store, err := Open()
+			store, err := Open(Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -428,7 +348,7 @@ func TestLiveSecretService(t *testing.T) {
 	if os.Getenv("ACRED_TEST_LIVE_KEYRING") != "1" {
 		t.Skip("set ACRED_TEST_LIVE_KEYRING=1 under a disposable D-Bus session")
 	}
-	store, err := Open()
+	store, err := Open(Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

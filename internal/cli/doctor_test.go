@@ -48,7 +48,7 @@ func doctorHarness(t *testing.T) *harness {
 	h := newHarness(t)
 	t.Chdir(t.TempDir())
 	h.deps.ProbeBrowser = probeBrowser
-	h.deps.OpenStore = func() (vault.Store, error) { return listOnlyStore{t: t}, nil }
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return listOnlyStore{t: t}, nil }
 	return h
 }
 
@@ -94,9 +94,9 @@ func TestDoctorStoreCauses(t *testing.T) {
 			h := doctorHarness(t)
 			failure := &acrederr.Error{Code: tc.code, Message: "no store", Err: tc.cause}
 			// A store fails to open or to list.
-			for _, open := range []func() (vault.Store, error){
-				func() (vault.Store, error) { return nil, failure },
-				func() (vault.Store, error) { return listOnlyStore{t: t, err: failure}, nil },
+			for _, open := range []func(vault.Options) (vault.Store, error){
+				func(vault.Options) (vault.Store, error) { return nil, failure },
+				func(vault.Options) (vault.Store, error) { return listOnlyStore{t: t, err: failure}, nil },
 			} {
 				h.deps.OpenStore = open
 				store, _ := h.doctor(t, ExitError)
@@ -240,7 +240,7 @@ func TestDoctorReport(t *testing.T) {
 
 	// A bad command line reaches neither the store nor a browser.
 	probed = nil
-	h.deps.OpenStore = func() (vault.Store, error) { t.Error("opened the store"); return nil, errors.New("no") }
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { t.Error("opened the store"); return nil, errors.New("no") }
 	h.run(t, ExitUsage, "doctor", "--cdp-endpoint", "not a url")
 	h.run(t, ExitUsage, "doctor", "extra")
 	if len(probed) != 0 {

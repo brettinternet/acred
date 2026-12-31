@@ -101,6 +101,9 @@ func newHarness(t *testing.T) *harness {
 	// A developer's own binding must not reach the tests.
 	t.Setenv("ACRED_CDP_ENDPOINT", "")
 	t.Setenv("ACRED_USER_DATA_DIR", "")
+	for _, name := range []string{"ACRED_STORE", "ACRED_STORE_PATH", "ACRED_STORE_KEY_FILE"} {
+		t.Setenv(name, "")
+	}
 	// Never the user's own configuration file.
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", "")
@@ -111,7 +114,7 @@ func newHarness(t *testing.T) *harness {
 		browser: &fakeBrowser{pages: []fill.Page{{ID: "P1", URL: "https://example.com/login"}}},
 	}
 	h.deps = Dependencies{
-		OpenStore: func() (vault.Store, error) { return h.store, nil },
+		OpenStore: func(vault.Options) (vault.Store, error) { return h.store, nil },
 		OpenBrowser: func(_ context.Context, binding cdp.Binding) (Browser, error) {
 			h.bound = append(h.bound, binding)
 			return h.browser, nil
@@ -309,7 +312,7 @@ func (s cancelledStore) Metadata(ctx context.Context, _ string) ([]byte, error) 
 func TestAccountAddCancelledLookup(t *testing.T) {
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(t.Context())
-	h.deps.OpenStore = func() (vault.Store, error) { return cancelledStore{h.store, cancel}, nil }
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return cancelledStore{h.store, cancel}, nil }
 	h.prompt.answers = []string{"site.example"}
 	done := make(chan int, 1)
 	go func() {
@@ -417,7 +420,7 @@ func TestRefusedCommandLines(t *testing.T) {
 			// What is left out is asked for only at a terminal.
 			h.prompt.noTerminal = name == "no alias" || name == "no origin"
 			opened := 0
-			h.deps.OpenStore = func() (vault.Store, error) { opened++; return h.store, nil }
+			h.deps.OpenStore = func(vault.Options) (vault.Store, error) { opened++; return h.store, nil }
 			out, _ := h.run(t, ExitUsage, append([]string{"--json"}, args...)...)
 			var env errorEnvelope
 			if err := json.Unmarshal([]byte(out), &env); err != nil || env.Error.Code != "usage" {
@@ -622,6 +625,6 @@ func TestFillRefusals(t *testing.T) {
 		t.Fatalf("wrong alias = %q", out)
 	}
 
-	h.deps.OpenStore = func() (vault.Store, error) { return nil, errors.New("locked") }
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return nil, errors.New("locked") }
 	h.run(t, ExitError, "fill", "site")
 }

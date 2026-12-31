@@ -19,6 +19,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/brettinternet/acred/internal/cdp"
+	"github.com/brettinternet/acred/internal/vault"
 )
 
 const (
@@ -27,20 +28,30 @@ const (
 	browserKey     = "browser"
 	endpointKey    = browserKey + "." + endpointFlag
 	userDataDirKey = browserKey + "." + userDataDirFlag
+	storeKey       = "store"
+	storeTypeKey   = storeKey + ".type"
+	storePathKey   = storeKey + ".path"
+	storeKeyKey    = storeKey + ".key-file"
 )
 
 // setting is one key of the configuration file: a mapping of keys, or, without
-// keys, a string that is not empty. schema/config.schema.json says the same, and
+// keys, a string that is not empty, and one of oneOf if that is set. schema/config.schema.json says the same, and
 // a test holds the two together.
 type setting struct {
 	keys      map[string]setting
 	atMostOne bool   // the mapping takes one of its keys
 	def       string // the value in effect when the key is absent
+	oneOf     []string
 	check     func(string) error
 }
 
 // configSettings is every key acred reads.
 var configSettings = setting{keys: map[string]setting{
+	storeKey: {keys: map[string]setting{
+		"type":     {oneOf: vault.StoreNames()},
+		"path":     {},
+		"key-file": {},
+	}},
 	browserKey: {atMostOne: true, keys: map[string]setting{
 		userDataDirFlag: {def: cdp.DefaultProfileDir},
 		endpointFlag: {check: func(raw string) error {
@@ -103,15 +114,21 @@ func configPath() (path string, named bool) {
 	}
 	// The XDG specification says to ignore a relative path, and one under HOME
 	// would give each working directory a file of its own.
-	dir := os.Getenv("XDG_CONFIG_HOME")
+	return xdgPath("XDG_CONFIG_HOME", ".config", "config.yaml"), false
+}
+
+// xdgPath is acred's file name in the XDG directory that variable names, or else
+// in fallback under HOME. It is empty if no absolute directory is known.
+func xdgPath(variable, fallback, name string) string {
+	dir := os.Getenv(variable)
 	if !filepath.IsAbs(dir) {
 		home := os.Getenv("HOME")
 		if !filepath.IsAbs(home) {
-			return "", false
+			return ""
 		}
-		dir = filepath.Join(home, ".config")
+		dir = filepath.Join(home, fallback)
 	}
-	return filepath.Join(dir, "acred", "config.yaml"), false
+	return filepath.Join(dir, "acred", name)
 }
 
 // loadConfig reads the configuration file. A missing file sets nothing.
@@ -167,7 +184,7 @@ func readConfig(path string) ([]byte, *configProblem) {
 		return nil, &configProblem{"is not a regular file", "name a file"}
 	case info.Mode().Perm()&0o022 != 0:
 		// Whoever writes it chooses the browser that receives passwords.
-		return nil, &configProblem{"its group or others may write to it", "run chmod go-w " + shellQuote(path)}
+		return nil, &configProblem{"its group or others may write to it", "run chmod go-w " + vault.ShellQuote(path)}
 	}
 	data, err := io.ReadAll(io.LimitReader(f, configLimit+1))
 	if err != nil {
@@ -254,6 +271,9 @@ func decodeSetting(node *yaml.Node, key string, s setting, values map[string]str
 	if s.keys == nil {
 		if node.Kind != yaml.ScalarNode || node.ShortTag() != "!!str" || node.Value == "" {
 			return want("a string that is not empty")
+		}
+		if s.oneOf != nil && !slices.Contains(s.oneOf, node.Value) {
+			return want("one of " + strings.Join(s.oneOf, ", "))
 		}
 		if s.check != nil {
 			// The checks' errors never repeat the value.

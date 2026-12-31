@@ -1,13 +1,14 @@
 //go:build browser && compiled
 
-// This test runs the compiled bin/acred against a gnome-keyring of its own, on
-// a private D-Bus session: task test:compiled.
+// These tests run the compiled bin/acred, against a gnome-keyring of its own on
+// a private D-Bus session and with the file store: task test:compiled.
 package e2e_test
 
 import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"os"
@@ -235,10 +236,9 @@ func (c *compiled) server(t *testing.T, args ...string) (session *mcp.ClientSess
 	return session, stop
 }
 
-// throwawayKeyring gives this process, and all it starts, a home of its own and
-// a private D-Bus session with a new gnome-keyring in it, and returns that
-// environment. It fails unless the keyring is verifiably the new one.
-func throwawayKeyring(t *testing.T) []string {
+// throwawayHome gives this process, and the browser it starts, a home of its own,
+// and returns an environment that holds nothing else of the user's.
+func throwawayHome(t *testing.T) (env []string, dirs map[string]string) {
 	t.Helper()
 	// Not t.TempDir: its paths can be too long for gnome-keyring's socket.
 	root, err := os.MkdirTemp("", "acred-kr-")
@@ -246,8 +246,8 @@ func throwawayKeyring(t *testing.T) []string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	env := []string{"PATH=" + os.Getenv("PATH")}
-	dirs := map[string]string{}
+	env = []string{"PATH=" + os.Getenv("PATH")}
+	dirs = map[string]string{}
 	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"} {
 		dir := filepath.Join(root, strings.ToLower(name))
 		if err := os.Mkdir(dir, 0o700); err != nil {
@@ -262,6 +262,15 @@ func throwawayKeyring(t *testing.T) []string {
 	if err := os.Unsetenv("CHROME_CONFIG_HOME"); err != nil {
 		t.Fatal(err)
 	}
+	return env, dirs
+}
+
+// throwawayKeyring gives this process, and all it starts, a home of its own and
+// a private D-Bus session with a new gnome-keyring in it, and returns that
+// environment. It fails unless the keyring is verifiably the new one.
+func throwawayKeyring(t *testing.T) []string {
+	t.Helper()
+	env, dirs := throwawayHome(t)
 
 	// The session lasts until the shell's stdin closes.
 	cmd := exec.Command("dbus-run-session", "--", "sh", "-euc", `
@@ -403,5 +412,80 @@ func TestCompiledProgram(t *testing.T) {
 		if code := post.Form.Get("code"); strings.Contains(all, code) {
 			t.Errorf("acred showed a code it filled:\n%s", all)
 		}
+	}
+}
+
+// With the file store and no D-Bus session bus, the compiled program adds,
+// lists, fills, replaces, and removes an account.
+func TestCompiledProgramFileStore(t *testing.T) {
+	bin, err := filepath.Abs("../../bin/acred")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(bin); err != nil {
+		t.Fatalf("no compiled acred; run task test:compiled: %v", err)
+	}
+	// No DBUS_SESSION_BUS_ADDRESS.
+	environment, dirs := throwawayHome(t)
+	e := newEnv(t)
+	key := filepath.Join(dirs["HOME"], "key")
+	if err := os.WriteFile(key, []byte(base64.StdEncoding.EncodeToString(make([]byte, 32))+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	environment = append(environment, "ACRED_STORE_KEY_FILE="+key)
+	c := &compiled{bin: bin, dir: workspace(t), env: environment}
+	browser := startTool(t, devTools, c.dir)
+
+	// With the default store there is no keyring, and doctor says what else.
+	ctx, cancel := context.WithTimeout(t.Context(), processTimeout)
+	defer cancel()
+	report, err := c.command(ctx, "doctor").Output()
+	for _, want := range []string{"store_unavailable", "ACRED_STORE=file"} {
+		if err == nil || !strings.Contains(string(report), want) {
+			t.Fatalf("doctor without a keyring = %v, want %s:\n%s", err, want, report)
+		}
+	}
+	c.env = append(environment, "ACRED_STORE=file")
+
+	answered := func(raw string, want ...string) {
+		t.Helper()
+		for _, s := range want {
+			if !strings.Contains(raw, s) {
+				t.Fatalf("acred answered %s, want %s", raw, s)
+			}
+		}
+	}
+	add := func(prompts []struct{ prompt, answer string }, saved ...string) {
+		t.Helper()
+		answered(c.atTerminal(t, prompts, "account", "add", alias, "--origin", e.approved), saved...)
+	}
+	type prompt = struct{ prompt, answer string }
+	answered(c.run(t, "account", "list"), `"accounts":[]`)
+	add([]prompt{{"Username", username}, {"Password", "not the password"}, {"TOTP secret", ""}},
+		`"fields":["username","password"]`)
+	add([]prompt{
+		{"Replace it?", "y"}, {"Username", username}, {"Password", password},
+		{"TOTP secret", fmt.Sprintf("otpauth://totp/test?secret=%s&period=%d", seed, period/time.Second)},
+	}, `"totp"`)
+	answered(c.run(t, "account", "list"), `"site"`, e.approved, `"username"`, `"password"`, `"totp"`)
+
+	browser.open(t, e.approved+"/login")
+	browser.await(t, e, "Sign in")
+	answered(c.run(t, "fill", alias), `"filled":["username","password"]`, `"submitted":true`)
+	browser.await(t, e, "Verification")
+	answered(c.run(t, "fill", alias), `"filled":["totp"]`, `"submitted":true`)
+	browser.await(t, e, "Signed in as "+username)
+
+	answered(c.run(t, "account", "rm", alias, "--yes"), `"removed"`)
+	answered(c.run(t, "account", "list"), `"accounts":[]`)
+
+	codes := accepted(e.app, "/totp")
+	if len(accepted(e.app, "/login")) != 1 || len(codes) != 1 {
+		t.Fatalf("accepted posts: %v", e.app.Posts())
+	}
+	all := strings.Join(c.seen, "\n")
+	e.noSecrets(t, all)
+	if code := codes[0].Form.Get("code"); strings.Contains(all, code) {
+		t.Errorf("acred showed a code it filled:\n%s", all)
 	}
 }

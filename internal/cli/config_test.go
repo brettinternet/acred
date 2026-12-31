@@ -33,7 +33,9 @@ func TestConfigRefused(t *testing.T) {
 		content string
 		want    string
 	}{
-		{"store: {}\n", "store: line 1: unknown key"},
+		{"extension: {}\n", "extension: line 1: unknown key"},
+		{"store:\n  passphrase: hunter2\n", "store.passphrase: line 2: unknown key"},
+		{"store:\n  type: hunter2\n", "store.type: line 2: want one of keychain, secret-service, file"},
 		{"browser:\n  extension: chromium\n", "browser.extension: line 2: unknown key"},
 		{"browser:\n  user-data-dir: a\n  user-data-dir: a\n", "browser.user-data-dir: line 3: the key is given twice"},
 		{"browser: {}\nbrowser: {}\n", "browser: line 2: the key is given twice"},
@@ -201,6 +203,13 @@ func schemaOf(s setting) map[string]any {
 	if s.atMostOne {
 		result["maxProperties"] = 1.0
 	}
+	if s.oneOf != nil {
+		values := []any{}
+		for _, value := range s.oneOf {
+			values = append(values, value)
+		}
+		result["enum"] = values
+	}
 	if s.def != "" {
 		result["default"] = s.def
 	}
@@ -255,6 +264,7 @@ func TestConfigSamples(t *testing.T) {
 	read := map[string]bool{}
 	for _, sample := range []string{
 		"browser:\n  user-data-dir: /home/ann/profile\n",
+		"store:\n  type: file\n  path: /var/lib/agent/vault\n  key-file: /run/secrets/acred\n",
 		"browser:\n  cdp-endpoint: http://127.0.0.1:9222\n",
 	} {
 		var document map[string]any
