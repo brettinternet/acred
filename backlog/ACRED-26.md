@@ -16,7 +16,7 @@ files:
   - README.md
   - docs/design.md
 created: 2026-12-30T22:47:56Z
-updated: 2026-12-31T03:33:02Z
+updated: 2026-12-31T04:08:48Z
 ---
 
 Let acred fill a registration form, and generate the password so that it never passes through the model.
@@ -61,21 +61,21 @@ Capturing a TOTP seed while enrolling, changing the password of an existing acco
 ## Acceptance criteria
 
 - [x] new-password fills the account's password into the new password input and its confirmation, only when named in --only
-  Evidence: ran cf748acf77dd: mise exec go -- go test -tags browser -count=1 -run TestPageScript ./internal/fill/
+  Evidence: ran edfaa9222c27: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go test -tags browser -count=1 -run 'TestPageScript|TestRepeatedPasswordWords' ./internal/fill/
 - [x] account add --generate-password and save_account generate_password store a random password that is never printed, returned, or logged
-  Evidence: ran 14380942e989: mise exec go -- go test -count=1 -run 'TestGeneratedPassword|TestGeneratePassword|TestRefusedCommandLines|TestMCPSaveAccountEchoesNothing' ./internal/cli/ ./internal/vault/
+  Evidence: ran edfaa9222c27: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go test -count=1 -run 'TestGeneratedPassword|TestGeneratePassword|TestRefusedCommandLines|TestMCPSaveAccountEchoesNothing' ./internal/cli/ ./internal/vault/
 - [x] An unclear form, such as a change-password form with three unmarked password inputs, is refused before the secret is read
-  Evidence: ran 14380942e989: mise exec go -- go test -tags browser -count=1 -run 'TestPageScript/change|TestRefusalsSpendNothing' ./internal/fill/
+  Evidence: ran edfaa9222c27: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go test -tags browser -count=1 -run 'TestPageScript/change|TestRefusalsSpendNothing' ./internal/fill/
 - [x] An end-to-end test registers a user with a generated password and then signs in with it over MCP
-  Evidence: ran 14380942e989: mise exec go bun -- go test -tags browser -count=1 -run TestRegistration ./internal/e2e/
+  Evidence: ran edfaa9222c27: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go bun -- go test -tags browser -count=1 -run TestRegistration ./internal/e2e/
 - [x] docs/design.md has no planned section left for this work, and README.md and help text cover registration
-  Evidence: ran 14380942e989: sh -c 'grep -q ACRED-26 docs/design.md && exit 1; grep -q "new-password" README.md && mise exec go -- go run ./cmd/acred help account add | grep -q generate-password && mise exec go -- go run ./cmd/acred help fill | grep -q new-password'
+  Evidence: ran edfaa9222c27: sh -c 'grep -q ACRED-26 docs/design.md && exit 1; grep -q "new-password" README.md && /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go run ./cmd/acred help account add | grep -q generate-password && /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go run ./cmd/acred help fill | grep -q new-password'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran cf748acf77dd: mise exec -- task ci
+  Evidence: ran edfaa9222c27: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed cf748acf77dd: git diff main..HEAD on *_test.go: cases and tests only added; none removed or skipped (harness mcp() gained optional flags)
+  Evidence: claimed 44a58173eafe: git diff main..HEAD on *_test.go: cases and tests only added; none removed or skipped (harness mcp() gained optional flags)
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed cf748acf77dd: design.md Registration states the new page-change, pairing and maxlength rules and what is not caught; maxlength refusal reserves no TOTP step (register-short-code case); README and help describe implemented behavior
+  Evidence: claimed 44a58173eafe: design.md Registration and Not caught updated for the self-submit, clearing and repeat-word rules; README and help describe implemented behavior
