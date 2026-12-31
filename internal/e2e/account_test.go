@@ -15,6 +15,7 @@ import (
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/chrometest"
 	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/e2e"
 	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/vault"
 )
@@ -147,13 +148,41 @@ func (f form) save(t *testing.T, origin, user, secret string) {
 	f.press(t, f.page, "Enter")
 }
 
+// holds requires the inputs to hold what was typed, which is nowhere else: not
+// in the page's address or what the extension keeps.
+func (f form) holds(t *testing.T, user, secret, totp string) {
+	t.Helper()
+	got := f.x.Eval(t, f.page, `function () {
+		const { username, password, totp } = document.getElementById("save").elements;
+		return [username.value, password.value, totp.value];
+	}`)
+	if want := fmt.Sprintf("[%q,%q,%q]", user, secret, totp); got != want {
+		t.Fatalf("inputs hold %s, want %s", got, want)
+	}
+	f.unkept(t, secret, totp)
+}
+
+// unkept requires that no secret is in the page's address or what the extension
+// keeps.
+func (f form) unkept(t *testing.T, secrets ...string) {
+	t.Helper()
+	left := f.x.Eval(t, f.page, `function () { return location.href }`) + f.keeps(t)
+	for _, secret := range secrets {
+		if secret != "" && strings.Contains(left, secret) {
+			t.Fatalf("%q is kept: %s", secret, left)
+		}
+	}
+}
+
 // emptied requires that nothing typed as a secret is left in the page, its
 // address, or what the extension keeps.
 func (f form) emptied(t *testing.T, secrets ...string) {
 	t.Helper()
 	left := f.x.Eval(t, f.page, `function () {
 		const { username, password, totp } = document.getElementById("save").elements;
-		return [username.value + password.value + totp.value, location.href, document.body.innerHTML];
+		const fields = [...document.querySelectorAll("#fields .name, #fields .value")];
+		const typed = [username, password, totp, ...fields].map((input) => input.value).join("");
+		return [typed, location.href, document.body.innerHTML];
 	}`) + f.keeps(t)
 	if !strings.HasPrefix(left, `["",`) {
 		t.Fatalf("inputs are not empty: %s", left)
@@ -187,7 +216,7 @@ func TestPersonChangesAccounts(t *testing.T) {
 			p.x.Click(t, login)
 			name := "made-" + setting
 			// decided waits for the question under confirm, checks it, and answers.
-			decided := func(f form, want confirm.Change, yes bool, unchanged func()) {
+			decided := func(f form, want confirm.Change, yes bool, unchanged func(), secrets ...string) {
 				t.Helper()
 				if setting != "confirm" {
 					return
@@ -197,7 +226,12 @@ func TestPersonChangesAccounts(t *testing.T) {
 				if fmt.Sprint(got) != fmt.Sprint(want) {
 					t.Fatalf("asked %+v, want %+v", got, want)
 				}
-				f.emptied(t, firstPassword, password, seed)
+				if got := f.x.Eval(t, f.page, `function () {
+					return document.querySelector("#save input[name=password]").matches(":disabled");
+				}`); got != "true" {
+					t.Fatalf("inputs disabled = %s", got)
+				}
+				f.unkept(t, secrets...)
 				unchanged()
 				answer(t, yes)
 			}
@@ -217,11 +251,11 @@ func TestPersonChangesAccounts(t *testing.T) {
 			}
 			f.typed(t, "alias", name)
 			f.save(t, p.approved+"/login?next=1", username, firstPassword)
-			decided(f, change, true, absent)
+			decided(f, change, true, absent, firstPassword, seed)
 			if setting == "deny" {
 				p.shows(t, "not_permitted", "extension.save")
 				absent()
-				f.emptied(t, firstPassword, seed)
+				f.holds(t, username, firstPassword, seed)
 				p.save(t, vault.Account{Alias: name, Origins: []string{p.approved}, Password: firstPassword})
 				p.x.Eval(t, f.page, `function () { document.getElementById("back").click() }`)
 			}
@@ -249,11 +283,12 @@ func TestPersonChangesAccounts(t *testing.T) {
 			f.save(t, p.approved, username, password)
 			switch setting {
 			case "confirm":
-				decided(f, change, false, kept)
+				decided(f, change, false, kept, password, seed)
 				p.shows(t, "not_permitted", "the change was not confirmed")
 				kept()
-				f.save(t, p.approved, username, password)
-				decided(f, change, true, kept)
+				f.holds(t, username, password, seed)
+				f.press(t, f.page, "Enter") // without typing again
+				decided(f, change, true, kept, password, seed)
 				fallthrough
 			case "allow":
 				p.shows(t, name, "Settings")
@@ -264,7 +299,7 @@ func TestPersonChangesAccounts(t *testing.T) {
 			case "deny":
 				p.shows(t, "not_permitted")
 				kept()
-				f.emptied(t, password, seed)
+				f.holds(t, username, password, seed)
 			}
 
 			// The first press only asks.
@@ -308,6 +343,105 @@ func TestPersonChangesAccounts(t *testing.T) {
 	p.choose(t, "made")
 	p.closes(t)
 	p.at(t, id, p.approved+"/totp")
+}
+
+// TestPersonAddsFields saves an account with a further field of each kind in the
+// popup, past a row that is refused and a declined approval, and signs in with
+// it.
+func TestPersonAddsFields(t *testing.T) {
+	p := newPerson(t)
+	saving(t, "confirm")
+	login := p.approved + "/login/pin"
+	id := p.x.OpenTab(t, login)
+	p.x.Click(t, login)
+	f := p.change(t, "")
+	f.typed(t, "alias", "made")
+	f.typed(t, "username", username)
+	f.typed(t, "password", password)
+	add := func() {
+		t.Helper()
+		f.focus(t, "#more")
+		f.press(t, f.page, "Enter")
+	}
+	insert := func(text string) {
+		t.Helper()
+		f.x.Command(t, f.page, "Input.insertText", map[string]any{"text": text})
+	}
+	// masked returns the type of each row's value, and whether it has "Show".
+	masked := func() string {
+		t.Helper()
+		return f.x.Eval(t, f.page, `function () {
+			return [...document.querySelectorAll(".added")].map((row) =>
+				row.querySelector(".value").type + (row.querySelector(".show").hidden ? "" : "+show")).join(" ");
+		}`)
+	}
+	click := func(selector string) {
+		t.Helper()
+		f.x.Eval(t, f.page, fmt.Sprintf(`function () { document.querySelector(%q).click() }`, selector))
+	}
+
+	// "Add field" puts the focus on the name.
+	add()
+	insert("account")
+	add()
+	insert("pin")
+	add() // left empty, and ignored
+	f.focus(t, ".added:nth-child(2) .value")
+	insert(e2e.PIN)
+	if got := masked(); got != `"password password+show password"` {
+		t.Fatalf("new rows are %s", got)
+	}
+	click(".added:nth-child(2) .show")
+	if got := masked(); got != `"password text+show password"` {
+		t.Fatalf("shown rows are %s", got)
+	}
+
+	// A name with no value is refused, and nothing is sent.
+	f.press(t, f.page, "Enter")
+	p.shows(t, "a field needs a name and a value")
+	f.focus(t, ".added:nth-child(1) .value")
+	insert(e2e.AccountID)
+	click(".added:nth-child(1) .secret")
+	if got := masked(); got != `"text text+show password"` {
+		t.Fatalf("rows are %s", got)
+	}
+
+	fields := func() string {
+		t.Helper()
+		return f.x.Eval(t, f.page, `function () {
+			return [...document.querySelectorAll("#fields .name, #fields .value")].map((input) => input.value);
+		}`)
+	}
+	typed := fmt.Sprintf(`["account",%q,"pin",%q,"",""]`, e2e.AccountID, e2e.PIN)
+	f.press(t, f.page, "Enter")
+	question(t)
+	if got := masked(); got != `"text password+show password"` {
+		t.Fatalf("sent rows are %s", got)
+	}
+	f.unkept(t, password, e2e.PIN, e2e.AccountID)
+	answer(t, false)
+	p.shows(t, "not_permitted", "the change was not confirmed")
+	if got := fields(); got != typed {
+		t.Fatalf("after a declined approval the rows hold %s", got)
+	}
+	f.holds(t, username, password, "")
+
+	f.press(t, f.page, "Enter")
+	question(t)
+	answer(t, true)
+	p.shows(t, "made", "Settings")
+	got := p.stored(t, "made")
+	if got == nil || got.Values["account"] != e2e.AccountID || got.SecretValues["pin"] != e2e.PIN ||
+		len(got.Values) != 1 || len(got.SecretValues) != 1 {
+		t.Fatal("not stored as typed")
+	}
+	f.emptied(t, password, e2e.PIN)
+
+	p.choose(t, "made")
+	p.closes(t)
+	eventually(t, "the sign-in", func() bool {
+		return p.x.Eval(t, id, `function () { return document.body.innerText }`) == `"Welcome to the account"`
+	})
 }
 
 // TestUnexpectedFailure fails a fill, a save, and a removal inside the worker, by
@@ -451,7 +585,13 @@ func TestFormInAWindow(t *testing.T) {
 	f.typed(t, "username", username)
 	f.typed(t, "password", firstPassword)
 	f.typed(t, "totp", seed)
-	p.x.Eval(t, f.page, `function () { document.getElementById("window").click() }`)
+	p.x.Eval(t, f.page, `function () {
+		document.getElementById("more").click();
+		const row = document.querySelector(".added");
+		row.querySelector(".name").value = "pin";
+		row.querySelector(".value").value = "804627915";
+		document.getElementById("window").click();
+	}`)
 	windows := func() string {
 		return p.x.Worker(t, `chrome.windows.getAll({ windowTypes: ["popup"] }).then((all) => all.length)`)
 	}
@@ -462,7 +602,7 @@ func TestFormInAWindow(t *testing.T) {
 	eventually(t, "the name and the site", func() bool {
 		return f.offers(t) == fmt.Sprintf("%q", "made "+p.approved)
 	})
-	f.emptied(t, username, firstPassword, seed)
+	f.emptied(t, username, firstPassword, seed, e2e.PIN)
 	f.save(t, p.approved, username, password)
 	eventually(t, "the window to close", func() bool { return windows() == "0" })
 	if got := p.stored(t, "made"); got == nil || got.Password != password {
@@ -499,7 +639,7 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 				port.disconnect();
 				resolve({ result, error });
 			});
-			port.postMessage({ id: 1, op: "hello", args: { protocol: 2, script: "", name: "direct", product: "" } });
+			port.postMessage({ id: 1, op: "hello", args: { protocol: 3, script: "", name: "direct", product: "" } });
 			port.postMessage({ id: 2, op: "save", args: %s });
 		})`, extension.HostName, account))
 	}

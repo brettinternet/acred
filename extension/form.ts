@@ -1,9 +1,9 @@
 // The form that saves, replaces, and removes an account through the worker and the
 // host. It is a view of the popup, and not a page of its own, since a popup that
-// navigates loses the keyboard. It reads no account back, keeps nothing, and
-// empties what was typed as soon as it is sent.
+// navigates loses the keyboard. It reads no account back and keeps nothing: what
+// was typed stays in its inputs until a change is made or the form is left.
 
-import type { Replies, Request } from "./messages";
+import type { Account, Replies, Request } from "./messages";
 import { webURL } from "./origins";
 import { $, fail, say, send } from "./ui";
 
@@ -20,6 +20,82 @@ const submit = $<HTMLButtonElement>("submit");
 const remove = $<HTMLButtonElement>("remove");
 const back = $<HTMLButtonElement>("back");
 const apart = $<HTMLButtonElement>("window");
+
+const rows = $("fields");
+const more = $<HTMLButtonElement>("more");
+
+// A secret is masked until it is shown. "Show" is there only while there is
+// something to show.
+function mask(box: Element, shown = false): void {
+  const input = box.querySelector<HTMLInputElement>(".value")!;
+  const button = box.querySelector<HTMLButtonElement>(".show")!;
+  const secret = box.querySelector<HTMLInputElement>(".secret")?.checked ?? true;
+  shown &&= secret && !!input.value;
+  input.type = secret && !shown ? "password" : "text";
+  button.textContent = shown ? "Hide" : "Show";
+  button.hidden = !secret || !input.value;
+}
+
+const maskAll = () => form.querySelectorAll(".shows").forEach((box) => mask(box));
+
+form.addEventListener("input", ({ target }) => {
+  const box = (target as Element).closest(".shows");
+  if (box) mask(box, box.querySelector(".show")!.textContent === "Hide");
+});
+
+form.addEventListener("click", ({ target }) => {
+  const button = (target as Element).closest("button");
+  if (button?.matches(".show")) mask(button.closest(".shows")!, button.textContent === "Show");
+  if (button?.matches(".drop")) {
+    button.closest(".added")!.remove();
+    more.focus();
+  }
+});
+
+let added = 0; // for the IDs that tie a row's labels to its inputs
+more.onclick = () => {
+  const row = $<HTMLTemplateElement>("field").content.firstElementChild!.cloneNode(true) as Element;
+  const [name, value] = row.querySelectorAll<HTMLInputElement>(".name, .value");
+  const [named, valued] = row.querySelectorAll<HTMLLabelElement>("label:not(.check)");
+  added += 1;
+  named!.htmlFor = name!.id = `name-${added}`;
+  valued!.htmlFor = value!.id = `value-${added}`;
+  // Each button is called by what it does and the field's name, as typed.
+  for (const button of row.querySelectorAll("button")) {
+    button.id = `${button.classList[0]}-${added}`;
+    button.setAttribute("aria-labelledby", `${button.id} ${name!.id}`);
+  }
+  rows.append(row);
+  name!.focus();
+};
+
+// The further fields as the host takes them, or nothing once the person was told
+// what is wrong with a row. The host judges names and values. An object holds a
+// name once, so a second is refused here and not lost.
+function further(): Pick<Account, "fields" | "secret_fields"> | undefined {
+  const plain: [string, string][] = [];
+  const secret: [string, string][] = [];
+  const names = new Set<string>();
+  for (const row of rows.children) {
+    const name = row.querySelector<HTMLInputElement>(".name")!;
+    const value = row.querySelector<HTMLInputElement>(".value")!;
+    const named = name.value.trim() !== "";
+    if (!named && !value.value) continue;
+    let message = "";
+    if (!named || !value.value) message = "a field needs a name and a value";
+    else if (names.has(name.value)) message = "two fields have the same name";
+    if (message) {
+      fail({ code: "usage", message });
+      (value.value ? name : value).focus();
+      return;
+    }
+    names.add(name.value);
+    const list = row.querySelector<HTMLInputElement>(".secret")!.checked ? secret : plain;
+    list.push([name.value, value.value]);
+  }
+  // Which makes a property of every name, "__proto__" too.
+  return { fields: Object.fromEntries(plain), secret_fields: Object.fromEntries(secret) };
+}
 
 // Only a window has an address that says what to open.
 export const windowed = location.hash !== "";
@@ -48,6 +124,8 @@ export function openForm(given: URLSearchParams, done: (changed: boolean) => voi
 
 function leave(changed: boolean): void {
   form.reset();
+  rows.replaceChildren();
+  maskAll();
   $("form").hidden = true;
   $("list").hidden = false;
   left(changed);
@@ -90,14 +168,15 @@ const busy = (running: boolean) => {
 };
 
 // Sends one change, whose button says that the host may be waiting for the person,
-// and leaves once it is made. The worker goes on with it if this page closes.
+// and leaves once it is made. One that is not leaves the form as it was. The
+// worker goes on with it if this page closes.
 async function change(
   button: HTMLButtonElement,
   request: Extract<Request, { op: "save" | "remove" }>,
 ): Promise<void> {
   const label = button.textContent;
   const sent: Promise<Replies["save" | "remove"]> = send(request);
-  username.value = password.value = totp.value = "";
+  maskAll();
   say("");
   busy(true);
   button.textContent = "Waiting for approval…";
@@ -109,19 +188,22 @@ async function change(
     return;
   }
   fail(error);
-  username.focus();
+  button.focus(); // what was typed is still there, so from where it was sent
   await send({ op: "seen" });
 }
 
 form.onsubmit = (event) => {
   event.preventDefault();
   origins.value = sites().join("\n");
+  const fields = further();
+  if (!fields) return;
   const account = {
     alias: alias.value,
     origins: sites(),
     username: username.value,
     password: password.value,
     totp: totp.value,
+    ...fields,
   };
   void change(submit, { op: "save", account });
 };

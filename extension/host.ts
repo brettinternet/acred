@@ -12,7 +12,7 @@ import type {
 } from "./messages";
 
 const HOST = "io.github.brettinternet.acred";
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 // Below what the host reads, past which it would end.

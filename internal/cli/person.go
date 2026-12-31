@@ -174,7 +174,7 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 }
 
 // decodeArgs reads exactly the arguments an operation takes: anything else, such
-// as a command or a named field, is refused and not ignored. The refusal
+// as a command, or a key given twice, is refused and not ignored. The refusal
 // repeats no part of them.
 func decodeArgs(args json.RawMessage, v any) error {
 	d := json.NewDecoder(bytes.NewReader(args))
@@ -184,9 +184,9 @@ func decodeArgs(args json.RawMessage, v any) error {
 		_, err = d.Token()
 	}
 	// The end is the only thing that may follow the arguments.
-	if err != io.EOF {
-		return &usageError{msg: "the extension saves alias, origins, username, password, and totp, " +
-			"and removes by alias; it takes nothing else"}
+	if err != io.EOF || !uniqueKeys(args) {
+		return &usageError{msg: "the extension saves alias, origins, username, password, totp, fields, " +
+			"and secret_fields, and removes by alias; it takes nothing else"}
 	}
 	return nil
 }
@@ -198,6 +198,9 @@ func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage
 		Username string   `json:"username"`
 		Password string   `json:"password"`
 		TOTP     string   `json:"totp"`
+
+		Fields       map[string]string `json:"fields"`
+		SecretFields map[string]string `json:"secret_fields"`
 	}
 	if err := decodeArgs(args, &in); err != nil {
 		return nil, err
@@ -208,6 +211,9 @@ func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage
 	account := vault.Account{
 		Alias: in.Alias, Origins: in.Origins, Username: in.Username, Password: in.Password,
 		CreatedVia: vault.CreatedViaExtension,
+	}
+	if err := addFields(&account, in.Fields, in.SecretFields); err != nil {
+		return nil, &usageError{msg: err.Error()}
 	}
 	var err error
 	if account.TOTP, err = parseSeed(in.TOTP); err != nil {

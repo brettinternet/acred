@@ -235,6 +235,83 @@ input[type="checkbox"] {
   accent-color: var(--ink);
 }
 
+/* A label with "Show" beside it, which makes the line no taller. */
+.shows {
+  display: grid;
+  gap: 4px;
+}
+
+.shows > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.show {
+  margin: -6px -8px -6px 0;
+}
+
+#fields {
+  display: grid;
+  gap: 12px;
+}
+
+#fields:empty {
+  display: none;
+}
+
+/* A further field: its name, its value, and whether that is secret. */
+.added {
+  grid-template-columns: 116px 1fr auto 32px;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.added > :is(label, .show) {
+  grid-row: 1;
+}
+
+.added > :is(input, .drop) {
+  grid-row: 2;
+}
+
+.added > :is(label:first-of-type, .name) {
+  grid-column: 1;
+}
+
+.added > :is(label:nth-of-type(2), .show) {
+  grid-column: 2;
+}
+
+.added > .show {
+  justify-self: end;
+}
+
+.added > .value {
+  grid-column: 2 / 4;
+}
+
+.added > .drop {
+  grid-column: 4;
+}
+
+.added > .check {
+  display: flex;
+  grid-column: 3 / 5;
+  align-items: center;
+  gap: 6px;
+}
+
+.added .check input {
+  width: auto;
+  min-height: 0;
+}
+
+#more {
+  justify-self: start;
+  margin-left: -8px;
+}
+
 ul {
   padding: 0;
   list-style: none;

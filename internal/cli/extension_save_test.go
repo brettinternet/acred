@@ -125,7 +125,7 @@ func startBrowserHost(t *testing.T, setting string, confirmer bool) *browserHost
 		}
 	}()
 	t.Cleanup(h.close)
-	h.send("hello", map[string]any{"protocol": 2, "script": "x", "name": "test", "product": "Chromium/1.0"})
+	h.send("hello", map[string]any{"protocol": 3, "script": "x", "name": "test", "product": "Chromium/1.0"})
 	if r := h.reply(); r.Error != nil {
 		t.Fatalf("hello = %s", r.raw)
 	}
@@ -447,8 +447,14 @@ func TestExtensionSaveRefusesArguments(t *testing.T) {
 		with(map[string]any{"password_command": "echo hi"}),
 		with(map[string]any{"username_command": "echo hi"}),
 		with(map[string]any{"totp_command": "echo hi"}),
-		with(map[string]any{"fields": map[string]string{"a": fakePassword}}),
-		with(map[string]any{"secret_fields": map[string]string{"a": fakePassword}}),
+		// A field name that is reserved, taken twice, or malformed, and a value
+		// that is too long.
+		with(map[string]any{"fields": map[string]string{"Password": fakePassword}}),
+		with(map[string]any{"fields": map[string]string{fakeUser: "1"}, "secret_fields": map[string]string{strings.ToUpper(fakeUser) + " ": "2"}}),
+		with(map[string]any{"secret_fields": map[string]string{fakeUser + "," + fakePassword: "1"}}),
+		with(map[string]any{"fields": map[string]string{"a": strings.Repeat(fakePassword, 30)}}),
+		with(map[string]any{"secret_fields": map[string]string{"a": strings.Repeat(fakePassword, 300)}}),
+		json.RawMessage(`{"alias":"new","origins":["https://bank.example"],"secret_fields":{"a":"1","a":"2"}}`),
 		with(map[string]any{"created_via": "cli"}),
 		with(map[string]any{"allow_http": true}),
 		with(map[string]any{"alias": fakeUser + " " + fakePassword}),
@@ -472,6 +478,20 @@ func TestExtensionSaveRefusesArguments(t *testing.T) {
 	h.wants(h.send("remove", map[string]any{"alias": "new"}), acrederr.UnknownAccount)
 	for _, op := range []string{"get", "reveal", "export"} {
 		h.wants(h.send(op, map[string]any{"alias": "new"}), "error")
+	}
+}
+
+// Further fields are stored as account add stores them, their names trimmed.
+func TestExtensionSaveFields(t *testing.T) {
+	h := startBrowserHost(t, "allow", false)
+	h.wants(h.send("save", map[string]any{
+		"alias": "new", "origins": []string{"https://bank.example"},
+		"fields": map[string]string{" account ": "123"}, "secret_fields": map[string]string{"pin": fakePassword},
+	}), "")
+	got := h.account("new")
+	if !reflect.DeepEqual(got.Values, map[string]string{"account": "123"}) ||
+		!reflect.DeepEqual(got.SecretValues, map[string]string{"pin": fakePassword}) {
+		t.Fatalf("stored = %v, %d secret fields", got.Values, len(got.SecretValues))
 	}
 }
 
