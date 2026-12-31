@@ -75,5 +75,5 @@ tasks:
         platforms: [linux]
       - cmd: mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp
         platforms: [linux]
-      - cmd: mise exec go bun -- go test -tags browser,compiled -run '^TestCompiledProgram$' -count=1 -v ./internal/e2e/
+      - cmd: mise exec go bun -- go test -tags browser,compiled -run '^TestCompiledProgram' -count=1 -v ./internal/e2e/
         platforms: [linux]

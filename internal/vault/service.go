@@ -66,6 +66,25 @@ func (s *Service) SaveIf(ctx context.Context, a Account, allowHTTP bool, mayRepl
 	return decodeSummary(a.Alias, meta)
 }
 
+// CheckKey reports why the store's key cannot be used, for a store that has a
+// key of acred's to check.
+func (s *Service) CheckKey() error {
+	if keyed, ok := s.Store.(interface{ CheckKey() error }); ok {
+		return keyed.CheckKey()
+	}
+	return nil
+}
+
+// summary decodes an item's metadata. A store that knows what an unreadable one
+// means says so.
+func (s *Service) summary(alias string, metadata []byte) (AccountSummary, error) {
+	summary, err := decodeSummary(alias, metadata)
+	if store, ok := s.Store.(interface{ undecodable(string) error }); ok && err != nil {
+		err = store.undecodable(alias)
+	}
+	return summary, err
+}
+
 // Lookup returns an account's summary without reading its secret.
 func (s *Service) Lookup(ctx context.Context, alias string) (AccountSummary, error) {
 	if err := ValidateAlias(alias); err != nil {
@@ -75,7 +94,7 @@ func (s *Service) Lookup(ctx context.Context, alias string) (AccountSummary, err
 	if err != nil {
 		return AccountSummary{}, mapNotFound(alias, err)
 	}
-	return decodeSummary(alias, meta)
+	return s.summary(alias, meta)
 }
 
 // Reveal reads the whole account that summary describes. It fails if the
@@ -93,7 +112,9 @@ func (s *Service) Reveal(ctx context.Context, summary AccountSummary) (Account, 
 	if err != nil {
 		return Account{}, err
 	}
-	if !cur.SavedAt.Equal(summary.SavedAt) {
+	// The origins are compared too: a store may check its metadata against the
+	// secret only in this read.
+	if !cur.SavedAt.Equal(summary.SavedAt) || !slices.Equal(cur.Origins, summary.Origins) {
 		return Account{}, fmt.Errorf("account %q was replaced after it was checked; retry", summary.Alias)
 	}
 	return a, nil
@@ -123,7 +144,7 @@ func (s *Service) List(ctx context.Context, pageURL string) ([]AccountSummary, e
 	}
 	summaries := make([]AccountSummary, 0, len(records))
 	for _, r := range records {
-		sum, err := decodeSummary(r.Alias, r.Metadata)
+		sum, err := s.summary(r.Alias, r.Metadata)
 		if err != nil {
 			return nil, err
 		}

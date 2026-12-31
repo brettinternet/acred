@@ -98,6 +98,9 @@ cannot. On Linux it needs `dbus-run-session`, `gnome-keyring-daemon`, and Chrome
 macOS the task needs Docker: `scripts/test-linux-keyring.sh compiled` runs it in a Debian container
 with Debian's Chromium and the Go, Bun, and Task versions of `mise.toml`.
 
+A second test runs the compiled program with the [file store](design.md#file-store) and no D-Bus
+session bus, in a temporary `HOME` and XDG directories of its own.
+
 ## Demo
 
 [`demo.tape`](demo.tape) records the README's GIF with VHS: `task docs:demo`. It types into

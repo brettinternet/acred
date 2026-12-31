@@ -60,7 +60,7 @@ type keychainStore struct{ sec secOps }
 
 // PlatformStore describes the store Open opens.
 func PlatformStore() StoreInfo {
-	return StoreInfo{Name: "keychain", SameUserAccess: "denied", AtomicReplace: true}
+	return StoreInfo{Name: StoreKeychain, SameUserAccess: "denied", AtomicReplace: true, MetadataAtRest: "encrypted"}
 }
 
 func newPlatformStore() (Store, error) {

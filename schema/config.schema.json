@@ -6,6 +6,29 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "store": {
+      "description": "Where accounts are kept. Each key is resolved on its own.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "The secret store. --store, or else ACRED_STORE, overrides it. Without any, the operating system's: keychain on macOS, secret-service on Linux. file is never chosen for you.",
+          "type": "string",
+          "minLength": 1,
+          "enum": ["keychain", "secret-service", "file"]
+        },
+        "path": {
+          "description": "Directory of the file store, ignored by the others. ACRED_STORE_PATH overrides it. Without either: $XDG_DATA_HOME/acred/vault, by default ~/.local/share/acred/vault. A relative path resolves against the working directory; ~ and variables are not expanded.",
+          "type": "string",
+          "minLength": 1
+        },
+        "key-file": {
+          "description": "File holding the file store's key, 32 random bytes in base64, readable by you alone; ignored by the others. ACRED_STORE_KEY_FILE overrides it. No default. A relative path resolves against the working directory; ~ and variables are not expanded.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "browser": {
       "description": "The browser acred fills, at most one key. A --user-data-dir or --cdp-endpoint flag, or else ACRED_USER_DATA_DIR or ACRED_CDP_ENDPOINT, replaces it whole.",
       "type": "object",

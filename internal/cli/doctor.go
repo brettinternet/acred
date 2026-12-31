@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -65,7 +66,7 @@ func doctorCommand(deps Dependencies, out io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:  "doctor",
 		Usage: "Check the configuration file, secret store, and browser, and say how to fix what is wrong",
-		Flags: bindingFlags(),
+		Flags: append(bindingFlags(), storeFlag()),
 		Action: func(ctx context.Context, cmd *urfave.Command) error {
 			return runDoctor(ctx, cmd, deps, out)
 		},
@@ -83,6 +84,10 @@ func runDoctor(ctx context.Context, cmd *urfave.Command, deps Dependencies, out 
 	if bindingErr != nil && acrederr.CodeOf(bindingErr) == "" {
 		return bindingErr
 	}
+	deps, err := deps.selectStore(ctx, cmd)
+	if err != nil {
+		return err
+	}
 	file := configFrom(ctx)
 	checks := []check{checkConfig(file)}
 	// A broken file settles no setting, and none may fall back to its default.
@@ -94,7 +99,6 @@ func runDoctor(ctx context.Context, cmd *urfave.Command, deps Dependencies, out 
 		return err
 	}
 
-	var err error
 	if cmd.Bool("json") {
 		err = writeJSON(out, map[string][]check{"checks": checks})
 	} else {
@@ -130,29 +134,60 @@ func writeChecks(w io.Writer, checks []check) error {
 	return err
 }
 
-// checkStore asks the store for a metadata listing. It never calls Get.
+// checkStore asks the selected store for a metadata listing, and checks its key
+// if acred holds one. It never calls Get.
 func checkStore(ctx context.Context, deps Dependencies) check {
-	info := vault.PlatformStore()
+	selected := deps.store
+	info := selected.Info()
 	result := check{
 		Name:   "store",
 		Status: statusOK,
 		Details: map[string]any{
 			"store":       info.Name,
-			"selected_by": "default",
+			"selected_by": selected.SelectedBy,
 		},
+	}
+	source := selected.Setting
+	if source == "" {
+		source = selected.SelectedBy
+	} else {
+		result.Details["setting"] = selected.Setting
 	}
 	if info.SameUserAccess != "" {
 		result.Details["same_user_access"] = info.SameUserAccess
 		result.Details["atomic_replace"] = info.AtomicReplace
+		result.Details["metadata_at_rest"] = info.MetadataAtRest
 	}
-	say := func(text string) { result.Message = info.Name + " (default): " + text }
+	fileStore := info.Name == vault.StoreFile
+	protection := ""
+	if fileStore {
+		result.Details["path"] = selected.Path
+		if selected.KeyFile != "" {
+			result.Details["key_file"] = selected.KeyFile
+		}
+		protection = "its accounts are only as protected as the key file"
+		result.Details["protection"] = "that of the key file"
+	}
+	say := func(text string) { result.Message = fmt.Sprintf("%s (%s): %s", info.Name, source, text) }
 
-	store, err := deps.OpenStore()
-	if err == nil {
-		_, err = store.List(ctx)
+	accounts, err := deps.accounts()
+	switch {
+	case err != nil:
+	case fileStore:
+		// Decoding too, so that a damaged account is found.
+		_, err = accounts.List(ctx, "")
+	default:
+		_, err = accounts.Store.List(ctx)
 	}
 	if err == nil {
-		say("answers a metadata listing")
+		err = accounts.CheckKey()
+	}
+	if err == nil {
+		if fileStore {
+			say("answers a metadata listing; " + protection + " " + selected.KeyFile)
+		} else {
+			say("answers a metadata listing")
+		}
 		return result
 	}
 	result.Status, result.Code = statusFail, acrederr.StoreUnavailable
@@ -161,10 +196,29 @@ func checkStore(ctx context.Context, deps Dependencies) check {
 	if ae, ok := errors.AsType[*acrederr.Error](err); ok {
 		result.Code, text = ae.Code, ae.Message
 	}
+	if remedy, ok := errors.AsType[*vault.Remedy](err); ok {
+		text, result.Fix = remedy.Problem, remedy.Fix
+	} else {
+		result.Fix = storeFix(info, err)
+		if !fileStore && noKeyring(err) && vault.Available(vault.StoreFile) {
+			result.Fix += useFileStore
+		}
+	}
 	say(text)
-	result.Fix = storeFix(info, err)
 	return result
 }
+
+// noKeyring reports that there is no keyring to use, unlike one that is locked
+// or refuses.
+func noKeyring(err error) bool {
+	return slices.ContainsFunc([]error{
+		vault.ErrUnsigned, vault.ErrNoKeychain, vault.ErrNoBus, vault.ErrNoProvider, vault.ErrNoCollection, vault.ErrNoAnswer,
+	}, func(cause error) bool { return errors.Is(err, cause) })
+}
+
+// useFileStore is the other way out on a machine with no keyring.
+const useFileStore = "; on a machine with no keyring, use the file store instead: set " + storeEnv + "=" + vault.StoreFile +
+	" and " + storeKeyEnv + " to a file made with (umask 077; openssl rand -base64 32 > FILE)"
 
 // unlockKeyring unlocks GNOME Keyring's keyring named login without a display,
 // creating it if there is none. It names bash, whose read it needs, so that it
@@ -274,7 +328,7 @@ func checkBrowser(ctx context.Context, deps Dependencies, binding cdp.Binding, b
 // browserFailure says why the bound browser did not answer, and what to do.
 func browserFailure(binding cdp.Binding, err error) (string, string) {
 	if binding.Endpoint == nil {
-		flags := "--user-data-dir=" + shellQuote(binding.Profile.Dir) + " --remote-debugging-port=0"
+		flags := "--user-data-dir=" + vault.ShellQuote(binding.Profile.Dir) + " --remote-debugging-port=0"
 		start := "start the browser with " + flags
 		restart := "quit any browser using this profile, then " + start
 		setting := binding.Setting
@@ -338,15 +392,4 @@ func endpointPort(e *cdp.Endpoint) string {
 		return u.Port()
 	}
 	return "80"
-}
-
-// shellQuote writes s as one word of a POSIX shell command.
-func shellQuote(s string) string {
-	plain := func(r rune) bool {
-		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-", r)
-	}
-	if s != "" && strings.IndexFunc(s, func(r rune) bool { return !plain(r) }) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

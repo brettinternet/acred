@@ -206,7 +206,7 @@ func TestKeychainErrorCodes(t *testing.T) {
 // go test binaries are unsigned, so the real keychain must refuse them. Opening
 // only deletes an account no item can have, so this cannot change the keychain.
 func TestUnsignedBuildHasNoStore(t *testing.T) {
-	store, err := Open()
+	store, err := Open(Options{})
 	if store != nil || !acrederr.IsCode(err, acrederr.StoreUnavailable) {
 		t.Fatalf("Open = %v, %v, want store_unavailable", store, err)
 	}

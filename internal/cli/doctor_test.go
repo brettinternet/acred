@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -48,7 +50,7 @@ func doctorHarness(t *testing.T) *harness {
 	h := newHarness(t)
 	t.Chdir(t.TempDir())
 	h.deps.ProbeBrowser = probeBrowser
-	h.deps.OpenStore = func() (vault.Store, error) { return listOnlyStore{t: t}, nil }
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return listOnlyStore{t: t}, nil }
 	return h
 }
 
@@ -94,9 +96,9 @@ func TestDoctorStoreCauses(t *testing.T) {
 			h := doctorHarness(t)
 			failure := &acrederr.Error{Code: tc.code, Message: "no store", Err: tc.cause}
 			// A store fails to open or to list.
-			for _, open := range []func() (vault.Store, error){
-				func() (vault.Store, error) { return nil, failure },
-				func() (vault.Store, error) { return listOnlyStore{t: t, err: failure}, nil },
+			for _, open := range []func(vault.Options) (vault.Store, error){
+				func(vault.Options) (vault.Store, error) { return nil, failure },
+				func(vault.Options) (vault.Store, error) { return listOnlyStore{t: t, err: failure}, nil },
 			} {
 				h.deps.OpenStore = open
 				store, _ := h.doctor(t, ExitError)
@@ -240,10 +242,42 @@ func TestDoctorReport(t *testing.T) {
 
 	// A bad command line reaches neither the store nor a browser.
 	probed = nil
-	h.deps.OpenStore = func() (vault.Store, error) { t.Error("opened the store"); return nil, errors.New("no") }
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { t.Error("opened the store"); return nil, errors.New("no") }
 	h.run(t, ExitUsage, "doctor", "--cdp-endpoint", "not a url")
 	h.run(t, ExitUsage, "doctor", "extra")
 	if len(probed) != 0 {
 		t.Fatalf("probed %v", probed)
 	}
+}
+
+// A listing alone would pass an account whose metadata no longer reads.
+func TestDoctorUnreadableAccount(t *testing.T) {
+	h := doctorHarness(t)
+	h.deps.OpenStore = vault.Open
+	root := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
+	key, dir := filepath.Join(root, "key"), filepath.Join(root, "vault")
+	t.Setenv(storeEnv, vault.StoreFile)
+	t.Setenv(storePathEnv, dir)
+	t.Setenv(storeKeyEnv, key)
+	if err := os.WriteFile(key, []byte(base64.StdEncoding.EncodeToString(make([]byte, 32))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.add(t, "site", "https://example.com", "")
+	entries, err := filepath.Glob(filepath.Join(dir, "*"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("entries = %v (%v)", entries, err)
+	}
+	data, err := os.ReadFile(entries[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same length, so the file still parses.
+	broken := bytes.Replace(data, []byte(`{"`), []byte(`["`), 1)
+	if err := os.WriteFile(entries[0], broken, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.bound = nil
+	store, _ := h.doctor(t, ExitError)
+	checkFailed(t, store, acrederr.StoreDenied, "delete "+entries[0])
 }

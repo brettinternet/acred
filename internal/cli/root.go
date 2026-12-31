@@ -79,7 +79,9 @@ be a Chromium-based one started for debugging.
 
    acred account add    save the sign-in details for a site
    acred fill           sign in on the page that is open
-   acred mcp            let an agent do the same`,
+   acred mcp            let an agent do the same
+
+Defaults can be set in ~/.config/acred/config.yaml.`,
 		Writer:                out,
 		ErrWriter:             errOut,
 		EnableShellCompletion: true,

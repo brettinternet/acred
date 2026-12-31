@@ -73,7 +73,11 @@ type secretServiceStore struct {
 
 // PlatformStore describes the store Open opens.
 func PlatformStore() StoreInfo {
-	return StoreInfo{Name: "secret-service", SameUserAccess: "allowed while the keyring is unlocked"}
+	return StoreInfo{
+		Name:           StoreSecretService,
+		SameUserAccess: "allowed while the keyring is unlocked",
+		MetadataAtRest: "as the keyring provider stores it",
+	}
 }
 
 func newPlatformStore() (Store, error) { return &secretServiceStore{dial: dialSecretService}, nil }
