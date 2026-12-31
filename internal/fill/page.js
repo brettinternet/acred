@@ -816,10 +816,7 @@ function acred(op, arg) {
       !same(again) &&
       realm.chosen.passwords.every((el) => again.passwords.includes(el));
     const retry = more ? "; retry to fill them all" : "";
-    return refuse(
-      "no_field",
-      `the password fields changed; ${cleared()}${retry}`,
-    );
+    return refuse("no_field", `the password fields changed; ${cleared()}${retry}`);
   }
 
   function set(el, v) {
@@ -919,9 +916,7 @@ function acred(op, arg) {
         });
     const moved = () => {
       clear();
-      return settle().then(() =>
-        refuse("no_field", `a field changed; ${cleared()}; try again`),
-      );
+      return settle().then(() => refuse("no_field", `a field changed; ${cleared()}; try again`));
     };
     if (chosen.form) listen(chosen.form, "submit", () => (chosen.submitted = true), true);
     if (chosen.username && arg.username !== undefined) set(chosen.username, arg.username);
@@ -932,9 +927,7 @@ function acred(op, arg) {
       if (el.type !== "password" || current) {
         if (!created) return refuse("no_field", "the password field changed while filling; retry");
         clear();
-        return settle().then(() =>
-          refuse("no_field", `the new password changed; ${cleared()}`),
-        );
+        return settle().then(() => refuse("no_field", `the new password changed; ${cleared()}`));
       }
       set(el, arg.password);
     }
@@ -951,10 +944,7 @@ function acred(op, arg) {
       if (selfSubmitted() || chosen.passwords.every((el) => el.isConnected)) return;
       clear();
       await settle();
-      return refuse(
-        "no_field",
-        `the password field changed; ${cleared()}`,
-      );
+      return refuse("no_field", `the password field changed; ${cleared()}`);
     };
     if (!checked) return swapped().then((refusal) => refusal ?? { submitted: false });
     // A page may format a value that is not secret, as with dashes in an account
