@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -14,7 +15,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
 
+	"github.com/brettinternet/acred/internal/clipboard"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/origin"
 	"github.com/brettinternet/acred/internal/vault"
@@ -31,6 +34,11 @@ type Client interface {
 	// Fill fills as a person. When ctx is cancelled, a fill that was to submit
 	// returns only once the secret fields are cleared.
 	Fill(ctx context.Context, options fill.Options) (fill.Result, error)
+	// View says what an account holds, without any secret.
+	View(ctx context.Context, alias string) ([]Value, error)
+	// Reveal returns one value of an account, to be shown or else copied. It may
+	// wait for the person's approval or for a TOTP period.
+	Reveal(ctx context.Context, alias, field string, show bool) (Revealed, error)
 }
 
 // Browser is the bound browser and its open tabs.
@@ -73,11 +81,16 @@ func Run(ctx context.Context, options Options) error {
 	}
 	running, cancel := context.WithCancel(ctx)
 	m := newModel(running, options)
-	// However the program ends, a fill that runs is cancelled, and acred waits
-	// for it to clear the page before it exits.
+	m.clipboard = clipboard.New(os.Getenv, runtime.GOOS)
+	// However the program ends, what runs is cancelled. acred waits for a fill to
+	// clear the page and for a question to be withdrawn, and takes what it copied
+	// off the clipboard, before it exits.
 	defer func() {
 		cancel()
-		m.awaitFills()
+		m.awaitRunning()
+		if m.clipboard.Clear(0) {
+			_, _ = io.WriteString(options.Output, ansi.SetSystemClipboard(" "))
+		}
 	}()
 	program := tea.NewProgram(m,
 		// The caller's context is how a signal stops acred.
@@ -98,6 +111,7 @@ const (
 	listScreen screen = iota
 	statusScreen
 	helpScreen
+	accountScreen
 )
 
 type (
@@ -152,11 +166,22 @@ type model struct {
 	readingTabs bool
 	tabsStale   bool // read again when the running read ends
 
-	filling  *filling
-	fillDone string // what the last fill did, until the next key
-	fillErr  error  // or why it failed
-	panel    *panel
-	running  sync.RWMutex // read-held by a fill while it runs
+	filling *filling
+	done    string // what the last fill or copy did, until the next key
+	failed  error  // or why it, or reading an account, failed
+	panel   *panel
+	running sync.RWMutex // read-held by what acred waits for before it ends
+
+	account   *account
+	reads     int // of accounts that were opened
+	revealing *revealing
+	shown     *shown
+	copied    *copied
+	clipboard *clipboard.Clipboard
+	now       func() time.Time
+	ticking   bool
+	spinning  bool
+	frame     int // of the spinner
 
 	alias     string // of the selected account, kept across reads
 	cursor    int
@@ -169,7 +194,9 @@ type model struct {
 }
 
 func newModel(ctx context.Context, options Options) *model {
-	m := &model{ctx: ctx, options: options, client: options.Client, width: 80, height: 24, dark: true}
+	m := &model{ctx: ctx, options: options, client: options.Client, width: 80, height: 24, dark: true, now: time.Now}
+	// Until Run says where it runs: OSC 52, which touches nothing of this computer.
+	m.clipboard = clipboard.New(func(string) string { return "" }, "")
 	m.theme = newTheme(m.profile, m.dark, nil)
 	return m
 }
@@ -273,11 +300,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			m.accounts, m.loaded = msg.accounts, true
 			m.reselect()
+			cmd = m.accountsRead()
 		} else if !m.answered {
 			m.screen, m.filtering, m.scroll = statusScreen, false, 0
 		}
 		m.answered = true
-		cmd = m.loadChecks()
+		cmd = tea.Batch(cmd, m.loadChecks())
 	case checksMsg:
 		if msg.generation != m.checkRun {
 			return m, nil
@@ -296,9 +324,20 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case fillMsg:
 		cmd = m.filled(msg)
 	case spinnerMsg:
-		if m.filling != nil {
-			m.filling.frame++
-			cmd = spinnerTick()
+		m.spinning = false
+		if m.filling != nil || m.revealing != nil {
+			m.frame++
+			cmd = m.spin()
+		}
+	case viewMsg:
+		m.viewed(msg)
+	case revealedMsg:
+		cmd = m.revealed(msg)
+	case secondMsg:
+		cmd = m.second()
+	case clearedMsg:
+		if msg.send {
+			cmd = tea.SetClipboard(" ")
 		}
 	case tabsTickMsg:
 		cmd = tea.Batch(tabsTick(), m.loadTabs())
@@ -309,6 +348,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyPressMsg:
 		cmd = m.key(msg)
+	}
+	// Leaving the account hides what it showed.
+	if m.screen != accountScreen {
+		m.conceal()
+	}
+	if tick := m.tick(); tick != nil {
+		cmd = tea.Batch(cmd, tick)
 	}
 	m.clampScroll()
 	return m, cmd
@@ -325,12 +371,17 @@ func keyName(msg tea.KeyPressMsg) string {
 
 func (m *model) quit() tea.Cmd {
 	m.quitting = true
+	// Run clears the other clipboards once the program has ended. This one takes
+	// the program.
+	if m.copied != nil && m.copied.terminal && m.clipboard.Clear(0) {
+		return tea.Sequence(tea.SetClipboard(" "), tea.Quit)
+	}
 	return tea.Quit
 }
 
 func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	key := keyName(msg)
-	m.message, m.fillDone, m.fillErr = "", "", nil
+	m.message, m.done, m.failed = "", "", nil
 	if key == "ctrl+c" {
 		return m.quit()
 	}
@@ -357,6 +408,7 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "q":
 		return m.quit()
 	case "r":
+		// An open account that was not read is read again after the store.
 		return tea.Batch(m.loadAccounts(), m.loadTabs())
 	case "?":
 		if m.screen == helpScreen {
@@ -375,6 +427,9 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.back()
 		return nil
 	}
+	if m.screen == accountScreen {
+		return m.accountKey(key)
+	}
 	if m.screen != listScreen {
 		if delta, ok := listMove(key, m.pageRows()); ok {
 			m.scroll = clamp(clamp(m.scroll, 0, m.maxScroll())+delta, 0, m.maxScroll())
@@ -388,6 +443,10 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	switch key {
 	case "/":
 		m.filtering = true
+	case "o", "y":
+		if shown := m.visible(); len(shown) > 0 {
+			return m.openAccount(shown[m.cursor])
+		}
 	case "enter", "F":
 		shown := m.visible()
 		// One fill at a time.
@@ -411,6 +470,9 @@ func (m *model) awaitingChecks() bool { return m.checking && m.screen == statusS
 // filter.
 func (m *model) back() {
 	switch {
+	case m.screen == accountScreen && m.revealing != nil && !m.revealing.cancelled:
+		m.revealing.cancelled = true
+		m.revealing.cancel()
 	case m.filling != nil && !m.filling.cancelled:
 		m.filling.cancelled = true
 		m.filling.cancel()
@@ -424,6 +486,9 @@ func (m *model) back() {
 		m.screen, m.scroll = m.helpFrom, 0
 	case m.screen == statusScreen:
 		m.screen, m.scroll = listScreen, 0
+	case m.screen == accountScreen:
+		m.screen = listScreen
+		m.dropAccount()
 	default:
 		m.setFilter(lineInput{})
 	}

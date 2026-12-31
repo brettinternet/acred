@@ -26,8 +26,15 @@ type grant struct {
 	// dropPasskey permits a save or removal that loses an account's passkey.
 	// Only the terminal sets it, for a person who was told or passed --yes.
 	dropPasskey bool
+	// view and reveal are of one account's values, for a person.
+	view, reveal bool
+	// secrets is what the setting named secretsSetting says reveal takes for a
+	// password or secret field: revealConfirm or revealAllow, and anything
+	// else, as the zero value, denies it.
+	secrets, secretsSetting string
 	// approve, if set, is asked before an account is saved or removed, and the
-	// change is made only if the account is then as approve was told.
+	// change is made only if the account is then as approve was told. Under
+	// revealConfirm it is also asked before reveal reads a secret.
 	approve func(context.Context, confirm.Change) error
 	// loosen is asked before agents are let do more with an account that exists.
 	// Nil refuses that.
@@ -40,8 +47,9 @@ var terminalGrant = grant{list: true, fill: true, remove: true, edit: true, save
 // mcpGrant is the MCP server's: what --allow-save permits, and no removal.
 func mcpGrant(policy savePolicy) grant { return grant{list: true, fill: true, save: policy} }
 
-// operations is what every client of acred calls: list, fill, save, remove, and
-// edit, each refused with not_permitted outside the client's grant.
+// operations is what every client of acred calls: list, fill, save, remove,
+// edit, view, and reveal, each refused with not_permitted outside the client's
+// grant.
 type operations struct {
 	deps  Dependencies
 	grant grant

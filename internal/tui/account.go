@@ -1,0 +1,498 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/brettinternet/acred/internal/clipboard"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+// Value is one value of an account, without what is secret.
+type Value struct {
+	Name    string
+	Value   string // the username, or a further field that is not secret
+	Secret  bool   // a password, TOTP code, or secret field
+	Command bool   // a command prints it
+	Asks    bool   // showing or copying it asks the person first
+	Off     bool   // it cannot be had; Reveal says why
+}
+
+// Revealed is one value, as a fill would enter it.
+type Revealed struct {
+	Value  string
+	Secret bool      // it is cleared from the clipboard again
+	Until  time.Time // when a TOTP code ends, else zero
+}
+
+const (
+	shownFor     = 45 * time.Second // a shown value hides after this
+	clearedAfter = 45 * time.Second // a copied secret is cleared after this
+)
+
+// account is the one that is open.
+type account struct {
+	alias   string
+	savedAt time.Time // of the account that values is of
+	values  []Value
+	loaded  bool
+	err     error // why values were not read
+	cursor  int
+	read    int // of values; an earlier one is out of date
+	cancel  context.CancelFunc
+}
+
+// revealing is the value that is being shown or copied. There is at most one.
+type revealing struct {
+	alias, field string
+	show         bool
+	started      time.Time
+	cancel       context.CancelFunc
+	cancelled    bool
+}
+
+// shown is the value that is drawn. Nothing else of the model holds it.
+type shown struct {
+	field, value string
+	until        time.Time // when it hides
+	codeEnds     time.Time // of a TOTP code
+}
+
+// copied is the secret on the clipboard. It holds no value.
+type copied struct {
+	text     string
+	until    time.Time // when it is cleared
+	id       int
+	terminal bool // the program clears it, with OSC 52
+}
+
+type (
+	viewMsg struct {
+		read   int
+		values []Value
+		err    error
+	}
+	revealedMsg struct {
+		revealed Revealed // the value, only if it is to be shown or sent
+		copy     clipboard.Copy
+		err      error
+	}
+	clearedMsg struct{ send bool }
+	secondMsg  struct{}
+)
+
+// awaited runs f off the update loop. acred does not end while it runs.
+func (m *model) awaited(f func() tea.Msg) tea.Cmd {
+	return func() tea.Msg {
+		m.running.RLock()
+		defer m.running.RUnlock()
+		return f()
+	}
+}
+
+// openAccount shows the account of a.
+func (m *model) openAccount(a vault.AccountSummary) tea.Cmd {
+	m.screen, m.scroll = accountScreen, 0
+	m.dropAccount()
+	m.account = &account{alias: a.Alias, savedAt: a.SavedAt}
+	return m.loadAccount()
+}
+
+// dropAccount forgets the open account.
+func (m *model) dropAccount() {
+	if m.account != nil && m.account.cancel != nil {
+		m.account.cancel()
+	}
+	m.account, m.shown = nil, nil
+}
+
+// loadAccount reads what the open account holds.
+func (m *model) loadAccount() tea.Cmd {
+	a := m.account
+	if a.cancel != nil {
+		a.cancel()
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.reads++
+	a.read, a.cancel, a.err = m.reads, cancel, nil
+	read, alias, client := a.read, a.alias, m.client
+	return func() tea.Msg {
+		values, err := client.View(ctx, alias)
+		return viewMsg{read, values, err}
+	}
+}
+
+func (m *model) viewed(msg viewMsg) {
+	a := m.account
+	if a == nil || msg.read != a.read {
+		return
+	}
+	a.cancel()
+	a.err = msg.err
+	if msg.err != nil {
+		m.failed = msg.err
+		return
+	}
+	a.values, a.loaded = msg.values, true
+	a.cursor = clamp(a.cursor, 0, max(0, len(a.values)-1))
+}
+
+// accountsRead keeps the open account in step with the store.
+func (m *model) accountsRead() tea.Cmd {
+	a := m.account
+	if a == nil {
+		return nil
+	}
+	i := slices.IndexFunc(m.accounts, func(s vault.AccountSummary) bool { return s.Alias == a.alias })
+	if i < 0 {
+		m.dropAccount()
+		if m.screen == accountScreen {
+			m.screen = listScreen
+		}
+		if m.helpFrom == accountScreen {
+			m.helpFrom = listScreen
+		}
+		return nil
+	}
+	if m.accounts[i].SavedAt.Equal(a.savedAt) && a.err == nil {
+		return nil
+	}
+	a.savedAt, m.shown = m.accounts[i].SavedAt, nil
+	return m.loadAccount()
+}
+
+// summaryOf is the listing of the open account.
+func (m *model) summaryOf(alias string) vault.AccountSummary {
+	i := slices.IndexFunc(m.accounts, func(s vault.AccountSummary) bool { return s.Alias == alias })
+	if i < 0 {
+		return vault.AccountSummary{Alias: alias}
+	}
+	return m.accounts[i]
+}
+
+func (m *model) accountKey(key string) tea.Cmd {
+	a := m.account
+	if delta, ok := listMove(key, m.pageRows()); ok {
+		a.cursor = clamp(a.cursor+delta, 0, max(0, len(a.values)-1))
+		return nil
+	}
+	switch key {
+	case "u":
+		return m.reveal(vault.FieldUsername, false)
+	case "p":
+		return m.reveal(vault.FieldPassword, false)
+	case "t":
+		return m.reveal(vault.FieldTOTP, false)
+	}
+	if len(a.values) == 0 {
+		return nil
+	}
+	field := a.values[a.cursor].Name
+	switch key {
+	case "enter", "y":
+		return m.reveal(field, false)
+	case "v":
+		if m.shown != nil && m.shown.field == field {
+			m.shown = nil
+			return nil
+		}
+		return m.reveal(field, true)
+	}
+	return nil
+}
+
+// reveal shows or copies one value of the open account. Both may wait for an
+// approval or for a TOTP period.
+func (m *model) reveal(field string, show bool) tea.Cmd {
+	if m.revealing != nil {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	alias := m.account.alias
+	m.revealing = &revealing{alias: alias, field: field, show: show, started: m.now(), cancel: cancel}
+	if show {
+		m.shown = nil
+	}
+	client, board := m.client, m.clipboard
+	run := m.awaited(func() tea.Msg {
+		// Cancelled or quit before it began.
+		if ctx.Err() != nil {
+			return revealedMsg{err: ctx.Err()}
+		}
+		got, err := client.Reveal(ctx, alias, field, show)
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
+			return revealedMsg{err: err}
+		}
+		msg := revealedMsg{revealed: got}
+		if !show {
+			msg.copy, msg.err = board.Copy(ctx, got.Value, got.Secret)
+			if !msg.copy.Send {
+				msg.revealed.Value = ""
+			}
+		}
+		return msg
+	})
+	return tea.Batch(run, m.spin())
+}
+
+// revealed shows the value, or says where it was copied.
+func (m *model) revealed(msg revealedMsg) tea.Cmd {
+	ran := m.revealing
+	if ran == nil {
+		return nil
+	}
+	ran.cancel()
+	m.revealing, m.message, m.done, m.failed = nil, "", "", nil
+	// What is already on the clipboard is reported, however late a cancel came.
+	held := !ran.show && msg.err == nil && !msg.copy.Send
+	switch {
+	case ran.cancelled && !held:
+		m.message = "Cancelled"
+		return nil
+	case msg.err != nil:
+		m.failed = msg.err
+		return nil
+	}
+	got := msg.revealed
+	if ran.show {
+		until := m.now().Add(shownFor)
+		if !got.Until.IsZero() && got.Until.Before(until) {
+			until = got.Until
+		}
+		if m.screen == accountScreen && m.account != nil && m.account.alias == ran.alias && m.now().Before(until) {
+			m.shown = &shown{field: ran.field, value: got.Value, until: until, codeEnds: got.Until}
+		}
+		return nil
+	}
+	var cmd tea.Cmd
+	id := msg.copy.ID
+	if msg.copy.Send {
+		// A terminal does not answer, so acred only knows that it sent it.
+		cmd, id = tea.SetClipboard(got.Value), m.clipboard.Sent(got.Secret)
+	}
+	text := "Sent " + whatOf(ran.field) + " to the terminal's clipboard"
+	if msg.copy.Known {
+		text = "Copied " + whatOf(ran.field)
+	}
+	if !got.Secret {
+		m.copied, m.done = nil, text
+		return cmd
+	}
+	m.copied = &copied{text: text, until: m.now().Add(clearedAfter), id: id, terminal: msg.copy.Send}
+	return cmd
+}
+
+// conceal drops what only the open account may draw or wait for.
+func (m *model) conceal() {
+	m.shown = nil
+	if r := m.revealing; r != nil && !r.cancelled {
+		r.cancelled = true
+		r.cancel()
+	}
+}
+
+// tick asks for the next second while something is timed.
+func (m *model) tick() tea.Cmd {
+	if m.ticking || m.shown == nil && m.copied == nil {
+		return nil
+	}
+	m.ticking = true
+	return tea.Tick(time.Second, func(time.Time) tea.Msg { return secondMsg{} })
+}
+
+// second hides and clears what has had its time.
+func (m *model) second() tea.Cmd {
+	m.ticking = false
+	now := m.now()
+	if m.shown != nil && !now.Before(m.shown.until) {
+		m.shown = nil
+	}
+	c := m.copied
+	if c == nil || now.Before(c.until) {
+		return nil
+	}
+	m.copied = nil
+	// Clearing with OSC 52 does not wait; the others do.
+	if c.terminal {
+		if m.clipboard.Clear(c.id) {
+			return tea.SetClipboard(" ")
+		}
+		return nil
+	}
+	board := m.clipboard
+	return m.awaited(func() tea.Msg { return clearedMsg{board.Clear(c.id)} })
+}
+
+func secondsUntil(now, t time.Time) int {
+	return max(0, int(math.Ceil(t.Sub(now).Seconds())))
+}
+
+// labelOf is the name of a value as it is drawn.
+func labelOf(field string) string {
+	switch field {
+	case vault.FieldUsername:
+		return "Username"
+	case vault.FieldPassword:
+		return "Password"
+	case vault.FieldTOTP:
+		return "TOTP code"
+	}
+	return field
+}
+
+// whatOf names a value in a sentence.
+func whatOf(field string) string {
+	switch field {
+	case vault.FieldUsername:
+		return "the username"
+	case vault.FieldPassword:
+		return "the password"
+	case vault.FieldTOTP:
+		return "the TOTP code"
+	}
+	return field
+}
+
+func (m *model) revealingSpans() []span {
+	t, r := m.theme, m.revealing
+	asks := m.account != nil && slices.ContainsFunc(m.account.values, func(v Value) bool {
+		return v.Name == r.field && v.Asks
+	})
+	text := "Copying " + whatOf(r.field) + "…"
+	switch {
+	case r.cancelled:
+		text = "Cancelling…"
+	case r.field == vault.FieldTOTP:
+		text = fmt.Sprintf("Waiting for a TOTP code · %ds", int(m.now().Sub(r.started).Seconds()))
+	case asks:
+		text = "Waiting for approval…"
+	case r.show:
+		text = "Reading " + whatOf(r.field) + "…"
+	}
+	spans := []span{{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}, {text, t.text}}
+	if !r.cancelled {
+		spans = append(spans, span{"  ", style{}}, span{"esc", t.key}, span{" cancel", t.muted})
+	}
+	return spans
+}
+
+// accountBody draws the open account in at most height rows, its cursor in view.
+func (m *model) accountBody(height int) []string {
+	t, a := m.theme, m.account
+	s := m.summaryOf(a.alias)
+	rows := []string{fitSpans([]span{{" ", style{}}, {a.alias, t.strong}}, m.width, style{})}
+	if m.gap() {
+		rows = append(rows, "")
+	}
+	switch {
+	case !a.loaded && a.err != nil:
+		return append(rows, m.emptyRow(span{"Account not read · ", t.muted}, span{"r", t.key}, span{" to try again", t.muted}))
+	case !a.loaded:
+		return append(rows, m.emptyRow(span{"Reading the account…", t.muted}))
+	}
+
+	labels := ansi.StringWidth("Sites")
+	for _, v := range a.values {
+		labels = max(labels, ansi.StringWidth(displayText(labelOf(v.Name))))
+	}
+	labels = min(labels, max(9, m.width/3)) + 2
+
+	var lines []string
+	first, last := 0, 0 // of the selected value
+	// add draws one value, wrapped, with its note at the right.
+	add := func(selected bool, label, value string, valueStyle style, note string) {
+		fill, marker := style{}, span{" ", style{}}
+		if selected {
+			fill, marker, first = t.selected, span{"▎", t.marker}, len(lines)
+		}
+		noted := ansi.StringWidth(note)
+		room := m.width - 3 - labels - 1
+		if noted > 0 {
+			room -= noted + 2
+		}
+		room = max(1, room)
+		// Cut anywhere, and keeping every space of a value.
+		for i, part := range strings.Split(ansi.Hardwrap(displayText(value), room, true), "\n") {
+			head := []span{{" ", style{}}, marker, {" ", style{}}}
+			name, right := label, note
+			if i > 0 {
+				head[1], name, right = span{" ", style{}}, "", ""
+			}
+			line, used := clipSpans(head, m.width, fill)
+			w := min(labels, max(0, m.width-used))
+			line += fitSpans([]span{{name, t.muted}}, max(0, w-1), fill) + fill.render(strings.Repeat(" ", min(1, w)))
+			used += w
+			w = max(0, m.width-used)
+			if right != "" {
+				w = max(0, w-noted-1)
+			}
+			line += fitSpans([]span{{part, valueStyle}}, w, fill)
+			used += w
+			if right != "" {
+				line += fitSpans([]span{{right, t.faint}, {" ", style{}}}, max(0, m.width-used), fill)
+			}
+			lines = append(lines, line)
+		}
+		if selected {
+			last = len(lines) - 1
+		}
+	}
+	for i, v := range a.values {
+		value, valueStyle, note := v.Value, t.text, ""
+		switch {
+		case v.Off:
+			note = "off"
+		case v.Command:
+			note = "from a command"
+		}
+		if v.Secret {
+			value, valueStyle = "••••••••", t.muted
+			if v.Name == vault.FieldTOTP {
+				value = "••••••"
+			}
+		}
+		if sh := m.shown; sh != nil && sh.field == v.Name {
+			value, valueStyle = sh.value, t.text
+			if !sh.codeEnds.IsZero() {
+				value, note = grouped(value), strconv.Itoa(secondsUntil(m.now(), sh.codeEnds))+"s"
+			}
+		}
+		add(i == a.cursor, labelOf(v.Name), value, valueStyle, note)
+	}
+	for i, site := range s.Origins {
+		label := ""
+		if i == 0 {
+			label = "Sites"
+		}
+		add(false, label, site, t.muted, "")
+	}
+	saved := savedText(s)
+	lines = append(lines, "", fitSpans([]span{{" ", style{}}, {saved, t.faint}}, m.width, style{}))
+
+	room := max(1, height-len(rows))
+	start := 0
+	if len(lines) > room {
+		// The selected value whole, or else its start.
+		start = clamp(last-room+1, 0, first)
+	}
+	return append(rows, lines[start:min(len(lines), start+room)]...)
+}
+
+// grouped splits a code in two, as it is read.
+func grouped(code string) string {
+	if len(code) == 6 || len(code) == 8 {
+		return code[:len(code)/2] + " " + code[len(code)/2:]
+	}
+	return code
+}

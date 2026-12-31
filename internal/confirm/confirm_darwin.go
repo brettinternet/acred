@@ -56,6 +56,19 @@ func available(la objc.ID) bool {
 	return objc.Send[bool](la, objc.RegisterName("canEvaluatePolicy:error:"), deviceOwnerAuthentication, uintptr(0))
 }
 
+// Available is ErrUnavailable where the dialog cannot be shown, and shows none.
+func (localAuthentication) Available() error {
+	la, err := newContext()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	defer la.Send(objc.RegisterName("release"))
+	if !available(la) {
+		return ErrUnavailable
+	}
+	return nil
+}
+
 func (localAuthentication) Confirm(ctx context.Context, change Change) error {
 	text, err := change.Text()
 	if err != nil {

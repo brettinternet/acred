@@ -38,6 +38,7 @@ const (
 	// names an instance to fill.
 	saveKey     = extensionFlag + ".save"
 	cacheDirKey = "cache-dir"
+	revealKey   = tuiName + "." + revealFlagName
 )
 
 // setting is one key of the configuration file: a mapping of keys, or, without
@@ -67,6 +68,9 @@ var configSettings = setting{keys: map[string]setting{
 		extensionFlag: {check: extension.CheckName},
 	}},
 	cacheDirKey: {},
+	tuiName: {keys: map[string]setting{
+		revealFlagName: {def: revealConfirm, oneOf: []string{revealConfirm, revealAllow, revealDeny}},
+	}},
 	extensionFlag: {keys: map[string]setting{
 		"save": {def: saveConfirm, oneOf: []string{saveConfirm, saveAllow, saveDeny}},
 	}},

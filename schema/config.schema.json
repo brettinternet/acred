@@ -71,6 +71,20 @@
           "default": "confirm"
         }
       }
+    },
+    "tui": {
+      "description": "Settings of the terminal UI.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reveal": {
+          "description": "What showing or copying a password or secret field in the terminal UI takes: confirm asks with Touch ID or the login password, and refuses over SSH and wherever acred cannot ask; allow does not ask; deny refuses. acred tui --reveal, or else ACRED_TUI_REVEAL, overrides it.",
+          "type": "string",
+          "minLength": 1,
+          "enum": ["confirm", "allow", "deny"],
+          "default": "confirm"
+        }
+      }
     }
   }
 }

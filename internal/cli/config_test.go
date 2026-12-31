@@ -269,6 +269,7 @@ func TestConfigSamples(t *testing.T) {
 		"browser:\n  cdp-endpoint: http://127.0.0.1:9222\n",
 		"browser:\n  extension: chromium\n",
 		"extension:\n  save: confirm\n",
+		"tui:\n  reveal: confirm\n",
 		"cache-dir: /var/lib/agent/cache\n",
 	} {
 		var document map[string]any

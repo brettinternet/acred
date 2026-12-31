@@ -10,28 +10,64 @@ import (
 	urfave "github.com/urfave/cli/v3"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/tui"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
-// tuiGrant is the terminal UI's: a person's, which lists and fills. It is not
-// terminalGrant, since the grant is what tells a person from a command an agent
-// can run.
-var tuiGrant = grant{list: true, fill: true, person: true}
+// tuiGrant is the terminal UI's: a person's, which lists, fills, views, and
+// reveals. It is not terminalGrant, since the grant is what tells a person from
+// a command an agent can run.
+var tuiGrant = grant{list: true, fill: true, person: true, view: true, reveal: true, secretsSetting: revealKey}
 
-const tuiName = "tui"
+const (
+	tuiName        = "tui"
+	revealFlagName = "reveal"
+	revealEnv      = "ACRED_TUI_REVEAL"
+)
+
+// revealSetting is what tui.reveal says: the flag, else the variable if it is
+// not empty, else the file, else confirm.
+func revealSetting(ctx context.Context, cmd *urfave.Command) (string, error) {
+	value, name := cmd.String(revealFlagName), "--"+revealFlagName
+	if !cmd.IsSet(revealFlagName) {
+		switch value, name = os.Getenv(revealEnv), revealEnv; {
+		case value != "":
+		case configFrom(ctx).values[revealKey] != "":
+			value, name = configFrom(ctx).values[revealKey], revealKey
+		default:
+			return revealConfirm, nil
+		}
+	}
+	// No message repeats the value, which may be a secret put in the wrong place.
+	switch value {
+	case revealConfirm, revealAllow, revealDeny:
+		return value, nil
+	}
+	return "", &usageError{msg: name + " must be one of " +
+		strings.Join([]string{revealConfirm, revealAllow, revealDeny}, ", ")}
+}
 
 func tuiCommand(deps Dependencies, out io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:  tuiName,
-		Usage: "Sign in with a saved account, and see the open tabs and what doctor finds, in the terminal",
+		Usage: "Sign in with a saved account, or show and copy its values, in the terminal",
 		Description: `acred with no arguments does the same at a terminal. It shows the accounts and
 how many open tabs of the bound browser each may be filled on. Enter signs in
-with the selected one, and F chooses what to fill. It changes no account.
-Press ? in it for the keys.`,
-		Flags: append(bindingFlags(), storeFlag()),
+with the selected one, F chooses what to fill, and o opens it to show or copy
+its values. s shows what doctor finds. It changes no account. Press ? in it for
+the keys.
+
+A password or secret field is shown or copied as tui.reveal says: confirm, the
+default, asks with Touch ID each time, and refuses over SSH and wherever it
+cannot ask; allow does not ask; deny refuses. --reveal sets it, or else
+$ACRED_TUI_REVEAL, or else the configuration file.`,
+		Flags: append(bindingFlags(), storeFlag(), &urfave.StringFlag{
+			Name:  revealFlagName,
+			Usage: "a password is shown or copied: confirm, allow, or deny (default: confirm) [$" + revealEnv + "]",
+		}),
 		Action: func(ctx context.Context, cmd *urfave.Command) error {
 			if cmd.Args().Present() {
 				return &usageError{msg: "tui takes no arguments"}
@@ -58,18 +94,23 @@ func runTUI(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.
 	if bindingErr != nil && acrederr.CodeOf(bindingErr) == "" {
 		return bindingErr
 	}
-	deps, err := deps.selectStore(ctx, cmd)
+	reveal, err := revealSetting(ctx, cmd)
 	if err != nil {
 		return err
 	}
+	deps, err = deps.selectStore(ctx, cmd)
+	if err != nil {
+		return err
+	}
+	deps.codes = &codes{}
 	options := tui.Options{
-		Client: tuiClient{deps, binding, bindingErr},
+		Client: tuiClient{deps, binding, bindingErr, reveal},
 		Store:  deps.store.Name,
 		Resume: resumeArgs(cmd),
 		Input:  deps.Stdin,
 		Output: out,
 	}
-	if os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != "" {
+	if overSSH() {
 		options.SSHHost, _ = os.Hostname()
 		options.SSHHost, _, _ = strings.Cut(options.SSHHost, ".")
 	}
@@ -88,7 +129,7 @@ func resumeArgs(cmd *urfave.Command) []string {
 		}
 	}
 	args := []string{exe, tuiName}
-	for _, name := range append([]string{storeFlagName}, bindingNames.flags[:]...) {
+	for _, name := range append([]string{storeFlagName, revealFlagName}, bindingNames.flags[:]...) {
 		if cmd.IsSet(name) {
 			args = append(args, "--"+name, cmd.String(name))
 		}
@@ -101,10 +142,21 @@ type tuiClient struct {
 	deps       Dependencies
 	binding    Binding
 	bindingErr error
+	reveals    string // what tui.reveal says
+}
+
+// operations is what the terminal UI calls, with its grant.
+func (c tuiClient) operations() operations {
+	g := tuiGrant
+	g.secrets = c.reveals
+	g.approve = func(ctx context.Context, change confirm.Change) error {
+		return c.deps.ask(ctx, change, confirmTimeout)
+	}
+	return operations{c.deps, g}
 }
 
 func (c tuiClient) Accounts(ctx context.Context) ([]vault.AccountSummary, error) {
-	return operations{c.deps, tuiGrant}.summaries(ctx, "")
+	return c.operations().summaries(ctx, "")
 }
 
 // Tabs asks the browser as doctor does, which writes nothing. No full URL, and
@@ -147,13 +199,44 @@ func (c tuiClient) Fill(ctx context.Context, opts fill.Options) (fill.Result, er
 	err := c.bindingErr
 	var result fill.Result
 	if err == nil {
-		result, err = operations{c.deps, tuiGrant}.fill(ctx, c.deps.bound(c.binding), opts)
+		result, err = c.operations().fill(ctx, c.deps.bound(c.binding), opts)
 	}
 	if err != nil {
-		p := payloadOf(err)
-		return fill.Result{}, &acrederr.Error{Code: p.Code, Message: p.Message, Details: p.Details}
+		return fill.Result{}, drawable(err)
 	}
 	return result, nil
+}
+
+// drawable is err with the code and message the CLI would print.
+func drawable(err error) error {
+	p := payloadOf(err)
+	return &acrederr.Error{Code: p.Code, Message: p.Message, Details: p.Details}
+}
+
+func (c tuiClient) View(ctx context.Context, alias string) ([]tui.Value, error) {
+	detail, err := c.operations().view(ctx, alias)
+	if err != nil {
+		return nil, drawable(err)
+	}
+	values := make([]tui.Value, len(detail.Values))
+	for i, v := range detail.Values {
+		values[i] = tui.Value{
+			Name: v.Name, Value: v.Value, Secret: v.Secret, Command: v.Command, Asks: v.Asks, Off: v.Off,
+		}
+	}
+	return values, nil
+}
+
+func (c tuiClient) Reveal(ctx context.Context, alias, field string, show bool) (tui.Revealed, error) {
+	operation := confirm.Copy
+	if show {
+		operation = confirm.Show
+	}
+	got, err := c.operations().reveal(ctx, operation, alias, field)
+	if err != nil {
+		return tui.Revealed{}, drawable(err)
+	}
+	return tui.Revealed{Value: got.Value, Secret: got.Secret, Until: got.Until}, nil
 }
 
 func (c tuiClient) Checks(ctx context.Context, readErr error) []tui.Check {

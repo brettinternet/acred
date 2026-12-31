@@ -171,6 +171,8 @@ The fields must still be the same ones when the secret is about to be filled, or
 
 A code is accepted once, and there is one code per period, so concurrent sign-ins to one account have to take turns. acred queues them without a daemon. A caller reserves the earliest unreserved time step, starting from the current one, by exclusively creating a marker file for that account and step in the [cache directory](#cache-directory). It then waits for the step to begin, generates the code, and fills. Callers are served one per period in the order they arrived. A step with too little time left is skipped, and a caller that dies wastes only its own step.
 
+A code that the [terminal UI](#terminal-ui) shows or copies takes a step in the same way, so that no fill sends it too. It skips a step with less than 10 seconds left, the secret is read once the step has begun, and the same code is handed out again while it is valid.
+
 The reservation is made after the origin and the fields have been checked, so a refusal does not consume a step. A caller whose turn is more than 40 seconds away gets `totp_busy` and the time to retry. That is long enough to serve a second caller at the usual 30-second period, and keeps a fill within the 60-second request timeout that MCP clients built on the TypeScript SDK have by default.
 
 ### Cache directory
@@ -220,7 +222,7 @@ A site, typed at the prompt or given with `--site`, need not be an exact origin.
 
 `account add` with an existing name replaces the account, after confirmation, and keeps its [setting for agents](#what-agents-may-do-with-an-account) unless `--agents` is given; declining exits with status 1 and changes nothing. It needs a terminal, where secrets are entered at a prompt without echo, and is a usage error (status 2) without one, even when every field is a command and nothing is left to prompt for. TOTP accepts an `otpauth://` URI or a bare base32 secret.
 
-`account add --generate-password` replaces the password prompt with a random password; with `--password-command` it is a usage error. [`save_account`](#account-changes-over-mcp) takes `generate_password` for the same. The password is 24 characters from the system's random source, without modulo bias, with at least one lowercase letter, uppercase letter, digit, and symbol from `-_.!@#%*`. Its length and alphabet cannot be set, and it is never printed or returned.
+`account add --generate-password` replaces the password prompt with a random password; with `--password-command` it is a usage error. [`save_account`](#account-changes-over-mcp) takes `generate_password` for the same. The password is 24 characters from the system's random source, without modulo bias, with at least one lowercase letter, uppercase letter, digit, and symbol from `-_.!@#%*`. Its length and alphabet cannot be set. No command prints it and no agent is given it; a person can show or copy it in the [terminal UI](#terminal-ui).
 
 To register a user, save an account with a generated password and then [fill the registration form](#registration). The account is saved first, so a failed registration leaves an account to retry with, replace, or remove. Replacing it generates another password.
 
@@ -231,7 +233,7 @@ A name holds no whitespace, control characters, or path separators. No account c
 Some forms ask for more than a username and password, such as an account ID, a company, or a PIN. An account can hold further fields for them, as a password manager does:
 
 - `--field account=123456789012` stores a value that is not secret. It is metadata, so account listings show it, to agents as well.
-- `--secret-field pin` prompts for the value without echo and treats it like a password: it is kept in the secret, read after the page has passed its checks, never returned, and cleared if it stays in the page after a submit. Only its name is metadata, because fields are located before the secret is read. An empty answer leaves the field out.
+- `--secret-field pin` prompts for the value without echo and treats it like a password: it is kept in the secret, read after the page has passed its checks, returned only to a person in the [terminal UI](#terminal-ui), and cleared if it stays in the page after a submit. Only its name is metadata, because fields are located before the secret is read. An empty answer leaves the field out.
 
 A name is 1 to 64 bytes, trimmed, and may not be `username`, `password`, `new-password`, `totp`, `passkey`, or `new-passkey`, or hold a comma (which separates names in `--only`), `=` (which ends a name in `--field`), or a control or invisible format character. No two fields of an account have the same name, ignoring case. An account holds at most 16. A value has no control characters and is at most 512 bytes, or 4096 for a secret one, which keeps the metadata small enough for an item's attributes. No refusal repeats a name or value, either of which may be a secret typed in the wrong place.
 
@@ -273,7 +275,7 @@ acred account add github --site https://github.com \
 
 `account add` prompts only for the fields that have no command, so literal values and commands can be mixed, and an empty answer leaves a field out. The command strings are kept in the item's secret.
 
-A fill runs a command through `sh -c` only after the page has passed every check, and only for a field being filled: the username step of an identifier-first sign-in does not run the password command. Its stdin is empty and its stderr is discarded, but it keeps the terminal, since `op` remembers an approval by terminal session: one that opens `/dev/tty` itself can show something there, and a read from it gets nothing and stops the command until its time is over. It has 10 seconds and 64 KiB of output, past either of which acred kills it and its child processes. It is killed the same way when acred is stopped by SIGINT, SIGTERM, or SIGHUP, as when the terminal closes; an acred started with SIGHUP ignored, as under `nohup`, keeps ignoring it. The value is what it prints, less one trailing newline, so a command whose output has further lines must select the right one, for example `pass show site | head -n 1`.
+A fill runs a command through `sh -c` only after the page has passed every check, and only for a field being filled: the username step of an identifier-first sign-in does not run the password command. Showing or copying a value in the [terminal UI](#terminal-ui) runs its command the same way, after any [approval](#showing-and-copying), and opening the account runs none. Its stdin is empty and its stderr is discarded, but it keeps the terminal, since `op` remembers an approval by terminal session: one that opens `/dev/tty` itself can show something there, and a read from it gets nothing and stops the command until its time is over. It has 10 seconds and 64 KiB of output, past either of which acred kills it and its child processes. It is killed the same way when acred is stopped by SIGINT, SIGTERM, or SIGHUP, as when the terminal closes; an acred started with SIGHUP ignored, as under `nohup`, keeps ignoring it. The value is what it prints, less one trailing newline, so a command whose output has further lines must select the right one, for example `pass show site | head -n 1`.
 
 A TOTP command prints a current code, which is what these tools offer, so the TOTP secret stays in the manager. The account is taken to use 6-digit codes and a 30-second period, and the value must be exactly 6 digits, with no other spaces or lines. The queue still applies, and the command runs once the reserved period begins. The origins always stay in acred; it does not adopt a manager's own URL matching.
 
@@ -293,7 +295,7 @@ Each account has a setting for agents, with the words of [`extension.save`](#cha
 | `confirm` | waits until the person approves it, outside the browser and agent |
 | `deny`    | is refused, and `list_accounts` leaves the account out            |
 
-`acred account add --agents confirm` sets it, and `acred account edit <name> --agents deny` changes it later without asking for a secret or dropping one. `account list` shows every account with its setting, since it manages accounts. It is an agent's fill that is governed, meaning the MCP server and `acred fill`; the popup, the shortcut, the right-click menu, and the [terminal UI](#terminal-ui) are a person, and are never asked or refused by it.
+`acred account add --agents confirm` sets it, and `acred account edit <name> --agents deny` changes it later without asking for a secret or dropping one. `account list` shows every account with its setting, since it manages accounts. It is an agent's fill that is governed, meaning the MCP server and `acred fill`; the popup, the shortcut, the right-click menu, and the [terminal UI](#terminal-ui) are a person, and are never asked or refused by it: an account set to `confirm` or `deny` is opened, shown, and copied in the terminal UI as [`tui.reveal`](#showing-and-copying) says.
 
 - Under `deny`, a fill that names the account is `not_permitted`, saying that the person has turned it off for agents. A fill without a name leaves it out, so it is in no candidates and makes no other account ambiguous.
 - Under `confirm`, the question comes once the origin and the fields have passed their checks and before a TOTP step is reserved, a command runs, or the secret is read. It is one line, `let an agent sign in to https://github.com with the account "work"`, shown as [the extension's confirmation](#the-confirmation) is, and one at a time among all of a user's acreds. Each fill asks, so a sign-in of two pages asks twice. After the answer acred requires the account and the fields to be as before. A declined or unanswered question is `not_permitted`, and the message says which.
@@ -309,7 +311,7 @@ Letting agents do more, from `deny` to `confirm` or `allow`, or from `confirm` t
 
 ```
 acred
-acred tui [--store <name>]
+acred tui [--store <name>] [--reveal confirm|allow|deny]
 acred doctor
 acred account add [<name>] [--site <site>]... [--allow-http] [--generate-password]
         [--field <name>=<value>]... [--secret-field <name>]...
@@ -350,6 +352,22 @@ On success, `--json` prints `{"alias", "origins", "fields", "values", "created_v
 ### Terminal UI
 
 `acred` with no arguments, when stdin and stdout are both terminals, shows the terminal UI, and prints help otherwise. `acred tui` shows it too and takes `--store` and the browser binding flags; without a terminal, or with `--json`, it is a usage error. It lists each account with its username, sites, fields, and the number of open tabs of the bound browser it may be filled on, and shows the checks of [`doctor`](#doctor). `enter` signs in with the selected account, and `F` chooses the fields, whether to submit, and the tab. Each is the [`fill`](#interface) of the CLI [started by a person](#filling-as-a-person), with the same result and failure codes, and where several tabs fit, one is chosen from a menu. acred does not exit before a fill that it cancels, on `esc`, quitting, or a signal, has ended; only one that was to submit clears the page. It changes no account, and an account's [setting for agents](#what-agents-may-do-with-an-account) does not apply to it. [tui.md](tui.md) describes its screens and keys, and the parts still proposed.
+
+#### Showing and copying
+
+`o` or `y` opens an account: its username, its further fields that are not secret, and its sites, and of each secret only that it is there or comes from a command, which is not run. A value can be copied, or shown, where it stays until 45 seconds have passed, its code ends, or the person leaves the account. The TOTP secret can be neither, only the current code, and a [passkey](#passkeys) is only marked `off`.
+
+A password or secret further field takes what [`tui.reveal`](#configuration) says: `confirm`, the default, asks each time with the [system's dialog](#the-confirmation), `allow` does not ask, and `deny` refuses. It resolves as `--reveal`, else `ACRED_TUI_REVEAL` if not empty, else the file. Over SSH, known by `SSH_CONNECTION` or `SSH_TTY`, the dialog would open on the other computer's screen, so `confirm` refuses there before anything is asked, as it does off macOS and wherever the system says it cannot ask. These values are then marked `off`, and choosing one says why and names the setting. The refusal is `not_permitted` and is decided from the metadata: it comes before the value is read, a command runs, or anything is asked. A username and a TOTP code are never asked about. Whether the dialog opens for a program inside tmux has not been checked.
+
+A copy takes the first route that applies:
+
+| When                                | How                                                                                                 | Clearing                              |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `TMUX` is set                       | `tmux load-buffer -w -b acred -`, the value on stdin, then `delete-buffer`, so that tmux keeps none | Overwrites with a space               |
+| Over SSH, not macOS, or tmux failed | OSC 52, which the terminal at the person's end puts on its clipboard                                | Overwrites with a space               |
+| macOS                               | The system pasteboard, marked `org.nspasteboard.ConcealedType`                                      | Only if nothing else was copied since |
+
+A copied password, secret further field, or code is cleared after 45 seconds, and when the terminal UI ends by `q`, `ctrl+c`, or a signal. A username and a field that is not secret stay. A terminal does not answer an OSC 52, so the status line says that the value was sent to the terminal's clipboard, and `Copied` only for the pasteboard. A lost connection, or a killed process, can leave the value on the clipboard.
 
 It reads the store when it starts and on `r`, never on a timer, and each time runs doctor's checks after. A read that failed is reported by the `store` check without asking the store again, so that a keyring prompt that was dismissed does not come back. It reads the tabs, with their redacted URLs, every 5 seconds, one request at a time, writing nothing. Text from accounts, pages, and errors is drawn with control, invisible format, and other non-graphic characters escaped. It removes `TEA_TRACE` from its environment, which would log everything typed.
 
@@ -414,11 +432,14 @@ browser: # at most one key
     user-data-dir: /home/ann/.cache/acred/profile # or cdp-endpoint, or extension
 extension: # what the extension may do
     save: confirm # confirm, allow, or deny
+tui:
+    reveal: confirm # confirm, allow, or deny
 ```
 
 The repository publishes the file's definition as a JSON Schema, [`schema/config.schema.json`](../schema/config.schema.json), which names every key, its values, and its default. The first line of the example points an editor at it for completion and validation. A test fails when the schema and the settings acred reads differ, so a key cannot be added to one and not the other.
 
 - `browser.extension` names an instance to fill. The top-level `extension` is another key: [`extension.save`](#changing-accounts) says what a save or removal from the extension takes. It has no flag or variable.
+- `tui.reveal` says what [showing or copying](#showing-and-copying) a password or secret further field takes. Its flag is `acred tui --reveal` and its variable `ACRED_TUI_REVEAL`; bare `acred` takes the variable and the file. Any other value is a usage error that does not repeat it.
 - [`cache-dir`](#cache-directory) has no flag or variable either. Every other setting resolves the same way: a flag, then a variable, then the file, then the default. The browser keys carry the names of the flags, and a higher level replaces the browser binding whole. The three `store` keys are resolved one at a time, as described under [stores](#stores).
 - A relative `user-data-dir`, `store.path`, or `store.key-file` resolves against the working directory, as the flag does. A relative [`cache-dir`](#cache-directory) resolves against the directory of the file, so that processes started in different directories still share it. `~` and variables are not expanded, since no shell reads the file. A `cdp-endpoint` follows the [rules of the flag](#browser-binding), and one that is not loopback is a usage error like any other bad value.
 - The file is read strictly. An unknown key, a key given twice, a value of the wrong type, alias, merge key, or second document is refused, and so is a file that cannot be read, is not a regular file, is larger than 64 KiB, or that its group or others may write to, since whoever writes it chooses the browser that receives passwords. Each is a usage error naming the file and, where there is one, the key and line, but no value, which may be a secret put in the wrong place. A value is never converted: `user-data-dir: 9222` is refused. Words such as `yes` and `on` are strings, as in YAML 1.2.
@@ -438,6 +459,8 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 - Keep secrets out of the model's view by default. A fill returns only after the password or code has left the page, so a snapshot taken afterward does not contain it. What remains: the username stays visible, login request bodies are readable through network inspection, and a page, or a script an agent put there before the fill, can copy a value elsewhere. With submit off the values stay in the page, where Playwright MCP snapshots show a password in plaintext and Chrome DevTools MCP shows one bullet per character.
 - Any local process can attach to a debugging port. The dedicated profile limits exposure to the sessions signed in there.
 - acred never emits a TOTP secret, only codes, and never a passkey's private key.
+- The [terminal UI](#showing-and-copying) hands a stored secret back to whoever works it. A process that can run acred at a pseudo-terminal, such as an agent with a shell, can read usernames, codes, and, as `tui.reveal` allows, passwords and secret further fields. `confirm` does not hold against such an agent, since it can set `tui.reveal` for itself, by flag, variable, or file. It could already fill into a browser of its own making and read the page, so this makes an existing way shorter rather than opening the first. `confirm` guards against accidents, habit, and someone at an unlocked computer. An agent with the MCP server and no shell cannot work the terminal UI, but one that can run script in its browser can still read what is filled there.
+- A shown value is on the screen for anything that reads the terminal, such as `tmux capture-pane`, a session recorder, or an agent in the same pane. A copied one is on the clipboard for every program that may read it, until it is cleared.
 - A secret passes through the native host and the extension's worker on its way to the page, and from the extension's form to the host in a save. Neither logs it or keeps it outside the store, an error never repeats a username, password, TOTP secret, or field name or value, and the host sends a stored secret nowhere but into a realm whose origin acred checked.
 - A debugger in the browser can also read what a person types into the extension's form. It can change what was typed before it is sent: the confirmation covers the operation, name, and origins, never the username, password, TOTP secret, or further fields. Where an agent is attached, save at the terminal.
 - Any process of the same user can connect to the extension's socket and have the page script find, fill, and submit sign-in fields in tabs on granted sites, with values of its own. That is less than a debugging port gives, but an everyday profile had neither before.
@@ -457,7 +480,7 @@ Containment would take acred becoming the agent's only browser tool, with no scr
 
 ## Clients
 
-The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, `remove`, and `edit`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
+The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, `remove`, `edit`, `view`, and `reveal`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
 
 | Operation | Terminal                | Terminal UI | MCP server                             | Extension                         |
 | --------- | ----------------------- | ----------- | -------------------------------------- | --------------------------------- |
@@ -466,10 +489,12 @@ The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the 
 | `save`    | yes, including commands | no          | as `--allow-save` permits, no commands | as `extension.save` says          |
 | `remove`  | yes                     | no          | no                                     | as `extension.save` says          |
 | `edit`    | the setting for agents  | no          | no                                     | no                                |
+| `view`    | no                      | yes         | no                                     | no                                |
+| `reveal`  | no                      | yes         | no                                     | no                                |
 
-No grant reads a secret back, and there is no operation for it. A client that shows secrets would need a new operation and belongs outside the browser. A further client, such as a desktop application, is one more adapter and one more column. It can also run the CLI with `--json`, which prints these documents already.
+`view` returns the username and what the metadata holds, and says which values come from a command. `reveal` returns one value of one account. Only the terminal UI's grant, a person's, has them, so no command prints a stored secret. A password or secret further field takes what `tui.reveal` says, and is `not_permitted` without it. A further client, such as a desktop application, is one more adapter and one more column. It can also run the CLI with `--json`, which prints these documents already.
 
-Changing accounts in the terminal UI, and operations of its own for looking at an account and for showing and copying a stored value, are proposed in [tui.md](tui.md) and not implemented.
+Changing accounts in the terminal UI is proposed in [tui.md](tui.md) and not implemented.
 
 Each account records the client that saved it. Its `created_via` is `cli`, `mcp`, or `extension`, and `--allow-overwrite` is what lets the MCP server replace an account saved by another. An earlier build refuses to read an account saved by the extension.
 
@@ -586,9 +611,11 @@ What the confirmation does not hold against:
 
 The host builds what is shown, from values it has validated: the operation, the name, every origin, and whether a save replaces an account. It is one line, such as `replace the account "bank" with one for https://bank.example`. The name is quoted, with anything but printable ASCII written as `\uXXXX`, so that no invisible, lookalike, or right-to-left character can forge or hide part of it. A name over 64 characters so written, or a line over 400, is refused and not cut, since macOS cuts a long reason without saying so. Such an account is changed at the terminal.
 
-- One question is open at a time among all the hosts and other acred processes of a user, those [about agents](#what-agents-may-do-with-an-account) included. Another change asked for meanwhile is refused, not queued.
+- One question is open at a time among all the hosts, terminal UIs, and other acred processes of a user, those [about agents](#what-agents-may-do-with-an-account) included. Another change asked for meanwhile is refused, not queued.
 - The host writes what it asked about. It asks before it takes the save lock, which is never held while a person answers, and under the lock requires the account to be as it was when asked: absent, or saved at the same time. Otherwise the change is refused, to be asked for again. `extension.save` is read again after the answer, so a `deny` set meanwhile holds.
 - The question is withdrawn, and nothing changes, when the browser closes the host's connection, as a browser that quits or a renamed instance does. An approval given before the host learns of it stands, for the change that was shown.
+
+The [terminal UI](#showing-and-copying) asks the same way before it shows or copies a secret, in a line such as `copy the password of the account "github"`, and `esc` or quitting withdraws the question.
 
 On macOS the question is the system's LocalAuthentication dialog, answered by Touch ID, an Apple Watch the person has set up to approve requests, or the login password, with a context of its own each time so that no earlier unlock answers it. It is reached without cgo.
 
@@ -772,7 +799,8 @@ Go, built with `CGO_ENABLED=0`, with the official `modelcontextprotocol/go-sdk` 
 cmd/acred          process entry point
 internal/cli       commands, flags, output, and the mcp subcommand
 internal/tui       the terminal UI, over an interface that internal/cli implements
-internal/confirm   asking the person outside the browser about a change
+internal/confirm   asking the person in a dialog of the system's
+internal/clipboard the clipboard of the computer the person sits at
 internal/acrederr  stable failure codes shared by every package
 internal/origin    account origin parsing and matching
 internal/vault     accounts and the stores that keep them; secret commands
@@ -907,4 +935,4 @@ Checked for [trust boundaries](#between-the-agent-and-the-browser) against headl
 
 ## Deferred
 
-Capturing a TOTP secret while enrolling, changing the password of an existing account, forms inside cross-origin iframes or closed shadow roots, [signing in with a passkey](#signing-in), passkeys through the extension, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, the extension for Firefox and Safari, its publication in browser stores, a client that shows stored secrets, a confirmation on Linux, and stores that run as separate programs.
+Capturing a TOTP secret while enrolling, changing the password of an existing account, forms inside cross-origin iframes or closed shadow roots, [signing in with a passkey](#signing-in), passkeys through the extension, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, the extension for Firefox and Safari, its publication in browser stores, a confirmation on Linux, and stores that run as separate programs.
