@@ -175,7 +175,7 @@ The reservation is made after the origin and the fields have been checked, so a 
 
 Each account is one item in the secret store, so policy and secret cannot drift apart, and the [configuration file](#configuration) holds no account data. The item has two parts:
 
-- Its metadata holds what acred needs before it may fill: the origins, the names of the fields it can fill, the username or that a command prints it, the TOTP digits and period, where the account was created, when it was saved, and any further fields that are not secret. It is kept in the item's attributes.
+- Its metadata holds what acred needs before it may fill, and what a list shows: the origins, the names of the fields it can fill, the username or that a command prints it, the TOTP digits and period, where the account was created, when it was saved, and any further fields that are not secret. It is kept in the item's attributes.
 - Its secret holds the password, the TOTP secret, the values of secret further fields, and the [commands](#other-credential-managers), that of the username included.
 
 An account needs at least one of a username, a password, a TOTP secret, and a [further field](#further-fields), so it can hold, say, only a password. An account saved before metadata named its fields is listed with none, and is refused by a fill until it is added again.
@@ -269,7 +269,7 @@ A TOTP command prints a current code, which is what these tools offer, so the TO
 
 Two consequences follow. The manager's unlock model applies, so the "no separate unlock" property holds only for the built-in store: Bitwarden, for instance, needs `BW_SESSION` in acred's environment. And whatever acred can run, an agent with a shell in the same environment can run too, with access to the whole vault, so point acred at a vault or service account that holds only what agents may use. A command that fails, cannot start, times out, prints nothing or too much, or, for TOTP, prints anything but a code is `source_failed`, reported without its output.
 
-`acred account check [<name>]` tries commands without a browser, so that a mistyped reference, a locked manager, or a missing session shows before a fill. It runs each command of the named account, or of every account, as a fill would, and prints for each `ok` or the `status` that the fill's `source_failed` would report. It never prints a value or anything a command printed, and so not the command's own error. A TOTP command passes only with a code of 6 digits; no step of the queue is reserved. Which values come from commands is recorded only in the secret, so the check reads the secret of each account it looks at, and stops at one it cannot read. It exits with status 1 if a command failed. It needs a terminal, and is a usage error without one. It is not an MCP tool, and `doctor` still reads no secret.
+`acred account check [<name>]` tries commands without a browser, so that a mistyped reference, a locked manager, or a missing session shows before a fill. It runs each command of the named account, or of every account, as a fill would, and prints for each `ok` or the `status` that the fill's `source_failed` would report. It never prints a value or anything a command printed, and so not the command's own error. A TOTP command passes only with a code of 6 digits; no step of the queue is reserved. The command strings are kept only in the secret, so the check reads the secret of each account it looks at, and stops at one it cannot read. It exits with status 1 if a command failed. It needs a terminal, and is a usage error without one. It is not an MCP tool, and `doctor` still reads no secret.
 
 Commands are registered only at the terminal; an account saved any other way cannot hold one. Nothing received over MCP is ever executed.
 
@@ -397,7 +397,7 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 
 ## Clients
 
-The terminal, the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, and `remove`, which have one implementation and give the same result and error documents. A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
+The terminal, the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, and `remove`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
 
 | Operation | Terminal                | MCP server                             | Extension                         |
 | --------- | ----------------------- | -------------------------------------- | --------------------------------- |

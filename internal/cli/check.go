@@ -56,7 +56,7 @@ func checkAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 
 	checks, failed := []commandCheck{}, false
 	for _, summary := range summaries {
-		// Only the secret says which values come from commands.
+		// The commands are in the secret.
 		account, err := accounts.Reveal(ctx, summary)
 		if err != nil {
 			return err

@@ -1,7 +1,8 @@
 // Package vault keeps accounts in the secret store, one item per account.
 //
 // An item has two JSON documents written together: metadata, which acred may
-// read before a fill passes its checks, and the secret, read only to fill.
+// read before a fill passes its checks, and the secret, which a listing never
+// reads.
 package vault
 
 import (
