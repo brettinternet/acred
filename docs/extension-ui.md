@@ -33,6 +33,7 @@ The popup is one page, whose list gives way to the form. It does not go from pag
 The heading is the tab's host, with `http://` in front when the page is not HTTPS. Each row is the alias, and `TOTP` if it has one. Origins are not repeated in the rows, because the heading has already said which site this is; the form shows them.
 
 - `↑` and `↓` move between accounts, `Enter` fills, `Tab` reaches the rest.
+- The account that `Enter` fills is on a gray background with `↵` at its end. The focus ring waits for the first key: the browser would otherwise draw one as the popup opens, for a person who has only clicked. An input always has it, to show where typing goes.
 - While a fill runs, its row says "Filling…" and the others are disabled.
 - On success the popup closes, which gives the keyboard back to the page, and the toolbar button shows `✓` for a few seconds.
 - If the page has no form, or its button stays disabled, the fields are filled and the person presses the button. That counts as success.
@@ -91,7 +92,7 @@ One stylesheet, [`extension/style.css`](../extension/style.css), shared by both 
 | `quiet` | `#666`    | `#a3a3a3` | labels, `TOTP`, codes, secondary buttons         |
 | `line`  | `#dcdcdc` | `#3d3d3d` | the one divider, above the footer                |
 | `edge`  | `#8a8a8a` | `#7a7a7a` | borders of inputs                                |
-| `wash`  | `#f2f2f2` | `#2c2c2c` | hover, and the command                           |
+| `wash`  | `#f2f2f2` | `#2c2c2c` | hover, the account `Enter` fills, the command    |
 | `bad`   | `#b3261e` | `#f2a29b` | failures, and removing                           |
 | `focus` | `#1a73e8` | `#8ab4f8` | the 2px focus ring, the only hue in ordinary use |
 
@@ -100,7 +101,7 @@ One stylesheet, [`extension/style.css`](../extension/style.css), shared by both 
 - **Shape:** 6px corners, 1px borders.
 - **Targets:** rows 40px high, the main button 36px, everything else 32px.
 - **Buttons:** at most one filled button in a view. The others are plain text with a wash on hover.
-- **Accessibility:** text at 4.5:1 or better, input borders and the focus ring at 3:1 or better, a visible label on every input, results announced by `role="status"`, and nothing said by color alone. Long aliases and hosts wrap, and at 200% zoom nothing scrolls sideways.
+- **Accessibility:** text at 4.5:1 or better, input borders and the focus ring at 3:1 or better, the ring an `outline`, which a high-contrast mode keeps, a visible label on every input, results announced by `role="status"`, and nothing said by color alone. Long aliases and hosts wrap, and at 200% zoom nothing scrolls sideways.
 
 ### Icon
 

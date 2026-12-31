@@ -274,6 +274,27 @@ li span {
   min-height: 40px;
 }
 
+/* What Enter fills. The mark has its place in every row, so that nothing moves. */
+#accounts button:first-child:focus,
+#accounts [aria-busy="true"] {
+  background: var(--wash);
+}
+
+#accounts button:first-child::after {
+  color: var(--quiet);
+  content: "↵" / "";
+  visibility: hidden;
+}
+
+#accounts button:first-child:enabled:focus::after {
+  visibility: visible;
+}
+
+/* The browser also rings what the popup itself focuses as it opens. */
+:root:not(.keys) :is(#accounts button, .main):focus-visible {
+  outline: none;
+}
+
 /* Whole inside the row, whose neighbors may cover its edge. */
 #accounts button:focus-visible {
   outline-offset: -2px;

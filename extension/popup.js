@@ -116,6 +116,9 @@ async function load() {
   else if (failure) await showFailure(failure);
 }
 
+// The focus ring is for who uses the keyboard.
+addEventListener("keydown", () => document.documentElement.classList.add("keys"), { once: true });
+
 $("accounts").onkeydown = (event) => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   if (!step) return;
