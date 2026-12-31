@@ -90,7 +90,7 @@ Builds inject `main.buildVersion`, `main.buildCommit`, and `main.buildTime` via 
 ## Releases and Homebrew
 
 `task release:snapshot` builds all four `CGO_ENABLED=0` archives into
-`dist/release/v0.0.0-snapshot/` without credentials or publication:
+`dist/release/v0.0.0-snapshot/` on macOS or Linux, without credentials or publication:
 
 - `acred-v<VERSION>-macos-arm64.tar.gz`
 - `acred-v<VERSION>-macos-x64.tar.gz`
@@ -98,18 +98,56 @@ Builds inject `main.buildVersion`, `main.buildCommit`, and `main.buildTime` via 
 - `acred-v<VERSION>-linux-x64.tar.gz`
 - `checksums.txt`
 
-Each archive contains `bin/acred`. Pushing a `vMAJOR.MINOR.PATCH` tag triggers
-`.github/workflows/release.yaml`, which:
+A Linux archive contains `bin/acred`. A macOS archive contains:
 
-1. Builds and verifies all four archives and generates `CHANGELOG.md` and `release-notes.md` with
-   `git-cliff`.
-2. Smoke-tests each archive on its native runner (`linux-x64`, `linux-arm64`, `macos-x64`,
-   `macos-arm64`).
+```
+acred.app/Contents/Info.plist
+acred.app/Contents/MacOS/acred
+acred.app/Contents/embedded.provisionprofile
+acred.app/Contents/_CodeSignature/CodeResources   signed releases only
+acred.app/Contents/CodeResources                  notarization ticket, signed releases only
+bin/acred -> ../acred.app/Contents/MacOS/acred
+```
+
+Snapshot bundles are unsigned, even on a machine that holds the signing identity, and are for
+checking the archives: they have no store and macOS may refuse to launch them.
+
+Pushing a `vMAJOR.MINOR.PATCH` tag triggers `.github/workflows/release.yaml`, which:
+
+1. On a macOS runner, builds all four archives, signs both macOS bundles with the Developer ID
+   certificate, hardened runtime, and entitlements, notarizes and staples them, then writes
+   `checksums.txt`, `CHANGELOG.md`, and `release-notes.md`.
+2. On each native runner (`linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`), smoke-tests the
+   archive and installs it with mise from a local HTTP server. On macOS it also checks the
+   signature, the stapled ticket, and the link.
 3. Verifies that `ci.yaml` passed on `main` for the exact tagged commit.
 4. Publishes an immutable GitHub release (refusing to overwrite an existing tag).
-5. Verifies `mise exec github:brettinternet/acred@latest` and `@<VERSION>` on all four platforms.
+5. For a stable version, verifies `mise exec github:brettinternet/acred@latest` and `@<VERSION>` on
+   all four platforms.
 
-`workflow_dispatch` on an existing tag runs steps 1–2 without publishing.
+`workflow_dispatch` runs steps 1–2 on an existing tag without publishing. It signs and notarizes too,
+so it checks the secrets. Run it from `main` or a `v*` tag, the only refs the secrets are given to;
+the workflow comes from that ref and the sources from the tag.
+
+### Signing and notarization secrets
+
+The GitHub environment `release` (branch `main` and tags `v*`) holds:
+
+| Secret                      | Value                                                        |
+| --------------------------- | ------------------------------------------------------------ |
+| `DEVELOPER_ID_P12_BASE64`   | Developer ID Application certificate and key, `.p12`, base64 |
+| `DEVELOPER_ID_P12_PASSWORD` | Password of the `.p12`                                       |
+| `NOTARY_KEY_P8_BASE64`      | App Store Connect API key, `.p8`, base64                     |
+| `NOTARY_KEY_ID`             | Its key ID                                                   |
+| `NOTARY_ISSUER_ID`          | Its issuer ID                                                |
+
+`scripts/release-sign.sh` imports the certificate into a temporary keychain that it deletes on exit,
+and fails unless `packaging/macos/embedded.provisionprofile` lists that certificate.
+`packaging/macos/DeveloperIDCA.cer` is Apple's public intermediate that issued it.
+
+The certificate expires on 2027-02-01. A renewal needs a new provisioning profile listing the new
+certificate, new `DEVELOPER_ID_P12_BASE64` and `DEVELOPER_ID_P12_PASSWORD` secrets, and the new
+certificate's intermediate in place of `DeveloperIDCA.cer`, which expires the same day.
 
 ### Homebrew tap
 
@@ -117,7 +155,9 @@ The archive layout (`acred-v%{version}-%{platform}.tar.gz` with `platforms: maco
 linux-arm64, linux-x64` and `checksums.txt`) matches
 [brettinternet/homebrew-tap](https://github.com/brettinternet/homebrew-tap). After cutting the
 first stable release (`v0.1.0`), add `Formula/acred.rb` and an `acred` entry in
-`.github/scripts/update-formulae.rb` in `homebrew-tap` so future releases update automatically.
+`.github/scripts/update-formulae.rb` in `homebrew-tap` so future releases update automatically. On
+macOS the formula must install `acred.app` beside `bin` (`prefix.install "acred.app", "bin"`):
+installing `bin/acred` alone breaks the link.
 
 ## Commit messages
 
