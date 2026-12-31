@@ -38,6 +38,8 @@ type Dependencies struct {
 	Prompter     Prompter
 	// MCPTransport carries the mcp command's protocol.
 	MCPTransport mcp.Transport
+	// Stdin carries the native-host command's protocol.
+	Stdin io.Reader
 }
 
 func (d Dependencies) accounts() (*vault.Service, error) {

@@ -92,7 +92,8 @@ func withConfig(cmd *urfave.Command) {
 			continue
 		}
 		action, reports := sub.Action, sub.Name == "doctor"
-		if sub.Name == "version" {
+		// The browser's host fills nothing, so no setting is its concern.
+		if sub.Name == "version" || sub.Name == nativeHost {
 			continue
 		}
 		sub.Action = func(ctx context.Context, c *urfave.Command) error {

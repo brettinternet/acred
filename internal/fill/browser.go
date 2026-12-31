@@ -43,6 +43,12 @@ type Browser interface {
 	ScriptDigest() string
 }
 
+// Access is a Browser that lists only the pages of sites it was granted.
+type Access interface {
+	// Permitted refuses with not_permitted when none of the origins was granted.
+	Permitted(ctx context.Context, origins []string) error
+}
+
 // Realm is a private script realm bound to one document.
 type Realm interface {
 	// Call runs an operation of the page script with one argument, which is sent
