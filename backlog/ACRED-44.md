@@ -1,7 +1,7 @@
 ---
 id: ACRED-44
 title: Fill from the terminal UI
-status: todo
+status: in-progress
 type: feature
 priority: high
 labels: [cli, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-43, ACRED-68]
 refs: [docs/tui.md]
 files: [internal/tui/, internal/cli/tui.go, docs/design.md]
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T18:57:09Z
+updated: 2026-12-31T21:51:27Z
 ---
 
 Sign in from the terminal UI: `enter` fills the selected account, and `F` fills with options.
@@ -57,13 +57,20 @@ Progress from inside a fill, filling several accounts, choosing another browser 
 
 ## Acceptance criteria
 
-- [ ] Enter signs in to the test application in both of its steps, with the results and failure codes of acred fill
-- [ ] When several tabs fit, they are offered with redacted URLs and the chosen one is filled
-- [ ] F fills chosen fields, new-password included, and submits by the rules of acred fill unless told otherwise
-- [ ] Quitting, SIGHUP, or esc while a filled password is still in the page clears it before the process ends
+- [x] Enter signs in to the test application in both of its steps, with the results and failure codes of acred fill
+  Evidence: ran b0a0175b20ed: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec go bun -- go test -tags browser -count=1 ./internal/e2e/ -run '\''^TestTUIFills$/two_steps'\'' && mise exec go -- go test -count=1 ./internal/tui/ -run '\''^TestFillAsksForWhatWasChosen$'\'''
+- [x] When several tabs fit, they are offered with redacted URLs and the chosen one is filled
+  Evidence: ran b0a0175b20ed: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec go bun -- go test -tags browser -count=1 ./internal/e2e/ -run '\''^TestTUIFills$/two_tabs'\'' && mise exec go -- go test -count=1 ./internal/tui/ -run '\''^TestFillAsksForWhatWasChosen$'\'''
+- [x] F fills chosen fields, new-password included, and submits by the rules of acred fill unless told otherwise
+  Evidence: ran b0a0175b20ed: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec go bun -- go test -tags browser -count=1 ./internal/e2e/ -run '\''^TestTUIFills$/new_password'\'' && mise exec go -- go test -count=1 ./internal/tui/ -run '\''^TestFillAsksForWhatWasChosen$'\'' && mise exec go -- go test -tags browser -count=1 ./internal/fill/ -run '\''^TestPersonUsername$'\'' && mise exec go -- go test -count=1 ./internal/cli/ -run '\''^TestTUIFillsOnlyWhatWasListed$'\'''
+- [x] Quitting, SIGHUP, or esc while a filled password is still in the page clears it before the process ends
+  Evidence: ran b0a0175b20ed: mise exec go -- go test -count=1 -run '^(TestTUIClearsAFillBeforeItEnds|TestHangup)$' ./internal/cli/ ./cmd/acred/
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran b0a0175b20ed: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec -- task ci && mise exec -- task test:browser'
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran b0a0175b20ed: sh -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*t\.Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed b0a0175b20ed: Read at b0a0175: README line, docs/tui.md intro and Filling, docs/design.md Clients table, Terminal UI, Detection retry, Filling as a person, and acred tui help describe filling as implemented; opening, copying and editing stay marked proposed
