@@ -289,6 +289,57 @@ var pages = map[string]string{
 
 	"register-shown-code": register + `<input name="pw" autocomplete="new-password"><input name="otp"></form>`,
 
+	// The input is replaced as it is filled: by a copy that shows the value, by
+	// an empty one, and by one that keeps the value hidden.
+	"replaced-shown": register + newPassword + `</form><script>
+		document.addEventListener("input", (e) => {
+			const old = e.target;
+			if (old.name !== "pw" || old.type !== "password" || !old.value) return;
+			const copy = old.cloneNode();
+			copy.type = "text";
+			copy.removeAttribute("autocomplete"); // no longer looks like a new password
+			copy.value = old.value;
+			old.replaceWith(copy);
+		});
+	</script>`,
+
+	"replaced-empty": register + newPassword + `</form><script>
+		document.addEventListener("input", (e) => {
+			if (e.target.name !== "pw" || !e.target.value) return;
+			const copy = e.target.cloneNode();
+			copy.value = "";
+			e.target.replaceWith(copy);
+		});
+	</script>`,
+
+	"replaced-one": register + newPassword + newAgain + `</form><script>
+		document.querySelector("[name=pw]").addEventListener("input", (e) => {
+			const copy = e.target.cloneNode();
+			copy.value = e.target.value;
+			e.target.replaceWith(copy);
+		});
+	</script>`,
+
+	"self-submit-removed": register + newPassword + `<button>Sign up</button></form><script>
+		const form = document.forms[0];
+		form.querySelector("[name=pw]").addEventListener("input", () => form.requestSubmit());
+		form.addEventListener("submit", (e) => {
+			e.preventDefault();
+			fetch("/done", {method: "POST", body: new URLSearchParams(new FormData(form))});
+			form.remove();
+		});
+	</script>`,
+
+	// A confirmation appears, and the input takes its value back when emptied.
+	"restored": `<input name="email" type="email">` + newPassword + `<script>
+		let saved = "";
+		document.querySelector("[name=pw]").addEventListener("input", (e) => {
+			if (!e.target.value) return void (e.target.value = saved);
+			saved = e.target.value;
+			e.target.insertAdjacentHTML("afterend", '<input type="password" name="again">');
+		});
+	</script>`,
+
 	"change-locked": `<form><input type="password"><input type="password" disabled>
 		<input type="password" disabled></form>`,
 
@@ -316,6 +367,48 @@ var pages = map[string]string{
 	"keeps-value": `<form>` + creds + `<button>Sign in</button></form><script>
 		document.forms[0].addEventListener("submit", (e) => e.preventDefault());
 	</script>`,
+}
+
+// Beside a single new password input, another is its confirmation only if it
+// says it repeats a password.
+func TestRepeatedPasswordWords(t *testing.T) {
+	words := map[string]bool{ // the other input's attributes: whether it refuses
+		`aria-label="Confirm password"`:              true,
+		`name="confirm_pw"`:                          true,
+		`name="confirmNewPassword"`:                  true,
+		`name="passwordConfirm"`:                     true,
+		`name="confirmpassword"`:                     true,
+		`placeholder="Re-enter passphrase"`:          true,
+		`placeholder="Repeat"`:                       true,
+		`aria-label="Confirm username"`:              false,
+		`aria-label="Confirm e-mail"`:                false,
+		`placeholder="verify you are human"`:         false,
+		`name="store_type" id="storeType"`:           false,
+		`placeholder="Software Enterprise Ltd"`:      false,
+		`aria-label="Search again"`:                  false,
+		`aria-label="Phone (we text you to verify)"`: false,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<!doctype html>" + newPassword + "<input " + r.URL.Query().Get("other") + ">"))
+	}))
+	t.Cleanup(server.Close)
+	accounts := &vault.Service{Store: &vault.MemoryStore{}}
+	err := accounts.Save(t.Context(), vault.Account{
+		Alias: "site", Origins: []string{server.URL}, Password: password, CreatedVia: vault.CreatedViaCLI,
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := chrometest.Start(t)
+	filler := &fill.Filler{Browser: browser.Client, Accounts: accounts}
+	for other, refused := range words {
+		id := browser.OpenTab(t, server.URL+"/?other="+url.QueryEscape(other))
+		_, err := filler.Fill(t.Context(), fill.Options{Alias: "site", Only: []string{"new-password"}, TargetID: id})
+		if refused != acrederr.IsCode(err, acrederr.AmbiguousField) || !refused && err != nil {
+			t.Errorf("beside %s: error = %v, want refused %v", other, err, refused)
+		}
+	}
 }
 
 func TestPageScript(t *testing.T) {
@@ -492,6 +585,11 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 			values: []string{"", "", ""}},
 		{page: "register-shown-code", only: []string{"new-password", "totp"}, code: acrederr.NoField,
 			values: []string{"", "", ""}},
+		{page: "replaced-shown", only: fresh, code: acrederr.NoField, values: []string{"", ""}},
+		{page: "replaced-empty", only: fresh, code: acrederr.NoField, values: []string{"", ""}},
+		{page: "replaced-one", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "self-submit-removed", only: fresh, submit: &yes, filled: fresh, post: form("email", "", "pw", password)},
+		{page: "restored", only: fresh, code: acrederr.AmbiguousField, values: []string{"", password, ""}},
 		{page: "signup-confirm", name: "registering", only: fresh, code: acrederr.AmbiguousField,
 			values: []string{"", "", ""}},
 		{page: "confirmation-marked", only: fresh, code: acrederr.AmbiguousField, values: []string{"", "", ""}},
@@ -571,6 +669,10 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 				e, ok := err.(*acrederr.Error)
 				if !ok || e.Code != tc.code {
 					t.Fatalf("error = %v, want %s", err, tc.code)
+				}
+				// A refusal does not claim to have cleared what the page put back.
+				if back := slices.Contains(tc.values, password); back != strings.Contains(e.Message, "put the new password back") {
+					t.Errorf("message = %q, password left = %v", e.Message, back)
 				}
 				if tc.code == acrederr.PageUnresponsive && e.Details["submitted"] != tc.submitted {
 					t.Errorf("details = %v, want submitted %v", e.Details, tc.submitted)

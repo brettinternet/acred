@@ -137,6 +137,28 @@ function acred(op, arg) {
     (el.type === "password" || el.type === "text") && autocomplete(el).includes("new-password");
   const newOnly = (found) => refuse("no_field", "the page asks for a new password", found);
 
+  // Whether a name, ID, label, or placeholder of el says it repeats a password:
+  // a word for repeating beside one for a password, or by itself.
+  function repeatsPassword(el) {
+    const again = /^(confirm(ation)?|repeat|retype|reenter|again|verify)$/i;
+    const secret = /^(password|passwd|passphrase|passcode|pwd|pw|pass)$/i;
+    return [el.name, el.id, label(el), el.placeholder].some((text) => {
+      const words = text
+        .replace(/([a-z])([A-Z])/g, "$1 $2")
+        .replace(/(pass(word|wd)?|pwd|pw)(?=confirm|repeat|again)/gi, "$& ")
+        .replace(/(confirm|repeat|retype|reenter|verify)(?=pass|pwd|pw)/gi, "$& ")
+        .split(/[^a-z0-9]+/i)
+        .filter(Boolean)
+        .join(" ")
+        .replace(/\bre (type|enter)\b/gi, "re$1")
+        .split(" ");
+      return (
+        words.some((word) => again.test(word)) &&
+        (words.some((word) => secret.test(word)) || words.every((word) => again.test(word)))
+      );
+    });
+  }
+
   // The inputs a new password goes into: the one or two marked for it, else the
   // one or two password inputs of a form that are not marked for the current
   // one, the second being the confirmation.
@@ -181,8 +203,7 @@ function acred(op, arg) {
           (el.type === "text" || el.type === "password") &&
           !isCode(el) &&
           !autocomplete(el).includes("current-password") &&
-          /confirm|repeat|re[-_ ]?type|re[-_ ]?enter|again|verify/i.test(ownText(el)) &&
-          !/e-?mail/i.test(ownText(el)),
+          repeatsPassword(el),
       );
       if (repeats.length) return several(what, [...found, ...repeats]);
     }
@@ -312,8 +333,10 @@ function acred(op, arg) {
     };
   }
 
+  const allInputs = () => [...walk(document)].filter((el) => el instanceof HTMLInputElement);
+
   function detect() {
-    const every = [...walk(document)].filter((el) => el instanceof HTMLInputElement);
+    const every = allInputs();
     const got = choose(every.filter(usable), every);
     if (got.code) return got;
     got.otp ??= [];
@@ -387,20 +410,22 @@ function acred(op, arg) {
     const kept = realm.chosen.passwords.every((el) => value.get.call(el) === arg.password);
     if (unchanged && kept) return;
     clear();
-    const cleared = "the secret fields were cleared";
+    await settle();
     if (now.code) {
-      return { ...now, message: `${now.message}, after the new password was written; ${cleared}` };
+      return {
+        ...now,
+        message: `${now.message}, after the new password was written; ${cleared()}`,
+      };
     }
     if (unchanged) {
-      return refuse("no_field", `the page changed the new password as it was filled; ${cleared}`);
+      return refuse("no_field", `the page changed the new password as it was filled; ${cleared()}`);
     }
     // A retry fills them all only if the page keeps them once emptied.
-    await settle();
     const again = detect();
     const retry = !again.code && !same(again) ? "; retry to fill them all" : "";
     return refuse(
       "no_field",
-      `the page changed the password fields as the new password was written; ${cleared}${retry}`,
+      `the page changed the password fields as the new password was written; ${cleared()}${retry}`,
     );
   }
 
@@ -415,10 +440,36 @@ function acred(op, arg) {
   // What shows that the page took the values: the secrets, else the username.
   const sent = () => (realm.chosen.secrets.length ? realm.chosen.secrets : [realm.chosen.username]);
 
-  const selfSubmitted = () => realm.chosen.submitted || left(sent());
+  // The inputs that hold a new password, whichever they are; none when the fill
+  // writes no new password.
+  const holding = () => allInputs().filter((el) => value.get.call(el) === realm.chosen.written);
+
+  // An input a new password could go into, as a page replacing one would show.
+  const takesNew = (el) =>
+    el.type !== "hidden" &&
+    shown(el) &&
+    (asksForNew(el) ||
+      (el.type === "password" &&
+        !maskedCode(el) &&
+        !autocomplete(el).some((t) => t === "current-password" || t === "one-time-code")));
+
+  // Whether the page has submitted before acred did. Fields gone or empty show
+  // it, but a new password may only have moved to another input.
+  function selfSubmitted() {
+    const { submitted, written } = realm.chosen;
+    if (submitted) return true;
+    if (!left(sent())) return false;
+    return written === undefined || (!holding().length && !allInputs().some(takesNew));
+  }
+
+  // What to say after clear().
+  const cleared = () =>
+    holding().length
+      ? "the page put the new password back, so it is still in the page"
+      : "the secret fields were cleared";
 
   function clear() {
-    for (const el of realm.chosen.secrets) {
+    for (const el of new Set([...realm.chosen.secrets, ...holding()])) {
       if (el.isConnected && value.get.call(el) !== "") set(el, "");
     }
     return {};
@@ -431,6 +482,7 @@ function acred(op, arg) {
     const created = arg.only?.includes("new-password");
     const long = tooShort();
     if (long) return long;
+    if (created) chosen.written = arg.password;
     if (chosen.form) listen(chosen.form, "submit", () => (chosen.submitted = true), true);
     if (chosen.username && arg.username !== undefined) set(chosen.username, arg.username);
     for (const el of chosen.passwords) {
@@ -439,9 +491,8 @@ function acred(op, arg) {
       if (el.type !== "password" || current) {
         if (!created) return refuse("no_field", "the password field changed while filling; retry");
         clear();
-        return refuse(
-          "no_field",
-          "the new password field changed while filling; the secret fields were cleared",
+        return settle().then(() =>
+          refuse("no_field", `the new password field changed while filling; ${cleared()}`),
         );
       }
       set(el, arg.password);
@@ -496,25 +547,32 @@ function acred(op, arg) {
     } finally {
       clear(); // even if reading the form throws
     }
-    if (!wasBlocked) return {};
-    return refuse(
-      "submit_blocked",
-      "the form does not pass browser validation and no submit was seen; " +
-        "any secret fields were cleared",
-    );
+    const report = () => {
+      const back = holding().length > 0;
+      if (wasBlocked) {
+        return refuse(
+          "submit_blocked",
+          "the form does not pass browser validation and no submit was seen; " +
+            (back ? cleared() : "any secret fields were cleared"),
+        );
+      }
+      return back ? refuse("no_field", `the form was submitted, but ${cleared()}`) : {};
+    };
+    return realm.chosen.written === undefined ? report() : settle().then(report);
   }
 
   async function submit() {
     const { form } = realm.chosen;
-    const giveUp = (message) => {
+    const giveUp = async (why) => {
       clear();
-      return refuse("no_submit_control", message);
+      await settle();
+      return refuse("no_submit_control", `${why}; ${cleared()}`);
     };
     const deadline = performance.now() + 1000;
     for (;;) {
       if (selfSubmitted()) return {};
       if (!getter(Node, "isConnected").call(form) || sent().some((el) => el.form !== form)) {
-        return giveUp("the form changed while filling; the secret fields were cleared");
+        return giveUp("the form changed while filling");
       }
       const button = defaultButton(form);
       if (!button?.matches(":disabled")) {
@@ -530,7 +588,7 @@ function acred(op, arg) {
         return {};
       }
       if (performance.now() > deadline) {
-        return giveUp("the form's submit button stayed disabled; the secret fields were cleared");
+        return giveUp("the form's submit button stayed disabled");
       }
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
