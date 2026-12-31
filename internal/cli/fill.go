@@ -58,13 +58,13 @@ func fillCommand(deps Dependencies, out io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:      "fill",
 		Usage:     "Fill a saved account into the browser",
-		ArgsUsage: "[alias]",
+		ArgsUsage: "[name]",
 		Description: `Without --only, a fill signs in: it fills the sign-in fields the page shows
-(username, password, verification code, and the account's named fields) and
+(username, password, TOTP code, and the account's further fields) and
 submits. With --only it fills exactly the fields listed and does not submit, so
 their values stay in the page. --submit and --no-submit override either default.
-Without an alias, exactly one open tab (or the --target one) must be on an
-origin of exactly one saved account.
+Without a name, exactly one open tab (or the --target one) must be on a
+site of exactly one saved account.
 
 To register, list new-password: it writes the account's password into the new
 password field and its confirmation, which signing in never does.
@@ -73,14 +73,14 @@ password field and its confirmation, which signing in never does.
    acred fill github                             the same, naming the account
    acred fill github --only password --submit    confirm the password
    acred fill github --only username,password    fill two fields of a larger form
-   acred fill aws --only account                 fill a named field
+   acred fill aws --only account                 fill a further field
    acred fill dev-user --only username,new-password --submit    register
 
 Defaults for the browser and the secret store can be set in the configuration
 file, ~/.config/acred/config.yaml.`,
 		Flags: append(append(bindingFlags(), storeFlag()),
-			&urfave.StringSliceFlag{Name: "only", Usage: "fill only these fields: " + strings.Join(fill.OnlyNames(), ", ") + ", or named fields (repeatable)"},
-			&urfave.StringFlag{Name: "target", Usage: "page or tab target ID (default: the one tab on an allowed origin)"},
+			&urfave.StringSliceFlag{Name: "only", Usage: "fill only these fields: " + strings.Join(fill.OnlyNames(), ", ") + ", or further fields (repeatable)"},
+			&urfave.StringFlag{Name: "target", Usage: "page or tab target ID (default: the one tab on an allowed site)"},
 			&urfave.BoolFlag{Name: "submit", Usage: "submit the form, as a fill without --only does"},
 			&urfave.BoolFlag{Name: "no-submit", Usage: "fill without submitting; the values stay in the page"},
 		),
@@ -96,9 +96,9 @@ func fillOptions(cmd *urfave.Command) (fill.Options, error) {
 	var opts fill.Options
 	switch args := cmd.Args(); {
 	case args.Len() > 1:
-		return opts, &usageError{msg: "fill takes at most one <alias> argument; name fields with --only"}
+		return opts, &usageError{msg: "fill takes at most one <name> argument; name fields with --only"}
 	case args.Len() == 1 && args.First() == "":
-		return opts, &usageError{msg: "<alias> is empty"}
+		return opts, &usageError{msg: "<name> is empty"}
 	default:
 		opts.Alias = args.First()
 	}

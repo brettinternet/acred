@@ -30,7 +30,7 @@ The popup is one page, whose list gives way to the form. It does not go from pag
 
 ### Accounts
 
-The heading is the tab's host, with `http://` in front when the page is not HTTPS. Each row is the alias, and `TOTP` if it has one. Origins are not repeated in the rows, because the heading has already said which site this is; the form shows them.
+The heading is the tab's host, with `http://` in front when the page is not HTTPS. Each row is the account's name, and `TOTP` if it has one. Sites are not repeated in the rows, because the heading has already said which site this is; the form shows them.
 
 - `↑` and `↓` move between accounts, `Enter` fills, `Tab` reaches the rest.
 - The account that `Enter` fills is on a gray background with `↵` at its end. The focus ring waits for the first key: the browser would otherwise draw one as the popup opens, for a person who has only clicked. An input always has it, to show where typing goes.
@@ -96,12 +96,12 @@ One stylesheet, [`extension/style.css`](../extension/style.css), shared by both 
 | `bad`   | `#b3261e` | `#f2a29b` | failures, and removing                           |
 | `focus` | `#1a73e8` | `#8ab4f8` | the 2px focus ring, the only hue in ordinary use |
 
-- **Type:** `system-ui` at 15px on a 20px line, in two weights: 400, and 600 for the heading, aliases, and the main button. Color, not size, sets the hierarchy. The command alone is `ui-monospace`.
+- **Type:** `system-ui` at 15px on a 20px line, in two weights: 400, and 600 for the heading, account names, and the main button. Color, not size, sets the hierarchy. The command alone is `ui-monospace`.
 - **Space:** multiples of 4px, with 16px at the sides. A list too long for the browser scrolls between the heading and the footer.
 - **Shape:** 6px corners, 1px borders.
 - **Targets:** rows 40px high, the main button 36px, everything else 32px.
 - **Buttons:** at most one filled button in a view. The others are plain text with a wash on hover.
-- **Accessibility:** text at 4.5:1 or better, input borders and the focus ring at 3:1 or better, the ring an `outline`, which a high-contrast mode keeps, a visible label on every input, results announced by `role="status"`, and nothing said by color alone. Long aliases and hosts wrap, and at 200% zoom nothing scrolls sideways.
+- **Accessibility:** text at 4.5:1 or better, input borders and the focus ring at 3:1 or better, the ring an `outline`, which a high-contrast mode keeps, a visible label on every input, results announced by `role="status"`, and nothing said by color alone. Long names and hosts wrap, and at 200% zoom nothing scrolls sideways.
 
 ### Icon
 

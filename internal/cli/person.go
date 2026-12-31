@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"time"
@@ -147,7 +148,7 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 		return unavailable
 	}
 	if _, err := change.Text(); err != nil {
-		return notPermitted(err.Error()+"; use a shorter alias or fewer origins, or acred at the terminal", nil)
+		return notPermitted(err.Error()+"; use a shorter name or fewer sites, or acred at the terminal", nil)
 	}
 	release, err := extension.HoldQuestion()
 	if errors.Is(err, extension.ErrQuestionOpen) {
@@ -206,13 +207,7 @@ func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage
 	if err := decodeArgs(args, &in); err != nil {
 		return nil, err
 	}
-	if err := checkNewAlias(in.Alias); err != nil {
-		return nil, err
-	}
-	if len(in.Origins) == 0 {
-		return nil, &usageError{msg: "an account needs at least one origin"}
-	}
-	if _, err := checkNewOrigins(in.Origins, false, "is added with acred account add --allow-http"); err != nil {
+	if err := checkSites(in.Alias, in.Origins); err != nil {
 		return nil, err
 	}
 	account := vault.Account{
@@ -228,6 +223,28 @@ func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage
 		return nil, err
 	}
 	return savedAccount{saved.Alias, saved.Origins}, nil
+}
+
+// checkSites refuses a name or sites that may not be saved, in the words of the
+// popup, which shows the refusal. It repeats neither.
+func checkSites(name string, sites []string) error {
+	if vault.ValidateNewAlias(name) != nil {
+		return &usageError{msg: aliasRules}
+	}
+	if len(sites) == 0 {
+		return &usageError{msg: "an account needs at least one site"}
+	}
+	rules, bad, err := parseAccountOrigins(sites, false)
+	if err != nil {
+		return &usageError{msg: fmt.Sprintf("site %d: want scheme://host[:port] with no path, query, or user info; "+
+			"http on a host that is not this machine is added with acred account add --allow-http", bad+1)}
+	}
+	for _, r := range rules {
+		if r.ValidateNew() != nil {
+			return errSiteSuffix
+		}
+	}
+	return nil
 }
 
 func removeFromExtension(ctx context.Context, ops operations, args json.RawMessage) (any, error) {

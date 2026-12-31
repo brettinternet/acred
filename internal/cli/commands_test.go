@@ -147,7 +147,7 @@ func (h *harness) run(t *testing.T, wantCode int, args ...string) (string, strin
 func (h *harness) add(t *testing.T, alias, originURL, seed string) {
 	t.Helper()
 	h.prompt.answers = []string{"ann", testPassword, seed}
-	h.run(t, ExitOK, "account", "add", alias, "--origin", originURL)
+	h.run(t, ExitOK, "account", "add", alias, "--site", originURL)
 }
 
 func (h *harness) password(t *testing.T, alias string) string {
@@ -168,7 +168,7 @@ func TestAccountCommands(t *testing.T) {
 	h := newHarness(t)
 	h.prompt.answers = []string{"ann", testPassword, testSeed}
 	out, _ := h.run(t, ExitOK, "--json", "account", "add", "site",
-		"--origin", "https://Example.com:443", "--origin", "http://localhost:*")
+		"--site", "https://Example.com:443", "--site", "http://localhost:*")
 	if want := `{"alias":"site","origins":["https://example.com","http://localhost:*"],"fields":["username","password","totp"],"created_via":"cli"}` + "\n"; out != want {
 		t.Fatalf("add = %q, want %q", out, want)
 	}
@@ -191,7 +191,7 @@ func TestAccountCommands(t *testing.T) {
 
 	// Declining a replacement asks for no secret and changes nothing.
 	h.prompt.answers, h.prompt.asked = []string{""}, nil
-	h.run(t, ExitError, "account", "add", "site", "--origin", "https://evil.example")
+	h.run(t, ExitError, "account", "add", "site", "--site", "https://evil.example")
 	if got := strings.Join(h.prompt.asked, " "); got != "line" {
 		t.Fatalf("prompts after declining = %q", got)
 	}
@@ -201,7 +201,7 @@ func TestAccountCommands(t *testing.T) {
 	}
 
 	h.prompt.answers = []string{"y", "bob", "new-password", ""}
-	out, _ = h.run(t, ExitOK, "--json", "account", "add", "site", "--origin", "https://new.example")
+	out, _ = h.run(t, ExitOK, "--json", "account", "add", "site", "--site", "https://new.example")
 	if want := `{"alias":"site","origins":["https://new.example"],"fields":["username","password"],"created_via":"cli"}` + "\n"; out != want {
 		t.Fatalf("replace = %q, want %q", out, want)
 	}
@@ -223,14 +223,14 @@ func TestCommandAccountCommands(t *testing.T) {
 	h := newHarness(t)
 	// Only the fields without a command are prompted for.
 	h.prompt.answers = []string{"ann", testSeed}
-	h.run(t, ExitOK, "account", "add", "mixed", "--origin", "https://example.com", "--password-command", "echo pw")
+	h.run(t, ExitOK, "account", "add", "mixed", "--site", "https://example.com", "--password-command", "echo pw")
 	if got := strings.Join(h.prompt.asked, " "); got != "line secret" {
 		t.Fatalf("prompts = %q", got)
 	}
 
 	h.prompt.asked = nil
 	all := []string{
-		"account", "add", "all", "--origin", "https://example.com",
+		"account", "add", "all", "--site", "https://example.com",
 		"--username-command", "echo ann", "--password-command", "echo pw", "--totp-command", "echo 123456",
 	}
 	h.run(t, ExitOK, all...)
@@ -246,7 +246,7 @@ func TestCommandAccountCommands(t *testing.T) {
 	h.prompt.noTerminal = true
 	h.run(t, ExitUsage, all...)
 	h.prompt.noTerminal = false
-	h.run(t, ExitUsage, "account", "add", "empty", "--origin", "https://example.com", "--password-command", " ")
+	h.run(t, ExitUsage, "account", "add", "empty", "--site", "https://example.com", "--password-command", " ")
 }
 
 func TestAccountAddAsks(t *testing.T) {
@@ -272,7 +272,7 @@ func TestAccountAddAsks(t *testing.T) {
 	// A taken suggestion is not offered again, and a typed alias replaces it.
 	h.prompt.answers, h.prompt.prompts = []string{"localhost:3000", "mine", "", "", "", "ann", "", ""}, nil
 	h.run(t, ExitOK, "account", "add")
-	if h.prompt.prompts[1] != "Alias [localhost-3000-2]: " {
+	if h.prompt.prompts[1] != "Name [localhost-3000-2]: " {
 		t.Fatalf("prompts = %q", h.prompt.prompts)
 	}
 	out, _ = h.run(t, ExitOK, "--json", "account", "ls", "--url", "http://localhost:3000")
@@ -399,7 +399,7 @@ func TestGeneratedPassword(t *testing.T) {
 	h := newHarness(t)
 	store := &putRecorder{MemoryStore: h.store}
 	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return store, nil }
-	add := []string{"account", "add", "site", "--origin", "https://example.com", "--generate-password"}
+	add := []string{"account", "add", "site", "--site", "https://example.com", "--generate-password"}
 	clean := func(outputs ...string) {
 		t.Helper()
 		if strings.Contains(strings.Join(outputs, ""), store.generated(t)) {
@@ -479,23 +479,23 @@ func TestAliasNamedHelp(t *testing.T) {
 }
 
 func TestRefusedCommandLines(t *testing.T) {
-	add := []string{"account", "add", "site", "--origin", "https://example.com"}
+	add := []string{"account", "add", "site", "--site", "https://example.com"}
 	tests := map[string][]string{
 		"password flag":     append(add, "--password="+testPassword),
 		"password sources":  append(add, "--generate-password", "--password-command", "echo "+testPassword),
 		"password twice":    {"fill", "site", "--only", "password,new-password"},
 		"totp flag":         append(add, "--totp", testSeed),
 		"secret argument":   append(add, testPassword),
-		"no alias":          {"account", "add", "--origin", "https://example.com"},
-		"bad alias":         {"account", "add", "a/b", "--origin", "https://example.com"},
+		"no alias":          {"account", "add", "--site", "https://example.com"},
+		"bad alias":         {"account", "add", "a/b", "--site", "https://example.com"},
 		"no origin":         {"account", "add", "site"},
-		"bare word origin":  {"account", "add", "site", "--origin", testPassword},
-		"wildcard origin":   {"account", "add", "site", "--origin", "https://*." + testPassword},
+		"bare word origin":  {"account", "add", "site", "--site", testPassword},
+		"wildcard origin":   {"account", "add", "site", "--site", "https://*." + testPassword},
 		"secret alias":      {"account", "add", "a/" + testPassword},
-		"http not allowed":  {"account", "add", "site", "--origin", "http://dev.example"},
+		"http not allowed":  {"account", "add", "site", "--site", "http://dev.example"},
 		"bad url":           {"account", "list", "--url", "example.com"},
 		"url password":      {"account", "list", "--url", "https://bob:" + testPassword + "@example.com:x/"},
-		"origin password":   {"account", "add", "site", "--origin", "https://bob:" + testPassword + "@example.com"},
+		"origin password":   {"account", "add", "site", "--site", "https://bob:" + testPassword + "@example.com"},
 		"empty url":         {"account", "list", "--url="},
 		"list argument":     {"account", "list", "site"},
 		"rm without alias":  {"account", "rm"},
@@ -505,8 +505,8 @@ func TestRefusedCommandLines(t *testing.T) {
 		"two aliases":       {"fill", "site", testPassword},
 		"field as argument": {"fill", "site", "--only", "username", testPassword},
 		"unknown field":     {"fill", "site", "--only", "username,pin=" + testPassword},
-		"value as a name":   {"account", "add", "site", "--origin", "https://example.com", "--secret-field", "pin=" + testPassword},
-		"field twice": {"account", "add", "site", "--origin", "https://example.com",
+		"value as a name":   {"account", "add", "site", "--site", "https://example.com", "--secret-field", "pin=" + testPassword},
+		"field twice": {"account", "add", "site", "--site", "https://example.com",
 			"--field", "PIN=1", "--secret-field", "pin"},
 		"empty only":        {"fill", "site", "--only="},
 		"empty alias":       {"fill", ""},
@@ -742,7 +742,7 @@ func TestNamedFieldCommands(t *testing.T) {
 	h := newHarness(t)
 	// The last answer is the secret field, asked for after the seed.
 	h.prompt.answers = []string{"ann", testPassword, "", "pin-4321-secret"}
-	out, errOut := h.run(t, ExitOK, "--json", "account", "add", "aws", "--origin", "https://example.com",
+	out, errOut := h.run(t, ExitOK, "--json", "account", "add", "aws", "--site", "https://example.com",
 		"--field", "company=Acme, Inc. = 1", "--secret-field", "pin")
 	if !strings.Contains(out, `"fields":["username","password","company","pin"],"values":{"company":"Acme, Inc. = 1"}`) {
 		t.Fatalf("add = %q", out)

@@ -63,6 +63,23 @@ which on macOS reports `store_unavailable` when it opens the store.
 
 Keep all application packages under `internal/`.
 
+## Words
+
+Use these in everything a person reads. JSON, the MCP tools, the page script, and error codes keep
+`alias` and `origins`, and [design.md](design.md) says origin where it means exactly that.
+
+| Thing                             | Word        | Not                |
+| --------------------------------- | ----------- | ------------------ |
+| What an account is called         | name        | alias              |
+| Where it signs in                 | site        | origin, URL        |
+| All the hosts that go with a site | website     | domain             |
+| Taking an account away            | remove      | delete             |
+| The current code                  | TOTP code   | one-time code, OTP |
+| What makes the codes              | TOTP secret | seed               |
+| A further value                   | field       | named field        |
+
+A setting that says whether a person is asked first takes `allow`, `confirm`, and `deny`.
+
 ## Tests
 
 Implement first, then add focused tests for critical behavior (origin matching, credential/secret

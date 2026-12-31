@@ -35,35 +35,35 @@ func viewOf(s vault.AccountSummary) accountView {
 func accountCommand(deps Dependencies, out, errOut io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:  "account",
-		Usage: "Add, list, and delete saved accounts",
-		Description: `An account is the sign-in details for a site, saved under a short name (its
-alias), with the addresses (origins) it may be filled on.
+		Usage: "Add, list, and remove saved accounts",
+		Description: `An account is the sign-in details for a site, saved under a short name, with
+the sites it may be filled on.
 
    acred account add        save an account; acred asks for each detail
    acred account list       show the accounts, without their secrets
-   acred account rm github  delete one`,
+   acred account rm github  remove one`,
 		Commands: []*urfave.Command{
 			{
 				Name:      "add",
 				Usage:     "Save a new account, or replace one",
-				ArgsUsage: "[alias]",
-				Description: `Run it in a terminal. It asks for the site and alias you leave out, then for the
-username, password, and TOTP secret (the key behind one-time codes). Press Enter
+				ArgsUsage: "[name]",
+				Description: `Run it in a terminal. It asks for the site and name you leave out, then for the
+username, password, and TOTP secret (what makes the TOTP codes). Press Enter
 to skip any of those three; an account needs one of them, or a field (below).
 The password and TOTP secret are not shown as you type.
 
 A site can be a host (github.com, localhost:3000), a page address copied from the
-browser, or an origin. A single word needs a port unless it names this machine. A
+browser, or a pattern (below). A single word needs a port unless it names this machine. A
 host without "http://" or "https://" gets https, or http if it names this machine.
 
    acred account add
-   acred account add github --origin github.com
-   acred account add stripe --origin https://dashboard.stripe.com \
+   acred account add github --site github.com
+   acred account add stripe --site https://dashboard.stripe.com \
      --password-command 'bw get password stripe'
 
 For subdomains that cannot be listed ahead of time, start an https host with "*.":
 
-   acred account add staging --origin 'https://*.preview.example.com'
+   acred account add staging --site 'https://*.preview.example.com'
 
 Use the narrowest wildcard that works: any subdomain it covers, including an
 abandoned one, can receive the password.
@@ -72,17 +72,17 @@ To register a user, save the account with a generated password, then fill the
 form. The account is saved first, so a failed registration leaves one to retry
 with, replace, or remove:
 
-   acred account add dev-user --origin 'http://localhost:*' --generate-password
+   acred account add dev-user --site 'http://localhost:*' --generate-password
    acred fill dev-user --only username,new-password --submit
 
 A site may ask for more than a username and password. Name each further field
 as the page does, by an input's name, ID, label, or placeholder:
 
-   acred account add aws --origin https://signin.aws.amazon.com \
+   acred account add aws --site https://signin.aws.amazon.com \
      --field account=123456789012 --secret-field pin`,
 				Flags: append(namedFieldFlags(),
 					storeFlag(),
-					&urfave.StringSliceFlag{Name: "origin", Usage: "site the account may be filled on (repeatable; asked for if left out)"},
+					&urfave.StringSliceFlag{Name: "site", Usage: "site the account may be filled on (repeatable; asked for if left out)"},
 					&urfave.BoolFlag{Name: "allow-http", Usage: "permit an http site that is not on this machine"},
 					&urfave.BoolFlag{Name: "generate-password", Usage: "store a random password, never shown, instead of prompting for one"},
 					&urfave.StringFlag{Name: "username-command", Usage: "shell command that prints the username at fill time"},
@@ -113,15 +113,15 @@ as the page does, by an input's name, ID, label, or placeholder:
 			{
 				Name:      "rm",
 				Aliases:   []string{"remove"},
-				Usage:     "Delete an account",
-				ArgsUsage: "<alias>",
-				Description: `It asks before deleting. In a script, or with --json, pass --yes.
+				Usage:     "Remove an account",
+				ArgsUsage: "<name>",
+				Description: `It asks before removing. In a script, or with --json, pass --yes.
 
    acred account rm github
    acred account remove github --yes`,
 				Flags: []urfave.Flag{
 					storeFlag(),
-					&urfave.BoolFlag{Name: "yes", Usage: "delete without asking"},
+					&urfave.BoolFlag{Name: "yes", Usage: "remove without asking"},
 				},
 				Action: func(ctx context.Context, cmd *urfave.Command) error {
 					return removeAccount(ctx, cmd, deps, out)
@@ -131,8 +131,8 @@ as the page does, by an input's name, ID, label, or placeholder:
 	}
 }
 
-// aliasRules says what an alias may be, without repeating what was typed.
-const aliasRules = `an alias cannot be empty, "." or "..", or hold spaces, control or invisible characters, or path separators`
+// aliasRules says what a name may be, without repeating what was typed.
+const aliasRules = `a name cannot be empty, "." or "..", or hold spaces, control or invisible characters, or path separators`
 
 // addAccount saves a whole account, asking for what the command line leaves
 // out. Its secrets are only ever read from the terminal, never from arguments or
@@ -142,7 +142,7 @@ const aliasRules = `an alias cannot be empty, "." or "..", or hold spaces, contr
 // a secret put in the wrong place.
 func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
 	if cmd.Args().Len() > 1 {
-		return &usageError{msg: "account add takes at most one <alias> argument"}
+		return &usageError{msg: "account add takes at most one <name> argument"}
 	}
 	alias, hasAlias := cmd.Args().First(), cmd.Args().Present()
 	if hasAlias && vault.ValidateNewAlias(alias) != nil {
@@ -150,10 +150,10 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	}
 	allowHTTP := cmd.Bool("allow-http")
 	var origins []string
-	for _, site := range cmd.StringSlice("origin") {
+	for _, site := range cmd.StringSlice("site") {
 		o, err := siteOrigin(site, allowHTTP)
 		if err != nil {
-			return &usageError{msg: "--origin: " + err.Error()}
+			return &usageError{msg: "--site: " + err.Error()}
 		}
 		origins = append(origins, o)
 	}
@@ -258,7 +258,7 @@ func askSite(ctx context.Context, prompter Prompter, allowHTTP bool) (string, er
 	}
 }
 
-// askAlias asks for an alias, suggesting one named for site that no account has.
+// askAlias asks for a name, suggesting one named for site that no account has.
 func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, site string) (string, error) {
 	base := suggestedAlias(site)
 	suggestion := base
@@ -277,7 +277,7 @@ func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, s
 		suggestion = fmt.Sprintf("%s-%d", base, n)
 	}
 	for {
-		answer, err := prompter.Line(ctx, fmt.Sprintf("Alias [%s]: ", suggestion))
+		answer, err := prompter.Line(ctx, fmt.Sprintf("Name [%s]: ", suggestion))
 		if err != nil {
 			return "", err
 		}
@@ -422,17 +422,17 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 		return err
 	}
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ALIAS\tORIGINS\tFIELDS\tCREATED_VIA")
+	fmt.Fprintln(w, "NAME\tSITES\tFIELDS\tCREATED_VIA")
 	for _, v := range views {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", v.Alias, strings.Join(v.Origins, ","), listedFields(v), v.CreatedVia)
 	}
 	return w.Flush()
 }
 
-// removeAccount deletes an account once the person agrees, or --yes says so.
+// removeAccount removes an account once the person agrees, or --yes says so.
 func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
 	if cmd.Args().Len() != 1 {
-		return &usageError{msg: "expected exactly one <alias> argument"}
+		return &usageError{msg: "expected exactly one <name> argument"}
 	}
 	alias := cmd.Args().First()
 	deps, err := deps.selectStore(ctx, cmd)
@@ -456,7 +456,7 @@ func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 			return &usageError{msg: "account rm needs --yes without a terminal or with --json"}
 		}
 		defer deps.Prompter.Close()
-		yes, err := askYesNo(ctx, deps.Prompter, fmt.Sprintf("Delete account %q? [y/N] ", alias))
+		yes, err := askYesNo(ctx, deps.Prompter, fmt.Sprintf("Remove account %q? [y/N] ", alias))
 		if err != nil {
 			return err
 		}
@@ -478,8 +478,8 @@ func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 	return err
 }
 
-// unknownAlias is unknown_account without the alias, which may be a secret typed
+// unknownAlias is unknown_account without the name, which may be a secret typed
 // in the wrong place.
 func unknownAlias() error {
-	return &acrederr.Error{Code: acrederr.UnknownAccount, Message: "no account has that alias; see acred account list"}
+	return &acrederr.Error{Code: acrederr.UnknownAccount, Message: "no account has that name; see acred account list"}
 }

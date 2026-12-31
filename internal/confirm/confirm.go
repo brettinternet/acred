@@ -54,11 +54,11 @@ func (c Change) Text() (string, error) {
 	}
 	unshowable := func(r rune) bool { return r <= ' ' || r > '~' || r == ',' || r == '"' }
 	if len(c.Origins) == 0 {
-		return "", errors.New("a change names no origin")
+		return "", errors.New("a change names no site")
 	}
 	for _, o := range c.Origins {
 		if o == "" || strings.ContainsFunc(o, unshowable) {
-			return "", errors.New("an origin cannot be shown")
+			return "", errors.New("a site cannot be shown")
 		}
 	}
 	origins := strings.Join(c.Origins, ", ")
