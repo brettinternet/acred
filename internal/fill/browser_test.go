@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -130,6 +131,26 @@ var pages = map[string]string{
 		<input type="hidden" name="getRootNode"><input type="hidden" name="isConnected">
 		<input type="hidden" name="addEventListener"><input type="hidden" name="elements"><button>Sign in</button></form>`,
 
+	"combined": `<form method="post" action="/done">` + creds + `
+		<input name="otp" autocomplete="one-time-code"><button>Sign in</button></form>`,
+
+	"combined-mfa": `<form method="post" action="/done">` + creds + `<input name="mfa"><button>Sign in</button></form>`,
+
+	"signup": `<form method="post" action="/done"><input name="email" type="email">
+		<input name="invite_code"><input name="pw" type="password" autocomplete="new-password">
+		<input name="again" type="password" autocomplete="new-password"><button>Sign up</button></form>`,
+
+	"invite": `<form method="post" action="/done"><input name="u" autocomplete="username">
+		<input name="pw" type="password"><input name="invite_code"><button>Sign in</button></form>`,
+
+	"company": `<form method="post" action="/done"><input name="email" type="email">
+		<input name="company_code"><button>Next</button></form>`,
+
+	"code-and-email": `<form method="post" action="/done"><input name="otp"><button>Verify</button></form>
+		<form method="post" action="/done"><input name="email" type="email"><button>Subscribe</button></form>`,
+
+	"confirm": `<form method="post" action="/done"><input name="pw" type="password"><button>Confirm</button></form>`,
+
 	"keeps-value": `<form>` + creds + `<button>Sign in</button></form><script>
 		document.forms[0].addEventListener("submit", (e) => e.preventDefault());
 	</script>`,
@@ -176,14 +197,18 @@ func TestPageScript(t *testing.T) {
 		return v
 	}
 	login := form("email", username, "pw", password)
+	combined := form("email", username, "pw", password, "otp", code)
+	all := []string{"username", "password", "totp"}
+	totpOnly := []string{"totp"}
+	yes, no := true, false
 	signin := form("email", username, "pw", password, "action", "signin")
 	both := []string{"username", "password"}
 
 	tests := []struct {
 		page      string
 		name      string
-		totp      bool
-		noSubmit  bool
+		only      []string
+		submit    *bool
 		replace   bool   // the code input is replaced after it was detected
 		code      string // refusal, empty for success
 		filled    []string
@@ -195,12 +220,12 @@ func TestPageScript(t *testing.T) {
 		{page: "identifier", filled: []string{"username"}, post: form("q", "", "u", username)},
 		{page: "search", code: acrederr.NoField, values: []string{""}},
 		{page: "shadow", filled: both, post: login},
-		{page: "split", totp: true, filled: []string{"totp"}, post: url.Values{"d": strings.Split(code, "")}},
-		{page: "otp", totp: true, filled: []string{"totp"}, post: form("zipcode", "", "otp", code)},
+		{page: "split", only: totpOnly, submit: &yes, filled: []string{"totp"}, post: url.Values{"d": strings.Split(code, "")}},
+		{page: "otp", only: totpOnly, submit: &yes, filled: []string{"totp"}, post: form("zipcode", "", "otp", code)},
 		{page: "buttonless", filled: both, post: login},
 		{page: "formless", code: acrederr.NoSubmitControl, values: []string{"", ""}},
-		{page: "formless", name: "no submit", noSubmit: true, filled: both, values: []string{username, password}},
-		{page: "otp", name: "replaced while waiting", totp: true, replace: true,
+		{page: "formless", name: "no submit", submit: &no, filled: both, values: []string{username, password}},
+		{page: "otp", name: "replaced while waiting", only: totpOnly, submit: &yes, replace: true,
 			code: acrederr.NoField, values: []string{"", ""}},
 		{page: "two-passwords", code: acrederr.AmbiguousField, values: []string{"", ""}},
 		{page: "new-password", filled: both, post: form("email", username, "pw", password, "next", "")},
@@ -219,6 +244,22 @@ func TestPageScript(t *testing.T) {
 		{page: "alert-on-submit", code: acrederr.PageUnresponsive, submitted: true},
 		{page: "alert-on-input", code: acrederr.PageUnresponsive},
 		{page: "keeps-value", filled: both, values: []string{username, ""}},
+		{page: "combined", filled: all, post: combined},
+		{page: "combined", name: "replaced while waiting", replace: true,
+			code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "combined-mfa", filled: all, post: form("email", username, "pw", password, "mfa", code)},
+		{page: "split", name: "signing in", filled: totpOnly, post: url.Values{"d": strings.Split(code, "")}},
+		{page: "otp", name: "signing in", filled: totpOnly, post: form("zipcode", "", "otp", code)},
+		{page: "signup", code: acrederr.NoField, values: []string{"", "", "", ""}},
+		{page: "invite", filled: both, post: form("u", username, "pw", password, "invite_code", "")},
+		{page: "company", filled: []string{"username"}, post: form("email", username, "company_code", "")},
+		{page: "code-and-email", code: acrederr.AmbiguousField, values: []string{"", ""}},
+		{page: "code-and-email", name: "named", only: totpOnly, filled: totpOnly, values: []string{code, ""}},
+		{page: "confirm", only: []string{"password"}, filled: []string{"password"}, values: []string{password}},
+		{page: "confirm", name: "submitted", only: []string{"password"}, submit: &yes,
+			filled: []string{"password"}, post: form("pw", password)},
+		{page: "login", name: "listed field missing", only: []string{"password", "totp"},
+			code: acrederr.NoField, values: []string{"", ""}},
 	}
 	for _, tc := range tests {
 		t.Run(strings.TrimSpace(tc.page+" "+tc.name), func(t *testing.T) {
@@ -240,19 +281,27 @@ func TestPageScript(t *testing.T) {
 				})
 				clock = func() time.Time { replace(); return now }
 			}
+			cache := t.TempDir()
 			filler := &fill.Filler{
 				Browser:     browser.Client,
 				Accounts:    accounts,
-				Queue:       &totp.Queue{CacheDir: t.TempDir(), Now: clock},
+				Queue:       &totp.Queue{CacheDir: cache, Now: clock},
 				CallTimeout: 3 * time.Second,
 				SubmitWait:  time.Second,
 			}
-			run := filler.Login
-			if tc.totp {
-				run = filler.TOTP
-			}
 			// An explicit target: the tab of an open dialog may outlive its subtest.
-			result, err := run(t.Context(), "site", fill.Options{TargetID: id, Submit: !tc.noSubmit})
+			result, err := filler.Fill(t.Context(),
+				fill.Options{Alias: "site", Only: tc.only, TargetID: id, Submit: tc.submit})
+			submit := len(tc.only) == 0
+			if tc.submit != nil {
+				submit = *tc.submit
+			}
+			// A code is reserved only for a fill that took one, or whose code
+			// field was replaced during the wait.
+			reserved, _ := os.ReadDir(cache)
+			if want := tc.replace || slices.Contains(tc.filled, "totp"); (len(reserved) > 0) != want {
+				t.Errorf("reserved = %v, want %v", len(reserved) > 0, want)
+			}
 			if tc.code != "" {
 				e, ok := err.(*acrederr.Error)
 				if !ok || e.Code != tc.code {
@@ -263,7 +312,7 @@ func TestPageScript(t *testing.T) {
 				}
 			} else if err != nil {
 				t.Fatal(err)
-			} else if !slices.Equal(result.Filled, tc.filled) || result.Submitted == tc.noSubmit {
+			} else if !slices.Equal(result.Filled, tc.filled) || result.Submitted != submit {
 				t.Errorf("result = %+v", result)
 			}
 

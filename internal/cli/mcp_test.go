@@ -125,29 +125,32 @@ func TestMCPTools(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	if got := strings.Join(names, " "); got != "fill_login fill_totp list_accounts" {
+	if got := strings.Join(names, " "); got != "fill list_accounts" {
 		t.Fatalf("tools = %q", got)
 	}
 
-	for _, tc := range []struct{ tool, filled string }{
-		{"fill_login", `["username","password"]`},
-		{"fill_totp", `["totp"]`},
+	for _, tc := range []struct {
+		args      map[string]any
+		filled    string
+		target    string
+		submitted bool
+	}{
+		{map[string]any{"alias": "site"}, `["username","password"]`, "P1", true},
+		{map[string]any{}, `["username","password"]`, "P1", true},
+		{map[string]any{"alias": "site", "only": []string{}}, `["username","password"]`, "P1", true},
+		{map[string]any{"alias": "site", "target": "T9", "submit": false}, `["username","password"]`, "T9", false},
+		{map[string]any{"alias": "site", "only": []string{"totp"}}, `["totp"]`, "P1", false},
+		{map[string]any{"alias": "site", "only": []string{"totp"}, "submit": true}, `["totp"]`, "P1", true},
 	} {
-		// Each fill_totp takes a TOTP period, so give each its own queue.
+		// Each code takes a TOTP period, so give each fill its own queue.
 		h.deps.Queue.CacheDir = t.TempDir()
 		h.browser.sent = nil
-		got := s.call(t, false, tc.tool, map[string]any{"alias": "site"})
-		want := `{"filled":` + tc.filled + `,"origin":"https://example.com","submitted":true,"target":"P1"}`
-		if canonical(t, got) != want || !strings.Contains(strings.Join(h.browser.sent, ""), `["submit",`) {
-			t.Fatalf("%s = %s, calls %v", tc.tool, got, h.browser.sent)
-		}
-
-		h.deps.Queue.CacheDir = t.TempDir()
-		h.browser.sent = nil
-		got = s.call(t, false, tc.tool, map[string]any{"alias": "site", "target": "T9", "submit": false})
-		want = `{"filled":` + tc.filled + `,"origin":"https://example.com","submitted":false,"target":"T9"}`
-		if canonical(t, got) != want || h.browser.opened != "T9" || strings.Contains(strings.Join(h.browser.sent, ""), `["submit",`) {
-			t.Fatalf("%s = %s, opened %q, calls %v", tc.tool, got, h.browser.opened, h.browser.sent)
+		got := s.call(t, false, "fill", tc.args)
+		want := `{"alias":"site","filled":` + tc.filled + `,"origin":"https://example.com","submitted":` +
+			strconv.FormatBool(tc.submitted) + `,"target":"` + tc.target + `"}`
+		if canonical(t, got) != want || h.browser.opened != tc.target ||
+			strings.Contains(strings.Join(h.browser.sent, ""), `["submit",`) != tc.submitted {
+			t.Fatalf("fill %v = %s, opened %q, calls %v", tc.args, got, h.browser.opened, h.browser.sent)
 		}
 	}
 }
@@ -180,19 +183,22 @@ func TestMCPErrors(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if e := s.fail(t, "fill_totp", map[string]any{"alias": "site"}); e.Code != acrederr.TOTPBusy || e.Details["retry_after_seconds"] == nil {
+	code := []string{"totp"}
+	if e := s.fail(t, "fill", map[string]any{"alias": "site", "only": code}); e.Code != acrederr.TOTPBusy || e.Details["retry_after_seconds"] == nil {
 		t.Fatalf("busy = %+v", e)
 	}
 	for code, args := range map[string]map[string]any{
-		acrederr.NoTOTP:         {"alias": "plain"},
-		acrederr.UnknownAccount: {"alias": "nobody"},
+		acrederr.NoValue:          {"alias": "plain", "only": code},
+		acrederr.UnknownAccount:   {"alias": "nobody"},
+		acrederr.AmbiguousAccount: {},
+		"usage":                   {"alias": "site", "only": []string{testPassword}},
 	} {
-		if e := s.fail(t, "fill_totp", args); e.Code != code {
+		if e := s.fail(t, "fill", args); e.Code != code {
 			t.Fatalf("%s = %+v", code, e)
 		}
 	}
 	browser = scripted{h.browser, acrederr.NoSubmitControl}
-	if e := s.fail(t, "fill_login", map[string]any{"alias": "site"}); e.Code != acrederr.NoSubmitControl || e.Details["found"] == nil {
+	if e := s.fail(t, "fill", map[string]any{"alias": "site"}); e.Code != acrederr.NoSubmitControl || e.Details["found"] == nil {
 		t.Fatalf("no submit = %+v", e)
 	}
 
@@ -201,7 +207,7 @@ func TestMCPErrors(t *testing.T) {
 	// may be of a kind that holds it elsewhere.
 	get := "?password=" + testPassword + "#" + testPassword
 	h.browser.pages = append(h.browser.pages, fill.Page{ID: "P2", URL: "https://ann:" + testPassword + "@example.com/login" + get})
-	e := s.fail(t, "fill_login", map[string]any{"alias": "site"})
+	e := s.fail(t, "fill", map[string]any{"alias": "site"})
 	if candidates, _ := e.Details["candidates"].([]any); e.Code != acrederr.AmbiguousTab || len(candidates) != 2 {
 		t.Fatalf("ambiguous = %+v", e)
 	}
@@ -212,7 +218,7 @@ func TestMCPErrors(t *testing.T) {
 		fill.Page{ID: "P5", URL: "blob:https://example.com/" + testPassword},
 		fill.Page{ID: "P6", URL: "file:///tmp/u.html" + get},
 		fill.Page{ID: "P7", URL: "about:blank" + get})
-	e = s.fail(t, "fill_login", map[string]any{"alias": "elsewhere"})
+	e = s.fail(t, "fill", map[string]any{"alias": "elsewhere"})
 	var urls []string
 	candidates, _ := e.Details["candidates"].([]any)
 	for _, c := range candidates {
@@ -226,8 +232,8 @@ func TestMCPErrors(t *testing.T) {
 	}
 
 	// Failures without a stable code of their own.
-	if e := s.fail(t, "fill_login", nil); e.Code != "error" {
-		t.Fatalf("no alias = %+v", e)
+	if e := s.fail(t, "fill", map[string]any{"submit": "yes"}); e.Code != "error" {
+		t.Fatalf("wrong type = %+v", e)
 	}
 	e = s.fail(t, "list_accounts", map[string]any{"url": "https://bob:" + testPassword + "@example.com:x/"})
 	if e.Code != "usage" {
@@ -254,16 +260,16 @@ func TestMCPCommandAccounts(t *testing.T) {
 	s := serveMCP(t, h.deps)
 
 	results := s.call(t, false, "list_accounts", nil)
-	results += s.call(t, false, "fill_login", map[string]any{"alias": "works"})
+	results += s.call(t, false, "fill", map[string]any{"alias": "works"})
 	if !strings.Contains(strings.Join(h.browser.sent, ""), testPassword) {
 		t.Fatal("the command's output never reached the page")
 	}
-	if e := s.fail(t, "fill_login", map[string]any{"alias": "fails"}); e.Code != acrederr.SourceFailed {
+	if e := s.fail(t, "fill", map[string]any{"alias": "fails"}); e.Code != acrederr.SourceFailed {
 		t.Fatalf("failing command = %+v", e)
 	}
-	results += s.call(t, true, "fill_login", map[string]any{"alias": "fails"})
+	results += s.call(t, true, "fill", map[string]any{"alias": "fails"})
 	// No argument registers or replaces a command.
-	results += s.call(t, true, "fill_login", map[string]any{"alias": "works", "password_command": "true"})
+	results += s.call(t, true, "fill", map[string]any{"alias": "works", "password_command": "true"})
 	if strings.Contains(results, token) {
 		t.Fatalf("a result holds a command: %s", results)
 	}
@@ -289,7 +295,7 @@ func TestMCPListAccounts(t *testing.T) {
 	s := serveMCP(t, h.deps)
 
 	got := s.call(t, false, "list_accounts", map[string]any{"url": "https://example.com/login?next=/"})
-	if want := `{"accounts":[{"alias":"site","origins":["https://example.com"],"has_totp":true,"created_via":"cli"}]}`; canonical(t, got) != canonical(t, want) {
+	if want := `{"accounts":[{"alias":"site","origins":["https://example.com"],"fields":["username","password","totp"],"created_via":"cli"}]}`; canonical(t, got) != canonical(t, want) {
 		t.Fatalf("list url = %s", got)
 	}
 	if got := s.call(t, false, "list_accounts", map[string]any{"url": "https://none.example"}); got != `{"accounts":[]}` {
@@ -330,7 +336,7 @@ func TestMCPStartsWithoutStoreOrBrowser(t *testing.T) {
 	}
 
 	login := map[string]any{"alias": "site"}
-	for _, tool := range []string{"list_accounts", "fill_login"} {
+	for _, tool := range []string{"list_accounts", "fill"} {
 		args := login
 		if tool == "list_accounts" {
 			args = nil
@@ -342,11 +348,14 @@ func TestMCPStartsWithoutStoreOrBrowser(t *testing.T) {
 	locked = false
 	for range 2 { // the browser starts, exits, and starts again
 		running = false
-		if e := s.fail(t, "fill_login", login); e.Code != acrederr.BrowserUnavailable {
+		if e := s.fail(t, "fill", login); e.Code != acrederr.BrowserUnavailable {
 			t.Fatalf("without a browser = %+v", e)
 		}
+		if e := s.fail(t, "fill", map[string]any{"alias": "nobody"}); e.Code != acrederr.UnknownAccount {
+			t.Fatalf("wrong alias without a browser = %+v", e)
+		}
 		running = true
-		s.call(t, false, "fill_login", login)
+		s.call(t, false, "fill", login)
 	}
 }
 
@@ -362,7 +371,7 @@ func TestMCPEndpoint(t *testing.T) {
 	}
 	t.Setenv("ACRED_CDP_ENDPOINT", "http://localhost:9222")
 	s := serveMCP(t, h.deps)
-	s.call(t, false, "fill_login", map[string]any{"alias": "site"})
+	s.call(t, false, "fill", map[string]any{"alias": "site"})
 	if len(bound) != 1 || bound[0].String() != "the browser at CDP endpoint http://localhost:9222" {
 		t.Fatalf("bound %v", bound)
 	}
@@ -392,7 +401,7 @@ func TestMCPStopCancelsCalls(t *testing.T) {
 	s := serveMCP(t, h.deps)
 
 	go func() {
-		_, _ = s.CallTool(t.Context(), &mcp.CallToolParams{Name: "fill_login", Arguments: map[string]any{"alias": "site"}})
+		_, _ = s.CallTool(t.Context(), &mcp.CallToolParams{Name: "fill", Arguments: map[string]any{"alias": "site"}})
 	}()
 	<-browser.called
 	s.stop()
@@ -418,17 +427,22 @@ func TestMCPSaveAccount(t *testing.T) {
 	s := serveMCP(t, h.deps, "--allow-save", "http://localhost:*", "--allow-save-alias", "dev-*", "--allow-save-alias", "ci")
 
 	got := s.call(t, false, "save_account", saveArgs("dev-app", "HTTP://LocalHost:5173/"))
-	want := `{"alias":"dev-app","origins":["http://localhost:5173"],"has_totp":true,"created_via":"mcp"}`
+	want := `{"alias":"dev-app","origins":["http://localhost:5173"],"fields":["username","password","totp"],"created_via":"mcp"}`
 	if got != want || strings.Contains(got, savedUsername) || h.password(t, "dev-app") != testPassword {
 		t.Fatalf("save = %s", got)
 	}
 	// A replacement is of the whole account: the old seed does not survive it.
 	replaced := saveArgs("dev-app", "http://localhost:*")
 	delete(replaced, "totp")
-	if got := s.call(t, false, "save_account", replaced); !strings.Contains(got, `"has_totp":false`) {
+	if got := s.call(t, false, "save_account", replaced); !strings.Contains(got, `"fields":["username","password"]`) {
 		t.Fatalf("replace = %s", got)
 	}
 	s.call(t, false, "save_account", saveArgs("ci", "http://localhost"))
+	// One value is enough, and replaces the whole account.
+	only := map[string]any{"alias": "ci", "origins": []string{"http://localhost"}, "password": testPassword}
+	if got := s.call(t, false, "save_account", only); !strings.Contains(got, `"fields":["password"]`) {
+		t.Fatalf("password alone = %s", got)
+	}
 
 	before := h.summaries(t)
 	for name, args := range map[string]map[string]any{
@@ -508,7 +522,9 @@ func TestMCPSaveAccountEchoesNothing(t *testing.T) {
 		"origin query":    with("origins", []string{"https://example.com?p=" + testPassword}),
 		"origin user":     with("origins", []string{"https://ann:" + testPassword + "@example.com"}),
 		"totp seed":       with("totp", testSeed+"!"),
-		"empty password":  with("password", ""),
+		"no values": map[string]any{
+			"alias": "site", "origins": []string{"https://example.com"}, "username": "", "password": "", "totp": " ",
+		},
 	} {
 		res, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "save_account", Arguments: args})
 		if err != nil {

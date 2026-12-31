@@ -118,7 +118,7 @@ func TestReportAcredError(t *testing.T) {
 	}{
 		{"details", fmt.Errorf("fill: %w", tabs), `{"error":{"code":"ambiguous_tab","message":"two tabs are on https://github.com; pass a target ID","details":{"candidates":["A1","B2"]}}}` + "\n"},
 		{"no details", bare, `{"error":{"code":"unknown_account","message":"no account \"gh\""}}` + "\n"},
-		{"empty details", &acrederr.Error{Code: acrederr.NoTOTP, Message: "m", Details: map[string]any{}}, `{"error":{"code":"no_totp","message":"m"}}` + "\n"},
+		{"empty details", &acrederr.Error{Code: acrederr.NoValue, Message: "m", Details: map[string]any{}}, `{"error":{"code":"no_value","message":"m"}}` + "\n"},
 	}
 	for _, tc := range tests {
 		var out, errOut bytes.Buffer

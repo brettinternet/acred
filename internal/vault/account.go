@@ -26,7 +26,17 @@ const (
 	CreatedViaMCP = "mcp"
 )
 
-// Account is a whole account. It never prints its password, TOTP seed, or commands.
+// The names of the values an account can fill, in the order they are filled.
+const (
+	FieldUsername = "username"
+	FieldPassword = "password" // gitleaks:allow (a field name)
+	FieldTOTP     = "totp"
+)
+
+// FieldNames lists every field name.
+func FieldNames() []string { return []string{FieldUsername, FieldPassword, FieldTOTP} }
+
+// Account is a whole account, with at least one value. It never prints its password, TOTP seed, or commands.
 //
 // Each of the username, password, and TOTP may instead be a shell command that
 // prints it at fill time (see RunCommand). A field has a value or a command.
@@ -51,6 +61,21 @@ func (a Account) String() string {
 		a.Alias, a.Origins, a.Username, a.TOTP, a.CreatedVia, a.SavedAt.Format(time.RFC3339Nano))
 }
 
+// fields returns the names of the values the account has.
+func (a Account) fields() []string {
+	var fields []string
+	if a.Username != "" || a.UsernameCommand != "" {
+		fields = append(fields, FieldUsername)
+	}
+	if a.Password != "" || a.PasswordCommand != "" {
+		fields = append(fields, FieldPassword)
+	}
+	if a.TOTP != nil || a.TOTPCommand != "" {
+		fields = append(fields, FieldTOTP)
+	}
+	return fields
+}
+
 // GoString redacts the password under %#v.
 func (a Account) GoString() string { return a.String() }
 
@@ -62,7 +87,7 @@ func (a Account) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(a.String())
 type AccountSummary struct {
 	Alias      string
 	Origins    []string
-	HasTOTP    bool
+	Fields     []string      // names of the values it has; see CheckFillable
 	TOTPDigits int           // 0 without TOTP
 	TOTPPeriod time.Duration // 0 without TOTP
 	CreatedVia string
@@ -81,9 +106,19 @@ func (s AccountSummary) Matches(serializedOrigin string) bool {
 	return false
 }
 
+// CheckFillable refuses an account saved before metadata named its fields,
+// which the page is checked against before the secret is read.
+func (s AccountSummary) CheckFillable() error {
+	if len(s.Fields) == 0 {
+		return fmt.Errorf("account %q was saved by an earlier version of acred; add it again", s.Alias)
+	}
+	return nil
+}
+
 // metadata is the document kept in the item's attributes.
 type metadata struct {
 	Origins    []string      `json:"origins"`
+	Fields     []string      `json:"fields,omitempty"`
 	TOTP       *totpMetadata `json:"totp,omitempty"`
 	CreatedVia string        `json:"created_via"`
 	SavedAt    string        `json:"saved_at"`
@@ -182,12 +217,12 @@ func (a Account) validate(allowHTTP bool) (Account, error) {
 		{"username", a.Username, a.UsernameCommand},
 		{"password", a.Password, a.PasswordCommand},
 	} {
-		if f.value == "" && f.command == "" {
-			return Account{}, fmt.Errorf("%s is empty", f.name)
-		}
 		if f.value != "" && f.command != "" {
 			return Account{}, fmt.Errorf("%s has both a value and a command", f.name)
 		}
+	}
+	if len(a.fields()) == 0 {
+		return Account{}, errors.New("an account needs a username, password, or TOTP secret, or a command for one")
 	}
 	if a.TOTP != nil && a.TOTPCommand != "" {
 		return Account{}, errors.New("TOTP has both a seed and a command")
@@ -211,7 +246,7 @@ func (a Account) validate(allowHTTP bool) (Account, error) {
 
 // encode serializes a validated account.
 func (a Account) encode() (meta, sec []byte, err error) {
-	m := metadata{Origins: a.Origins, CreatedVia: a.CreatedVia, SavedAt: a.SavedAt.UTC().Format(time.RFC3339Nano)}
+	m := metadata{Origins: a.Origins, Fields: a.fields(), CreatedVia: a.CreatedVia, SavedAt: a.SavedAt.UTC().Format(time.RFC3339Nano)}
 	s := secret{
 		Username: a.Username, Password: a.Password,
 		UsernameCommand: a.UsernameCommand, PasswordCommand: a.PasswordCommand, TOTPCommand: a.TOTPCommand,
@@ -268,12 +303,17 @@ func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 	if err != nil {
 		return fail(errors.New("saved_at is not an RFC 3339 time"))
 	}
-	s := AccountSummary{Alias: alias, Origins: origins, CreatedVia: m.CreatedVia, SavedAt: savedAt, rules: rules}
+	for _, f := range m.Fields {
+		if !slices.Contains(FieldNames(), f) {
+			return fail(errors.New("unknown field name"))
+		}
+	}
+	s := AccountSummary{Alias: alias, Origins: origins, Fields: m.Fields, CreatedVia: m.CreatedVia, SavedAt: savedAt, rules: rules}
 	if m.TOTP != nil {
 		if m.TOTP.Digits < 6 || m.TOTP.Digits > 8 || m.TOTP.PeriodSeconds < 1 || m.TOTP.PeriodSeconds > 1<<31-1 {
 			return fail(errors.New("TOTP digits or period out of range"))
 		}
-		s.HasTOTP, s.TOTPDigits, s.TOTPPeriod = true, m.TOTP.Digits, time.Duration(m.TOTP.PeriodSeconds)*time.Second
+		s.TOTPDigits, s.TOTPPeriod = m.TOTP.Digits, time.Duration(m.TOTP.PeriodSeconds)*time.Second
 	}
 	return s, nil
 }
@@ -282,6 +322,9 @@ func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, error) {
 	sum, err := decodeSummary(alias, meta)
 	if err != nil {
+		return Account{}, AccountSummary{}, err
+	}
+	if err := sum.CheckFillable(); err != nil {
 		return Account{}, AccountSummary{}, err
 	}
 	var s secret
@@ -303,15 +346,15 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 		CreatedVia:      sum.CreatedVia,
 		SavedAt:         sum.SavedAt,
 	}
-	if (s.TOTP != nil || s.TOTPCommand != "") != sum.HasTOTP {
-		return Account{}, AccountSummary{}, fmt.Errorf("account %q: TOTP metadata and secret disagree", alias)
-	}
 	if s.TOTP != nil {
 		c, err := totp.New(s.TOTP.Seed, s.TOTP.Algorithm, sum.TOTPDigits, sum.TOTPPeriod)
 		if err != nil {
 			return Account{}, AccountSummary{}, fmt.Errorf("account %q: %w", alias, err)
 		}
 		a.TOTP = &c
+	}
+	if !slices.Equal(a.fields(), sum.Fields) {
+		return Account{}, AccountSummary{}, fmt.Errorf("account %q: metadata and secret disagree", alias)
 	}
 	return a, sum, nil
 }

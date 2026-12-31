@@ -58,8 +58,8 @@ type saveInput struct {
 	Alias     string   `json:"alias" jsonschema:"account alias"`
 	Origins   []string `json:"origins" jsonschema:"origins the account may be filled on, such as http://localhost:3000"`
 	AllowHTTP bool     `json:"allow_http,omitempty" jsonschema:"permit an http origin that is not loopback"`
-	Username  string   `json:"username"`
-	Password  string   `json:"password"`
+	Username  string   `json:"username,omitempty"`
+	Password  string   `json:"password,omitempty"`
 	TOTP      string   `json:"totp,omitempty" jsonschema:"otpauth:// URI or base32 secret"`
 }
 
@@ -85,6 +85,7 @@ func addSaveTool(server *mcp.Server, deps Dependencies, policy savePolicy) {
 	server.AddTool(&mcp.Tool{
 		Name: "save_account",
 		Description: "Create or replace a whole saved account, for credentials you already hold. " +
+			"It needs at least one of username, password, and totp. " +
 			"The server's policy limits which origins and aliases may be saved.",
 		InputSchema:  input,
 		OutputSchema: output,
@@ -116,7 +117,7 @@ func decodeSaveInput(schema *jsonschema.Resolved, args json.RawMessage) (saveInp
 	var value map[string]any
 	if json.Unmarshal(args, &value) != nil || schema.Validate(value) != nil || json.Unmarshal(args, &in) != nil {
 		return saveInput{}, &usageError{msg: "invalid arguments: save_account takes alias, origins (at least one), " +
-			"username, and password, and optionally allow_http and totp, each of the type in its schema"}
+			"and optionally allow_http, username, password, and totp, each of the type in its schema"}
 	}
 	return in, nil
 }

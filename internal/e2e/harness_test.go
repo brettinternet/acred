@@ -108,8 +108,8 @@ func (e *env) noSecrets(t *testing.T, text string) {
 // outcome is what acred answered, by either interface.
 type outcome struct {
 	raw       string
-	TargetID  string   `json:"target_id"` // CLI
-	Target    string   `json:"target"`    // MCP
+	Alias     string   `json:"alias"`
+	Target    string   `json:"target"`
 	Filled    []string `json:"filled"`
 	Submitted bool     `json:"submitted"`
 	Error     *struct {

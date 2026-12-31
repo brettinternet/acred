@@ -74,6 +74,10 @@ const codeForm = `<h1>Verification</h1><form method="post" action="/totp">
 <label>Verification code <input name="code" autocomplete="one-time-code" inputmode="numeric"></label>
 <button>Verify</button></form>`
 
+const combinedForm = `<h1>Sign in with a code</h1><form method="post" action="/combined">` + credentials +
+	`<label>Verification code <input name="code" autocomplete="one-time-code" inputmode="numeric"></label>
+<button>Sign in</button></form>`
+
 var pages = map[string]string{
 	"/login": `<h1>Sign in</h1><form method="post" action="/login">` + credentials + `<button>Sign in</button></form>`,
 
@@ -106,6 +110,9 @@ document.getElementById("go").addEventListener("click", async () => {
 </script>`,
 
 	"/totp": codeForm,
+
+	// Asks for the password and the code at once.
+	"/combined": combinedForm,
 
 	// The digits post as repeated values of one name.
 	"/totp/multi": `<h1>Verification</h1><form method="post" action="/totp">` +
@@ -143,6 +150,7 @@ func (a *App) Approved() http.Handler {
 	})
 	mux.HandleFunc("POST /login", a.postPassword)
 	mux.HandleFunc("POST /totp", a.postCode)
+	mux.HandleFunc("POST /combined", a.postCombined)
 	mux.HandleFunc("GET /home", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := r.Cookie(sessionCookie); err != nil {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -155,6 +163,9 @@ func (a *App) Approved() http.Handler {
 	})
 	mux.HandleFunc("GET /trap/totp", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, http.StatusOK, codeForm+trapScript)
+	})
+	mux.HandleFunc("GET /trap/combined", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, http.StatusOK, combinedForm+trapScript)
 	})
 	mux.HandleFunc("GET /trap/wait", func(w http.ResponseWriter, r *http.Request) {
 		sprung := make(chan struct{})
@@ -198,8 +209,7 @@ func (a *App) record(p Post) {
 }
 
 func (a *App) postPassword(w http.ResponseWriter, r *http.Request) {
-	username, password := r.PostFormValue("username"), r.PostFormValue("password")
-	ok := username == a.Username && subtle.ConstantTimeCompare([]byte(password), []byte(a.Password)) == 1
+	ok := a.passwordOK(r)
 	a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: ok})
 	if !ok {
 		write(w, http.StatusUnauthorized, "<h1>Wrong username or password</h1>")
@@ -209,17 +219,33 @@ func (a *App) postPassword(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/totp", http.StatusSeeOther)
 }
 
-// postCode accepts an RFC 6238 code of the current step or a neighbor, once.
+func (a *App) passwordOK(r *http.Request) bool {
+	return r.PostFormValue("username") == a.Username &&
+		subtle.ConstantTimeCompare([]byte(r.PostFormValue("password")), []byte(a.Password)) == 1
+}
+
+// postCode signs in with a code after the password step.
 func (a *App) postCode(w http.ResponseWriter, r *http.Request) {
+	_, noPassword := r.Cookie(pendingCookie)
+	a.finish(w, r, noPassword == nil)
+}
+
+// postCombined signs in with the password and the code together.
+func (a *App) postCombined(w http.ResponseWriter, r *http.Request) {
+	a.finish(w, r, a.passwordOK(r))
+}
+
+// finish signs in, if the password passed, on an RFC 6238 code of the current
+// step or a neighbor that was not accepted before.
+func (a *App) finish(w http.ResponseWriter, r *http.Request, passwordOK bool) {
 	_ = r.ParseForm()
 	code := strings.Join(r.PostForm["code"], "")
 	period := int64(a.TOTP.Period() / time.Second)
 	now := time.Now().Unix() / period
-	_, noPassword := r.Cookie(pendingCookie)
 
 	post := Post{Path: r.URL.Path, Form: r.PostForm}
 	a.mu.Lock()
-	for step := now - 1; step <= now+1 && noPassword == nil; step++ {
+	for step := now - 1; step <= now+1 && passwordOK; step++ {
 		if !a.used[step] && subtle.ConstantTimeCompare([]byte(code), []byte(a.TOTP.CodeAt(step))) == 1 {
 			if a.used == nil {
 				a.used = map[int64]bool{}
@@ -233,7 +259,7 @@ func (a *App) postCode(w http.ResponseWriter, r *http.Request) {
 	a.mu.Unlock()
 
 	if !post.OK {
-		write(w, http.StatusUnauthorized, "<h1>Wrong code</h1>")
+		write(w, http.StatusUnauthorized, "<h1>Wrong password or code</h1>")
 		return
 	}
 	setCookie(w, sessionCookie)

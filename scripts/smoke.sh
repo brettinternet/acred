@@ -34,7 +34,7 @@ grep -q 'acred fill' "$smoke_dir/help.txt"
 test -f "$smoke_dir/.acred/.gitignore"
 test "$(wc -l < "$smoke_dir/mcp.json")" -eq 2
 test "$(grep -c '^{"jsonrpc":"2.0",' "$smoke_dir/mcp.json")" -eq 2
-grep -q '"fill_totp"' "$smoke_dir/mcp.json"
+grep -q '"name":"fill"' "$smoke_dir/mcp.json"
 if grep -q '"save_account"' "$smoke_dir/mcp.json"; then
   printf '%s\n' 'save_account is offered without --allow-save' >&2
   exit 1

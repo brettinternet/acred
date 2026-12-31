@@ -9,9 +9,9 @@ Everything stays on the machine: secrets live in the operating system's secret s
 The agent drives navigation through its own browser tool, such as Chrome DevTools MCP or Playwright MCP, headed or headless. acred connects independently to the same browser over the Chrome DevTools Protocol (CDP). acred does not launch, wrap, or depend on any particular browser tool.
 
 1. A developer registers an account alias, its allowed login origins, and credentials through the local CLI.
-2. The agent opens the sign-in page and asks acred to fill a named account.
+2. The agent opens the sign-in page and asks acred to fill, naming an account or leaving acred to find the one that fits.
 3. acred finds the tab, checks the page origin, and identifies the fields and the submit control before retrieving the credentials. It enters them, submits the form, and returns once the secrets have left the page.
-4. If prompted for a code, the agent requests a TOTP fill. acred checks the destination again, generates the code locally, enters it, and submits.
+4. If prompted for a code, the agent asks to fill again. acred checks the destination again, generates the code locally, enters it, and submits.
 5. The agent verifies the result.
 
 Keeping each step separate lets the agent handle redirects and multi-page forms without embedding site-specific login scripts in acred.
@@ -92,11 +92,13 @@ One shared browser:
 
 In both arrangements accounts belong to the user, so one registration serves every workspace, and the TOTP queue below keeps concurrent sign-ins to one account from colliding.
 
-## Tab selection
+## Tab and account selection
 
 The account already says where it may be filled, so acred usually needs no tab identifier: it fills the one tab in the bound browser whose top-level origin is allowed for the account. Focus is never consulted.
 
 If no tab matches, or more than one does, acred refuses and lists the candidates by CDP target ID and redacted URL. An `http` or `https` URL is given without its query, fragment, or user info, where a form submitted by GET leaves a password or code, and any other URL, such as `view-source:`, `data:`, or `file:`, by its scheme alone. Titles are left out, because Chrome makes one from the URL of a page that sets none and keeps it after the URL changes, so no rule can tell that it holds no secret. The caller then retries with an explicit target ID. CDP target IDs are the only identifier two CDP clients share. acred accepts either a page target or a tab target; the tab target stays stable across navigations.
+
+The account is optional too. Without an alias acred matches every open tab, or only the target, against the origins of every saved account, using metadata alone, and continues only if there is exactly one pair of tab and account. None is `no_matching_account`, listing the open tabs, and several are `ambiguous_account`, listing the alias and tab of each pair, redacted as above. This never widens where an account may be filled: the origin is checked inside the page as with an alias, and the result names the account used. The fields asked for do not narrow the choice.
 
 Browser tools expose target IDs only indirectly, which is why the ID is the fallback and not the default. Chrome DevTools MCP reports the tab target through `get_tab_id` when started with `--experimentalInteropTools`, a hidden flag that may change. Playwright MCP can return the current page's target through a CDP session in `browser_run_code_unsafe`.
 
@@ -107,14 +109,14 @@ One fill runs entirely inside a single private script realm bound to the page's 
 1. Open a realm in the target's main frame.
 2. Read `self.origin` in the realm and require it to match one of the account's origins.
 3. Locate the fields and the submit control. The elements stay in the realm.
-4. For a TOTP fill, reserve a code.
-5. Check that the same fields are still in place, since the page may have changed while waiting for a code. Only then read the secret, and set each field with the native value setter, dispatching `input` and `change`.
+4. If a code is to be filled, reserve one.
+5. Check that the same fields are still in place, since the page may have changed while waiting for a code. Only then set each field with the native value setter, dispatching `input` and `change`. The secret is read after this check, or before step 4 when a username or password is filled along with the code, so that a command that fails spends no code. Either way nothing is put in the page until the wait is over.
 6. Submit, unless the page already submitted itself when the last field was filled.
 7. Wait until the secret has left the page: the document was replaced, or the page removed or emptied the secret fields. After a few seconds, clear the secret fields that still hold it.
 
 The browser destroys the realm when the frame loads a new document. Before step 6 that is a failure, so a navigation at any earlier point stops the fill, and the secret can only reach the document whose origin was checked and the element that was chosen. From step 6 on it is the expected outcome, including when the page submitted itself. acred addresses the realm by an object handle and never by its numeric context ID. Chrome reuses those numbers across processes, so a call by number can run in the next document, on another origin. Typing through `Input.insertText` was rejected because it targets whatever holds focus, which the page can move.
 
-Submitting is the default because it lets acred return with no secret left on the page for the agent's next snapshot to pick up. It can be turned off per call, for forms that need another step between filling and submitting; the values then stay in the page until the agent submits. Clearing can race a single-page application that reads the field late in a slow submission; such a site is filled with submit off.
+A fill that signs in submits by default, because that lets acred return with no secret left on the page for the agent's next snapshot to pick up. A fill of named fields does not, because the caller may be filling part of a larger form. `--submit` and `--no-submit`, or `submit` over MCP, override either default. Unsubmitted values stay in the page until the agent submits. Clearing can race a single-page application that reads the field late in a slow submission; such a site is filled with submit off.
 
 An open JavaScript dialog stops the page from answering, including one the page raises in response to the submit, such as an alert about a wrong password. Every call therefore has a deadline of 5 seconds. Past it acred fails with `page_unresponsive` and states whether the form was submitted and whether the values may still be in the page.
 
@@ -122,13 +124,15 @@ Page scripts cannot see or tamper with the realm, but they do see the resulting 
 
 ## Field detection
 
-acred fills only the main frame, including open shadow roots, and considers only visible, enabled inputs.
+acred fills only the main frame, including open shadow roots, and considers only visible, enabled inputs. The fields are `username`, `password`, and `totp`, the code.
 
-A login fill requires exactly one `input[type=password]` that is not `autocomplete="new-password"`, and fills the username into the text or email field that precedes it in the same form, if one is visible. With no password field and a single username candidate, it fills the username alone, which covers identifier-first flows. A candidate is an email field, or a text field whose autocomplete, name, or label marks it as a username; a lone search box is not one. Passwords are only ever written to password inputs.
+The password field is the one `input[type=password]` that is not `autocomplete="new-password"`, and the username field is the text or email field that precedes it in the same form, if one is visible. With no password field the username field is a single username candidate: an email field, or a text field whose autocomplete, name, or label marks it as a username; a lone search box is not one. Passwords are only ever written to password inputs.
 
-A login fill also fills the account's named fields. A named field matches an input whose name, ID, label, or placeholder equals the field's name, ignoring case and never by similarity. These inputs are set aside before the username field is chosen, so an account ID that precedes the password is not taken for the username. A page may show only named fields, as one step of a longer sign-in. A named field with no input on the page is skipped.
+The code field is an `autocomplete="one-time-code"` field, or failing that a single short text or numeric field whose name or label looks like a code, or a row of single-character boxes matching the code length. A single-character box is never filled on its own, and a field named for a postal, promotion, or similar code is not a candidate. Beside a password field or a username candidate only an unmistakable code field counts: `autocomplete="one-time-code"`, a name or label containing `otp`, `2fa`, or `mfa`, or a row of boxes. The broader match on `code` and `token` applies only to a page with neither, so an invite or company code never receives a TOTP code or uses up a step.
 
-A TOTP fill requires one `autocomplete="one-time-code"` field, or failing that a single short numeric field whose name or label looks like a code, or a row of single-character boxes matching the code length. A single-character box is never filled on its own, and a field named for a postal, promotion, or similar code is not a candidate.
+Without a list of fields a fill signs in. It fills whichever of the three the page shows, including a password and a code on one form, and the username alone on the first step of an identifier-first flow. It never fills a new password: a page with a new-password field and no current one is refused with `no_field`, so acred cannot submit a sign-up form as a sign-in. A code field and a username candidate in different forms, with no password field, is `ambiguous_field`, and the caller names the field it wants. A password field for an account without a password is `no_value`. A username or code field for an account without that value is left alone if anything else can be filled, and is `no_value` otherwise.
+
+With `--only`, or `only` over MCP, acred fills exactly the fields listed, or nothing: a field the account has no value for is `no_value`, and one missing from the page is `no_field`. A listed code may use the broader match on any page.
 
 The submit control is the form's default button, meaning the first submit button of the form that owns the fields, enabled or not. acred clicks it, as the browser does when Enter is pressed in a field. Many forms keep that button disabled until the fields have values, so acred waits briefly after filling for it to be enabled. If it stays disabled, acred clears the secret fields and refuses with `no_submit_control`. It never moves on to a later button, which is often a different way to sign in. A form with no submit button is submitted directly. Fields outside any form have no submit control that can be chosen without guessing, so acred refuses with `no_submit_control` before reading a secret, and the caller may retry with submit off.
 
@@ -138,7 +142,7 @@ Browser validation can stop the submit, for example on an unchecked required che
 
 If a script error or a cancelled call interrupts a fill that was to submit, acred clears the secret fields before returning.
 
-The fields must still be the same ones when the secret is about to be filled, or acred refuses with `no_field`. Zero or several candidates is a refusal that reports what was found, never a guess. The result states which fields were filled and whether the form was submitted, so the agent knows which step it is on.
+The fields must still be the same ones when the secret is about to be filled, or acred refuses with `no_field`. Zero or several candidates is a refusal that reports what was found, never a guess. The fields need to share one form only when submitting. The result names the account and states which fields were filled and whether the form was submitted, so the agent knows which step it is on.
 
 ## TOTP queue
 
@@ -150,8 +154,10 @@ The reservation is made after the origin and the fields have been checked, so a 
 
 Each account is one item in the secret store, so policy and secret cannot drift apart, and there is no config file. The item has two parts:
 
-- Its metadata holds what acred needs before it may fill: the origins, the TOTP digits and period, where the account was created, when it was saved, and any named fields that are not secret. It is kept in the item's attributes.
+- Its metadata holds what acred needs before it may fill: the origins, the names of the fields it can fill, the TOTP digits and period, where the account was created, when it was saved, and any named fields that are not secret. It is kept in the item's attributes.
 - Its secret holds the username, the password, the TOTP seed, and the values of secret named fields.
+
+An account needs at least one of a username, a password, and a TOTP secret, so it can hold, say, only a password. An account saved before metadata named its fields is listed with none, and is refused by a fill until it is added again.
 
 A fill looks the item up directly by alias and reads only the metadata until the page has passed every check. Listing accounts never reads a secret. When acred does read the secret, it reads the metadata again with it and stops if the account was replaced in the meantime, so a new secret is never filled under old origins.
 
@@ -182,7 +188,9 @@ Not implemented yet (ACRED-20). Some forms ask for more than a username and pass
 - `--field account=123456789012` stores a value that is not secret. It is metadata, so account listings show it, to agents as well.
 - `--secret-field pin` prompts for the value without echo and treats it like a password. Listings show only its name, which is metadata because fields are located before the secret is read.
 
-acred fills values that belong to an account, on any form at that account's origins. Ordinary form data, dropdowns, and checkboxes are left to the agent. [One fill command](#planned-one-fill-command) describes how forms other than sign-in are filled.
+A fill that signs in would also fill them. A named field matches an input whose name, ID, label, or placeholder equals the field's name, ignoring case and never by similarity. These inputs are set aside before the username field is chosen, so an account ID that precedes the password is not taken for the username. A page may show only named fields, as one step of a longer sign-in. A named field with no input on the page is skipped. `--only` would take their names too.
+
+acred fills values that belong to an account, on any form at that account's origins. Ordinary form data, dropdowns, and checkboxes are left to the agent.
 
 ### Other credential managers
 
@@ -195,7 +203,7 @@ acred account add github --origin https://github.com \
   --totp-command 'bw get totp 5f2c'
 ```
 
-`account add` prompts only for the fields that have no command, so literal values and commands can be mixed. The command strings are kept in the item's secret.
+`account add` prompts only for the fields that have no command, so literal values and commands can be mixed, and an empty answer leaves a field out. The command strings are kept in the item's secret.
 
 A command runs through `sh -c` only after the page has passed every check, and only for a field being filled: the username step of an identifier-first sign-in does not run the password command. Its stdin is empty, it cannot prompt at the terminal, its stderr is discarded, and it has 10 seconds and 64 KiB of output, past either of which acred kills it and its child processes. It is killed the same way when acred is stopped by SIGINT, SIGTERM, or SIGHUP, as when the terminal closes; an acred started with SIGHUP ignored, as under `nohup`, keeps ignoring it. The value is what it prints, less one trailing newline, so a command whose output has further lines must select the right one, for example `pass show site | head -n 1`.
 
@@ -213,18 +221,28 @@ acred account add <alias> --origin <origin>... [--allow-http]
         [--username-command <cmd>] [--password-command <cmd>] [--totp-command <cmd>]
 acred account list [--url <url>]
 acred account rm <alias>
-acred fill login <alias> [--target <id>] [--no-submit]
-acred fill totp  <alias> [--target <id>] [--no-submit]
+acred fill [<alias>] [--only <field>[,<field>...]] [--target <id>] [--submit | --no-submit]
 acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-overwrite]
 ```
 
 `fill` and `mcp` accept `--cdp-endpoint` and `--user-data-dir`.
 
-The MCP server exposes `fill_login`, `fill_totp`, and `list_accounts` (alias, origins, named fields without secret values, whether TOTP is configured, and where the account was created). `list_accounts` takes an optional `url` and then returns only the accounts that may be filled on that page, so the agent does not have to interpret origin patterns. The fill tools take `alias`, an optional `target` ID, and `submit`, which defaults to true. They return `{"filled", "submitted", "target", "origin"}`, naming the tab `target` as the input does; `list_accounts` returns `{"accounts":[…]}`. A failed call is a tool error whose text is the same `{"error":…}` document that the CLI prints with `--json`, described below. The store is opened and the browser connected on each call, so the server starts without either and follows a browser that restarts.
+| Scenario                       | Command                                        |
+| ------------------------------ | ---------------------------------------------- |
+| Any step of a sign-in          | `acred fill`                                   |
+| The same, choosing the account | `acred fill github`                            |
+| Confirm the password           | `acred fill github --only password --submit`   |
+| Fill part of a larger form     | `acred fill dev-user --only username,password` |
 
-Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `submit_blocked`, `navigated`, `page_unresponsive`, `unknown_account`, `no_totp`, `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`. With `--json`, the CLI prints a failure as `{"error":{"code":…,"message":…,"details":{…}}}`, omitting `details` when there are none, and exits with status 1. A usage error has code `usage` and status 2. Any other failure that is not a usage error, such as a declined confirmation, has the generic code `error` and status 1. Without `--json`, the failure goes to stderr as its message followed by its code and details; a usage error or generic failure prints only the message. `mcp` keeps stdout for the protocol, so its own failures go to stderr in this form even with `--json`.
+`--only` may be repeated, and a name given twice counts once.
 
-On success, `--json` prints `{"alias", "origins", "has_totp", "created_via"}` for `account add`, `{"accounts":[…]}` of the same objects for `account list`, `{"removed":<alias>}` for `account rm`, and `{"target_id", "origin", "filled", "submitted"}` for a fill.
+The MCP server exposes `fill` and `list_accounts` (alias, origins, the names of the fields the account can fill, and where the account was created). `list_accounts` takes an optional `url` and then returns only the accounts that may be filled on that page, so the agent does not have to interpret origin patterns. Every input of `fill` is optional: `alias`, `only`, a list of field names, `target` ID, and `submit`. An empty `only` is the same as none. `fill` returns the same object as the CLI; `list_accounts` returns `{"accounts":[…]}`. A failed call is a tool error whose text is the same `{"error":…}` document that the CLI prints with `--json`, described below. The store is opened and the browser connected on each call, so the server starts without either and follows a browser that restarts.
+
+Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `submit_blocked`, `navigated`, `page_unresponsive`, `unknown_account`, `no_matching_account`, `ambiguous_account`, `no_value` (with `details.field`), `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`. With `--json`, the CLI prints a failure as `{"error":{"code":…,"message":…,"details":{…}}}`, omitting `details` when there are none, and exits with status 1. A usage error has code `usage` and status 2. Any other failure that is not a usage error, such as a declined confirmation, has the generic code `error` and status 1. Without `--json`, the failure goes to stderr as its message followed by its code and details; a usage error or generic failure prints only the message. `mcp` keeps stdout for the protocol, so its own failures go to stderr in this form even with `--json`.
+
+A wrong alias is `unknown_account` even when no browser is running.
+
+On success, `--json` prints `{"alias", "origins", "fields", "created_via"}` for `account add`, `{"accounts":[…]}` of the same objects for `account list`, `{"removed":<alias>}` for `account rm`, and `{"alias", "target", "origin", "filled", "submitted"}` for a fill.
 
 ### Account changes over MCP
 
@@ -234,7 +252,7 @@ By default the MCP server cannot create or change accounts. The user grants that
 - `--allow-save-alias <glob>` further requires the alias to match one of the globs, for example `dev-*`, with the syntax of Go's `path.Match`.
 - `--allow-overwrite` lets `save_account` replace accounts entered at the terminal. Without it, the tool can create new aliases and replace accounts that were themselves saved over MCP. Each account records where it was created.
 
-An invalid pattern or glob is a usage error at startup. The tool takes `alias`, `origins`, `username`, and `password`, and optionally `allow_http` and `totp`; it takes no commands. It returns `{"alias", "origins", "has_totp", "created_via"}`, and a refusal by policy is `not_permitted`. Its errors never repeat passwords, usernames, or seeds; a policy refusal names the origin or alias it refused. acred therefore validates the arguments itself instead of leaving that to the SDK, whose schema errors quote what they reject. For the same reason a JSON-RPC protocol error, and the error that stops the server on unreadable input, carry fixed text in place of the SDK's, which can quote the whole request. Each `--allow-save` and `--allow-save-alias` is one pattern or glob; a comma does not separate two.
+An invalid pattern or glob is a usage error at startup. The tool takes `alias`, `origins`, and at least one of `username`, `password`, and `totp`, and optionally `allow_http`; it takes no commands. It returns `{"alias", "origins", "fields", "created_via"}`, and a refusal by policy is `not_permitted`. Its errors never repeat passwords, usernames, or seeds; a policy refusal names the origin or alias it refused. acred therefore validates the arguments itself instead of leaving that to the SDK, whose schema errors quote what they reject. For the same reason a JSON-RPC protocol error, and the error that stops the server on unreadable input, carry fixed text in place of the SDK's, which can quote the whole request. Each `--allow-save` and `--allow-save-alias` is one pattern or glob; a comma does not separate two.
 
 The check of the account being replaced and the write happen under a lock that every save takes, `account add` included: a file lock in the user cache directory, since no secret store offers a conditional write. It orders the acred processes of one user that share that directory. A save waits 10 seconds for the lock and then fails with `store_unavailable`, to be retried; the holder may be waiting at a keyring prompt. The lock does not cover a process given another `HOME` or, on Linux, `XDG_CACHE_HOME`, or anything else that writes to the store.
 
@@ -387,9 +405,9 @@ Checked once by hand in the same container:
 
 Checked against the live Data Protection keychain on macOS 27.2.1 (arm64), with `task cli:build` signing `acred.app` with the Developer ID identity and the committed profile, and a temporary account with made-up credentials:
 
-- `bin/acred`, a symlink into the bundle, passes `codesign --verify --deep --strict`. Through it, `account add`, `account list`, `fill login`, `fill totp`, a sign-in over `mcp`, and `account rm` saved, listed, read, and deleted the account against the test application in headless Chrome, with no macOS access prompt. Replacing the account with different origins left one entry with the new ones.
+- `bin/acred`, a symlink into the bundle, passes `codesign --verify --deep --strict`. Through it, `account add`, `account list`, a password fill, a TOTP fill, a sign-in over `mcp`, and `account rm` saved, listed, read, and deleted the account against the test application in headless Chrome, with no macOS access prompt. Replacing the account with different origins left one entry with the new ones.
 - While the account existed, the file-based keychains held no item under acred's service, `cloud.brett.acred`.
-- A plain `go build`, which carries only the linker's ad-hoc signature, reports `store_unavailable` (OSStatus -34018) for `account add`, `account list`, `account rm`, and both fills, and leaves no item in the file-based keychains.
+- A plain `go build`, which carries only the linker's ad-hoc signature, reports `store_unavailable` (OSStatus -34018) for `account add`, `account list`, `account rm`, a password fill, and a TOTP fill, and leaves no item in the file-based keychains.
 - The executable copied out of the bundle is killed at launch with SIGKILL (`Killed: 9`, shell status 137) and prints nothing; `amfid` logs `AppleMobileFileIntegrityError` -420, "The signature on the file is invalid".
 
 Checked with ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 (arm64):
@@ -410,31 +428,13 @@ Checked there with a throwaway unpacked extension, headless, for the [planned ex
 
 Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
 
-## Planned: one fill command
+## Planned: registration and setup
 
-Not implemented yet. The sections above describe `fill login` and `fill totp`, which this replaces before the first release (ACRED-25, then ACRED-26 for registration). "Login" is too narrow a name: the same mechanism can confirm a password, paste an API key into a settings page, or register a development user. The username, the password, and the code become fields like any other, and one command fills them:
+Not implemented yet.
 
-```
-acred fill [alias] [--only <field>[,<field>...]] [--target <id>] [--submit | --no-submit]
-```
+Registering a development user will name its field: `acred fill dev-user --only username,new-password` writes the account's password into the new password input and its confirmation, which signing in never does. acred will be able to generate that password when the account is saved, so an agent can register a user without the password passing through the model (ACRED-26). An agent saving an account still needs `--allow-save`.
 
-| Scenario                       | Command                                                    |
-| ------------------------------ | ---------------------------------------------------------- |
-| Any step of a sign-in          | `acred fill`                                               |
-| The same, choosing the account | `acred fill github`                                        |
-| Confirm the password           | `acred fill github --only password --submit`               |
-| Paste an API key               | `acred fill stripe --only api-key`                         |
-| Register a development user    | `acred fill dev-user --only username,new-password,company` |
-
-The alias is optional. Without it acred looks for open tabs on the origins of saved accounts and continues only if there is exactly one pair of tab and account. Otherwise it refuses and lists the choices. This never widens where an account may be filled, and the result names the account used.
-
-Without `--only` acred signs in: it fills whichever sign-in fields the page shows, including a password and a code on one form, and submits. With `--only` it fills exactly the fields named, or nothing if one is missing, and does not submit, because the caller may be filling part of a larger form. Until that form is submitted a secret stays in the page, where a snapshot can show it. `--submit` and `--no-submit` override either default.
-
-Over MCP one `fill` tool, with an optional `alias` and an optional `only` list, replaces `fill_login` and `fill_totp`. The username and password become optional, so an account can hold only an API key, but it needs at least one value. Account listings name the fields an account can fill.
-
-Signing in never fills a field for a new password, and refuses a page that asks only for one, so it cannot submit a sign-up form. Registration names the field: `new-password` writes the account's password into the new password input and its confirmation. acred can generate that password when the account is saved, so an agent can register a user without the password passing through the model. An agent saving an account still needs `--allow-save`.
-
-At the terminal, `account add` also asks for what is left out (ACRED-27). It accepts a bare host or a pasted page URL as the site, reduces it to an origin, and suggests an alias from the host. It always shows the exact origin it saved. Origins given over MCP stay exact, since a policy is checked against them.
+At the terminal, `account add` will also ask for what is left out (ACRED-27). It will accept a bare host or a pasted page URL as the site, reduce it to an origin, suggest an alias from the host, and always show the exact origin it saved. Origins given over MCP stay exact, since a policy is checked against them.
 
 ## Planned: stores, transports, and clients
 

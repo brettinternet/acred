@@ -54,59 +54,29 @@ function acred(op, arg) {
   const several = (what, found) =>
     refuse("ambiguous_field", `more than one ${what} field on the page`, found);
 
-  function findLogin(inputs) {
-    const passwords = inputs.filter(
-      (el) => el.type === "password" && !autocomplete(el).includes("new-password"),
-    );
-    if (passwords.length > 1) return several("password", passwords);
-    if (passwords.length === 1) {
-      const password = passwords[0];
-      const username = inputs
-        .slice(0, inputs.indexOf(password))
-        .findLast(
-          (el) =>
-            (el.type === "text" || el.type === "email") &&
-            el.form === password.form &&
-            !autocomplete(el).includes("one-time-code"),
-        );
-      return { username, secrets: [password] };
-    }
-    const users = inputs.filter((el) => {
-      if (el.type !== "email" && el.type !== "text") return false;
-      const text = `${el.name} ${el.id} ${label(el)}`;
-      if (/search/i.test(text)) return false;
-      return (
-        el.type === "email" ||
-        autocomplete(el).some((t) => t === "username" || t === "email") ||
-        /user|e-?mail|log-?in|identifier/i.test(text)
-      );
-    });
-    if (users.length === 0) return none("password or username");
-    if (users.length > 1) return several("username", users);
-    return { username: users[0], secrets: [] };
-  }
+  // A field that takes one character of a code.
+  const single = (el) => el.getAttribute("maxlength") === "1";
 
-  function findTOTP(inputs, digits) {
-    // Single-character boxes are only ever filled as a whole row.
-    const single = (el) => el.getAttribute("maxlength") === "1";
-    const what = "verification code";
-
+  // The verification code inputs: `fields` is the one field or row to fill,
+  // empty for none and null for more than one, and `all` is every match. Unless
+  // broad, a field that only mentions a code or token does not count.
+  function findCode(inputs, digits, broad) {
     let found = inputs.filter((el) => !single(el) && autocomplete(el).includes("one-time-code"));
     if (found.length === 0) {
+      const names = broad ? /otp|code|2fa|mfa|token/i : /otp|2fa|mfa/i;
       found = inputs.filter((el) => {
         if (!["text", "tel", "number"].includes(el.type) || single(el)) return false;
         const max = el.maxLength;
         if (max >= 0 && (max < digits || max > 10)) return false;
         const text = `${el.name} ${el.id} ${label(el)} ${el.placeholder}`;
         return (
-          /otp|code|2fa|mfa|token/i.test(text) &&
-          !/zip|postal|promo|coupon|discount|country|referr|gift/i.test(text)
+          names.test(text) && !/zip|postal|promo|coupon|discount|country|referr|gift/i.test(text)
         );
       });
     }
-    if (found.length > 1) return several(what, found);
-    if (found.length === 1) return { secrets: found };
+    if (found.length > 0) return { all: found, fields: found.length === 1 ? found : null };
 
+    // Single-character boxes are only ever filled as a whole row.
     const rows = new Map();
     for (const el of inputs) {
       if (!single(el) || !["text", "tel", "number", "password"].includes(el.type)) continue;
@@ -114,15 +84,109 @@ function acred(op, arg) {
       rows.set(owner, [...(rows.get(owner) || []), el]);
     }
     const fits = [...rows.values()].filter((row) => row.length === digits);
-    if (fits.length === 0) return none(what);
-    if (fits.length > 1) return several(what, fits.flat());
-    return { secrets: fits[0] };
+    return { all: fits.flat(), fields: fits.length > 1 ? null : (fits[0] ?? []) };
+  }
+
+  function isUsername(el) {
+    if (el.type !== "email" && el.type !== "text") return false;
+    const text = `${el.name} ${el.id} ${label(el)}`;
+    if (/search/i.test(text)) return false;
+    return (
+      el.type === "email" ||
+      autocomplete(el).some((t) => t === "username" || t === "email") ||
+      /user|e-?mail|log-?in|identifier/i.test(text)
+    );
+  }
+
+  // Chooses the elements to fill: those of the fields in arg.only, or, to sign
+  // in, of whichever sign-in fields the page shows.
+  function choose(inputs) {
+    const unmistakable = findCode(inputs, arg.digits, false);
+    const isCode = (el) =>
+      unmistakable.all.includes(el) || autocomplete(el).includes("one-time-code");
+    const secret = inputs.filter((el) => el.type === "password" && !isCode(el));
+    const passwords = secret.filter((el) => !autocomplete(el).includes("new-password"));
+    const asksNew = passwords.length === 0 && secret.length > 0;
+    const newOnly = () => refuse("no_field", "the page asks for a new password", secret);
+    const users = inputs.filter((el) => !isCode(el) && isUsername(el));
+    const password = passwords.length === 1 ? passwords[0] : undefined;
+    // Beside a password the username is the field before it, marked or not.
+    const username = password
+      ? inputs
+          .slice(0, inputs.indexOf(password))
+          .findLast(
+            (el) =>
+              (el.type === "text" || el.type === "email") &&
+              el.form === password.form &&
+              !isCode(el),
+          )
+      : users.length === 1
+        ? users[0]
+        : undefined;
+    const severalUsers = !password && users.length > 1;
+    const what = "verification code";
+
+    if (arg.only) {
+      const wanted = (name) => arg.only.includes(name);
+      if (wanted("password") && !password) {
+        if (passwords.length > 1) return several("password", passwords);
+        return asksNew ? newOnly() : none("password");
+      }
+      if (wanted("username") && !username) {
+        return severalUsers ? several("username", users) : none("username");
+      }
+      const got = {
+        username: wanted("username") ? username : undefined,
+        password: wanted("password") ? password : undefined,
+        filled: arg.only,
+      };
+      if (wanted("totp")) {
+        const rest = inputs.filter((el) => el !== got.username && el !== got.password);
+        const code = unmistakable.all.length ? unmistakable : findCode(rest, arg.digits, true);
+        if (!code.fields) return several(what, code.all);
+        if (code.fields.length === 0) return none(what);
+        got.otp = code.fields;
+      }
+      return got;
+    }
+
+    // Signing in never fills a new password, nor submits a sign-up form.
+    if (asksNew) return newOnly();
+    if (passwords.length > 1) return several("password", passwords);
+    // Beside a sign-in field, an invite or company code is not a verification code.
+    const broad = !unmistakable.all.length && !passwords.length && !users.length;
+    const code = broad ? findCode(inputs, arg.digits, true) : unmistakable;
+    const have = (name) => arg.have.includes(name);
+    if (severalUsers && (have("username") || !code.all.length)) return several("username", users);
+    if (!code.fields && (have("totp") || (!password && !username))) return several(what, code.all);
+    const otp = code.fields?.length ? code.fields : undefined;
+    if (!password && username && otp && username.form !== otp[0].form) {
+      return refuse(
+        "ambiguous_field",
+        "the username and verification code fields are in different forms; name the field to fill",
+        [username, ...otp],
+      );
+    }
+    const shown = [username && "username", password && "password", otp && "totp"].filter(Boolean);
+    if (!shown.length) return none("password, username, or verification code");
+    // A field without a value is left out if another can be filled. A password
+    // never is: submitting without it would not sign in.
+    const held = shown.filter((name) => name === "password" || have(name));
+    const filled = held.length ? held : shown;
+    return {
+      username: filled.includes("username") ? username : undefined,
+      password,
+      otp: filled.includes("totp") ? otp : undefined,
+      filled,
+    };
   }
 
   function detect() {
     const inputs = [...walk(document)].filter((el) => el instanceof HTMLInputElement && usable(el));
-    const got = arg.kind === "totp" ? findTOTP(inputs, arg.digits) : findLogin(inputs);
+    const got = choose(inputs);
     if (got.code) return got;
+    got.otp ??= [];
+    got.secrets = got.password ? [got.password, ...got.otp] : got.otp;
     const all = got.username ? [got.username, ...got.secrets] : got.secrets;
     got.form = all[0].form;
     if (arg.submit && (!got.form || all.some((el) => el.form !== got.form))) {
@@ -131,11 +195,6 @@ function acred(op, arg) {
         "the fields are not in one form, so there is no submit control; retry with submit off",
         all,
       );
-    }
-    if (arg.kind === "totp") got.filled = ["totp"];
-    else {
-      got.filled = got.username ? ["username"] : [];
-      if (got.secrets.length) got.filled.push("password");
     }
     return got;
   }
@@ -148,6 +207,7 @@ function acred(op, arg) {
     const same =
       got.form === chosen.form &&
       got.username === chosen.username &&
+      got.password === chosen.password &&
       got.secrets.length === chosen.secrets.length &&
       got.secrets.every((el, i) => el === chosen.secrets[i]);
     return same ? {} : refuse("no_field", "the fields changed after they were detected; retry");
@@ -181,15 +241,14 @@ function acred(op, arg) {
     if (chosen.username && arg.username !== undefined) set(chosen.username, arg.username);
     if (arg.password !== undefined) {
       // A handler for the username may have changed the field.
-      const [password] = chosen.secrets;
-      if (password.type !== "password") {
+      if (chosen.password.type !== "password") {
         return refuse("no_field", "the password field changed while filling; retry");
       }
-      set(password, arg.password);
+      set(chosen.password, arg.password);
     }
     if (arg.code !== undefined) {
-      const split = chosen.secrets.length > 1;
-      chosen.secrets.forEach((el, i) => set(el, split ? arg.code[i] : arg.code));
+      const split = chosen.otp.length > 1;
+      chosen.otp.forEach((el, i) => set(el, split ? arg.code[i] : arg.code));
     }
     return { submitted: selfSubmitted() };
   }
