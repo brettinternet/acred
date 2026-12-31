@@ -313,6 +313,7 @@ func TestEveryRowFits(t *testing.T) {
 
 // A fill goes to the tab that was chosen, and asks for what was chosen: never
 // password with new-password, and no word on submitting unless it was changed.
+// The account's passkey is no field to choose.
 func TestFillAsksForWhatWasChosen(t *testing.T) {
 	tabs := []fill.Page{{ID: "T1", URL: "https://github.example/one"}, {ID: "T2", URL: "https://github.example/two"}}
 	client := &fakeClient{
@@ -322,6 +323,7 @@ func TestFillAsksForWhatWasChosen(t *testing.T) {
 			Code: acrederr.AmbiguousTab, Message: "2 tabs", Details: map[string]any{"candidates": tabs},
 		}},
 	}
+	client.accounts[0].Fields = append(client.accounts[0].Fields, vault.FieldPasskey)
 	m := start(t, client)
 	press(t, m, "enter")
 	if text := screenText(m); !strings.Contains(text, "which tab?") || !strings.Contains(text, "github.example/two") {

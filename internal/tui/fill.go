@@ -151,11 +151,14 @@ func (p *panel) rows() int {
 	return len(p.tabs)
 }
 
-// openOptions offers the fields of a, new-password, whether to submit, and the
-// tab.
+// openOptions offers the fields of a that an input takes, new-password, whether
+// to submit, and the tab.
 func (m *model) openOptions(a vault.AccountSummary) {
 	var fields []string
 	for _, name := range a.Fields {
+		if name == vault.FieldPasskey {
+			continue
+		}
 		fields = append(fields, name)
 		if name == vault.FieldPassword {
 			fields = append(fields, fill.FieldNewPassword)
