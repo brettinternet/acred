@@ -8,7 +8,7 @@ labels: [extension, security]
 refs: [docs/extension-accounts.md]
 files: [extension/, internal/cli/, internal/vault/, internal/confirm/, docs/]
 created: 2026-12-31T17:33:18Z
-updated: 2026-12-31T17:33:18Z
+updated: 2026-12-31T17:47:30Z
 ---
 
 Let a person look at, edit, and use a stored account in the popup, the way other password managers do. Designed in `docs/extension-accounts.md`, with a picture of every state in `docs/extension-accounts.png`. Read that document first: it settles the views, the wording, the messages, and what changes in the contract.
@@ -24,7 +24,7 @@ This item holds what its children share. Work on the children, in the order thei
 - The seed of a TOTP secret never leaves acred, and MCP gets nothing new.
 - `docs/extension-ui.md` rules the rest: its tokens, the two lines kept for a message, one filled button in a view, and a visible label on every input.
 - As each child is built, move its part of `docs/extension-accounts.md` into `docs/design.md` and `docs/extension-ui.md`. Where the design proves wrong in a real browser, change the document in the same commit and say why.
-- An extension and a host of different versions must say so and not lose a field. Raise `protocolVersion` in `internal/extension/protocol.go` with its copy in the extension, unless ACRED-38 has settled another rule by then.
+- Change the messages to what is best now, not to what an earlier extension sends. Raise `protocolVersion` in `internal/extension/protocol.go` with its copy in the extension, so that halves that do not match are refused and no field is lost.
 
 ### Tests
 Implement first. Some tests assert what this design replaces, and each child names them. Change those to the new behavior and keep what they guard: nothing changes without the approval, no secret is in a message, an address, or what the worker keeps, and no form submits by the browser itself.
