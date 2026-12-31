@@ -7,7 +7,7 @@ priority: medium
 labels: [security, cli, extension]
 files: [internal/, extension/, docs/]
 created: 2026-12-31T18:05:35Z
-updated: 2026-12-31T18:05:38Z
+updated: 2026-12-31T18:15:27Z
 ---
 
 Close the gaps between acred and the password manager a person already has, without giving agents more than they have today. ACRED-42 (the terminal UI) and ACRED-47 (accounts in the extension) are the base; these items fill in what both leave out.
@@ -25,7 +25,7 @@ This item holds what its children share. Work on the children, in the order thei
 - Write each part into `docs/design.md` as it is built. Where `docs/tui.md` or `docs/extension-accounts.md` says otherwise, change it in the same commit.
 
 ### Left out on purpose
-Icons inside web pages, "save this login?" prompts, and searching the accounts of every site in the popup.
+Icons inside web pages, "save this login?" prompts, and the number of matching accounts on the toolbar button. Each needs access to every site or tab. ACRED-65 lists and searches the accounts of every site, which was left out here at first.
 
 ## Acceptance criteria
 

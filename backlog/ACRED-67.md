@@ -1,0 +1,73 @@
+---
+id: ACRED-67
+title: Optionally approve each sign-in from the browser
+status: todo
+type: feature
+priority: medium
+labels: [extension, security, config]
+parent: ACRED-51
+blocked_by: [ACRED-53]
+refs: [docs/extension-accounts.md]
+files:
+  - internal/cli/
+  - internal/fill/
+  - internal/confirm/
+  - schema/config.schema.json
+  - docs/
+created: 2026-12-31T18:15:21Z
+updated: 2026-12-31T18:15:33Z
+---
+
+Let a person have each sign-in from the browser approved with Touch ID or the login password. It is off unless they turn it on.
+
+### Intent
+Filling from the popup asks for nothing, so whoever sits down at an unlocked Mac can sign in to every account. Other password managers lock themselves, or can ask for a fingerprint first. The owner decided on 2026-12-31 that this is an option and off by default, because asking each time would slow down the main thing acred does.
+
+Design: `docs/extension-accounts.md`, section Settings.
+
+### Decided
+- `extension.fill` in the configuration file is `allow`, the default, or `confirm`. There is no `deny`: without filling there is no reason to install the extension.
+- It governs what a person starts in the browser: the popup, the shortcut, and the menu of the page. Agents have a setting for each account (ACRED-53). The two do not add up: a fill is a person's or an agent's.
+- It is not a lock, and the documentation says so. `acred fill` in a terminal does not ask, and whoever can open one can also change the file.
+- The terminal UI does not have it, for the reason in `docs/tui.md` under Over SSH.
+
+### Found so far
+- ACRED-53 puts a question into `Filler.Fill`, after the origin and the fields were checked and before a TOTP step is reserved or the secret is read, by a hook in `fill.Options`. Use that hook.
+- `answer` in `internal/cli/person.go` fills a second time, with submit off, when the first ends with `no_submit_control`. If the page has no form, the first is refused before the hook. If its button stays disabled, the first has already asked. One approval must cover both.
+- `Dependencies.approve` asks one question at a time, waits two minutes, and reads the setting again after the answer.
+- `saveSetting` and `saveKey` are the pattern for the setting: `internal/cli/config.go`, `schema/config.schema.json`, which a test compares with it, and the line of `acred doctor` in `internal/cli/extension.go`. ACRED-50 adds `extension.reveal` in the same way.
+- `confirm.Change` and its `Text` make the line.
+- The popup may close behind the question. The worker carries a fill on without it.
+
+### Requirements
+- The line names the account and the page: `fill the account "work" on https://github.com`.
+- When it is declined, unanswered, or impossible, the fill is refused with `not_permitted`, and no secret is read, no command runs, and no code is reserved. On Linux there is no way to ask, so `confirm` refuses, and the message says so.
+- After the approval the page and its fields are checked again before anything is read.
+- One approval covers a sign-in, with the further pages of it once a fill follows them (ACRED-55).
+- A bad value is refused without being repeated, and nothing is filled until it is mended. `acred doctor` shows the setting and where it comes from.
+- The extension's settings page does not have it, because an agent that debugs the browser could turn it off there.
+
+### Tests
+- Without the setting nothing is asked.
+- Under `confirm`, declined: no secret is read, no command runs, no code is reserved, and the page is as it was.
+- A page without a form and one whose button stays disabled each ask once.
+- A page that moves to another site while the person is asked gets nothing.
+- An agent's fill over the socket is not asked about by this setting.
+
+### Out of scope
+An approval that lasts for several sign-ins, a lock after some time, a setting for each account, and asking on Linux.
+
+## Acceptance criteria
+
+- [ ] extension.fill is allow by default, which asks for nothing, and confirm asks outside the browser before each sign-in from the popup, the shortcut, or the menu of the page
+- [ ] Under confirm the question names the account and the page, and without the approval no secret is read, no command runs, no code is reserved, and the page is unchanged
+- [ ] One sign-in asks once, on a page without a form or with a button that stays disabled too
+- [ ] It asks about no fill of an agent, and an agent that debugs the browser cannot turn it off from the extension
+- [ ] The published schema, acred doctor, and docs/design.md say what the setting is, that a terminal does not ask, and that confirm refuses where acred cannot ask
+- [ ] Human: with the signed bundle in Chrome on macOS and extension.fill: confirm, sign in from the popup, approving once and declining once
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
