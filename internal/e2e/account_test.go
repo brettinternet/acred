@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,21 +66,29 @@ func answer(t *testing.T, yes bool) {
 	}
 }
 
-// stored is the account in the host's store, or nil.
+// stored is the account in the host's store, or nil. The extension may remove or
+// replace it between the two reads.
 func (p person) stored(t *testing.T, name string) *vault.Account {
 	t.Helper()
 	summary, err := p.store.Current(t.Context(), name)
-	if err != nil {
-		t.Fatal(err)
+	for {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if summary == nil {
+			return nil
+		}
+		read := *summary
+		account, failed := p.store.Reveal(t.Context(), read)
+		if failed == nil {
+			return &account
+		}
+		// A fault of the store leaves what Current reads as it was.
+		summary, err = p.store.Current(t.Context(), name)
+		if err == nil && summary != nil && summary.SavedAt.Equal(read.SavedAt) && slices.Equal(summary.Origins, read.Origins) {
+			t.Fatal(failed)
+		}
 	}
-	if summary == nil {
-		return nil
-	}
-	account, err := p.store.Reveal(t.Context(), *summary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &account
 }
 
 // firstPassword is made up.
