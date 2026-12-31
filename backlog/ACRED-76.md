@@ -8,15 +8,9 @@ labels: [cli, security]
 parent: ACRED-51
 blocked_by: [ACRED-53]
 related: [ACRED-63]
-files:
-  - examples/
-  - README.md
-  - docs/
-  - internal/e2e/
-  - Taskfile.dist.yaml
-  - .github/
+files: [internal/importer/, internal/cli/, internal/vault/, docs/, README.md]
 created: 2026-12-31T18:42:34Z
-updated: 2026-12-31T18:43:30Z
+updated: 2026-12-31T18:42:34Z
 ---
 
 Read the file that another password manager exports, show what is in it, and add its logins to acred.
