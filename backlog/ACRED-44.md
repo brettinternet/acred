@@ -6,11 +6,11 @@ type: feature
 priority: medium
 labels: [cli, security]
 parent: ACRED-42
-blocked_by: [ACRED-43]
+blocked_by: [ACRED-43, ACRED-68]
 refs: [docs/tui.md]
 files: [internal/tui/, internal/cli/tui.go, docs/design.md]
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T17:45:37Z
+updated: 2026-12-31T18:16:02Z
 ---
 
 Sign in from the terminal UI: `enter` fills the selected account, and `F` fills with options.
@@ -48,6 +48,7 @@ client.running.Wait()
 ### Requirements
 - As `docs/tui.md` says. One fill at a time; `enter` during one does nothing.
 - Success and failure use the words of the CLI, and a failure shows its code.
+- `enter` is a person's fill, so what ACRED-68 leaves to the person in the popup is left here too. The status line then says that the fields were filled and that the person submits.
 - Tabs are read again after a fill.
 - When the design's section on Clients in `docs/design.md` names the clients and their operations, include the TUI under the terminal, as implemented.
 

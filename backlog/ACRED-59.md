@@ -6,7 +6,7 @@ type: feature
 priority: medium
 labels: [extension, security]
 parent: ACRED-51
-blocked_by: [ACRED-49, ACRED-57]
+blocked_by: [ACRED-49, ACRED-57, ACRED-68]
 files:
   - extension/
   - internal/fill/
@@ -15,13 +15,13 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:05:39Z
+updated: 2026-12-31T18:16:02Z
 ---
 
 Generate a password in the popup, and fill it into a form that sets or changes one.
 
 ### Intent
-Signing up and changing a password are when people most want a password manager. acred can do the first at the command line, with `--generate-password` and `--only username,new-password`. In the popup neither is possible, and a page that asks for a new password is a plain refusal.
+Signing up and changing a password are when people most want a password manager. acred can do the first at the command line, with `--generate-password` and `--only username,new-password`. In the popup, ACRED-68 fills the stored password into a sign-up form, but a person cannot make a new password there or change one.
 
 ### Decided
 - **Save first, then fill**, as `docs/design.md` has it under Registration. If the site refuses, the account is there to try again with, and the previous password is kept.
@@ -29,7 +29,7 @@ Signing up and changing a password are when people most want a password manager.
 - acred fills and the person submits. Such forms have terms, choices, and captchas.
 
 ### Found so far
-- `new-password` in `internal/fill` finds and fills the inputs that set a password, with many checks. Signing in refuses such a form with `no_field`.
+- `new-password` in `internal/fill` finds and fills the inputs that set a password, with many checks. Signing in refuses such a form with `no_field`. For a person, ACRED-68 then fills the new password on a sign-up form, and only the current one on a change form.
 - `password` and `new-password` cannot be listed together, because both are the stored value. For a change they are two values: the newest previous password and the stored one. Add this as one operation of a person's fill, not as a combination of `--only`.
 - `vault.GeneratePassword` makes 24 characters. A fill refuses if an input's `maxlength` is shorter, and names the limit. The page can be read before the password is made, so the length can fit from the start.
 - `save_account` takes `generate_password`. Use the same name in the extension's `save`.
@@ -38,7 +38,7 @@ Signing up and changing a password are when people most want a password manager.
 ### Requirements
 - **New account:** the form has "Generate" beside the password. The input then says "Generated when saved", and typing replaces it. If the page has a form that sets a password, saving also fills the username and the new password there, and does not submit.
 - **Change:** the account's view has "Change password". One approval covers the save. Then acred fills the old password into the input for the current one, if there is one, and the new one into the others.
-- When a sign-in meets a form that sets a password, the message offers these in place of only refusing.
+- Choosing a saved account on such a form goes on doing what ACRED-68 built: it fills what is stored and changes nothing. The fills here leave the focus as it does, and show no `✓`.
 - If the page limits the length to between 12 and 23, the password has that length. Under 12 it is refused, with the limit.
 - When the fill fails after the save, the message says that the new password is saved, and offers to fill again and to put the old one back.
 - An input that is not clearly the current or the new password is not filled, by the rules that exist.

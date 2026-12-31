@@ -6,6 +6,7 @@ type: feature
 priority: medium
 labels: [cli, mcp, extension, totp, security]
 parent: ACRED-51
+blocked_by: [ACRED-68]
 files:
   - internal/fill/
   - internal/cli/
@@ -14,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:05:40Z
+updated: 2026-12-31T18:16:02Z
 ---
 
 One click, key press, or call signs in all the way, when a site asks for the username, the password, and the code on pages of their own.
@@ -48,6 +49,7 @@ Such a sign-in takes three fills now. A person clicks, waits, and opens the popu
 - In the popup, `asked_again` is shown as a failure: "The site asked for the password again." `no_access` says "Continue on login.example.com", and the next click goes on. `done` is `✓`.
 - The CLI prints the same in a line.
 - `esc`, closing the connection, and a cancelled call clear a secret that is in the page at any step.
+- A step that is left to the person to submit (ACRED-68) ends the sign-in, whether it is the first or a later one. Add a value of `ended` for it. The popup then closes without `✓`, and the next click goes on.
 - An approval for an agent (ACRED-53) covers the whole sign-in.
 - No later step starts while a page that was submitted is still showing the same fields.
 
