@@ -5,8 +5,9 @@ status: todo
 type: feature
 priority: medium
 labels: [extension, release]
+blocked_by: [ACRED-40]
 created: 2026-12-31T16:07:54Z
-updated: 2026-12-31T16:07:54Z
+updated: 2026-12-31T16:27:40Z
 ---
 
 Make everything about the extension ready for a store listing, short of uploading it.
@@ -16,16 +17,15 @@ The extension can only be installed from a checkout with `task extension:build`,
 
 ### Found so far
 - `checkScript` in `internal/fill/fill.go` refuses a fill unless the extension's page script digest equals the one acred was built with. `internal/extension/host.go` and `client.go` also require an equal `protocolVersion`. Any release that changes either breaks fills until both halves are updated, and store review adds a delay that acred does not control.
-- `extension/manifest.json` has no icons and a hardcoded version of `0.1.0`.
+- `extension/manifest.json` has a hardcoded version of `0.1.0`. ACRED-40 adds the icons and the finished interface.
 - `extension:build` copies files to `bin/extension`; nothing makes a zip.
 - `docs/design.md`, the README, and the help of `acred extension` say to load the extension unpacked.
 
 ### Requirements
 - Settle a compatibility rule for the page script and the protocol, and record it in `docs/design.md`. One candidate is that acred accepts the digests of a short, explicit list of released page scripts whose operations it still speaks. Cover both an older extension with a newer acred and a newer extension with an older acred, which cannot know a later digest. Do not simply drop the digest check.
-- Add icons in the sizes the browser and the store require.
 - Add a task target that builds the store zip, with the manifest version taken from the release version. Unpacked builds keep working.
 - Check whether the store accepts a manifest with `key`, and leave it out of the zip if not. The pinned ID itself is settled in the publishing task.
-- Draft the listing: description, screenshots, a single-purpose statement, a justification for each of `activeTab`, `nativeMessaging`, `scripting`, `storage`, and the optional host permissions, data-use answers, and a privacy policy that can be linked publicly. State that the extension needs acred installed.
+- Draft the listing: description, screenshots of the interface from ACRED-40, a single-purpose statement, a justification for each of `activeTab`, `nativeMessaging`, `scripting`, `storage`, and the optional host permissions, data-use answers, and a privacy policy that can be linked publicly. State that the extension needs acred installed.
 - Keep the docs saying unpacked until a listing is live.
 
 ### Out of scope
