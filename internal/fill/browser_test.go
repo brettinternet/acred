@@ -4,6 +4,7 @@
 package fill_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -230,6 +231,12 @@ func TestPageScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	err = accounts.Save(t.Context(), vault.Account{
+		Alias: "no-password", Origins: []string{server.URL}, Username: username, CreatedVia: vault.CreatedViaCLI,
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	browser := chrometest.Start(t)
 	now := time.Unix(3_000_000, 0) // the start of a step, so no fill waits
 	code := config.Code(now)
@@ -255,6 +262,7 @@ func TestPageScript(t *testing.T) {
 		only      []string
 		submit    *bool
 		replace   bool   // the code input is replaced after it was detected
+		alias     string // empty for "site"
 		code      string // refusal, empty for success
 		filled    []string
 		submitted bool       // for page_unresponsive
@@ -324,6 +332,12 @@ func TestPageScript(t *testing.T) {
 		{page: "signup-shown", code: acrederr.NoField, values: []string{"", ""}},
 		{page: "login-and-code", filled: both, post: login},
 		{page: "marked-username", filled: both, post: form("mfa-username", username, "pw", password)},
+		{page: "login", name: "no password value", alias: "no-password",
+			code: acrederr.NoValue, values: []string{"", ""}},
+		{page: "confirm", name: "listed username missing", only: []string{"username", "password"},
+			code: acrederr.NoField, values: []string{""}},
+		{page: "login-and-code", name: "submit across forms", only: []string{"password", "totp"}, submit: &yes,
+			code: acrederr.NoSubmitControl, values: []string{"", "", ""}},
 		{page: "login", name: "listed field missing", only: []string{"password", "totp"},
 			code: acrederr.NoField, values: []string{"", ""}},
 	}
@@ -355,9 +369,10 @@ func TestPageScript(t *testing.T) {
 				CallTimeout: 3 * time.Second,
 				SubmitWait:  time.Second,
 			}
+			alias := cmp.Or(tc.alias, "site")
 			// An explicit target: the tab of an open dialog may outlive its subtest.
 			result, err := filler.Fill(t.Context(),
-				fill.Options{Alias: "site", Only: tc.only, TargetID: id, Submit: tc.submit})
+				fill.Options{Alias: alias, Only: tc.only, TargetID: id, Submit: tc.submit})
 			submit := len(tc.only) == 0
 			if tc.submit != nil {
 				submit = *tc.submit
