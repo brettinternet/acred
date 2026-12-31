@@ -1,0 +1,72 @@
+#!/usr/bin/env swift
+// Render packaging/macos/AppIcon.icon the way macOS draws it (requires Xcode 26+):
+//   docs/app-icon.png              for the README
+//   packaging/macos/AppIcon.icns   for acred.app, committed because any system can build the bundle
+//   extension/icon{48,128}.png     for the extension's pages and the store
+// and extension/icon.svg, a simpler drawing for the toolbar, to extension/icon{16,32}.png.
+import AppKit
+
+let grid: CGFloat = 1024, body: CGFloat = 824 // macOS icon grid
+let temp = FileManager.default.temporaryDirectory.appendingPathComponent("acred-app-icon-\(UUID().uuidString)")
+let resources = temp.appendingPathComponent("icon.bundle/Contents/Resources")
+let iconset = temp.appendingPathComponent("AppIcon.iconset")
+defer { try? FileManager.default.removeItem(at: temp) }
+
+func xcrun(_ arguments: String...) throws {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+    process.arguments = arguments
+    process.standardOutput = FileHandle.nullDevice
+    try process.run()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else { fatalError("\(arguments[0]) failed") }
+}
+
+// Draws the image, scaled to `side`, in the middle of a transparent square of `px` pixels.
+func write(_ image: NSImage, _ path: String, px: Int, side: CGFloat) throws {
+    let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
+                                  samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        .retagging(with: .sRGB)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    NSGraphicsContext.current!.imageInterpolation = .high
+    let inset = (CGFloat(px) - side) / 2
+    image.draw(in: NSRect(x: inset, y: inset, width: side, height: side))
+    NSGraphicsContext.restoreGraphicsState()
+    try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+}
+
+try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
+// Without these keys AppKit skips Assets.car and falls back to the 256 px AppIcon.icns.
+try (["CFBundleIdentifier": "cloud.brett.acred.app-icon", "CFBundleIconName": "AppIcon"] as NSDictionary)
+    .write(to: temp.appendingPathComponent("icon.bundle/Contents/Info.plist"))
+try xcrun("actool", "packaging/macos/AppIcon.icon", "--compile", resources.path, "--app-icon", "AppIcon",
+          "--platform", "macosx", "--minimum-deployment-target", "26.0",
+          "--output-partial-info-plist", temp.appendingPathComponent("partial.plist").path)
+guard let compiled = Bundle(url: temp.appendingPathComponent("icon.bundle"))?.image(forResource: "AppIcon")
+else { fatalError("the compiled icon has no AppIcon") }
+// Every size is scaled from one large rendering, so that all show the same drawing.
+let master = temp.appendingPathComponent("master.png").path
+try write(compiled, master, px: Int(grid), side: grid)
+let icon = NSImage(contentsOfFile: master)!
+
+try write(icon, "docs/app-icon.png", px: 512, side: 512)
+
+for points in [16, 32, 128, 256, 512] {
+    for scale in [1, 2] where points * scale <= 512 { // 1024 would triple the file
+        let name = "icon_\(points)x\(points)\(scale == 2 ? "@2x" : "").png"
+        try write(icon, iconset.appendingPathComponent(name).path, px: points * scale, side: CGFloat(points * scale))
+    }
+}
+try xcrun("iconutil", "--convert", "icns", "--output", "packaging/macos/AppIcon.icns", iconset.path)
+
+// The store wants 16 pixels of padding around the 128. The 48 fills its square.
+try write(icon, "extension/icon48.png", px: 48, side: 48 * grid / body)
+try write(icon, "extension/icon128.png", px: 128, side: 96 * grid / body)
+
+let toolbar = NSImage(contentsOfFile: "extension/icon.svg")!
+for px in [16, 32] {
+    try write(toolbar, "extension/icon\(px).png", px: px, side: CGFloat(px))
+}

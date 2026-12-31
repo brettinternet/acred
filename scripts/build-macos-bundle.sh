@@ -29,12 +29,13 @@ fail() {
 # Removes only what this script and codesign write, so anything else stops the build.
 remove_previous() {
   for file in "$root/bin/acred" "$contents/Info.plist" "$contents/embedded.provisionprofile" \
-    "$contents/MacOS/acred" "$contents/MacOS/acred.cstemp" "$contents/_CodeSignature/CodeResources"; do
+    "$contents/MacOS/acred" "$contents/MacOS/acred.cstemp" "$contents/_CodeSignature/CodeResources" \
+    "$contents/Resources/AppIcon.icns"; do
     if [ -e "$file" ] || [ -L "$file" ]; then
       unlink "$file"
     fi
   done
-  for directory in "$contents/_CodeSignature" "$contents/MacOS" "$contents" "$root/acred.app"; do
+  for directory in "$contents/_CodeSignature" "$contents/Resources" "$contents/MacOS" "$contents" "$root/acred.app"; do
     if [ -d "$directory" ]; then
       rmdir "$directory"
     fi
@@ -90,10 +91,11 @@ if [ "$identity" != none ]; then
   fi
 fi
 
-mkdir -p "$contents/MacOS"
+mkdir -p "$contents/MacOS" "$contents/Resources"
 mv "$binary" "$contents/MacOS/acred"
 cp packaging/macos/Info.plist "$contents/Info.plist"
 cp "$profile" "$contents/embedded.provisionprofile"
+cp packaging/macos/AppIcon.icns "$contents/Resources/AppIcon.icns"
 
 # Bundle versions are numbers only, so a prerelease or build suffix is dropped.
 version=${VERSION:-}

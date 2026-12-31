@@ -38,6 +38,7 @@ which on macOS reports `store_unavailable` when it opens the store.
 | `task race`                     | Run Go tests with `-race`                                                         |
 | `task test:browser`             | Run the page script and end-to-end tests in headless Chrome or Chromium           |
 | `task docs:demo`                | Record `docs/demo.gif` (requires ttyd and Chrome or Chromium)                     |
+| `task docs:icon`                | Render the app and extension icons (requires Xcode 26+)                           |
 | `task test:compiled`            | Run the compiled Linux program with a throwaway keyring (Docker on macOS)         |
 | `task extension:build`          | Assemble the browser extension in `bin/extension`, to load unpacked               |
 | `task extension:dev`            | Build acred and the extension, then serve the sign-in test application            |
@@ -148,6 +149,7 @@ A Linux archive contains `bin/acred`. A macOS archive contains:
 ```
 acred.app/Contents/Info.plist
 acred.app/Contents/MacOS/acred
+acred.app/Contents/Resources/AppIcon.icns
 acred.app/Contents/embedded.provisionprofile
 acred.app/Contents/_CodeSignature/CodeResources   signed releases only
 acred.app/Contents/CodeResources                  notarization ticket, signed releases only

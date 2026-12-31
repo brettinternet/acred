@@ -34,10 +34,11 @@ cleanup() {
   for root in "$stage/linux-x64" "$stage/linux-arm64" "$stage/macos-x64" "$stage/macos-arm64"; do
     for file in bin/acred acred.app/Contents/Info.plist acred.app/Contents/embedded.provisionprofile \
       acred.app/Contents/MacOS/acred acred.app/Contents/_CodeSignature/CodeResources \
-      acred.app/Contents/CodeResources; do
+      acred.app/Contents/CodeResources acred.app/Contents/Resources/AppIcon.icns; do
       unlink "$root/$file" 2>/dev/null || :
     done
-    for directory in bin acred.app/Contents/_CodeSignature acred.app/Contents/MacOS acred.app/Contents acred.app; do
+    for directory in bin acred.app/Contents/_CodeSignature acred.app/Contents/Resources \
+      acred.app/Contents/MacOS acred.app/Contents acred.app; do
       rmdir "$root/$directory" 2>/dev/null || :
     done
     rmdir "$root" 2>/dev/null || :
@@ -68,7 +69,8 @@ macos_members() {
   if [ -n "$identity" ] && [ "$identity" != - ]; then
     printf '%s\n' acred.app/Contents/CodeResources
   fi
-  printf '%s\n' acred.app/Contents/Info.plist acred.app/Contents/MacOS/ acred.app/Contents/MacOS/acred
+  printf '%s\n' acred.app/Contents/Info.plist acred.app/Contents/MacOS/ acred.app/Contents/MacOS/acred \
+    acred.app/Contents/Resources/ acred.app/Contents/Resources/AppIcon.icns
   if [ -n "$identity" ]; then
     printf '%s\n' acred.app/Contents/_CodeSignature/ acred.app/Contents/_CodeSignature/CodeResources
   fi

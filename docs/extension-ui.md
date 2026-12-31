@@ -90,4 +90,4 @@ One stylesheet, [`extension/style.css`](../extension/style.css), shared by both 
 
 ### Icon
 
-A white keyhole in an ink tile with a white edge. Without the edge the tile disappears into a dark toolbar. The manifest takes PNG only, so [`extension/icon.svg`](../extension/icon.svg) is rendered at 16, 32, 48, and 128 pixels; the 128 has 16 pixels of transparent padding on each side, as the [store asks](https://developer.chrome.com/docs/webstore/images).
+A white keyhole on a round glass plate in an ink tile, the same as the app's. `task docs:icon` renders it at 48 and 128 pixels from [`packaging/macos/AppIcon.icon`](../packaging/macos/AppIcon.icon), an Icon Composer document. The plate is lost at toolbar size, so the 16 and 32 come from [`extension/icon.svg`](../extension/icon.svg), which has a larger keyhole, no plate, and a light edge that keeps the tile visible on a dark toolbar. The 128 has 16 pixels of transparent padding on each side, as the [store asks](https://developer.chrome.com/docs/webstore/images).

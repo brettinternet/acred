@@ -104,6 +104,10 @@ tasks:
     desc: Record docs/demo.gif (requires ttyd and Chrome or Chromium)
     cmd: mise exec vhs@0.12.1 ffmpeg@9.0.2 -- vhs docs/demo.tape
 
+  docs:icon:
+    desc: Render the app and extension icons from AppIcon.icon and icon.svg (requires Xcode 26+)
+    cmd: scripts/app-icon
+
   smoke:
     desc: Exercise the built binary in an isolated environment
     cmds:

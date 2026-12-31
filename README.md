@@ -1,4 +1,8 @@
-# acred
+<p align="center">
+  <img width="128" src="docs/app-icon.png" alt="acred app icon" style="padding:0.5rem;">
+</p>
+
+<h1 align="center">acred</h1>
 
 [![CI](https://github.com/brettinternet/acred/actions/workflows/ci.yaml/badge.svg)](https://github.com/brettinternet/acred/actions/workflows/ci.yaml)
 

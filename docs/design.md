@@ -582,6 +582,7 @@ macOS opens the Data Protection keychain only to code whose signature carries an
 acred.app/Contents/
   Info.plist                   bundle identifier cloud.brett.acred
   MacOS/acred                  the Go binary
+  Resources/AppIcon.icns
   embedded.provisionprofile    Developer ID profile for that identifier
   _CodeSignature/
   CodeResources                stapled notarization ticket
