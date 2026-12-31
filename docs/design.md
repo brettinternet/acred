@@ -714,7 +714,9 @@ Checked by hand on macOS 27.2 with the signed bundle, a throwaway store, and `go
 
 Not verified: the dialog raised by a host that a browser started, and an approval with an Apple Watch.
 
-Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
+Checked by hand on the published v0.1.0 for Apple silicon: the signature, the stapled ticket, and `spctl`, which accepts the bundle as notarized with the quarantine attribute set by hand.
+
+Not verified: opening a release that a browser downloaded; the keychain with the screen locked, after a restart, or over SSH; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
 
 ## Deferred
 

@@ -192,9 +192,8 @@ certificate's intermediate in place of `DeveloperIDCA.cer`, which expires the sa
 
 The archive layout (`acred-v%{version}-%{platform}.tar.gz` with `platforms: macos-arm64, macos-x64,
 linux-arm64, linux-x64` and `checksums.txt`) matches
-[brettinternet/homebrew-tap](https://github.com/brettinternet/homebrew-tap). After cutting the
-first stable release (`v0.1.0`), add `Formula/acred.rb` and an `acred` entry in
-`.github/scripts/update-formulae.rb` in `homebrew-tap` so future releases update automatically. On
+[brettinternet/homebrew-tap](https://github.com/brettinternet/homebrew-tap), whose workflow points
+`Formula/acred.rb` at each new stable release within six hours, or at once when run by hand. On
 macOS the formula must install `acred.app` beside `bin` (`prefix.install "acred.app", "bin"`):
 installing `bin/acred` alone breaks the link.
 
