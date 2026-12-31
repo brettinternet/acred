@@ -499,7 +499,7 @@ The host builds what is shown, from values it has validated: the operation, the 
 - The host writes what it asked about. It asks before it takes the save lock, which is never held while a person answers, and under the lock requires the account to be as it was when asked: absent, or saved at the same time. Otherwise the change is refused, to be asked for again. `extension.save` is read again after the answer, so a `deny` set meanwhile holds.
 - The question is withdrawn, and nothing changes, when the browser closes the host's connection, as a browser that quits or a renamed instance does.
 
-On macOS the question is the system's LocalAuthentication dialog, answered by Touch ID or the login password, with a context of its own each time so that no earlier unlock answers it. It is reached without cgo.
+On macOS the question is the system's LocalAuthentication dialog, answered by Touch ID, an Apple Watch the person has set up to approve requests, or the login password, with a context of its own each time so that no earlier unlock answers it. It is reached without cgo.
 
 On Linux, and elsewhere, `confirm` refuses. A desktop notification with Allow and Deny actions was considered. It would hold only where the notification service offers actions and nothing confined to the browser can answer them, and neither has been established on a desktop, so acred does not rely on it.
 
@@ -710,7 +710,9 @@ Checked with [changing accounts](#changing-accounts) in the same browser, headle
 - A save or removal driven through the worker over CDP is not applied without the approval, a second one is refused while the first is asked about, and ending the worker's connection withdraws the question.
 - The site access is asked for during the key press. The prompt itself cannot be answered headless.
 
-Not verified: the macOS confirmation dialog, with Touch ID or the password, including what name it shows for a host that the browser started and that it shows a long line whole. `go run -tags handcheck ./internal/confirm/handcheck bin/acred`, after `task cli:build`, raises each case with a throwaway store.
+Checked by hand on macOS 27.2 with the signed bundle, a throwaway store, and `go run -tags handcheck ./internal/confirm/handcheck bin/acred`, after `task cli:build`: a save approved with Touch ID and a replacement approved with the login password apply; a canceled removal and a canceled save do not; and a question left alone closes after two minutes and changes nothing. Each dialog names acred and shows the operation, the alias, and every origin, a line near the limit whole.
+
+Not verified: the dialog raised by a host that a browser started, and an approval with an Apple Watch.
 
 Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
 
