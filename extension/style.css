@@ -12,7 +12,7 @@
   background: var(--paper);
   color: var(--ink);
   font:
-    14px/20px system-ui,
+    15px/20px system-ui,
     sans-serif;
   scroll-padding: 56px 0 112px;
 }
@@ -266,7 +266,7 @@ li span {
 
 /* As wide as "Filling…", so that a long name does not wrap anew. */
 #accounts small {
-  min-width: 52px;
+  min-width: 56px;
   text-align: end;
 }
 
@@ -313,7 +313,7 @@ code {
   border-radius: 6px;
   background: var(--wash);
   font:
-    13px/20px ui-monospace,
+    14px/20px ui-monospace,
     monospace;
   user-select: all;
 }
