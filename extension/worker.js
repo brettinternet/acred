@@ -40,6 +40,7 @@ async function connect() {
   connecting = true;
   try {
     clearTimeout(retry);
+    retry = undefined;
     const version = navigator.userAgent.match(/Chrome\/([0-9.]+)/)?.[1] ?? "0";
     const args = {
       protocol: PROTOCOL,
@@ -147,6 +148,13 @@ async function pages({ origins }) {
   return { pages: listed, permitted: origins ? await grantedAny(origins) : false };
 }
 
+const revoked = () =>
+  refusal(
+    "not_permitted",
+    "the acred extension has no access to the tab's site; " +
+      "open it in the browser, click the acred button, and allow the site",
+  );
+
 async function open({ page, realm }) {
   const tabId = /^[0-9]{1,15}$/.test(page) ? Number(page) : -1;
   // Registered before anything is awaited, so that a close finds it.
@@ -160,11 +168,7 @@ async function open({ page, realm }) {
       throw refusal("no_matching_tab", "no tab has that target ID");
     });
     if (!(await granted(tab.url))) {
-      throw refusal(
-        "not_permitted",
-        "the acred extension has no access to the tab's site; " +
-          "open it in the browser, click the acred button, and allow the site",
-      );
+      throw revoked();
     }
     // The file is read again at each injection, and an unpacked one can change.
     const found = await scriptDigest();
@@ -229,9 +233,15 @@ chrome.runtime.onConnect.addListener((port) => {
   entry.connected();
 });
 
-function call({ realm, op, arg }) {
+async function call({ realm, op, arg }) {
   const entry = realms.get(realm);
-  if (!entry?.port) throw gone();
+  // The person can revoke the site while the realm is open.
+  const permitted = entry?.port && (await granted(entry.port.sender.url));
+  if (!entry?.port || realms.get(realm) !== entry) throw gone();
+  if (!permitted) {
+    close({ realm });
+    throw revoked();
+  }
   return new Promise((resolve, reject) => {
     const id = ++entry.next;
     entry.calls.set(id, { resolve, reject });
@@ -275,6 +285,8 @@ chrome.runtime.onMessage.addListener((message, sender, answer) => {
 // Events that start the worker, or that find it without a host after one crashed.
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
-chrome.tabs.onActivated.addListener(connect);
-chrome.tabs.onUpdated.addListener(connect);
+// A pending retry keeps its delay, however many tabs change meanwhile.
+const wake = () => retry === undefined && connect();
+chrome.tabs.onActivated.addListener(wake);
+chrome.tabs.onUpdated.addListener(wake);
 connect();

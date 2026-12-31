@@ -15,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
 	"github.com/brettinternet/acred/internal/cdp"
 )
 
@@ -170,6 +173,31 @@ func (c Chrome) OpenTab(t *testing.T, address string) string {
 		time.Sleep(20 * time.Millisecond)
 	}
 	return target.ID
+}
+
+// EvalMain runs an expression in the page's own world, where a chrome:// page
+// has its APIs, and awaits its promise.
+func (c Chrome) EvalMain(t *testing.T, id, expression string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(c.HTTP, "http")+"/devtools/page/"+id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.CloseNow() }()
+	err = wsjson.Write(ctx, conn, map[string]any{"id": 1, "method": "Runtime.evaluate",
+		"params": map[string]any{"expression": expression, "awaitPromise": true}})
+	var reply struct {
+		Error  any
+		Result struct{ ExceptionDetails any }
+	}
+	if err == nil {
+		err = wsjson.Read(ctx, conn, &reply)
+	}
+	if err != nil || reply.Error != nil || reply.Result.ExceptionDetails != nil {
+		t.Fatalf("evaluate %s: %v %v %v", expression, err, reply.Error, reply.Result.ExceptionDetails)
+	}
 }
 
 // Eval runs function in the tab and returns its JSON, or "" while it cannot run.

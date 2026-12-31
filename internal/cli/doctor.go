@@ -314,7 +314,7 @@ func checkBrowser(ctx context.Context, deps Dependencies, binding Binding, bindi
 	if err != nil {
 		if binding.Extension != "" {
 			return fail("no browser answers through the extension of that name",
-				"start the browser in which the acred extension has that name, after `acred extension install`")
+				extension.ConnectFix)
 		}
 		return fail(browserFailure(binding.Binding, err))
 	}

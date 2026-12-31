@@ -335,6 +335,7 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 - acred never emits a TOTP seed, only codes.
 - A secret passes through the native host and the extension's worker on its way to the page. Neither logs or stores it, an error never repeats an argument, and the host sends it nowhere but into a realm whose origin acred checked.
 - Any process of the same user can connect to the extension's socket and have the page script find, fill, and submit sign-in fields in tabs on granted sites, with values of its own. That is less than a debugging port gives, but an everyday profile had neither before.
+- A process of the same user can also take an instance's name, with a socket of its own, and be handed what acred fills there, as it can with a CDP endpoint.
 - An everyday profile holds a person's real sessions, and fills there land among them. Dedicated, least-privileged accounts matter more there, not less.
 
 ## Transport
@@ -379,7 +380,7 @@ acred fill ── socket ──▶ acred native-host ◀── native messaging 
 - The native host is acred itself, started by the browser when the extension connects and stopped when the browser closes the connection. The browser passes it the caller's origin as its first argument, which is how acred knows to run as `native-host`, and it refuses any extension but acred's.
 - `acred extension install` writes the manifest that lets a browser start the host, naming the acred that ran, into the user data directory of each of Google Chrome, Chrome Beta, Chromium, Edge, and Brave that exists, or of the one `--browser` names. It writes nothing if a file of that name is not acred's. `acred extension uninstall` removes what `install` wrote. A browser started with another `--user-data-dir` reads manifests from that directory instead, which `install` does not write.
 
-The open native messaging port keeps the worker running. After the host exits, the worker reconnects with a growing delay, and a browser start or a change of tab starts it again.
+The open native messaging port keeps the worker running. After the host exits, the worker reconnects with a growing delay, and a browser start starts it again, as does a change of tab while no retry is pending.
 
 Messages in both directions are `{"id", "op", "args"}`, answered by `{"id", "result"}` or by `{"id", "error"}` with the error document of the CLI, each framed by a length in native byte order. The extension's first message carries a protocol version, the page script's digest, the instance name, and the browser's product. The host reads no more than 8 MiB from the browser and 1 MiB from the socket, and sends the browser no more than 1 MiB, which is its limit. The worker answers a call whose reply would be too long with a failure, and reads the page script again before each injection, refusing one that changed since it reported the digest.
 
@@ -389,7 +390,7 @@ A local acred process reaches the host through a Unix socket named for the exten
 
 The socket carries four operations and nothing else: list pages, open a realm, call it, close it. No account can be listed, saved, or removed through it. Page URLs are redacted as tab selection redacts them. A connection reaches only the realms it opened, which close when it ends.
 
-The extension has access only to the sites a person granted, one at a time with "Allow this site" in its popup, and never to all sites by default. `Pages` lists the tabs on granted sites alone. A fill on a tab of another site, or of an account none of whose origins was granted, is refused with `not_permitted`. The access a click on the toolbar button gives to a tab does not count.
+The extension has access only to the sites a person granted, one at a time with "Allow this site" in its popup, and never to all sites by default. `Pages` lists the tabs on granted sites alone. A fill on a tab of another site, or of an account none of whose origins was granted, is refused with `not_permitted`. The access a click on the toolbar button gives to a tab does not count. The worker checks the grant again before each call, so revoking a site ends the realms open there with `not_permitted`.
 
 ## Stores
 

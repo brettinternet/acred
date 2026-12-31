@@ -98,6 +98,7 @@ func TestExtensionSiteAccessAndName(t *testing.T) {
 		t.Fatalf("Pages = %v, %v", listed, err)
 	}
 	reportsAndInstalls(t)
+	revokeSite(t, x, page)
 	t.Setenv("ACRED_EXTENSION", chrometest.Instance)
 
 	x.Eval(t, id, fmt.Sprintf(`function () { location.href = %q }`, ungranted+"/login"))
@@ -135,6 +136,30 @@ func TestExtensionSiteAccessAndName(t *testing.T) {
 		return client.Close() == nil
 	})
 	e.cli(t, acrederr.BrowserUnavailable, "fill", "elsewhere")
+}
+
+// revokeSite withholds the granted site, as a person can in the browser, while a
+// realm is open there, and grants it again.
+func revokeSite(t *testing.T, x chrometest.Extension, page string) {
+	t.Helper()
+	realm, err := x.Client.Open(t.Context(), page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer realm.Close()
+	if _, err := realm.Call(t.Context(), "origin", nil); err != nil {
+		t.Fatal(err)
+	}
+	settings := x.OpenTab(t, "chrome://extensions/")
+	access := func(value string) {
+		x.EvalMain(t, settings, fmt.Sprintf(
+			`chrome.developerPrivate.updateExtensionConfiguration({extensionId: %q, hostAccess: %q})`, extension.ID, value))
+	}
+	access("ON_CLICK")
+	if _, err := realm.Call(t.Context(), "origin", nil); !acrederr.IsCode(err, acrederr.NotPermitted) {
+		t.Fatalf("Call after the site was revoked = %v", err)
+	}
+	access("ON_SPECIFIC_SITES")
 }
 
 // reportsAndInstalls runs the built acred, in the test's HOME, to install the

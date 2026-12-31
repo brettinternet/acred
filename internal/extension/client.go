@@ -39,6 +39,11 @@ type Client struct {
 	err     error
 }
 
+// ConnectFix is what to do when no browser answers. The popup knows of causes
+// that acred cannot, such as a host that refused the extension's protocol.
+const ConnectFix = "start the browser in which the acred extension has that name, after `acred extension install`; " +
+	"the extension's popup shows why a browser is not connected"
+
 // Unavailable is a browser_unavailable failure that says which instance is bound.
 func Unavailable(name string, err error, message string) *acrederr.Error {
 	return &acrederr.Error{
@@ -56,8 +61,7 @@ func Dial(ctx context.Context, name string) (*Client, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, Unavailable(name, err, err.Error()+
-			"; start the browser in which the acred extension has that name, after `acred extension install`")
+		return nil, Unavailable(name, err, err.Error()+"; "+ConnectFix)
 	}
 	go c.read()
 	return c, nil
