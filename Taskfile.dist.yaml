@@ -73,7 +73,7 @@ tasks:
       task: cli:test
 
   test:browser:
-    desc: Run the page script tests in headless Chrome (needs Chrome)
+    desc: Run the page script tests in headless Chrome or Chromium
     cmd:
       task: cli:test:browser
 

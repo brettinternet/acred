@@ -35,7 +35,7 @@ which on macOS reports `store_unavailable` when it opens the store.
 | `task fix`                      | Format Go, YAML, and Markdown files                                               |
 | `task test`                     | Run Go tests (`task cli:test PKG=./internal/cli -- -count=1 -v` for focused runs) |
 | `task race`                     | Run Go tests with `-race`                                                         |
-| `task test:browser`             | Run the page script and end-to-end tests in headless Chrome                       |
+| `task test:browser`             | Run the page script and end-to-end tests in headless Chrome or Chromium           |
 | `task smoke`                    | Exercise `bin/acred` in an isolated temp directory                                |
 | `task security`                 | Betterleaks over Git history and `govulncheck ./...`                              |
 | `task ci`                       | Full gate: security, check, race, smoke                                           |
@@ -48,7 +48,7 @@ which on macOS reports `store_unavailable` when it opens the store.
 
 - `cmd/acred`: process entry point, signal handling, and `-ldflags` build metadata.
 - `internal/e2e`: the end-to-end tests and their test application (`testapp` serves it).
-- `internal/chrometest`: headless Chrome for tests.
+- `internal/chrometest`: headless Chrome or Chromium for tests.
 - `internal/cli`: `urfave/cli/v3` command tree, flags, human/JSON output, and exit codes (`0` ok,
   `1` runtime error, `2` usage error).
 
@@ -63,11 +63,18 @@ weaken or skip a test to pass CI.
 
 The page script (`internal/fill/page.js`) only runs in a browser. Its tests and the end-to-end tests
 in `internal/e2e` carry the `browser` build tag, so `task test` and `task ci` leave them out;
-`task test:browser` runs them, locally and in `ci.yaml`, and fails when Chrome is missing
-(`CHROME_PATH` overrides discovery).
+`task test:browser` runs them, locally and in `ci.yaml`, and fails when it finds no browser. It uses
+Google Chrome, or else Chromium, on `PATH` or in `/Applications`. `CHROME_PATH` names another
+Chromium-based browser:
+
+```sh
+CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium task test:browser
+```
+
+On Linux, `ci.yaml` runs them a second time against a Chromium snapshot.
 
 The end-to-end tests run the CLI and `acred mcp` in process with an in-memory store, while Chrome
-DevTools MCP and Playwright MCP drive headless Chrome with temporary profiles. Both are pinned in
+DevTools MCP and Playwright MCP drive the headless browser with temporary profiles. Both are pinned in
 `internal/e2e/testdata/mcp`, which the task installs with Bun. The application they sign in to also
 runs on its own, on two loopback ports, and prints its fake account:
 
