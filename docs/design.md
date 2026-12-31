@@ -270,11 +270,11 @@ type Realm interface {
 
 All page logic is one script loaded into the realm. Element references stay in the realm's own global object, so only JSON crosses the transport, including the secret as an argument. A different transport therefore needs three things: list pages, open a realm that page scripts cannot reach and that dies with its document, and call a function in it. WebDriver BiDi's sandboxed realms have that shape.
 
-The seam removes acred's dependence on CDP, not the browser's requirements. Another browser must also let a second client attach beside the agent's tool, which has not been established for any browser outside the Chromium family.
+The seam removes acred's dependence on CDP, not the browser's requirements. Another browser must also let a second client attach beside the agent's tool, which has not been established for any browser outside the Chromium family. A second transport, through a browser extension, is [planned](#planned-stores-transports-and-clients).
 
 ## Platforms
 
-Any Chromium-based browser that honors the two flags fits, on any operating system; only Chrome has been tested. Firefox and Safari do not speak CDP, and the Firefox and WebKit builds Playwright drives use a private protocol that a second client cannot join, so they are out of scope.
+Any Chromium-based browser that honors the two flags fits, on any operating system; Chrome and ungoogled Chromium have been tested. Firefox and Safari do not speak CDP, and the Firefox and WebKit builds Playwright drives use a private protocol that a second client cannot join, so they are out of scope.
 
 The secret store is the only operating-system-specific code.
 
@@ -284,7 +284,7 @@ The secret store is the only operating-system-specific code.
 | Linux   | Secret Service (GNOME Keyring, KWallet) | Allowed while the keyring is unlocked      |
 | Windows | Credential Manager                      | Allowed                                    |
 
-macOS and Linux are release targets. Linux needs a running keyring, which headless machines usually lack. Windows needs its backend and a release target, and nothing else.
+macOS and Linux are release targets. Linux needs a running keyring, which headless machines usually lack; the [file store](#planned-file-store) is planned for them. Windows needs its backend and a release target, and nothing else.
 
 ### Linux
 
@@ -392,7 +392,20 @@ Checked against the live Data Protection keychain on macOS 27.2.1 (arm64), with 
 - A plain `go build`, which carries only the linker's ad-hoc signature, reports `store_unavailable` (OSStatus -34018) for `account add`, `account list`, `account rm`, and both fills, and leaves no item in the file-based keychains.
 - The executable copied out of the bundle is killed at launch with SIGKILL (`Killed: 9`, shell status 137) and prints nothing; `amfid` logs `AppleMobileFileIntegrityError` -420, "The signature on the file is invalid".
 
-Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome; Playwright's bundled Chromium; and the commands of real credential managers.
+Checked with ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 (arm64):
+
+- With `CHROME_PATH` naming it, `task test:browser` passes: the page script tests, and the end-to-end sign-ins through Chrome DevTools MCP 1.17.0 and Playwright MCP 0.0.88, both headless.
+
+Checked there with a throwaway unpacked extension, headless, for the [planned extension](#planned-browser-extension):
+
+- `--load-extension` loads it. Chrome 159 ignores the flag.
+- A script injected into the isolated world with `scripting.executeScript` reads the page's `self.origin`, and state kept in its global object is invisible to the page. Evaluating a string there is refused by the content security policy.
+- A port the script opens to the extension's worker is reported closed to the worker after a same-origin navigation, after a cross-origin navigation, and when the tab closes.
+- The extension's tab IDs are not CDP target IDs.
+- A native messaging host named by a manifest in `<user-data-dir>/NativeMessagingHosts` is started when the worker connects, and receives the extension's origin as its first argument.
+- The worker is a CDP target. A second client attached to it and ran code there, including the call that starts the native host.
+
+Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and ungoogled Chromium; Playwright's bundled Chromium; and the commands of real credential managers.
 
 ## Planned: one fill command
 
@@ -420,6 +433,177 @@ Signing in never fills a field for a new password, and refuses a page that asks 
 
 At the terminal, `account add` also asks for what is left out (ACRED-27). It accepts a bare host or a pasted page URL as the site, reduces it to an origin, and suggests an alias from the host. It always shows the exact origin it saved. Origins given over MCP stay exact, since a policy is checked against them.
 
+## Planned: stores, transports, and clients
+
+Not implemented yet. Three parts of acred change for reasons outside it: where accounts are kept, how a page is reached, and who asks. Each is one seam with one contract, one explicit way to choose an implementation, and one suite of tests that every implementation passes. Accounts, origins, field detection, the fill sequence, the TOTP queue, and the failure codes are written once, against the contracts.
+
+```
+clients       terminal        MCP server        extension
+                     \            |            /
+operations            list   fill   save   remove
+                     /                         \
+stores        keychain | secret-service | file    transports    cdp | extension
+```
+
+The same rules hold at each seam:
+
+- An implementation is compiled into acred and has a name. Which one runs is decided by a flag, a variable, or the [configuration file](#planned-configuration), with a default per platform. acred never moves from the selected one to another when it fails.
+- An implementation says what it guarantees and [`doctor`](#planned-doctor) reports it, so the rest of acred assumes nothing beyond the contract.
+- Adding one is a package, a name, and a pass through the suite.
+
+### Stores
+
+The contract is `vault.Store` as it is today: list and read metadata, read one whole item, create or replace one whole item, delete, and lock out other savers. A store keeps two opaque values per alias and never interprets them, so the origin rules stay acred's whatever holds the bytes.
+
+| Name             | Keeps accounts in                      | Default on |
+| ---------------- | -------------------------------------- | ---------- |
+| `keychain`       | the macOS Data Protection keychain     | macOS      |
+| `secret-service` | Secret Service on the session bus      | Linux      |
+| `file`           | [encrypted files](#planned-file-store) | nowhere    |
+
+A store is selected by `--store`, `ACRED_STORE`, or `store.type` (ACRED-32). Stores differ, and report, in whether other processes of the same user can read an item, whether metadata is readable at rest, and whether a replacement is atomic. The tests that hold for any store become one suite, run against each.
+
+A credential manager with its own data model does not become a store. It is reached per field through [commands](#other-credential-managers), which keeps the origins in acred.
+
+### Transports
+
+The contract is `fill.Browser` and `fill.Realm`, with one change (ACRED-34). Today `Call` is handed the page script's source, which CDP can run and an extension cannot: a content script may not evaluate a string. The script therefore becomes part of the contract.
+
+```go
+type Browser interface {
+	Pages(ctx context.Context) ([]Page, error)              // top-level pages: ID, URL
+	Open(ctx context.Context, pageID string) (Realm, error) // realm running the page script in the page's current document
+}
+
+type Realm interface {
+	// Call runs one operation of the page script. It returns ErrGone once the document has been replaced.
+	Call(ctx context.Context, op string, arg any) (json.RawMessage, error)
+	Close() error
+}
+```
+
+A transport reports the SHA-256 digest of the script it runs, and a fill refuses with `browser_unavailable` when that is not the script acred was built with. Over CDP acred sends the script itself, so the two always agree. Page IDs belong to the transport: CDP target IDs over CDP, tab IDs through the extension. `--target` takes whichever the bound browser lists.
+
+| Name        | Reaches                                                          | Bound by                            |
+| ----------- | ---------------------------------------------------------------- | ----------------------------------- |
+| `cdp`       | a Chromium-family browser with a debugging port                  | `--user-data-dir`, `--cdp-endpoint` |
+| `extension` | a browser with the [acred extension](#planned-browser-extension) | `--extension`                       |
+
+The browser binding selects the transport and the browser in one step, so there is no separate setting for the transport. The page script tests and the end-to-end sign-in become one suite, run against each.
+
+### Clients
+
+Every client calls the same four operations and receives the same result and error documents. A client is an adapter with a grant: it decodes a request, refuses with `not_permitted` what its grant leaves out, and encodes the answer (ACRED-35).
+
+| Operation | Terminal                | MCP server                             | Extension                             |
+| --------- | ----------------------- | -------------------------------------- | ------------------------------------- |
+| `list`    | yes                     | yes                                    | yes                                   |
+| `fill`    | yes                     | yes                                    | in the tab where the person asked     |
+| `save`    | yes, including commands | as `--allow-save` permits, no commands | as `extension.save` says, no commands |
+| `remove`  | yes                     | no                                     | as `extension.save` says              |
+
+No grant reads a secret back, and there is no operation for it. A client that shows secrets would need a new operation and belongs outside the browser. A further client, such as a desktop application, is one more adapter and one more column. It can also run the CLI with `--json`, which prints these documents already.
+
+Each account records the client that saved it. `--allow-overwrite` is what lets the MCP server replace an account saved by another client.
+
+## Planned: configuration
+
+Not implemented yet (ACRED-31). One optional file holds preferences: `$XDG_CONFIG_HOME/acred/config.toml`, by default `~/.config/acred/config.toml` on macOS and Linux, or the file named by `ACRED_CONFIG`.
+
+```toml
+[store]
+type = "file"                    # keychain, secret-service, or file
+path = "/var/lib/agent/vault"    # file store only
+key-file = "/run/secrets/acred"  # file store only
+
+[browser]                        # at most one key
+extension = "chromium"           # or user-data-dir, or cdp-endpoint
+
+[extension]
+save = "confirm"                 # confirm, allow, or deny
+```
+
+- Every setting resolves the same way: a flag, then a variable, then the file, then the default. The keys carry the names of the flags.
+- The file is read strictly. An unknown key, a value outside its set, or a file that cannot be read is a usage error naming the file and the key. A setting that fails to parse never silently becomes its default.
+- Accounts are not in it. Nothing in the file adds an origin or names a secret, so the store remains the only place an account's policy lives.
+- There is no file per workspace. A repository chooses its browser through the arguments of the MCP server it configures, or the environment, as it does now, and so cannot change a user's store or what a client may do.
+- `doctor` prints the settings in effect and where each came from.
+
+The file is as trusted as the user's shell. An agent with a shell can edit it, which the [trust boundaries](#trust-boundaries) already assume. A client confined to a browser cannot.
+
+## Planned: doctor
+
+Not implemented yet (ACRED-30). acred depends on a store and a browser that it does not start. `acred doctor` says which of them is missing and what to do about it.
+
+```
+$ acred doctor
+ok    config   ~/.config/acred/config.toml
+ok    store    keychain (default)
+fail  browser  .acred/profile (default): no browser was started with this profile  [browser_unavailable]
+      fix: start the browser with --user-data-dir=.acred/profile --remote-debugging-port=0
+```
+
+Each check has a status of `ok`, `warn`, or `fail`, the stable failure code where one applies, a message, and a fix the user can act on as written. `--json` prints them as `{"checks":[…]}`, and the exit status is 1 if any check failed. The checks report how each selection was made, the store's name and guarantees, the browser's product and version, and, with the extension, the host manifests installed and the instances connected.
+
+doctor looks only at what is selected. It never reads a secret, starts a browser, scans ports, or tries another store, though a fix may name one. It is not an MCP tool, because tool errors already carry these facts.
+
+## Planned: file store
+
+Not implemented yet (ACRED-32). A store for machines with no keychain or keyring, such as CI runners, containers, and servers reached only over SSH. It is selected by name and never chosen for the user. With no keyring acred still fails with `store_unavailable`, as an unsigned macOS build does, so that secrets are not quietly kept under weaker protection.
+
+- Each account is one file in a directory private to the user. A save writes a temporary file and renames it, so a replacement is atomic, which Secret Service cannot offer.
+- The metadata is in the clear, as it may be in a keyring's attributes, and listing needs no key. The secret is sealed with AES-256-GCM under a random nonce, with the alias and the metadata as associated data. Changing an origin on disk therefore breaks the seal, and the account fails to read instead of filling somewhere new.
+- The key is 32 random bytes, base64-encoded in a file that the configuration names. There is no default location and no passphrase: a headless machine has nobody to type one, so nothing is derived from a password. A key file that others can read is refused.
+
+The store protects an account exactly as well as the key file is protected. It is meant for a key delivered apart from the data, such as a CI secret, a container secret, or a systemd credential. A key kept beside the data under the same user adds nothing to file permissions.
+
+## Planned: browser extension
+
+Not implemented yet (ACRED-34, ACRED-35, ACRED-36), and for Chromium-family browsers first. CDP needs a browser started with a debugging port, which a person's everyday profile does not have and which browsers outside the Chromium family do not offer. An extension reaches those. It adds one transport and one client and changes nothing about the default: an agent's own browser is still reached over CDP, with nothing installed in it.
+
+```
+acred fill ── socket ──▶ acred native-host ◀── native messaging ──▶ worker ◀── port ──▶ page script
+(store, origins, fill)   (started by the browser)                   (extension)        (content script)
+```
+
+- The extension is a worker, the page script as a content script, and a small interface. It keeps no account data.
+- The native host is acred itself, started by the browser when the extension connects and stopped when the browser closes the connection. It refuses any extension but acred's, whose ID the browser passes it.
+- `acred extension install` writes the manifest that lets a browser start the host, for each supported browser it finds. `acred extension uninstall` removes it.
+
+Messages in both directions are `{"id", "op", "args"}`, answered by `{"id", "result"}` or by `{"id", "error"}` with the error document of the CLI. The first exchange carries a protocol version and the page script's digest.
+
+### As a transport
+
+A content script runs in an isolated world, the same kind of realm acred opens over CDP, so the fill is the same code. `Pages` lists the tabs the extension has access to. `Open` injects the page script into the tab's main frame, where it opens a port to the worker, and `Call` is a message on that port. The browser closes the port when the document is replaced or the tab closes, which is `ErrGone`. The origin is still read inside the realm and checked by acred, not by the extension.
+
+A local acred process reaches the host through a Unix socket in a directory only the user can enter, named for the extension instance. An instance is named for its browser unless the person renames it, and a second profile cannot take a name that is in use. So `--extension <name>`, `ACRED_EXTENSION`, or `browser.extension` binds one browser profile, as a profile directory does, and a socket left by a browser that has exited fails to connect. The host checks the peer's user ID. The socket carries the transport's calls and nothing else: no account can be listed, saved, or removed through it.
+
+The extension has access only to the sites it was granted, one origin at a time, and never to all sites. A fill started by a person needs no grant, because the click gives access to that tab. A fill started by an agent needs a standing grant for the account's origin, and refuses with `not_permitted` without one.
+
+### Filling as a person
+
+The toolbar button lists the accounts that may be filled on the current tab, and choosing one fills it. A keyboard shortcut fills at once when exactly one account fits. This is the [`fill`](#planned-one-fill-command) operation an agent calls over MCP, with the tab the person is on as its target. The origin check, field detection, TOTP queue, submit, and wait for the secret to leave are the same, and so are the result and the failure codes, which the extension shows.
+
+Nothing a page does can start a fill. The content script takes messages only from the worker, and the worker takes requests only from the extension's own pages.
+
+### Changing accounts
+
+The extension can create, replace, and remove accounts, and cannot read one back. That is safe to offer because an account changes only as a whole, so nothing that can write one can aim a stored secret at another origin. The form is a page of the extension, never markup placed in a site. It offers the current tab's origin, shows the exact origin it will save, asks the browser for access to it, and takes no commands. Replacing an account means entering all of it again.
+
+What a write path can do is delete an account, or save an attacker's credentials for a real site. An agent with a debugger in the same browser can operate the extension's pages and call the host from its worker. The person therefore chooses what a change requires, with `extension.save`:
+
+- `confirm`, the default: the host asks outside the browser before it changes anything, showing the operation, the alias, every origin, and whether an account is replaced. On macOS that is Touch ID or the login password. On Linux it is a desktop notification with Allow and Deny, where the notification service offers actions. No answer within two minutes, or a platform with no way to ask, is a refusal.
+- `allow`: changes apply without asking, for a browser that no agent debugs.
+- `deny`: the extension lists and fills only.
+
+The confirmation holds against a client confined to the browser. It does not hold against an agent with a shell, which can edit the configuration.
+
+### Trust boundaries of the extension
+
+- A secret passes through the worker's memory on its way to the page in a fill, and from the form in a save. It is never stored, logged, or returned, and the host sends a stored secret nowhere but into a realm whose origin acred checked.
+- Any process of the same user can connect to the socket and have the page script find, fill, and submit sign-in fields in tabs on granted origins, with values of its own. That is less than a debugging port gives, but the everyday profile had neither before.
+- The everyday profile holds a person's real sessions, and fills there land among them. Dedicated, least-privileged accounts matter more there, not less.
+
 ## Deferred
 
-Capturing a TOTP seed while enrolling, changing the password of an existing account, forms inside cross-origin iframes or closed shadow roots, passkeys, a transport other than CDP, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, and a secret store for headless Linux.
+Capturing a TOTP seed while enrolling, changing the password of an existing account, forms inside cross-origin iframes or closed shadow roots, passkeys, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, the extension for Firefox and Safari, its publication in browser stores, a client that shows stored secrets, and stores that run as separate programs.
