@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -36,7 +37,8 @@ const (
 // FieldNames lists every field name.
 func FieldNames() []string { return []string{FieldUsername, FieldPassword, FieldTOTP} }
 
-// Account is a whole account, with at least one value. It never prints its password, TOTP seed, or commands.
+// Account is a whole account, with at least one value. It never prints its password, TOTP seed, commands,
+// or secret fields.
 //
 // Each of the username, password, and TOTP may instead be a shell command that
 // prints it at fill time (see RunCommand). A field has a value or a command.
@@ -46,6 +48,10 @@ type Account struct {
 	Username string
 	Password string
 	TOTP     *totp.Config // nil when the account has no TOTP seed
+
+	// Named fields, by name: see ValidFieldName.
+	Values       map[string]string // not secret; kept in the metadata
+	SecretValues map[string]string
 
 	// Commands are accepted only on accounts created at the terminal.
 	UsernameCommand string
@@ -73,7 +79,7 @@ func (a Account) fields() []string {
 	if a.TOTP != nil || a.TOTPCommand != "" {
 		fields = append(fields, FieldTOTP)
 	}
-	return fields
+	return append(fields, namedFields(a.Values, slices.Collect(maps.Keys(a.SecretValues)))...)
 }
 
 // GoString redacts the password under %#v.
@@ -85,13 +91,17 @@ func (a Account) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(a.String())
 // AccountSummary is what may be known about an account without its secret.
 // It never holds a username, password, or TOTP seed.
 type AccountSummary struct {
-	Alias      string
-	Origins    []string
-	Fields     []string      // names of the values it has; see CheckFillable
-	TOTPDigits int           // 0 without TOTP
-	TOTPPeriod time.Duration // 0 without TOTP
-	CreatedVia string
-	SavedAt    time.Time
+	Alias   string
+	Origins []string
+	Fields  []string // names of the values it has, named fields included; see CheckFillable
+	// Values are the named fields that are not secret. SecretFields are the
+	// names of the others.
+	Values       map[string]string
+	SecretFields []string
+	TOTPDigits   int           // 0 without TOTP
+	TOTPPeriod   time.Duration // 0 without TOTP
+	CreatedVia   string
+	SavedAt      time.Time
 
 	rules []origin.Rule
 }
@@ -117,11 +127,15 @@ func (s AccountSummary) CheckFillable() error {
 
 // metadata is the document kept in the item's attributes.
 type metadata struct {
-	Origins    []string      `json:"origins"`
-	Fields     []string      `json:"fields,omitempty"`
-	TOTP       *totpMetadata `json:"totp,omitempty"`
-	CreatedVia string        `json:"created_via"`
-	SavedAt    string        `json:"saved_at"`
+	Origins []string `json:"origins"`
+	Fields  []string `json:"fields,omitempty"` // username, password, and totp
+	// Fields are located before the secret is read, so the names of the secret
+	// ones are here too.
+	Values       map[string]string `json:"values,omitempty"`
+	SecretFields []string          `json:"secret_fields,omitempty"`
+	TOTP         *totpMetadata     `json:"totp,omitempty"`
+	CreatedVia   string            `json:"created_via"`
+	SavedAt      string            `json:"saved_at"`
 }
 
 type totpMetadata struct {
@@ -137,6 +151,8 @@ type secret struct {
 	UsernameCommand string      `json:"username_command,omitempty"`
 	PasswordCommand string      `json:"password_command,omitempty"`
 	TOTPCommand     string      `json:"totp_command,omitempty"`
+
+	SecretValues map[string]string `json:"secret_values,omitempty"`
 }
 
 type totpSecret struct {
@@ -222,7 +238,10 @@ func (a Account) validate(allowHTTP bool) (Account, error) {
 		}
 	}
 	if len(a.fields()) == 0 {
-		return Account{}, errors.New("an account needs a username, password, or TOTP secret, or a command for one")
+		return Account{}, errors.New("an account needs a username, password, TOTP secret, or named field, or a command for one")
+	}
+	if err := CheckFields(a.Values, a.SecretValues); err != nil {
+		return Account{}, err
 	}
 	if a.TOTP != nil && a.TOTPCommand != "" {
 		return Account{}, errors.New("TOTP has both a seed and a command")
@@ -246,10 +265,16 @@ func (a Account) validate(allowHTTP bool) (Account, error) {
 
 // encode serializes a validated account.
 func (a Account) encode() (meta, sec []byte, err error) {
-	m := metadata{Origins: a.Origins, Fields: a.fields(), CreatedVia: a.CreatedVia, SavedAt: a.SavedAt.UTC().Format(time.RFC3339Nano)}
+	fields := a.fields()
+	m := metadata{
+		Origins: a.Origins, Fields: fields[:len(fields)-len(a.Values)-len(a.SecretValues)],
+		Values: a.Values, SecretFields: slices.Sorted(maps.Keys(a.SecretValues)),
+		CreatedVia: a.CreatedVia, SavedAt: a.SavedAt.UTC().Format(time.RFC3339Nano),
+	}
 	s := secret{
 		Username: a.Username, Password: a.Password,
 		UsernameCommand: a.UsernameCommand, PasswordCommand: a.PasswordCommand, TOTPCommand: a.TOTPCommand,
+		SecretValues: a.SecretValues,
 	}
 	if a.TOTP != nil {
 		m.TOTP = &totpMetadata{Digits: a.TOTP.Digits(), PeriodSeconds: int64(a.TOTP.Period() / time.Second)}
@@ -308,7 +333,14 @@ func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 			return fail(errors.New("unknown field name"))
 		}
 	}
-	s := AccountSummary{Alias: alias, Origins: origins, Fields: m.Fields, CreatedVia: m.CreatedVia, SavedAt: savedAt, rules: rules}
+	named := namedFields(m.Values, m.SecretFields)
+	if err := CheckFieldNames(named); err != nil {
+		return fail(err)
+	}
+	s := AccountSummary{
+		Alias: alias, Origins: origins, Fields: append(m.Fields, named...), Values: m.Values, SecretFields: m.SecretFields,
+		CreatedVia: m.CreatedVia, SavedAt: savedAt, rules: rules,
+	}
 	if m.TOTP != nil {
 		if m.TOTP.Digits < 6 || m.TOTP.Digits > 8 || m.TOTP.PeriodSeconds < 1 || m.TOTP.PeriodSeconds > 1<<31-1 {
 			return fail(errors.New("TOTP digits or period out of range"))
@@ -343,6 +375,8 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 		UsernameCommand: s.UsernameCommand,
 		PasswordCommand: s.PasswordCommand,
 		TOTPCommand:     s.TOTPCommand,
+		Values:          sum.Values,
+		SecretValues:    s.SecretValues,
 		CreatedVia:      sum.CreatedVia,
 		SavedAt:         sum.SavedAt,
 	}

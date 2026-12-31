@@ -6,6 +6,7 @@ package fill_test
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -37,6 +38,12 @@ const (
 )
 
 const otpBox = `<input maxlength="1" name="d" autocomplete="one-time-code">`
+
+// onPIN runs script once, when the PIN is written.
+func onPIN(script string) string {
+	return `<script>document.querySelector("[name=pin]").addEventListener("change", (e) => {` + script +
+		`}, {once: true});</script>`
+}
 
 var pages = map[string]string{
 	"login": `<form method="post" action="/done">` + creds + `<button name="action" value="signin">Sign in</button></form>`,
@@ -383,6 +390,107 @@ var pages = map[string]string{
 	"keeps-value": `<form>` + creds + `<button>Sign in</button></form><script>
 		document.forms[0].addEventListener("submit", (e) => e.preventDefault());
 	</script>`,
+
+	// A third input before the username, named by its label.
+	"three-fields": `<form method="post" action="/done"><label>Account ID <input name="acct"></label>
+		<input name="username">` + `<input name="pw" type="password"><button>Sign in</button></form>`,
+
+	"account-step": `<form method="post" action="/done"><input name="account">
+		<input type="checkbox" name="remember"><button>Next</button></form>`,
+
+	"account-twice": `<form method="post" action="/done"><input name="account"><input aria-label=" Account ">
+		<button>Next</button></form>`,
+
+	"settings": `<form method="post" action="/done"><input name="display_name"><input name="company">
+		<label for="k">API key</label><input id="k" name="key" type="password"><textarea name="bio"></textarea>
+		<button>Save</button></form>`,
+
+	"account-search": `<form method="post" action="/done"><input type="search" name="account"><button>Go</button></form>`,
+
+	"account-role-search": `<form method="post" action="/done" role="search"><input name="account">
+		<button>Go</button></form>`,
+
+	"account-elsewhere": `<form method="post" action="/done">` + creds + `<button>Sign in</button></form>
+		<form><input name="account"></form>`,
+
+	// The page keeps what it was given.
+	"keeps-pin": `<form>` + creds + `<input name="pin" type="tel"><button>Sign in</button></form><script>
+		document.forms[0].addEventListener("submit", (e) => e.preventDefault());
+	</script>`,
+
+	"pin-step": `<form method="post" action="/done"><input name="pin" type="password"><button>Next</button></form>`,
+
+	// Writing the username shows the PIN as typed, after the fields were checked.
+	"pin-turns-text": `<form method="post" action="/done">` + creds + `<input name="pin" type="password">
+		<button>Sign in</button></form><script>
+		document.querySelector("[name=email]").addEventListener("input",
+			() => document.querySelector("[name=pin]").type = "text");
+	</script>`,
+
+	// And here replaces the input, leaving the new one empty.
+	"account-replaced": `<form method="post" action="/done">` + creds + `<input name="account">
+		<button>Sign in</button></form><script>
+		document.querySelector("[name=email]").addEventListener("input", () => {
+			const old = document.querySelector("[name=account]");
+			setTimeout(() => old.replaceWith(Object.assign(document.createElement("input"), {name: "account"})));
+		});
+	</script>`,
+
+	// The page shows an account ID in groups.
+	"account-dashed": `<form method="post" action="/done">` + creds + `<label>Account ID <input name="acct"></label>
+		<button>Sign in</button></form><script>
+		document.querySelector("[name=acct]").addEventListener("input",
+			(e) => e.target.value = e.target.value.replace(/(.{4})(?=.)/g, "$1-"));
+	</script>`,
+
+	// The page replaces the PIN input, or shows it, once it is written.
+	"pin-emptied": `<form method="post" action="/done">` + creds + `<input name="pin" type="password">
+		<button>Sign in</button></form>` + onPIN(`e.target.replaceWith(Object.assign(
+		document.createElement("input"), {name: "pin", type: "password"}))`),
+
+	"pin-cloned": `<form method="post" action="/done">` + creds + `<input name="pin" type="password">
+		<button>Sign in</button></form>` + onPIN(`e.target.replaceWith(e.target.cloneNode())`),
+
+	"pin-cloned-shown": `<form method="post" action="/done">` + creds + `<input name="pin" type="password">
+		<button>Sign in</button></form>` + onPIN(`const copy = e.target.cloneNode();
+		copy.type = "text"; e.target.replaceWith(copy)`),
+
+	"pin-shown": `<form method="post" action="/done">` + creds + `<input name="pin" type="password">
+		<button>Sign in</button></form>` + onPIN(`e.target.type = "text"`),
+
+	// Alone, the old input is gone as after a submit.
+	"pin-step-cloned": `<form method="post" action="/done"><input name="pin" type="password">
+		<button>Next</button></form>` + onPIN(`e.target.replaceWith(e.target.cloneNode())`),
+
+	"register-pin": register + `<input name="pin" type="password">` + newPassword + newAgain +
+		`<button>Sign up</button></form>` + onPIN(`e.target.replaceWith(e.target.cloneNode())`),
+
+	"pin-number": `<form method="post" action="/done"><input name="account" type="number"><button>Next</button></form>`,
+
+	"pin-current": `<form method="post" action="/done">
+		<input name="pin" type="password" autocomplete="current-password"><button>Sign in</button></form>`,
+
+	"code-word": `<form method="post" action="/done"><input name="code"><button>Verify</button></form>`,
+
+	"code-marked": `<form method="post" action="/done"><input name="pin" autocomplete="one-time-code">
+		<button>Verify</button></form>`,
+
+	// Claiming the email must not make the token a verification code.
+	"email-and-token": `<form method="post" action="/done"><input name="email" type="email">
+		<input name="api_token"><button>Save</button></form>`,
+
+	// Neither control is a search, and the second only shows a value.
+	"key-settings": `<form method="post" action="/done"><label>API key <input type="password"></label>
+		<label>Webhook <textarea>whsec_live_1</textarea></label><input name="elasticsearch_url">
+		<button>Save</button></form>`,
+
+	"key-readonly": `<form method="post" action="/done"><input name="workspace" readonly value="w">
+		<label>API key <input type="password"></label><button>Save</button></form>`,
+
+	"number-and-code": `<form method="post" action="/done"><input name="account" type="number">` + creds +
+		`<input name="otp" autocomplete="one-time-code"><button>Sign in</button></form>`,
+
+	"register-company": register + `<input name="company">` + newPassword + newAgain + `<button>Sign up</button></form>`,
 }
 
 // Beside a single new password input, another is its confirmation only if it
@@ -474,6 +582,24 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 	}, false)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for alias, a := range map[string]vault.Account{
+		"aws":      {Username: username, Password: password, Values: map[string]string{"account id": "123456789012"}},
+		"field":    {Values: map[string]string{"account": "123456789012"}},
+		"words":    {Values: map[string]string{"account": "not a number"}},
+		"keys":     {Values: map[string]string{"company": "Acme, Inc."}, SecretValues: map[string]string{"API key": password}},
+		"pin":      {Username: username, Password: password, SecretValues: map[string]string{"pin": "4321"}},
+		"plain-pw": {Username: username, Password: password, Values: map[string]string{"pw": "plain"}},
+		"coded":    {TOTP: &config, Values: map[string]string{"code": "X1", "pin": "99"}},
+		"uncoded":  {Values: map[string]string{"code": "X1"}},
+		"mailed":   {TOTP: &config, Values: map[string]string{"email": username}},
+		"worded":   {Username: username, Password: password, TOTP: &config, Values: map[string]string{"account": "A1"}},
+		"double":   {Values: map[string]string{"acct": "1", "account id": "2"}},
+	} {
+		a.Alias, a.Origins, a.CreatedVia = alias, []string{server.URL}, vault.CreatedViaCLI
+		if err := accounts.Save(t.Context(), a, false); err != nil {
+			t.Fatal(err)
+		}
 	}
 	browser := start(t)
 	now := time.Unix(3_000_000, 0) // the start of a step, so no fill waits
@@ -631,6 +757,59 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 		{page: "new-elsewhere", code: acrederr.NoField, values: []string{"", ""}},
 		{page: "login", name: "listed field missing", only: []string{"password", "totp"},
 			code: acrederr.NoField, values: []string{"", ""}},
+
+		{page: "three-fields", alias: "aws", filled: []string{"username", "password", "account id"},
+			post: form("acct", "123456789012", "username", username, "pw", password)},
+		{page: "three-fields", name: "two names, one input", alias: "double", code: acrederr.AmbiguousField,
+			values: []string{"", "", ""}},
+		{page: "email-and-token", alias: "mailed", code: acrederr.NoField, values: []string{"", ""}},
+		{page: "three-fields", name: "listed without it", alias: "aws", only: both, filled: both,
+			values: []string{"", username, password}},
+		{page: "key-settings", alias: "keys", code: acrederr.NoField, values: []string{"", ""}},
+		{page: "key-readonly", alias: "keys", code: acrederr.NoField, values: []string{"w", ""}},
+		{page: "number-and-code", alias: "worded", code: acrederr.NoField, values: []string{"", "", "", ""}},
+		{page: "login", name: "unmatched named field", alias: "aws", filled: both, post: signin},
+		{page: "account-step", alias: "field", filled: []string{"account"}, post: form("account", "123456789012")},
+		{page: "account-twice", alias: "field", code: acrederr.AmbiguousField, values: []string{"", ""}},
+		{page: "account-twice", name: "listed", alias: "field", only: []string{"account"},
+			code: acrederr.AmbiguousField, values: []string{"", ""}},
+		{page: "settings", name: "listed", alias: "keys", only: []string{"Company", "api KEY"},
+			filled: []string{"company", "API key"}, values: []string{"", "Acme, Inc.", password}},
+		{page: "settings", name: "signing in", alias: "keys", code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "account-search", alias: "field", code: acrederr.NoField, values: []string{""}},
+		{page: "account-role-search", alias: "field", code: acrederr.NoField, values: []string{""}},
+		{page: "account-elsewhere", alias: "field", code: acrederr.NoValue, values: []string{"", "", ""}},
+		{page: "account-elsewhere", name: "beside a sign-in", alias: "aws", filled: both, post: login},
+		{page: "keeps-pin", alias: "pin", filled: []string{"username", "password", "pin"},
+			values: []string{username, "", ""}},
+		{page: "keeps-pin", name: "no submit", alias: "pin", submit: &no, code: acrederr.NoField,
+			values: []string{"", "", ""}},
+		{page: "keeps-pin", name: "listed", alias: "pin", only: []string{"pin"}, code: acrederr.NoField,
+			values: []string{"", "", ""}},
+		{page: "pin-step", alias: "pin", filled: []string{"pin"}, post: form("pin", "4321")},
+		{page: "pin-step", name: "not secret", alias: "coded", only: []string{"pin"},
+			code: acrederr.NoField, values: []string{""}},
+		{page: "pin-current", alias: "pin", filled: []string{"password"}, post: form("pin", password)},
+		{page: "pin-turns-text", alias: "pin", code: acrederr.NoField, values: []string{username, "", ""}},
+		{page: "account-replaced", alias: "worded", code: acrederr.NoField, values: []string{username, "", ""}},
+		{page: "account-dashed", alias: "aws", filled: []string{"username", "password", "account id"},
+			post: form("email", username, "pw", password, "acct", "1234-5678-9012")},
+		{page: "pin-emptied", alias: "pin", code: acrederr.NoField, values: []string{username, "", ""}},
+		{page: "pin-cloned", alias: "pin", code: acrederr.NoField, values: []string{username, "", ""}},
+		{page: "pin-cloned-shown", alias: "pin", code: acrederr.NoField, values: []string{username, "", ""}},
+		{page: "pin-shown", alias: "pin", code: acrederr.NoField, values: []string{username, "", ""}},
+		{page: "pin-step-cloned", alias: "pin", code: acrederr.NoField, values: []string{""}},
+		{page: "register-pin", alias: "pin", only: []string{"new-password", "pin"}, submit: &yes,
+			code: acrederr.NoField, values: []string{"", "", "", ""}},
+		{page: "pin-number", alias: "words", code: acrederr.NoField, values: []string{""}},
+		{page: "login", name: "named after the password input", alias: "plain-pw", filled: both, post: signin},
+		{page: "code-word", alias: "coded", filled: totpOnly, post: form("code", code)},
+		{page: "code-word", name: "no seed", alias: "uncoded", filled: []string{"code"}, post: form("code", "X1")},
+		{page: "code-marked", alias: "coded", only: []string{"pin"}, code: acrederr.NoField, values: []string{""}},
+		{page: "register-company", alias: "keys", only: []string{"company"}, filled: []string{"company"},
+			values: []string{"", "Acme, Inc.", "", ""}},
+		{page: "register-company", name: "signing in", alias: "keys", code: acrederr.NoField,
+			values: []string{"", "", "", ""}},
 	}
 	for _, tc := range tests {
 		t.Run(strings.TrimSpace(tc.page+" "+tc.name), func(t *testing.T) {
@@ -699,6 +878,10 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 				// A refusal does not claim to have cleared what the page put back.
 				if back := slices.Contains(tc.values, password); back != strings.Contains(e.Message, "put the new password back") {
 					t.Errorf("message = %q, password left = %v", e.Message, back)
+				}
+				// A label never carries what a text area holds.
+				if details := fmt.Sprint(e.Details); strings.Contains(details, "whsec") {
+					t.Errorf("details = %s", details)
 				}
 				if tc.code == acrederr.PageUnresponsive && e.Details["submitted"] != tc.submitted {
 					t.Errorf("details = %v, want submitted %v", e.Details, tc.submitted)

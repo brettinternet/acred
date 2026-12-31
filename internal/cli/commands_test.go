@@ -504,7 +504,10 @@ func TestRefusedCommandLines(t *testing.T) {
 		"old fill command":  {"fill", "login", "site"},
 		"two aliases":       {"fill", "site", testPassword},
 		"field as argument": {"fill", "site", "--only", "username", testPassword},
-		"unknown field":     {"fill", "site", "--only", "username," + testPassword},
+		"unknown field":     {"fill", "site", "--only", "username,pin=" + testPassword},
+		"value as a name":   {"account", "add", "site", "--origin", "https://example.com", "--secret-field", "pin=" + testPassword},
+		"field twice": {"account", "add", "site", "--origin", "https://example.com",
+			"--field", "PIN=1", "--secret-field", "pin"},
 		"empty only":        {"fill", "site", "--only="},
 		"empty alias":       {"fill", ""},
 		"empty target":      {"fill", "site", "--target="},
@@ -697,6 +700,12 @@ func TestFillRefusals(t *testing.T) {
 		t.Fatalf("totp = %q", out)
 	}
 
+	// A name the account does not have, which may be a secret, is not repeated.
+	out, _ = h.run(t, ExitError, "--json", "fill", "site", "--only", testPassword)
+	if !strings.Contains(out, `"code":"no_value"`) {
+		t.Fatalf("unknown name = %q", out)
+	}
+
 	h.browser.pages = append(h.browser.pages, fill.Page{ID: "P2", URL: "https://example.com/"})
 	out, _ = h.run(t, ExitError, "--json", "fill", "site")
 	var env errorEnvelope
@@ -727,4 +736,26 @@ func TestFillRefusals(t *testing.T) {
 
 	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return nil, errors.New("locked") }
 	h.run(t, ExitError, "fill", "site")
+}
+
+func TestNamedFieldCommands(t *testing.T) {
+	h := newHarness(t)
+	// The last answer is the secret field, asked for after the seed.
+	h.prompt.answers = []string{"ann", testPassword, "", "pin-4321-secret"}
+	out, errOut := h.run(t, ExitOK, "--json", "account", "add", "aws", "--origin", "https://example.com",
+		"--field", "company=Acme, Inc. = 1", "--secret-field", "pin")
+	if !strings.Contains(out, `"fields":["username","password","company","pin"],"values":{"company":"Acme, Inc. = 1"}`) {
+		t.Fatalf("add = %q", out)
+	}
+	listed, listedErr := h.run(t, ExitOK, "account", "list")
+	if !strings.Contains(listed, `username,password,company="Acme, Inc. = 1",pin`) {
+		t.Fatalf("list = %q", listed)
+	}
+	filled, filledErr := h.run(t, ExitOK, "--json", "fill", "aws", "--only", "PIN")
+	if !strings.Contains(filled, `"filled":["pin"]`) {
+		t.Fatalf("fill = %q", filled)
+	}
+	if strings.Contains(out+errOut+listed+listedErr+filled+filledErr, "pin-4321-secret") {
+		t.Fatal("output holds the secret field's value")
+	}
 }

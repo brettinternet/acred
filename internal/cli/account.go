@@ -18,16 +18,18 @@ import (
 
 // accountView is what the CLI prints about an account.
 type accountView struct {
-	Alias      string   `json:"alias"`
-	Origins    []string `json:"origins"`
-	Fields     []string `json:"fields"` // names of the values it has
-	CreatedVia string   `json:"created_via"`
+	Alias   string   `json:"alias"`
+	Origins []string `json:"origins"`
+	Fields  []string `json:"fields"` // names of the values it has
+	// Values holds the named fields that are not secret, if there are any.
+	Values     map[string]string `json:"values,omitempty"`
+	CreatedVia string            `json:"created_via"`
 }
 
 func viewOf(s vault.AccountSummary) accountView {
 	// An account saved by an earlier build names none, and lists as [].
 	fields := append([]string{}, s.Fields...)
-	return accountView{Alias: s.Alias, Origins: s.Origins, Fields: fields, CreatedVia: s.CreatedVia}
+	return accountView{Alias: s.Alias, Origins: s.Origins, Fields: fields, Values: s.Values, CreatedVia: s.CreatedVia}
 }
 
 func accountCommand(deps Dependencies, out, errOut io.Writer) *urfave.Command {
@@ -71,8 +73,14 @@ form. The account is saved first, so a failed registration leaves one to retry
 with, replace, or remove:
 
    acred account add dev-user --origin 'http://localhost:*' --generate-password
-   acred fill dev-user --only username,new-password --submit`,
-				Flags: []urfave.Flag{
+   acred fill dev-user --only username,new-password --submit
+
+A site may ask for more than a username and password. Name each further field
+as the page does, by an input's name, ID, label, or placeholder:
+
+   acred account add aws --origin https://signin.aws.amazon.com \
+     --field account=123456789012 --secret-field pin`,
+				Flags: append(namedFieldFlags(),
 					storeFlag(),
 					&urfave.StringSliceFlag{Name: "origin", Usage: "site the account may be filled on (repeatable; asked for if left out)"},
 					&urfave.BoolFlag{Name: "allow-http", Usage: "permit an http site that is not on this machine"},
@@ -80,8 +88,9 @@ with, replace, or remove:
 					&urfave.StringFlag{Name: "username-command", Usage: "shell command that prints the username at fill time"},
 					&urfave.StringFlag{Name: "password-command", Usage: "shell command that prints the password at fill time"},
 					&urfave.StringFlag{Name: "totp-command", Usage: "shell command that prints the current 6-digit TOTP code at fill time"},
-				},
-				// A page address may hold a comma, which must not start another site.
+				),
+				// A page address or a field's value may hold a comma, which must not
+				// start another one.
 				DisableSliceFlagSeparator: true,
 				Action: func(ctx context.Context, cmd *urfave.Command) error {
 					return addAccount(ctx, cmd, deps, out)
@@ -149,6 +158,11 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		origins = append(origins, o)
 	}
 	account := vault.Account{CreatedVia: vault.CreatedViaCLI}
+	values, secretNames, err := parseNamedFields(cmd)
+	if err != nil {
+		return err
+	}
+	account.Values = values
 	generate := cmd.Bool("generate-password")
 	if generate && cmd.IsSet("password-command") {
 		return &usageError{msg: "give --generate-password or --password-command, not both"}
@@ -165,7 +179,7 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 			return &usageError{msg: "--" + flag + " is empty"}
 		}
 	}
-	deps, err := deps.selectStore(ctx, cmd)
+	deps, err = deps.selectStore(ctx, cmd)
 	if err != nil {
 		return err
 	}
@@ -208,7 +222,7 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 			return err
 		}
 	}
-	if err := askValues(ctx, deps.Prompter, &account); err != nil {
+	if err := askValues(ctx, deps.Prompter, &account, secretNames); err != nil {
 		return err
 	}
 
@@ -305,7 +319,7 @@ func confirm(ctx context.Context, prompter Prompter, question string) (bool, err
 
 // askValues prompts for the values that have no command, and for the password if
 // it was not generated, until the account has at least one.
-func askValues(ctx context.Context, prompter Prompter, account *vault.Account) error {
+func askValues(ctx context.Context, prompter Prompter, account *vault.Account, secretNames []string) error {
 	askPassword := account.PasswordCommand == "" && account.Password == ""
 	for {
 		var err error
@@ -330,11 +344,18 @@ func askValues(ctx context.Context, prompter Prompter, account *vault.Account) e
 			}
 			prompter.Say(err.Error())
 		}
-		if account.Username != "" || account.Password != "" || account.TOTP != nil ||
+		if account.SecretValues, err = promptSecretFields(ctx, prompter, secretNames); err != nil {
+			return err
+		}
+		if len(account.Values)+len(account.SecretValues) > 0 || account.Username != "" || account.Password != "" || account.TOTP != nil ||
 			account.UsernameCommand+account.PasswordCommand+account.TOTPCommand != "" {
 			return nil
 		}
-		prompter.Say("an account needs a username, password, or TOTP secret")
+		needs := "an account needs a username, password, or TOTP secret"
+		if len(secretNames) > 0 {
+			needs = "an account needs a username, password, TOTP secret, or field"
+		}
+		prompter.Say(needs)
 	}
 }
 
@@ -410,7 +431,7 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "ALIAS\tORIGINS\tFIELDS\tCREATED_VIA")
 	for _, v := range views {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", v.Alias, strings.Join(v.Origins, ","), strings.Join(v.Fields, ","), v.CreatedVia)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", v.Alias, strings.Join(v.Origins, ","), listedFields(v), v.CreatedVia)
 	}
 	return w.Flush()
 }

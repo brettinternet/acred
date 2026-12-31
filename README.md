@@ -143,6 +143,16 @@ task extension:build && acred extension install
 acred fill --extension chrome
 ```
 
+## Fill other fields
+
+Name each one as the page names its input; `--field` values show in listings, and `--secret-field` asks for the value without showing it:
+
+```sh
+acred account add aws --origin signin.aws.amazon.com --field account=123456789012 --secret-field pin
+```
+
+See [named fields](docs/design.md#named-fields).
+
 ## Use your password manager
 
 Any field can be a command that runs when it is filled, so the value stays where it is:

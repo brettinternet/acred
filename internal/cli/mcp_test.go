@@ -190,7 +190,7 @@ func TestMCPErrors(t *testing.T) {
 		acrederr.NoValue:          {"alias": "plain", "only": code},
 		acrederr.UnknownAccount:   {"alias": "nobody"},
 		acrederr.AmbiguousAccount: {},
-		"usage":                   {"alias": "site", "only": []string{testPassword}},
+		"usage":                   {"alias": "site", "only": []string{"pin=" + testPassword}},
 	} {
 		if e := s.fail(t, "fill", args); e.Code != code {
 			t.Fatalf("%s = %+v", code, e)
@@ -672,4 +672,44 @@ func TestMCPSavePolicyFlagsDoNotSplit(t *testing.T) {
 		t.Fatalf("save = %+v", e)
 	}
 	h.run(t, ExitUsage, "mcp", "--allow-save", "http://localhost:3000,*")
+}
+
+func TestMCPNamedFields(t *testing.T) {
+	h := newHarness(t)
+	s := serveMCP(t, h.deps, "--allow-save", "*")
+	const secret = "sk-named-secret"
+	saved := s.call(t, false, "save_account", map[string]any{
+		"alias": "api", "origins": []string{"https://example.com"},
+		"fields": map[string]any{"company": "Acme"}, "secret_fields": map[string]any{"API key": secret},
+	})
+	listed := s.call(t, false, "list_accounts", nil)
+	filled := s.call(t, false, "fill", map[string]any{"alias": "api", "only": []string{"api key"}})
+	for _, answer := range []string{saved, listed} {
+		if !strings.Contains(answer, `"fields":["API key","company"],"values":{"company":"Acme"}`) {
+			t.Fatalf("answer = %s", answer)
+		}
+	}
+	if strings.Contains(saved+listed+filled, secret) {
+		t.Fatal("an answer holds the secret field's value")
+	}
+
+	for name, raw := range map[string]string{
+		"duplicate key":   `"secret_fields":{"pin":"` + secret + `","pin":"2"}`,
+		"case":            `"fields":{"pin":"1"},"secret_fields":{"PIN ":"` + secret + `"}`,
+		"null":            `"secret_fields":null`,
+		"null value":      `"secret_fields":{"pin":null}`,
+		"number":          `"secret_fields":{"pin":1234}`,
+		"value as a name": `"secret_fields":{"pin=` + secret + `":"x"}`,
+		"long":            `"fields":{"note":"` + strings.Repeat(secret, 100) + `"}`,
+	} {
+		args := json.RawMessage(`{"alias":"bad","origins":["https://example.com"],` + raw + `}`)
+		res, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "save_account", Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := res.Content[0].(*mcp.TextContent).Text
+		if !res.IsError || !strings.Contains(text, `"code":"usage"`) || strings.Contains(text, secret) {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
 }

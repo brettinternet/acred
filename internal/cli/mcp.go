@@ -77,7 +77,7 @@ type listAccountsResult struct {
 
 type fillInput struct {
 	Alias  string   `json:"alias,omitempty" jsonschema:"account alias, from list_accounts"`
-	Only   []string `json:"only,omitempty" jsonschema:"fill exactly these fields: username, password, new-password, totp"`
+	Only   []string `json:"only,omitempty" jsonschema:"fill exactly these fields: username, password, new-password, totp, or named fields of the account"`
 	Target string   `json:"target,omitempty" jsonschema:"page or tab target ID; needed only when more than one tab could be filled"`
 	Submit *bool    `json:"submit,omitempty" jsonschema:"submit the form; defaults to true without only and false with it"`
 }
@@ -101,7 +101,8 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 	addTool(server, &mcp.Tool{
 		Name: "fill",
 		Description: "Fill a saved account into the browser. Without only, sign in: fill the username, password, " +
-			"and one-time code fields the page shows, and submit (submit defaults to true). With only, fill " +
+			"and one-time code fields the page shows, with the account's named fields among them, and submit " +
+			"(submit defaults to true). With only, fill " +
 			"exactly those fields and do not submit (submit defaults to false); their values stay in the page. " +
 			"To register, list new-password, with username if the form asks: it writes the account's password " +
 			"into the new password field and its confirmation, which signing in never does. " +

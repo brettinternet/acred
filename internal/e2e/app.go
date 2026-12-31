@@ -90,7 +90,16 @@ const combinedForm = `<h1>Sign in with a code</h1><form method="post" action="/c
 const newPasswordInput = `<label>New password <input name="password" type="password" autocomplete="new-password"></label>
 <label>Confirm password <input name="confirm" type="password" autocomplete="new-password"></label>`
 
+// AccountID is what the three-field sign-in asks for besides the username and
+// password.
+const AccountID = "123456789012"
+
 var pages = map[string]string{
+	// The extra input comes first, so it would pass for the username.
+	"/login/account": `<h1>Sign in to an account</h1><form method="post" action="/login/account">
+<label>Account ID <input name="account"></label><label>User name <input name="username"></label>` +
+		passwordInput + `<button>Sign in</button></form>`,
+
 	"/register": `<h1>Create an account</h1><form method="post" action="/register">` + userInput + newPasswordInput +
 		`<button>Register</button></form>`,
 
@@ -165,6 +174,15 @@ func (a *App) Approved() http.Handler {
 	})
 	mux.HandleFunc("POST /register", a.postRegister)
 	mux.HandleFunc("POST /login", a.postPassword)
+	mux.HandleFunc("POST /login/account", func(w http.ResponseWriter, r *http.Request) {
+		ok := r.PostFormValue("account") == AccountID && a.passwordOK(r)
+		a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: ok})
+		if !ok {
+			write(w, http.StatusUnauthorized, "<h1>Wrong account, username, or password</h1>")
+			return
+		}
+		write(w, http.StatusOK, "<h1>Welcome to the account</h1>")
+	})
 	mux.HandleFunc("POST /totp", a.postCode)
 	mux.HandleFunc("POST /combined", a.postCombined)
 	mux.HandleFunc("GET /home", func(w http.ResponseWriter, r *http.Request) {

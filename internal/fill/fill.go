@@ -90,31 +90,88 @@ func valueOf(field string) string {
 	return field
 }
 
-// ParseOnly checks the names of the fields to fill, and returns each once in
-// the order they are filled. Its error never quotes a name, which may be a
-// secret typed by mistake.
+// ParseOnly checks the names of the fields to fill, and returns each once: those
+// of OnlyNames in the order they are filled, then the others, trimmed. Which
+// named fields exist is known only with the account. Its error never quotes a
+// name, which may be a secret typed by mistake.
 func ParseOnly(names []string) ([]string, error) {
 	known := OnlyNames()
+	var named []string
+	listed := map[string]bool{}
 	for _, name := range names {
-		if !slices.Contains(known, name) {
-			return nil, fmt.Errorf("unknown field name; the fields are %s", strings.Join(known, ", "))
+		name = strings.TrimSpace(name)
+		switch {
+		case slices.Contains(known, name):
+			listed[name] = true
+		case !vault.ValidFieldName(name):
+			return nil, fmt.Errorf("unknown field name; the fields are %s, and an account's named fields", strings.Join(known, ", "))
+		case !slices.ContainsFunc(named, func(n string) bool { return strings.EqualFold(n, name) }):
+			named = append(named, name)
 		}
 	}
-	if slices.Contains(names, vault.FieldPassword) && slices.Contains(names, FieldNewPassword) {
+	if listed[vault.FieldPassword] && listed[FieldNewPassword] {
 		return nil, fmt.Errorf("%s and %s are the same stored value; name one", vault.FieldPassword, FieldNewPassword)
 	}
-	return slices.DeleteFunc(known, func(f string) bool { return !slices.Contains(names, f) }), nil
+	only := slices.DeleteFunc(known, func(f string) bool { return !listed[f] })
+	return append(only, named...), nil
+}
+
+// resolveOnly returns only with each named field as the account spells it. Its
+// error does not quote a name the account does not have.
+func resolveOnly(account vault.AccountSummary, only []string) ([]string, error) {
+	resolved := slices.Clone(only)
+	for i, name := range only {
+		if slices.Contains(OnlyNames(), name) {
+			continue
+		}
+		j := slices.IndexFunc(account.Fields, func(f string) bool { return strings.EqualFold(f, name) })
+		if j < 0 {
+			return nil, &acrederr.Error{
+				Code: acrederr.NoValue,
+				Message: fmt.Sprintf("account %q has no field of a name listed; it has %s",
+					account.Alias, strings.Join(account.Fields, ", ")),
+				Details: map[string]any{"alias": account.Alias, "fields": account.Fields},
+			}
+		}
+		resolved[i] = account.Fields[j]
+	}
+	return resolved, nil
+}
+
+// scriptFields returns the account's named fields to look for: all of them,
+// since one that is not listed still keeps its input from the username and
+// password. A value that is not secret is checked against its input from the
+// first call; a secret one is added once the secret is read.
+func scriptFields(account vault.AccountSummary) []scriptField {
+	var fields []scriptField
+	for _, name := range account.Fields {
+		if slices.Contains(OnlyNames(), name) {
+			continue
+		}
+		fields = append(fields, scriptField{
+			Name: name, Secret: slices.Contains(account.SecretFields, name), Value: account.Values[name],
+		})
+	}
+	return fields
+}
+
+// scriptField is a named field as the page script takes it.
+type scriptField struct {
+	Name   string `json:"name"`
+	Secret bool   `json:"secret"`
+	Value  string `json:"value,omitempty"`
 }
 
 // scriptArgs is the page script's second argument.
 type scriptArgs struct {
-	Only     []string `json:"only,omitempty"`
-	Have     []string `json:"have,omitempty"` // the fields the account has values for
-	Digits   int      `json:"digits"`
-	Submit   bool     `json:"submit"`
-	Username string   `json:"username,omitempty"`
-	Password string   `json:"password,omitempty"`
-	Code     string   `json:"code,omitempty"`
+	Only     []string      `json:"only,omitempty"`
+	Have     []string      `json:"have,omitempty"` // the fields the account has values for
+	Named    []scriptField `json:"named,omitempty"`
+	Digits   int           `json:"digits"`
+	Submit   bool          `json:"submit"`
+	Username string        `json:"username,omitempty"`
+	Password string        `json:"password,omitempty"`
+	Code     string        `json:"code,omitempty"`
 }
 
 // scriptReply is what the page script returns. A Code is a refusal.
@@ -263,6 +320,9 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	if err := account.CheckFillable(); err != nil {
 		return Result{}, err
 	}
+	if opts.Only, err = resolveOnly(account, opts.Only); err != nil {
+		return Result{}, err
+	}
 	if err := checkValues(account, opts.Only); err != nil {
 		return Result{}, err
 	}
@@ -270,7 +330,10 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 
 	// Every refusal the page can cause comes before a TOTP step is reserved or
 	// the secret is read.
-	args := scriptArgs{Only: opts.Only, Have: account.Fields, Digits: account.TOTPDigits, Submit: submit}
+	args := scriptArgs{
+		Only: opts.Only, Have: account.Fields, Named: scriptFields(account),
+		Digits: account.TOTPDigits, Submit: submit,
+	}
 	if args.Digits == 0 {
 		args.Digits = totp.DefaultDigits
 	}
@@ -304,6 +367,11 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 			return err
 		}
 		secret = &account
+		for i, field := range args.Named {
+			if field.Secret && filling(field.Name) {
+				args.Named[i].Value = account.SecretValues[field.Name]
+			}
+		}
 		if args.Username, err = value(vault.FieldUsername, secret.Username, secret.UsernameCommand); err != nil {
 			return err
 		}
@@ -354,7 +422,8 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	default:
 		args.Code = secret.TOTP.CodeAt(reservation.Step)
 	}
-	hasSecret := args.Code != "" || args.Password != ""
+	hasSecret := args.Code != "" || args.Password != "" ||
+		slices.ContainsFunc(args.Named, func(f scriptField) bool { return f.Secret && f.Value != "" })
 
 	// A fill that was to submit and failed, by a script error or a caller giving
 	// up, must not leave the secret behind. An acrederr refusal has either
