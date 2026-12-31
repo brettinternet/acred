@@ -239,9 +239,9 @@ func checkSites(name string, sites []string) error {
 		return &usageError{msg: fmt.Sprintf("site %d: want scheme://host[:port] with no path, query, or user info; "+
 			"http on a host that is not this machine is added with acred account add --allow-http", bad+1)}
 	}
-	for _, r := range rules {
+	for i, r := range rules {
 		if r.ValidateNew() != nil {
-			return errSiteSuffix
+			return &usageError{msg: fmt.Sprintf("site %d: %s", i+1, errSiteSuffix)}
 		}
 	}
 	return nil
