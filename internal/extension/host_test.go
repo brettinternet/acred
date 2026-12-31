@@ -5,6 +5,7 @@ package extension
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -206,5 +207,36 @@ func TestFillRefusesAnotherPageScript(t *testing.T) {
 	if !acrederr.IsCode(err, acrederr.BrowserUnavailable) ||
 		!strings.Contains(err.Error(), other) || !strings.Contains(err.Error(), fill.ScriptDigest()) {
 		t.Fatalf("Fill = %v, want %s naming both digests", err, acrederr.BrowserUnavailable)
+	}
+}
+
+// A connection that is lost says nothing about the document, so a fill must not
+// take it for a submit that left the page.
+func TestLostConnectionIsNotGone(t *testing.T) {
+	dir := testHome(t)
+	e, _ := startHost(t, Host{Dir: dir, UID: os.Getuid()}, Origin, "chromium")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c, err := Dial(ctx, "chromium")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	go func() { // the browser opens a realm, then goes away during a call
+		open, err := readFrame(e.out, toBrowserLimit)
+		if err != nil {
+			return
+		}
+		_ = writeFrame(e.in, message{ID: open.ID, Result: json.RawMessage(`{}`)}, fromBrowserLimit)
+		_, _ = readFrame(e.out, toBrowserLimit)
+		_ = e.in.Close()
+	}()
+	r, err := c.Open(ctx, "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = r.Call(ctx, "left", nil)
+	if errors.Is(err, fill.ErrGone) || !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
+		t.Fatalf("Call = %v, want %s and not ErrGone", err, acrederr.BrowserUnavailable)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -50,8 +52,7 @@ func extensionCommand(out io.Writer) *urfave.Command {
 					if err != nil {
 						return err
 					}
-					// Not resolved: a link to acred keeps working when its target moves.
-					acred, err := os.Executable()
+					acred, err := ownPath()
 					if err != nil {
 						return err
 					}
@@ -102,6 +103,28 @@ func extensionCommand(out io.Writer) *urfave.Command {
 			},
 		},
 	}
+}
+
+// ownPath is how acred was run: a link to it keeps working when an upgrade
+// moves its target, and Linux's os.Executable resolves the link.
+func ownPath() (string, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	invoked, err := exec.LookPath(os.Args[0])
+	if err == nil {
+		invoked, err = filepath.Abs(invoked)
+	}
+	if err != nil {
+		return executable, nil
+	}
+	want, wantErr := os.Stat(executable)
+	got, gotErr := os.Stat(invoked)
+	if wantErr != nil || gotErr != nil || !os.SameFile(want, got) {
+		return executable, nil
+	}
+	return invoked, nil
 }
 
 // instanceTimeout bounds the greeting of one instance in doctor.

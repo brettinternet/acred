@@ -229,7 +229,7 @@ func (c *Client) Permitted(ctx context.Context, origins []string) error {
 func (c *Client) Open(ctx context.Context, pageID string) (fill.Realm, error) {
 	result, err := c.send(ctx, opOpen, socketArgs{Page: pageID})
 	if err != nil {
-		return nil, c.realmErr(c.lost(err))
+		return nil, c.realmErr(err)
 	}
 	var opened socketArgs
 	if err := json.Unmarshal(result, &opened); err != nil {
@@ -238,10 +238,15 @@ func (c *Client) Open(ctx context.Context, pageID string) (fill.Realm, error) {
 	return &realm{c: c, id: opened.Realm}, nil
 }
 
-// realmErr maps a document or tab that went away to fill.ErrGone.
+// realmErr maps a document or tab that went away to fill.ErrGone. A lost
+// connection says nothing about the document, which may still hold what was
+// filled, so it is never ErrGone.
 func (c *Client) realmErr(err error) error {
-	if errors.Is(err, errClosed) || acrederr.IsCode(err, acrederr.Navigated) {
+	switch {
+	case acrederr.IsCode(err, acrederr.Navigated):
 		return fmt.Errorf("%w: %s", fill.ErrGone, err.Error())
+	case errors.Is(err, errClosed):
+		return Unavailable(c.name, err, "the connection closed; values may still be in the page")
 	}
 	return err
 }

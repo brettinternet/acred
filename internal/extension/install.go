@@ -176,6 +176,7 @@ func Uninstall(only string) (removed, kept []Manifest, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	removed, kept = []Manifest{}, []Manifest{} // arrays in JSON
 	for _, m := range dirs {
 		there, err := m.read()
 		switch {

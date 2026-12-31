@@ -6,7 +6,11 @@ const HOST = "io.github.brettinternet.acred";
 const PROTOCOL = 1;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
+// Below what the host reads, past which it would end.
+const REPLY_LIMIT = 4 << 20;
+
 let host; // the native messaging port
+let script; // the digest the host was told
 let connecting = false;
 let state = { connected: false, error: "" };
 let delay = 1000;
@@ -39,7 +43,7 @@ async function connect() {
     const version = navigator.userAgent.match(/Chrome\/([0-9.]+)/)?.[1] ?? "0";
     const args = {
       protocol: PROTOCOL,
-      script: await scriptDigest(),
+      script: (script = await scriptDigest()),
       name: await instanceName(),
       product: `${brand()}/${version}`,
     };
@@ -84,7 +88,12 @@ async function receive(port, { id, op, args, error }) {
       error: e.refusal ?? { code: "browser_unavailable", message: "the extension failed" },
     };
   }
-  if (id && port === host) port.postMessage(reply);
+  if (!id || port !== host) return;
+  // One page's answer must not take the other realms' host down with it.
+  if (new TextEncoder().encode(JSON.stringify(reply)).length > REPLY_LIMIT) {
+    reply = { id, error: { code: "browser_unavailable", message: "the answer is too long" } };
+  }
+  port.postMessage(reply);
 }
 
 function refusal(code, message) {
@@ -107,21 +116,27 @@ async function granted(address) {
   return origin !== null && chrome.permissions.contains({ origins: [origin] }).catch(() => false);
 }
 
-// Whether any site of an account's origin, which may be a wildcard of hosts, was
-// granted.
+// Scheme, host, and port of an origin or a match pattern.
+const parts = (origin) =>
+  origin.match(/^(\*|https?):\/\/(\[[^\]]*\]|[^:/]*)(?::([0-9]+|\*))?/) ?? [];
+
+// Whether a granted pattern covers some page of an account's origin, whose host
+// may be *.domain and whose port may be *.
+function overlaps(origin, grant) {
+  const [, scheme, host, port] = parts(origin);
+  const [, heldScheme, heldHost, heldPort] = parts(grant);
+  if (heldScheme !== "*" && heldScheme !== scheme) return false;
+  // A pattern without a port covers every port.
+  if (port !== "*" && heldPort !== undefined && heldPort !== "*" && heldPort !== port) return false;
+  if (heldHost === "*") return true;
+  if (heldHost?.startsWith("*.")) return `.${host}`.endsWith(heldHost.slice(1));
+  return host?.startsWith("*.") ? heldHost?.endsWith(host.slice(1)) : heldHost === host;
+}
+
+// Whether any site of an account's origins was granted.
 async function grantedAny(origins) {
   const { origins: held = [] } = await chrome.permissions.getAll();
-  for (const origin of origins) {
-    const [scheme, suffix] = origin.split("://*.");
-    if (suffix !== undefined) {
-      const under = (p) => p.startsWith(`${scheme}://`) && p.endsWith(`.${suffix}/*`);
-      if (held.some(under)) return true;
-    }
-    if (await chrome.permissions.contains({ origins: [`${origin}/*`] }).catch(() => false)) {
-      return true;
-    }
-  }
-  return false;
+  return origins.some((origin) => held.some((grant) => overlaps(origin, grant)));
 }
 
 async function pages({ origins }) {
@@ -134,24 +149,39 @@ async function pages({ origins }) {
 
 async function open({ page, realm }) {
   const tabId = /^[0-9]{1,15}$/.test(page) ? Number(page) : -1;
-  const tab = await chrome.tabs.get(tabId).catch(() => {
-    throw refusal("no_matching_tab", "no tab has that target ID");
-  });
-  if (!(await granted(tab.url))) {
-    throw refusal(
-      "not_permitted",
-      "the acred extension has no access to the tab's site; " +
-        "open it in the browser, click the acred button, and allow the site",
-    );
-  }
+  // Registered before anything is awaited, so that a close finds it.
   const entry = { tabId, calls: new Map(), next: 0 };
   realms.set(realm, entry);
+  const stillOpen = () => {
+    if (realms.get(realm) !== entry) throw gone();
+  };
   try {
+    const tab = await chrome.tabs.get(tabId).catch(() => {
+      throw refusal("no_matching_tab", "no tab has that target ID");
+    });
+    if (!(await granted(tab.url))) {
+      throw refusal(
+        "not_permitted",
+        "the acred extension has no access to the tab's site; " +
+          "open it in the browser, click the acred button, and allow the site",
+      );
+    }
+    // The file is read again at each injection, and an unpacked one can change.
+    const found = await scriptDigest();
+    if (found !== script) {
+      throw refusal(
+        "browser_unavailable",
+        `the extension's page script changed from SHA-256 ${script} to ${found}; ` +
+          "reload the extension",
+      );
+    }
+    stillOpen();
     const [injected] = await chrome.scripting.executeScript({
       target: { tabId, frameIds: [0] },
       files: ["page.js", "content.js"],
       injectImmediately: true,
     });
+    stillOpen();
     entry.documentId = injected.documentId;
     const connected = new Promise((resolve) => (entry.connected = resolve));
     // Into the same document, or not at all.
@@ -162,9 +192,10 @@ async function open({ page, realm }) {
       injectImmediately: true,
     });
     await connected;
-  } catch {
-    close({ realm });
-    throw gone();
+    stillOpen();
+  } catch (e) {
+    if (realms.get(realm) === entry) close({ realm });
+    throw e.refusal ? e : gone();
   }
   return {};
 }
@@ -213,6 +244,7 @@ function close({ realm }) {
   if (!entry) return {};
   realms.delete(realm);
   entry.port?.disconnect();
+  entry.connected?.(); // for an open that still waits
   for (const waiting of entry.calls.values()) waiting.reject(gone());
   return {};
 }

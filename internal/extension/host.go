@@ -46,6 +46,7 @@ type relay struct {
 	nextID  int64
 	pending map[int64]request
 	conns   map[*hostConn]bool
+	closed  bool // no more connections are admitted
 }
 
 // request is one the browser has not answered.
@@ -143,6 +144,7 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 	}
 	release()
 	r.mu.Lock()
+	r.closed = true
 	for c := range r.conns {
 		c.close()
 	}
@@ -158,7 +160,7 @@ func (r *relay) add(conn net.Conn) *hostConn {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.conns) >= maxConns {
+	if r.closed || len(r.conns) >= maxConns {
 		return nil
 	}
 	c := &hostConn{
