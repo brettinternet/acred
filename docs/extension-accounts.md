@@ -17,6 +17,18 @@
 | Replacing drops named fields and commands without naming them  | They are listed, and stay                                 |
 | A save that is refused empties what was typed                  | What was typed stays, as long as the form is open         |
 | Adding a name that is taken replaces that account              | It is refused, since "Edit" is how an account is changed  |
+| Only the accounts of the site in the tab are listed            | The others are below them, and can be searched            |
+
+## All accounts
+
+![The accounts of this site above the others, a search, none for this site, and the account of another site](extension-all-accounts.png)
+
+- **This site comes first**, as today: its first account has the keyboard, and `Enter` fills it. The rest are under "Other accounts", in the order of their names, each with its first site. An account that a person may fill here because it is of the same website, as ACRED-56 has it, is not one of them.
+- **A row of another site opens the account and never fills.** It ends in `›` and has no `⋯`. Where an account may be filled does not change, since that is what protects a person from a lookalike site.
+- **Add this site** is on such an account, under "Not for _site_". It is an edit like [any other](#another-site), so the person approves it outside the browser and every secret stays. The popup then returns to the list, with the account among those of this site.
+- **Search** is there with more than eight accounts. It looks in names and sites as the person types, and in both parts of the list; a part with nothing in it goes. A letter typed on a row goes to it, `↓` leaves it for the first result, `Enter` uses that one, and `Esc` empties it. The popup keeps its size meanwhile.
+- With no account for the site, "Add account" is above the others. With no website in the tab, there are only the others.
+- The popup is given the name and the sites of the others, and no username.
 
 ## The account
 
@@ -71,12 +83,14 @@ The names of named fields are quoted and escaped as the alias is. A line too lon
 extension:
     save: confirm # as today: confirm, allow, or deny
     reveal: confirm # new: the same three
+    fill: allow # new: allow or confirm
 ```
 
 - `reveal` covers showing and copying a password, a TOTP code, and a secret named field. A username and a field that is not secret need no approval.
 - `confirm`, the default, asks each time, as the fingerprint does in other password managers. `allow` does not ask. `deny` leaves out "Show" and "Copy" beside secrets.
+- `fill` is about the fills that a person starts in the browser. `allow`, the default, does not ask, since filling is what acred is opened for. `confirm` asks once for each sign-in, before anything is read. It is for a computer that others can sit down at, and is no lock: `acred fill` in a terminal does not ask.
 - Editing needs no setting of its own. It can do no more than `save` already allows, but for adding a site, which always asks.
-- Both are in the [configuration file](design.md#configuration) only. The extension's own settings are out of the question: an agent that debugs the browser could change them.
+- All are in the [configuration file](design.md#configuration) only. The extension's own settings are out of the question: an agent that debugs the browser could change them.
 - On Linux there is [no way to ask](design.md#the-confirmation) yet, so `confirm` refuses, and showing needs `allow`.
 
 ## Copying
@@ -100,6 +114,7 @@ The native host answers three more operations of the extension's own pages, and 
 
 | Operation | Takes                                                                      | Answers                                                                                              |
 | --------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `list`    | as today                                                                   | as today, and `others`, the `alias` and `origins` of each account that does not fit the page         |
 | `view`    | `alias`                                                                    | `alias`, `origins`, `saved_at`, `fields`, and `may`, the ones of `show` and `copy` that are possible |
 | `show`    | `alias`, `field`, `saved_at`                                               | `value`, and `expires_at` for a code                                                                 |
 | `copy`    | `alias`, `field`, `saved_at`                                               | `copied`, the name of the field                                                                      |
@@ -133,17 +148,18 @@ To be made in `design.md` as each part is built:
 - **An account changes only as a whole**, and a stored secret cannot be pointed at a new origin without supplying it again. The second part becomes: without supplying it again, or approving that origin outside the browser. MCP and `account add` keep the rule as it is, and the [terminal UI](tui.md#changing-accounts) asks in the terminal.
 - **No username is sent to the browser.** `view` sends one, for the account that was asked for.
 - **No grant reads a secret back.** The extension's does, as `extension.reveal` says. MCP's does not.
-- **Trust boundaries.** An agent that debugs a browser with the extension can call all of this from the worker. It can read the username and plain fields of any account whose name it knows, and names are listed by origin. Under `confirm` it can raise a question, and read the value if the person approves it. Under `allow` it can read every stored secret except TOTP secrets. It can already fill an account and read the page, so `allow` makes an existing way shorter; the default is what a person with an agent in the same browser should keep.
+- **Trust boundaries.** An agent that debugs a browser with the extension can call all of this from the worker. It can read the username and plain fields of any account whose name it knows, and `list` gives the names and sites of all. Under `confirm` it can raise a question, and read the value if the person approves it. Under `allow` it can read every stored secret except TOTP secrets. It can already fill an account and read the page, so `allow` makes an existing way shorter; the default is what a person with an agent in the same browser should keep.
 - **Snapshots.** A shown value is plaintext to an agent that takes a snapshot of the popup or its window at that moment. That is why it hides by itself, and why copying does not go through the browser.
 - **Deferred** no longer lists changing the password of an existing account, or a client that shows stored secrets.
 
 ## Left out
 
-Seeing or copying a TOTP secret; setting a command; searching all accounts; and keeping drafts, which hold secrets. Generating passwords and scanning QR codes come later, as backlog items of their own.
+Seeing or copying a TOTP secret; setting a command; and keeping drafts, which hold secrets. Generating passwords and scanning QR codes come later, as backlog items of their own.
 
 ## Checked
 
-- The picture is drawn with [`extension/style.css`](../extension/style.css) and a few rules more, in Chromium. The edit form with two named fields is 643px tall, so it scrolls a little in a popup, which is at most 600px. "Save" is in view without scrolling.
+- The picture of all accounts is drawn with [`extension/style.css`](../extension/style.css) and a few rules more, in Chromium.
+- The picture of an account is drawn with [`extension/style.css`](../extension/style.css) and a few rules more, in Chromium. The edit form with two named fields is 643px tall, so it scrolls a little in a popup, which is at most 600px. "Save" is in view without scrolling.
 - A saved secret as described, in Chromium: focus, arrows, and select-all keep it; typing at the start, middle, or end, and inserting text at once, replace the whole of it; Backspace and Delete clear it. Undo does not bring it back, hence "Restore".
 
-Not checked: whether the popup stays open behind the Touch ID dialog, and whether `chrome.action.openPopup` works right after it (if neither holds, a value can be shown only in a window); writing the pasteboard from a host that the browser started; and copying from the popup without the `clipboardWrite` permission.
+Not checked: whether a page can keep `Esc` from closing the popup, so that it empties the search first; whether the popup stays open behind the Touch ID dialog, and whether `chrome.action.openPopup` works right after it (if neither holds, a value can be shown only in a window); writing the pasteboard from a host that the browser started; and copying from the popup without the `clipboardWrite` permission.
