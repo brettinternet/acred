@@ -167,13 +167,15 @@ The fields must still be the same ones when the secret is about to be filled, or
 
 ## TOTP queue
 
-A code is accepted once, and there is one code per period, so concurrent sign-ins to one account have to take turns. acred queues them without a daemon. A caller reserves the earliest unreserved time step, starting from the current one, by exclusively creating a marker file for that account and step in the [user cache directory](#cache-directory). It then waits for the step to begin, generates the code, and fills. Callers are served one per period in the order they arrived. A step with too little time left is skipped, and a caller that dies wastes only its own step.
+A code is accepted once, and there is one code per period, so concurrent sign-ins to one account have to take turns. acred queues them without a daemon. A caller reserves the earliest unreserved time step, starting from the current one, by exclusively creating a marker file for that account and step in the [cache directory](#cache-directory). It then waits for the step to begin, generates the code, and fills. Callers are served one per period in the order they arrived. A step with too little time left is skipped, and a caller that dies wastes only its own step.
 
 The reservation is made after the origin and the fields have been checked, so a refusal does not consume a step. A caller whose turn is more than 40 seconds away gets `totp_busy` and the time to retry. That is long enough to serve a second caller at the usual 30-second period, and keeps a fill within the 60-second request timeout that MCP clients built on the TypeScript SDK have by default.
 
 ### Cache directory
 
-The queue and the save lock live in `acred` under `XDG_CACHE_HOME` when it is an absolute path, on macOS as on Linux, and else under the system's user cache directory, `~/Library/Caches` or `~/.cache`. A relative one is ignored on macOS and an error on Linux. Processes that do not share it share neither.
+The queue and the save lock live in `acred` under the user cache directory: `~/Library/Caches` on macOS, whatever `XDG_CACHE_HOME` says, and `$XDG_CACHE_HOME`, by default `~/.cache`, on Linux. The [configuration file](#configuration)'s `cache-dir` moves both, as the [examples](../examples/README.md) do to stay in their own directory. It has no flag or variable.
+
+**Processes that do not share this directory share neither the queue nor the lock:** two sign-ins can then send the same TOTP code, and two saves are not ordered. Set `cache-dir` only where every acred that uses those accounts reads it.
 
 ## Accounts and secrets
 
@@ -325,7 +327,7 @@ By default the MCP server cannot create or change accounts. The user grants that
 
 An invalid pattern or glob is a usage error at startup. The tool takes `alias`, `origins`, and at least one of `username`, `password`, `totp`, `fields`, and `secret_fields`, and optionally `allow_http`; it takes no commands. `fields` and `secret_fields` are objects of names to string values, under the [rules for further fields](#further-fields). An argument object with a key given twice is refused, as are two names that differ only in case or surrounding space. `generate_password: true` stores a [generated password](#accounts-and-secrets) in place of `password`; giving both is a usage error. It returns `{"alias", "origins", "fields", "values", "created_via"}` as `account add` does, and a refusal by policy is `not_permitted`. Its errors never repeat passwords, usernames, TOTP secrets, or field names and values; a policy refusal names the origin or name it refused. acred therefore validates the arguments of every tool itself instead of leaving that to the SDK, whose schema errors quote what they reject. For the same reason a JSON-RPC protocol error, and the error that stops the server on unreadable input, carry fixed text in place of the SDK's, which can quote the whole request. Each `--allow-save` and `--allow-save-alias` is one pattern or glob; a comma does not separate two.
 
-The check of the account being replaced and the write happen under a lock that every save and removal takes, `account add` and `account rm` included: a file lock in the [user cache directory](#cache-directory), since no secret store offers a conditional write. It orders the acred processes of one user that share that directory. A save waits 10 seconds for the lock and then fails with `store_unavailable`, to be retried; the holder may be waiting at a keyring prompt. The lock does not cover a process given another `HOME` or `XDG_CACHE_HOME`, or anything else that writes to the store.
+The check of the account being replaced and the write happen under a lock that every save and removal takes, `account add` and `account rm` included: a file lock in the [cache directory](#cache-directory), since no secret store offers a conditional write. It orders the acred processes of one user that share that directory. A save waits 10 seconds for the lock and then fails with `store_unavailable`, to be retried; the holder may be waiting at a keyring prompt. The lock does not cover a process given another `HOME`, `cache-dir`, or, on Linux, `XDG_CACHE_HOME`, or anything else that writes to the store.
 
 A sandbox that should allow everything says so explicitly: `--allow-save '*' --allow-overwrite`.
 
@@ -364,6 +366,7 @@ One optional file holds preferences: `$XDG_CONFIG_HOME/acred/config.yaml`, by de
 
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json
+cache-dir: /var/lib/agent/cache # the save lock and the TOTP queue
 store:
     type: file # keychain, secret-service, or file
     path: /var/lib/agent/vault # file store only
@@ -377,8 +380,8 @@ extension: # what the extension may do
 The repository publishes the file's definition as a JSON Schema, [`schema/config.schema.json`](../schema/config.schema.json), which names every key, its values, and its default. The first line of the example points an editor at it for completion and validation. A test fails when the schema and the settings acred reads differ, so a key cannot be added to one and not the other.
 
 - `browser.extension` names an instance to fill. The top-level `extension` is another key: [`extension.save`](#changing-accounts) says what a save or removal from the extension takes. It has no flag or variable.
-- Every other setting resolves the same way: a flag, then a variable, then the file, then the default. The browser keys carry the names of the flags, and a higher level replaces the browser binding whole. The three `store` keys are resolved one at a time, as described under [stores](#stores).
-- A relative `user-data-dir`, `store.path`, or `store.key-file` resolves against the working directory, as the flag does. `~` and variables are not expanded, since no shell reads the file. A `cdp-endpoint` follows the [rules of the flag](#browser-binding), and one that is not loopback is a usage error like any other bad value.
+- [`cache-dir`](#cache-directory) has no flag or variable either. Every other setting resolves the same way: a flag, then a variable, then the file, then the default. The browser keys carry the names of the flags, and a higher level replaces the browser binding whole. The three `store` keys are resolved one at a time, as described under [stores](#stores).
+- A relative `user-data-dir`, `store.path`, or `store.key-file` resolves against the working directory, as the flag does. A relative [`cache-dir`](#cache-directory) resolves against the directory of the file, so that processes started in different directories still share it. `~` and variables are not expanded, since no shell reads the file. A `cdp-endpoint` follows the [rules of the flag](#browser-binding), and one that is not loopback is a usage error like any other bad value.
 - The file is read strictly. An unknown key, a key given twice, a value of the wrong type, alias, merge key, or second document is refused, and so is a file that cannot be read, is not a regular file, is larger than 64 KiB, or that its group or others may write to, since whoever writes it chooses the browser that receives passwords. Each is a usage error naming the file and, where there is one, the key and line, but no value, which may be a secret put in the wrong place. A value is never converted: `user-data-dir: 9222` is refused. Words such as `yes` and `on` are strings, as in YAML 1.2.
 - An empty file, or one with only comments, sets nothing. So does a missing file, including one that `ACRED_CONFIG` names, which `doctor` warns about. A link to a missing file is an error.
 - An empty `ACRED_CONFIG` counts as unset. A relative `XDG_CONFIG_HOME` is ignored, as the XDG specification says, and so is a relative `HOME`, so the default never depends on the working directory.

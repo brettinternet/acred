@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -80,6 +82,24 @@ func (d Dependencies) selectStore(ctx context.Context, cmd *urfave.Command) (Dep
 		s.KeyFile = setting(storeKeyEnv, storeKeyKey)
 		if refused != nil {
 			return d, refused
+		}
+	}
+	// Of both the save lock and the TOTP queue. Only the file sets it, so that the
+	// processes that read one share them whatever their environment, and a
+	// relative one is beside the file, not under each working directory.
+	if dir := values[cacheDirKey]; dir != "" {
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(filepath.Dir(configFrom(ctx).path), dir)
+		}
+		dir, err := filepath.Abs(dir)
+		if err != nil {
+			return d, fmt.Errorf("resolve %s: %w", cacheDirKey, err)
+		}
+		s.CacheDir = dir
+		if d.Queue != nil {
+			queue := *d.Queue
+			queue.CacheDir = dir
+			d.Queue = &queue
 		}
 	}
 	d.store = s

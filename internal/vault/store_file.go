@@ -46,6 +46,7 @@ const (
 // is sealed with AES-256-GCM, whose 12-byte random nonce precedes it, and
 // everything before the nonce is its associated data.
 type fileStore struct {
+	saveLock
 	dir     string
 	keyFile string // empty if none is configured
 }
@@ -379,11 +380,6 @@ func (s *fileStore) cipher() (cipher.AEAD, error) {
 		return nil, fmt.Errorf("vault: %w", err)
 	}
 	return cipher.NewGCMWithRandomNonce(block)
-}
-
-// Lock orders the saves of this user's acred processes.
-func (s *fileStore) Lock(ctx context.Context) (func(), error) {
-	return lockFile(ctx, lockWait)
 }
 
 // Put writes a temporary file and renames it over the account's, so a

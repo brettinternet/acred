@@ -1,4 +1,5 @@
-# This example's own store, so that yours is not read.
+# This example's own store and cache, so that yours are left alone.
+cache-dir: .acred/cache
 store:
   type: file
   path: .acred/vault

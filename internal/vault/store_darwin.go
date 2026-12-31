@@ -56,7 +56,10 @@ type secOps interface {
 }
 
 // keychainStore keeps items in the Data Protection keychain.
-type keychainStore struct{ sec secOps }
+type keychainStore struct {
+	saveLock
+	sec secOps
+}
 
 // PlatformStore describes the store Open opens.
 func PlatformStore() StoreInfo {
@@ -163,9 +166,6 @@ func (k *keychainStore) one(ctx context.Context, alias string, withSecret bool) 
 	}
 	return items[0], nil
 }
-
-// Lock orders the saves of this user's acred processes.
-func (k *keychainStore) Lock(ctx context.Context) (func(), error) { return lockFile(ctx, lockWait) }
 
 // Put adds the item, or replaces its metadata and secret in one update.
 func (k *keychainStore) Put(ctx context.Context, alias string, metadata, secret []byte) error {

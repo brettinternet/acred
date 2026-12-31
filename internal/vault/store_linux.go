@@ -68,6 +68,7 @@ type secretClient interface {
 // secretServiceStore keeps each account as one item in the default collection.
 // Every operation has its own connection, so there is nothing to close.
 type secretServiceStore struct {
+	saveLock
 	dial func(context.Context) (secretClient, error)
 }
 
@@ -154,11 +155,6 @@ func (s *secretServiceStore) Get(ctx context.Context, alias string) ([]byte, []b
 		}
 	})
 	return metadata, secret, err
-}
-
-// Lock orders the saves of this user's acred processes.
-func (s *secretServiceStore) Lock(ctx context.Context) (func(), error) {
-	return lockFile(ctx, lockWait)
 }
 
 // Put creates the new item before deleting the others, so an interruption

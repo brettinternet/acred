@@ -83,8 +83,6 @@ func TestExamples(t *testing.T) {
 		}
 		ran++
 		t.Run(entry.Name(), func(t *testing.T) {
-			// For vault.Service below, never the user's lock file.
-			t.Setenv("XDG_CACHE_HOME", t.TempDir())
 			r := newRun(t, entry.Name(), shims+string(os.PathListSeparator)+filepath.Dir(bin))
 			before := tree(t, r.home)
 			r.follow()
@@ -467,7 +465,8 @@ func (r *run) accountAdd(args, want string) {
 	if flags["--password-command"] != "" {
 		// save_account takes no commands, by design.
 		config := struct {
-			Store struct {
+			CacheDir string `yaml:"cache-dir"`
+			Store    struct {
 				Path    string `yaml:"path"`
 				KeyFile string `yaml:"key-file"`
 			} `yaml:"store"`
@@ -478,6 +477,7 @@ func (r *run) accountAdd(args, want string) {
 		store, err := vault.Open(vault.Options{
 			Name: vault.StoreFile,
 			Path: filepath.Join(r.dir, config.Store.Path), KeyFile: filepath.Join(r.dir, config.Store.KeyFile),
+			CacheDir: filepath.Join(r.dir, config.CacheDir),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -625,7 +625,7 @@ func (r *run) servers() (*browserTool, *mcp.ClientSession) {
 		t.Fatalf("servers = %v", configured)
 	}
 	minimal := slices.DeleteFunc(slices.Clone(r.env), func(v string) bool {
-		return !strings.HasPrefix(v, "HOME=") && !strings.HasPrefix(v, "PATH=") && !strings.HasPrefix(v, "XDG_CACHE_HOME=")
+		return !strings.HasPrefix(v, "HOME=") && !strings.HasPrefix(v, "PATH=")
 	})
 	return browser, r.acred(configured["acred"], minimal)
 }

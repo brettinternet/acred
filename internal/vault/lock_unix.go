@@ -12,22 +12,34 @@ import (
 	"time"
 
 	"github.com/brettinternet/acred/internal/acrederr"
-	"github.com/brettinternet/acred/internal/totp"
 )
 
-// lockFile holds an exclusive lock on a file in the user cache directory, which
-// orders the writes of every acred process that shares that directory. It waits
-// at most wait for another holder.
-func lockFile(ctx context.Context, wait time.Duration) (func(), error) {
+// saveLock is the Lock of the stores that other processes share.
+type saveLock struct{ cacheDir string }
+
+// Lock orders the saves of this user's acred processes.
+func (l *saveLock) Lock(ctx context.Context) (func(), error) {
+	return lockFile(ctx, l.cacheDir, lockWait)
+}
+
+func (l *saveLock) useCacheDir(dir string) { l.cacheDir = dir }
+
+// lockFile holds an exclusive lock on a file under cacheDir, or else the user
+// cache directory, which orders the writes of every acred process that shares
+// that directory. It waits at most wait for another holder.
+func lockFile(ctx context.Context, cacheDir string, wait time.Duration) (func(), error) {
 	fail := func(message string, err error) (func(), error) {
 		return nil, &acrederr.Error{Code: acrederr.StoreUnavailable, Message: message, Err: err}
 	}
 	failOS := func(err error) (func(), error) {
 		return fail("cannot lock accounts for saving: "+err.Error(), err)
 	}
-	base, err := totp.CacheDir()
-	if err != nil {
-		return failOS(err)
+	base := cacheDir
+	if base == "" {
+		var err error
+		if base, err = os.UserCacheDir(); err != nil {
+			return failOS(err)
+		}
 	}
 	dir := filepath.Join(base, "acred")
 	if err := os.MkdirAll(dir, 0o700); err != nil {

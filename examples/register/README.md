@@ -6,7 +6,7 @@ acred makes the password, fills the sign-up form, and signs in with it. Nobody s
 In this directory, point acred at this example's own store:
 
 ```sh
-export ACRED_CONFIG="$PWD/acred.yaml" XDG_CACHE_HOME="$PWD/.acred/cache"
+export ACRED_CONFIG="$PWD/acred.yaml"
 unset ACRED_STORE ACRED_STORE_PATH ACRED_STORE_KEY_FILE ACRED_CDP_ENDPOINT ACRED_USER_DATA_DIR ACRED_EXTENSION
 (umask 077; mkdir -p .acred; test -f .acred/key || openssl rand -base64 32 > .acred/key)
 chmod go-w acred.yaml

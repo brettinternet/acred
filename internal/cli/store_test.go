@@ -174,3 +174,18 @@ func TestFileStoreCommands(t *testing.T) {
 	h.run(t, ExitOK, "account", "rm", "site", "--yes")
 	h.run(t, ExitOK, "account", "list")
 }
+
+// The processes that read one configuration file must share a lock and a queue,
+// from whatever directory each runs.
+func TestCacheDir(t *testing.T) {
+	h := newHarness(t)
+	config := writeConfig(t, "cache-dir: cache\n")
+	t.Chdir(t.TempDir())
+	h.add(t, "site", "https://example.com", testSeed)
+	h.run(t, ExitOK, "fill", "site", "--only", "totp")
+
+	shared := filepath.Join(filepath.Dir(config), "cache", "acred")
+	if markers, err := filepath.Glob(filepath.Join(shared, "totp", "*", "*")); err != nil || len(markers) != 1 {
+		t.Errorf("TOTP queue beside the configuration file = %v (%v)", markers, err)
+	}
+}
