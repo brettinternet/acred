@@ -89,8 +89,8 @@ mise exec -- go run ./internal/e2e/testapp
 
 `task test:compiled` builds `bin/acred` and runs it as a subprocess against the test application: the
 CLI at a pseudo-terminal, then `acred mcp --allow-save` over stdio, signing in through Chrome
-DevTools MCP. Its test carries the `compiled` build tag besides `browser`, and `ci.yaml` runs it on
-Linux.
+DevTools MCP. No `fill` runs at a terminal in it. Its test carries the `compiled` build tag besides
+`browser`, and `ci.yaml` runs it on Linux.
 
 The test gives itself a temporary `HOME` and XDG directories and starts `dbus-run-session` with a new
 gnome-keyring in them, so it never reaches your keyring, and it fails rather than skips when it

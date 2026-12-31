@@ -107,6 +107,11 @@ func openPTY(t *testing.T) (master, slave *os.File) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = slave.Close() })
+	// Wide, so that no echo is wrapped. acred's line editor wraps at 80 columns
+	// whatever the size, so atTerminal also removes line breaks.
+	if err := unix.IoctlSetWinsize(int(slave.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: 50, Col: 10000}); err != nil {
+		t.Fatal(err)
+	}
 	return master, slave
 }
 
@@ -160,7 +165,8 @@ func (c *compiled) atTerminal(t *testing.T, answers []struct{ prompt, answer str
 	case <-time.After(exitTimeout):
 		t.Fatalf("acred %v left its terminal open", args)
 	}
-	c.show(stdout.String(), terminal.String())
+	// A wrapped echo would hide a secret from the search.
+	c.show(stdout.String(), strings.NewReplacer("\r", "", "\n", "").Replace(terminal.String()))
 	if err != nil {
 		t.Fatalf("acred %v: %v\nstdout: %s\nterminal: %s", args, err, stdout.String(), terminal)
 	}
@@ -250,6 +256,11 @@ func throwawayKeyring(t *testing.T) []string {
 		dirs[name] = dir
 		env = append(env, name+"="+dir)
 		t.Setenv(name, dir)
+	}
+	// Chromium prefers it to XDG_CONFIG_HOME.
+	t.Setenv("CHROME_CONFIG_HOME", "") // restored after the test
+	if err := os.Unsetenv("CHROME_CONFIG_HOME"); err != nil {
+		t.Fatal(err)
 	}
 
 	// The session lasts until the shell's stdin closes.
@@ -359,7 +370,7 @@ func TestCompiledProgram(t *testing.T) {
 		o, err := decode(c.run(t, "fill", alias))
 		filled(e.check(t, "", "fill", o, err), want)
 	})
-	answered([]string{`"removed"`}, c.run(t, "account", "rm", alias))
+	answered([]string{`"removed"`}, c.run(t, "account", "rm", alias, "--yes"))
 	answered([]string{none}, c.run(t, "account", "list"))
 
 	// The MCP server, with the same alias, so that its code fill takes a period
