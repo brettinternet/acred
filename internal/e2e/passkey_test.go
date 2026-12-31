@@ -3,6 +3,8 @@
 package e2e_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brettinternet/acred/internal/chrometest"
+	"github.com/brettinternet/acred/internal/cli"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -172,9 +175,25 @@ func TestPasskeyRegistration(t *testing.T) {
 	eventually(t, "the question", func() bool {
 		return e.runCode(t, "fill", alias, "--only", "new-passkey") == "usage"
 	})
-	if string(current().Passkey.CredentialID) != string(first) {
-		t.Fatal("replaced without asking")
+	// At a terminal acred asks, and a no leaves the passkey and fails the page's call.
+	said := &answers{reply: "n"}
+	e.deps.Prompter = said
+	var out, errOut bytes.Buffer
+	code := cli.RunWithDeps(t.Context(), []string{"acred", "fill", alias, "--only", "new-passkey"},
+		cli.BuildInfo{}, e.deps, &out, &errOut)
+	if code != cli.ExitError || !strings.Contains(said.asked, "Replace the passkey") {
+		t.Fatalf("exit=%d asked=%q stderr=%q", code, said.asked, errOut.String())
 	}
+	status("Failed: NotAllowedError")
+	if string(current().Passkey.CredentialID) != string(first) || held() {
+		t.Fatal("replaced without a yes")
+	}
+	open("?again=1&alg=-7")
+	add("")
+	press()
+	eventually(t, "the request", func() bool {
+		return e.runCode(t, "fill", alias, "--only", "new-passkey") == "usage"
+	})
 	if o := add("", "--yes"); o.Passkey.Status != "replaced" {
 		t.Fatalf("replace = %+v", o.Passkey)
 	}
@@ -257,6 +276,18 @@ type passkeyOutcome struct {
 		Classical *bool  `json:"classical"`
 	} `json:"passkey"`
 }
+
+// answers is a person at a terminal who gives one answer.
+type answers struct{ reply, asked string }
+
+func (a *answers) Terminal() bool { return true }
+func (a *answers) Close() error   { return nil }
+func (a *answers) Say(string)     {}
+func (a *answers) Line(_ context.Context, prompt string) (string, error) {
+	a.asked = prompt
+	return a.reply, nil
+}
+func (a *answers) Secret(context.Context, string) (string, error) { return "", nil }
 
 // runCode runs one command and returns its error code.
 func (e *env) runCode(t *testing.T, args ...string) string {
