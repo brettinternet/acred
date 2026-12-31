@@ -1,7 +1,7 @@
 ---
 id: ACRED-53
 title: Choose which accounts agents can use
-status: todo
+status: done
 type: feature
 priority: high
 labels: [security, mcp, cli, extension]
@@ -14,7 +14,7 @@ files:
   - internal/confirm/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T19:53:37Z
+updated: 2026-12-31T23:44:06Z
 ---
 
 Give each account a setting for agents: `allow`, `confirm`, or `deny`. These are the words of `extension.save`, so that acred has one set (ACRED-62).
@@ -60,18 +60,27 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 
 ## Acceptance criteria
 
-- [ ] An account can be set to allow, confirm, or deny for agents, when it is added and later, without entering a secret again
-- [ ] An agent is not told about an account that is set to deny, and is refused if it names it, over MCP and with acred fill
-- [ ] Under confirm, each agent sign-in is approved outside the browser, naming the account and the page, and without the approval no secret is read, no command runs, and no code is reserved
-- [ ] The popup and the shortcut fill all three without asking
-- [ ] Letting agents do more takes an approval, and save_account can neither set nor weaken the setting
-- [ ] docs/design.md says what the setting does not stop: an agent with a shell, or one that debugs the browser
+- [x] An account can be set to allow, confirm, or deny for agents, when it is added and later, without entering a secret again
+  Evidence: ran 7cf7012d9630: mise exec -- go test -count=1 -run 'TestLettingAgentsDoMore|TestAgentsConfirm|TestAgentsSetting' ./internal/cli ./internal/vault # round 3 verifier run
+- [x] An agent is not told about an account that is set to deny, and is refused if it names it, over MCP and with acred fill
+  Evidence: ran 7cf7012d9630: mise exec -- go test -count=1 -run TestAgentsDeny ./internal/cli # round 3 verifier run
+- [x] Under confirm, each agent sign-in is approved outside the browser, naming the account and the page, and without the approval no secret is read, no command runs, and no code is reserved
+  Evidence: ran 7cf7012d9630: mise exec -- go test -count=1 -run 'TestAgentsConfirm|TestAfterTheApproval|TestRegisterPasskey' ./internal/cli ./internal/fill # round 3 verifier run
+- [x] The popup and the shortcut fill all three without asking
+  Evidence: ran 7cf7012d9630: mise exec -- go test -count=1 -run TestAgentsConfirm ./internal/cli # round 3 verifier run
+- [x] Letting agents do more takes an approval, and save_account can neither set nor weaken the setting
+  Evidence: ran 7cf7012d9630: mise exec -- go test -count=1 -run 'TestLettingAgentsDoMore|TestOperationsOutsideTheGrant|TestAfterTheApproval' ./internal/cli # round 3 verifier run
+- [x] docs/design.md says what the setting does not stop: an agent with a shell, or one that debugs the browser
+  Evidence: ran 7cf7012d9630: sh -c 'grep -q "An agent with a shell can work the terminal UI" docs/design.md && grep -q "An agent that debugs a browser can" docs/design.md' # round 3 verifier run
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 7cf7012d9630: mise exec -- task ci # round 3 verifier run
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 7cf7012d9630: sh -c 'b=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only "$b" HEAD)" && ! git diff "$b" HEAD -- "*_test.go" | grep -E "^\+.*(t\.Skip|^\+//go:build)|^-func Test"' # round 3 verifier run
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 7cf7012d9630: Checked README, docs/ and help against 7cf7012: the only doc change since the last review is the passkey sentence in docs/design.md (a request is left waiting once the 55 seconds have passed).
 
 ## Notes
 
