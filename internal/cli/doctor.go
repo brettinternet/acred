@@ -81,8 +81,23 @@ func doctorCommand(deps Dependencies, out io.Writer) *urfave.Command {
 	}
 }
 
-// runDoctor checks the configuration file, the selected store, the bound
-// browser, and the extension's manifests and instances, and nothing else. It reads no secret and writes nothing.
+// diagnose checks the configuration file, the selected store, the bound
+// browser, and the extension's manifests and instances, and nothing else. It
+// reads no secret and writes nothing. readErr, if set, is why the store was
+// just not listed, which is reported without asking it again.
+func diagnose(ctx context.Context, deps Dependencies, binding Binding, bindingErr, readErr error) []check {
+	file := configFrom(ctx)
+	checks := []check{checkConfig(file)}
+	// A broken file settles no setting, and none may fall back to its default.
+	if file.problem == nil {
+		checks = append(checks, checkStore(ctx, deps, readErr), checkBrowser(ctx, deps, binding, bindingErr))
+		if c := checkExtension(ctx, file, deps.Confirmer != nil); c != nil {
+			checks = append(checks, *c)
+		}
+	}
+	return checks
+}
+
 func runDoctor(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
 	if cmd.Args().Present() {
 		return &usageError{msg: "doctor takes no arguments"}
@@ -96,15 +111,7 @@ func runDoctor(ctx context.Context, cmd *urfave.Command, deps Dependencies, out 
 	if err != nil {
 		return err
 	}
-	file := configFrom(ctx)
-	checks := []check{checkConfig(file)}
-	// A broken file settles no setting, and none may fall back to its default.
-	if file.problem == nil {
-		checks = append(checks, checkStore(ctx, deps), checkBrowser(ctx, deps, binding, bindingErr))
-		if c := checkExtension(ctx, file, deps.Confirmer != nil); c != nil {
-			checks = append(checks, *c)
-		}
-	}
+	checks := diagnose(ctx, deps, binding, bindingErr, nil)
 	// An interrupted run has found nothing out.
 	if err := ctx.Err(); err != nil {
 		return err
@@ -118,7 +125,7 @@ func runDoctor(ctx context.Context, cmd *urfave.Command, deps Dependencies, out 
 	if err != nil {
 		return err
 	}
-	if file.problem != nil {
+	if configFrom(ctx).problem != nil {
 		return errReportedUsage
 	}
 	for _, c := range checks {
@@ -146,8 +153,9 @@ func writeChecks(w io.Writer, checks []check) error {
 }
 
 // checkStore asks the selected store for a metadata listing, and checks its key
-// if acred holds one. It never calls Get.
-func checkStore(ctx context.Context, deps Dependencies) check {
+// if acred holds one. It never calls Get. With readErr it reports that failure
+// instead: a person who declined to unlock a keyring is not asked again.
+func checkStore(ctx context.Context, deps Dependencies, readErr error) check {
 	selected := deps.store
 	info := selected.Info()
 	result := check{
@@ -183,6 +191,8 @@ func checkStore(ctx context.Context, deps Dependencies) check {
 
 	accounts, err := deps.accounts()
 	switch {
+	case readErr != nil:
+		err = readErr
 	case err != nil:
 	case fileStore:
 		// Decoding too, so that a damaged account is found.

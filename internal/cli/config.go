@@ -102,20 +102,25 @@ func withConfig(cmd *urfave.Command) {
 			withConfig(sub)
 			continue
 		}
-		action, reports := sub.Action, sub.Name == "doctor"
 		// The browser's host reads the file for each request, and must serve the
 		// socket whatever it says. The example site reads no configuration.
 		if sub.Name == "version" || sub.Name == nativeHost || sub.Name == exampleSite {
 			continue
 		}
-		sub.Action = func(ctx context.Context, c *urfave.Command) error {
-			file := loadConfig()
-			// doctor reports the problem itself.
-			if file.problem != nil && !reports {
-				return &usageError{msg: file.problem.message}
-			}
-			return action(context.WithValue(ctx, configContextKey{}, file), c)
+		// doctor reports a broken file itself.
+		sub.Action = configured(sub.Action, sub.Name == "doctor")
+	}
+}
+
+// configured is action with the configuration file loaded first. A broken one
+// is refused unless action reports it.
+func configured(action urfave.ActionFunc, reports bool) urfave.ActionFunc {
+	return func(ctx context.Context, c *urfave.Command) error {
+		file := loadConfig()
+		if file.problem != nil && !reports {
+			return &usageError{msg: file.problem.message}
 		}
+		return action(context.WithValue(ctx, configContextKey{}, file), c)
 	}
 }
 

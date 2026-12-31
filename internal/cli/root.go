@@ -82,6 +82,8 @@ be a Chromium-based one, started for debugging or with the acred extension.
    acred fill           sign in on the page that is open
    acred mcp            let an agent do the same
 
+With no arguments at a terminal, acred shows the accounts, as acred tui does.
+
 Defaults can be set in ~/.config/acred/config.yaml, or the file $ACRED_CONFIG
 names. The file store (--store file) needs a key file, named by
 $ACRED_STORE_KEY_FILE; $ACRED_STORE_PATH moves its directory.`,
@@ -114,11 +116,25 @@ $ACRED_STORE_KEY_FILE; $ACRED_STORE_PATH moves its directory.`,
 			accountCommand(deps, out, errOut),
 			fillCommand(deps, out),
 			mcpCommand(build, deps, errOut),
+			tuiCommand(deps, out),
 			doctorCommand(deps, out),
 			exampleSiteCommand(out),
 			extensionCommand(out),
 			nativeHostCommand(deps, out),
 		},
+	}
+	// Help needs no configuration file, so only opening the TUI reads it.
+	open := configured(func(ctx context.Context, cmd *urfave.Command) error {
+		return runTUI(ctx, cmd, deps, out)
+	}, false)
+	root.Action = func(ctx context.Context, cmd *urfave.Command) error {
+		switch {
+		case cmd.Args().Present():
+			return &usageError{msg: fmt.Sprintf("unknown %s command; see --help", cmd.Name)}
+		case cmd.NumFlags() == 0 && deps.atTerminal(out):
+			return open(ctx, cmd)
+		}
+		return urfave.ShowRootCommandHelp(cmd)
 	}
 	handleUsage(root)
 	withConfig(root)
@@ -126,7 +142,7 @@ $ACRED_STORE_KEY_FILE; $ACRED_STORE_PATH moves its directory.`,
 }
 
 // handleUsage makes every command report bad input as a usageError, and gives
-// each command group an action that refuses an unknown subcommand.
+// each command group without one an action that refuses an unknown subcommand.
 func handleUsage(cmd *urfave.Command) {
 	cmd.OnUsageError = func(_ context.Context, _ *urfave.Command, err error, _ bool) error {
 		return &usageError{msg: err.Error()}
@@ -138,9 +154,6 @@ func handleUsage(cmd *urfave.Command) {
 		cmd.Action = func(_ context.Context, c *urfave.Command) error {
 			if c.Args().Present() {
 				return &usageError{msg: fmt.Sprintf("unknown %s command; see --help", c.Name)}
-			}
-			if c.Root() == c {
-				return urfave.ShowRootCommandHelp(c)
 			}
 			return urfave.ShowSubcommandHelp(c)
 		}

@@ -39,14 +39,7 @@ func refuse(operation string) error {
 
 // list returns what may be shown of the accounts, filtered by pageURL if set.
 func (o operations) list(ctx context.Context, pageURL string) ([]accountView, error) {
-	if !o.grant.list {
-		return nil, refuse("list")
-	}
-	accounts, err := o.deps.accounts()
-	if err != nil {
-		return nil, err
-	}
-	summaries, err := accounts.List(ctx, pageURL)
+	summaries, err := o.summaries(ctx, pageURL)
 	if err != nil {
 		return nil, err
 	}
@@ -55,6 +48,18 @@ func (o operations) list(ctx context.Context, pageURL string) ([]accountView, er
 		views[i] = viewOf(s)
 	}
 	return views, nil
+}
+
+// summaries is list, with all that a listing reads of each account.
+func (o operations) summaries(ctx context.Context, pageURL string) ([]vault.AccountSummary, error) {
+	if !o.grant.list {
+		return nil, refuse("list")
+	}
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return nil, err
+	}
+	return accounts.List(ctx, pageURL)
 }
 
 // fill opens the store and, through connect, the browser for one fill, and
