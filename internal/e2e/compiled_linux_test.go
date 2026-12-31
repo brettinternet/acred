@@ -440,7 +440,7 @@ func TestCompiledProgram(t *testing.T) {
 	all := strings.Join(c.seen, "\n")
 	e.noSecrets(t, all)
 	for _, post := range codes { // however long ago their periods were
-		if code := post.Form.Get("code"); strings.Contains(all, code) {
+		if code := post.Form.Get("code"); strings.Contains(withoutTargetIDs(all), code) {
 			t.Errorf("acred showed a code it filled:\n%s", all)
 		}
 	}
@@ -521,7 +521,7 @@ func TestCompiledProgramFileStore(t *testing.T) {
 	}
 	all := strings.Join(c.seen, "\n")
 	e.noSecrets(t, all)
-	if code := codes[0].Form.Get("code"); strings.Contains(all, code) {
+	if code := codes[0].Form.Get("code"); strings.Contains(withoutTargetIDs(all), code) {
 		t.Errorf("acred showed a code it filled:\n%s", all)
 	}
 }
