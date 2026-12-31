@@ -274,7 +274,7 @@ The seam removes acred's dependence on CDP, not the browser's requirements. Anot
 
 ## Platforms
 
-Any Chromium-based browser that honors the two flags fits, on any operating system; Chrome and ungoogled Chromium have been tested. Firefox and Safari do not speak CDP, and the Firefox and WebKit builds Playwright drives use a private protocol that a second client cannot join, so they are out of scope.
+Any Chromium-based browser that honors the two flags fits, on any operating system. Tested: Google Chrome 159 on macOS and Linux, ungoogled Chromium 159 on macOS, and Debian's Chromium 156 on Linux; CI is set up to run the browser tests on Linux against Chrome and a Chromium 159 snapshot. Firefox and Safari do not speak CDP, and the Firefox and WebKit builds Playwright drives use a private protocol that a second client cannot join, so they are out of scope.
 
 The secret store is the only operating-system-specific code.
 
@@ -395,6 +395,9 @@ Checked against the live Data Protection keychain on macOS 27.2.1 (arm64), with 
 Checked with ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 (arm64):
 
 - With `CHROME_PATH` naming it, `task test:browser` passes: the page script tests, and the end-to-end sign-ins through Chrome DevTools MCP 1.17.0 and Playwright MCP 0.0.88, both headless.
+- Started headed by hand with a fixed debugging port and driven by Chrome DevTools MCP 1.17.0 through `--browserUrl`, it was signed in to by the CLI and `acred mcp` through `--cdp-endpoint`, against the test application with an in-memory store.
+
+Checked in a Debian 13 container (linux/arm64) with Debian's Chromium 156.0.8078.159 and Google Chrome 159.0.8154.112: `task test:browser` passes with Chromium alone, with both installed (which uses Chrome), and with `CHROME_PATH` naming Chromium.
 
 Checked there with a throwaway unpacked extension, headless, for the [planned extension](#planned-browser-extension):
 
@@ -405,7 +408,7 @@ Checked there with a throwaway unpacked extension, headless, for the [planned ex
 - A native messaging host named by a manifest in `<user-data-dir>/NativeMessagingHosts` is started when the worker connects, and receives the extension's origin as its first argument.
 - The worker is a CDP target. A second client attached to it and ran code there, including the call that starts the native host.
 
-Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and ungoogled Chromium; Playwright's bundled Chromium; and the commands of real credential managers.
+Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
 
 ## Planned: one fill command
 

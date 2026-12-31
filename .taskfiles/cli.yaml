@@ -60,7 +60,7 @@ tasks:
     cmd: mise exec go -- go test -race ./...
 
   test:browser:
-    desc: Run the page script and end-to-end tests in headless Chrome
+    desc: Run the page script and end-to-end tests in headless Chrome or Chromium
     cmds:
       - mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp
       - mise exec go bun -- go test -tags browser -count=1 ./internal/fill/ ./internal/e2e/

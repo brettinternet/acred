@@ -1,4 +1,4 @@
-// Package chrometest runs headless Chrome with a temporary profile for tests.
+// Package chrometest runs headless Chrome or Chromium with a temporary profile for tests.
 package chrometest
 
 import (
@@ -32,13 +32,14 @@ const Values = `function () {
 	return all(document);
 }`
 
-// Binary returns the path of the installed Chrome, or of CHROME_PATH.
+// Binary returns CHROME_PATH, or the path of the installed Chrome, or else of
+// Chromium.
 func Binary(t *testing.T) string {
 	t.Helper()
 	bin := os.Getenv("CHROME_PATH")
 	for _, name := range []string{
-		"google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
-		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"google-chrome", "google-chrome-stable", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"chromium", "chromium-browser", "/Applications/Chromium.app/Contents/MacOS/Chromium",
 	} {
 		if bin != "" {
 			break
@@ -46,7 +47,7 @@ func Binary(t *testing.T) string {
 		bin, _ = exec.LookPath(name)
 	}
 	if bin == "" {
-		t.Fatal("Chrome not found: install it or set CHROME_PATH")
+		t.Fatal("Chrome or Chromium not found: install one or set CHROME_PATH")
 	}
 	return bin
 }
