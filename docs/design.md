@@ -117,7 +117,7 @@ One fill runs entirely inside a single private script realm bound to the page's 
 
 The browser destroys the realm when the frame loads a new document. Before step 6 that is a failure, so a navigation at any earlier point stops the fill, and the secret can only reach the document whose origin was checked and the element that was chosen. From step 6 on it is the expected outcome, including when the page submitted itself. acred addresses the realm by an object handle and never by its numeric context ID. Chrome reuses those numbers across processes, so a call by number can run in the next document, on another origin. Typing through `Input.insertText` was rejected because it targets whatever holds focus, which the page can move.
 
-A fill that signs in submits by default, because that lets acred return with no secret left on the page for the agent's next snapshot to pick up. A fill of named fields does not, because the caller may be filling part of a larger form. `--submit` and `--no-submit`, or `submit` over MCP, override either default. Unsubmitted values stay in the page until the agent submits. Clearing can race a single-page application that reads the field late in a slow submission; such a site is filled with submit off.
+A fill that signs in submits by default, because that lets acred return with no secret left on the page for the agent's next snapshot to pick up. A fill of listed fields (`--only`) does not, because the caller may be filling part of a larger form. `--submit` and `--no-submit`, or `submit` over MCP, override either default. Unsubmitted values stay in the page until the agent submits. Clearing can race a single-page application that reads the field late in a slow submission; such a site is filled with submit off.
 
 An open JavaScript dialog stops the page from answering, including one the page raises in response to the submit, such as an alert about a wrong password. Every call therefore has a deadline of 5 seconds. Past it acred fails with `page_unresponsive` and states whether the form was submitted and whether the values may still be in the page.
 
@@ -180,7 +180,7 @@ An account needs at least one of a username, a password, a TOTP secret, and a [n
 
 A fill looks the item up directly by alias and reads only the metadata until the page has passed every check. Listing accounts never reads a secret. When acred does read the secret, it reads the metadata again with it and stops if the account was replaced in the meantime, so a new secret is never filled under old origins.
 
-Metadata is not confidential. A Linux keyring may store attributes unencrypted, so the list of origins can be readable on disk there. Windows returns both parts of an item together, so there the separation holds only inside acred.
+Metadata is not confidential. A Linux keyring may store attributes unencrypted, so the list of origins can be readable on disk there.
 
 An origin is an exact serialized origin such as `https://github.com`: a scheme, a host, and a port only if it is not the scheme's default. A path, query, fragment, or user info is refused, and a host outside ASCII must be given in its punycode form, as browsers serialize it. Two relaxations exist for local development:
 
@@ -482,15 +482,14 @@ Limits:
 
 Any Chromium-based browser that honors the two flags fits, on any operating system. Tested: Google Chrome 159 on macOS and Linux, ungoogled Chromium 159 on macOS, and Debian's Chromium 156 on Linux; CI is set up to run the browser tests on Linux against Chrome and a Chromium 159 snapshot. Firefox and Safari do not speak CDP, and the Firefox and WebKit builds Playwright drives use a private protocol that a second client cannot join, so they are out of scope.
 
-The secret stores and the save lock are the only operating-system-specific code. These are the defaults:
+The secret stores, the save lock, how a secret command is run and killed, and the extension's socket are the operating-system-specific code. These are the default stores:
 
-| System  | Store                                   | Access by other processes of the same user |
-| ------- | --------------------------------------- | ------------------------------------------ |
-| macOS   | Data Protection keychain                | Denied                                     |
-| Linux   | Secret Service (GNOME Keyring, KWallet) | Allowed while the keyring is unlocked      |
-| Windows | Credential Manager                      | Allowed                                    |
+| System | Store                                   | Access by other processes of the same user |
+| ------ | --------------------------------------- | ------------------------------------------ |
+| macOS  | Data Protection keychain                | Denied                                     |
+| Linux  | Secret Service (GNOME Keyring, KWallet) | Allowed while the keyring is unlocked      |
 
-macOS and Linux are release targets. Linux needs a running keyring, which headless machines usually lack; the [file store](#file-store) is for them. Windows needs its backend, a release target, and a lock and permission checks for the file store.
+macOS and Linux are release targets. Linux needs a running keyring, which headless machines usually lack; the [file store](#file-store) is for them. Windows is not supported: it needs a store, a release target, and a lock and permission checks for the file store.
 
 ### Linux
 
@@ -539,7 +538,7 @@ These classical constraints are imposed from outside and accepted:
 - TOTP is HMAC-SHA1 with most issuers (RFC 6238). acred honors SHA-256 and SHA-512 when the `otpauth://` URI asks for them.
 - Access to the macOS keychain rests on Apple's code signing and notarization, which use classical public-key signatures.
 - The extension's ID is derived from an RSA public key, which the browser requires. It identifies the extension and protects nothing here; no private key is kept.
-- The Linux and Windows stores choose their own ciphers, which have not been reviewed. On Linux, secrets also cross the session bus without encryption of their own.
+- The Linux keyring chooses its own cipher, which has not been reviewed. On Linux, secrets also cross the session bus without encryption of their own.
 
 ## Implementation
 
@@ -558,14 +557,13 @@ extension/         the Chromium extension, to which the build adds the page scri
 internal/totp      code generation and the queue
 ```
 
-## First milestone
+## End-to-end tests
 
-Demonstrate a two-step login in a test application using the CLI and MCP, driven once by Chrome DevTools MCP and once by headless Playwright MCP. The test application serves a password page and a TOTP page on one loopback port and an unapproved origin on another. The milestone uses the built-in store and the default profile directory; secret commands, named fields, account saves over MCP, and the endpoint option follow it. On macOS it runs from the signed bundle, which first requires an App ID and a Developer ID provisioning profile for `cloud.brett.acred` in the Apple Developer account. Verify that:
+The [end-to-end tests](development.md#tests) sign in to a test application, a password page and then a TOTP page, through the CLI and `acred mcp`, driven once by Chrome DevTools MCP and once by headless Playwright MCP. The application serves an unapproved origin on a second loopback port. The tests check that:
 
-- on macOS, the signed bundle run through its symlink stores and reads an account in the Data Protection keychain, and an unsigned build reports `store_unavailable`;
 - a redirect to the unapproved origin stops the fill, including a navigation that lands between the origin check and the fill;
 - a snapshot taken by either tool after each fill contains neither the password nor the code;
-- two worktrees of one repository, using the same checked-in configuration, each fill only their own browser, and a stale port file is refused;
+- two directories with the default profile, as two worktrees have, each fill only their own browser, and a stale port file is refused;
 - two concurrent TOTP fills for one account are served in different periods;
 - two tabs on the same origin are refused without a target ID and filled correctly with one.
 
@@ -597,7 +595,10 @@ Checked once by hand in the same container:
 - With no provider installed, and with a provider that has no default collection, reads report `store_unavailable`.
 - With the collection locked and no display for the unlock prompt, gnome-keyring dismisses the prompt and reads report `store_denied`.
 
-Checked with `task test:compiled` in a Debian 13 container (linux/arm64) with Debian's Chromium and no D-Bus session bus: with the default store, `doctor` reports `store_unavailable` and names the file store; with `ACRED_STORE=file`, the compiled program adds an account at a pseudo-terminal, replaces it, lists it, signs in to the test application with it in two steps, and removes it.
+Checked with `task test:compiled` in a Debian 13 container (linux/arm64) with Debian's Chromium, against the compiled program:
+
+- With gnome-keyring under `dbus-run-session`: `account add` at a pseudo-terminal, `account list`, a two-step sign-in, and `account rm`; then `save_account`, `list_accounts`, and a two-step sign-in through `acred mcp` on stdio, which exits when its stdin closes. None of them shows the password, the seed, or a filled code.
+- With no D-Bus session bus and the default store, `doctor` reports `store_unavailable` and names the file store. With `ACRED_STORE=file`, the program adds an account at a pseudo-terminal, replaces it, lists it, signs in to the test application with it in two steps, and removes it.
 
 Checked against the live Data Protection keychain on macOS 27.2.1 (arm64), with `task cli:build` signing `acred.app` with the Developer ID identity and the committed profile, and a temporary account with made-up credentials:
 
@@ -622,8 +623,6 @@ Checked there with a throwaway unpacked extension, headless, before the [extensi
 - A native messaging host named by a manifest in `<user-data-dir>/NativeMessagingHosts` is started when the worker connects, and receives the extension's origin as its first argument.
 - The worker is a CDP target. A second client attached to it and ran code there, including the call that starts the native host.
 
-Checked by `task test:compiled` in a Debian 13 container (linux/arm64) with Debian's Chromium, against the compiled program and gnome-keyring under `dbus-run-session`: `account add` at a pseudo-terminal, `account list`, a two-step sign-in, and `account rm`; then `save_account`, `list_accounts`, and a two-step sign-in through `acred mcp` on stdio, which exits when its stdin closes. None of them shows the password, the seed, or a filled code.
-
 Checked with the extension in ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 (arm64), headless:
 
 - The page script tests and the sign-in with its navigations pass through the extension, and a two-step sign-in completes in a browser started with no debugging port.
@@ -631,7 +630,7 @@ Checked with the extension in ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 
 
 The tests grant their loopback sites in the manifest of a copy of the extension, since the click that grants a site cannot be made headless. That click, and a fill in a headed everyday profile, are not verified.
 
-Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
+Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
 
 ## Planned: transports and clients
 
