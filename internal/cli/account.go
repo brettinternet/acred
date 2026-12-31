@@ -131,7 +131,8 @@ Usernames are listed only when the output is a terminal, and not with --json.`,
 				Description: `Try the commands that print an account's username, password, or TOTP code,
 without a browser. Without a name it checks every account that has a command.
 Run it in a terminal. It shows "ok" or why a fill would fail, never a value or
-anything a command printed, and exits with status 1 if a command failed.
+a command's stdout or stderr, and exits with status 1 if a command failed. A
+command that opens /dev/tty itself can still write to the terminal.
 
    acred account check
    acred account check github`,
