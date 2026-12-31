@@ -5,10 +5,11 @@ status: draft
 type: feature
 priority: high
 labels: [security, cli, keychain]
+blocked_by: [ACRED-53]
 related: [ACRED-63]
 files: [internal/vault/, internal/cli/, internal/confirm/, docs/]
 created: 2026-12-31T18:37:39Z
-updated: 2026-12-31T18:37:56Z
+updated: 2026-12-31T18:57:08Z
 ---
 
 Let a field's command take the other manager's token from acred's store, so that the token is not in the environment of an agent.
@@ -29,6 +30,8 @@ Nothing here is decided. The owner confirms or changes it before work starts.
 - `SameUserAccess` in `internal/vault/store_darwin.go` is `denied`. In `store_linux.go` it is `allowed while the keyring is unlocked`, and in `store_file.go` `allowed to any process that can read the key file`. `acred doctor` prints it.
 - `vault.Store` keeps two opaque values for each alias. A token needs a place there that no listing of accounts shows.
 - `account add` needs a terminal and not a person: ACRED-51 says that many agents run commands in a pseudo-terminal.
+- ACRED-53 builds the approval for a change that lets more happen, and the yes at a terminal where acred cannot ask. Use both.
+- The saves that can hold a command are `acred account add` and, once they are built, the terminal UI's form (ACRED-46, ACRED-63) and a restore (ACRED-64). Cover those that exist.
 - `confirm.Change` in `internal/confirm` holds the operation, the alias, the origins, and whether an account is replaced. Its text is limited to 400 characters, and a command can hold anything, so the question cannot show the command. It asks on macOS only.
 
 ### Requirements
@@ -46,13 +49,17 @@ Nothing here is decided. The owner confirms or changes it before work starts.
 ### Out of scope
 Asking on Linux, calling another manager without a shell, and changing a token in the other manager.
 
+### Check by hand
+When everything else is done, add this as an acceptance criterion and park the item, as `bl instructions workflow` says. It is not one from the start, because an unchecked `Human:` entry keeps an item from being started.
+
+> Human: on a Mac, with a real 1Password service account whose token is only in acred's store, have an agent sign in, and check that the agent's shell cannot read the token or another item
+
 ## Acceptance criteria
 
 - [ ] A command reads another manager with a token that is in acred's store and is not in the environment of acred or of the agent
 - [ ] The token is given to the command's process alone, after the page has passed every check, and is in no argument, log, error, or listing
 - [ ] Saving or replacing an account that has a command takes an approval outside the browser, or a yes at a terminal where acred cannot ask
 - [ ] acred doctor and docs/design.md say on which stores a token is kept from other processes of the user, and that an agent that debugs the browser still reads what is filled
-- [ ] Human: on a Mac, with a real 1Password service account whose token is only in acred's store, have an agent sign in, and check that the agent's shell cannot read the token or another item
 
 ## Definition of done
 

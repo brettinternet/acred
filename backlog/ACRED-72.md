@@ -5,10 +5,11 @@ status: draft
 type: feature
 priority: low
 labels: [cli]
+blocked_by: [ACRED-62]
 related: [ACRED-63]
 files: [internal/cli/, internal/vault/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2026-12-31T18:37:56Z
+updated: 2026-12-31T18:57:08Z
 ---
 
 Run an account's commands once at the terminal and say for each whether it gave a value, without showing it.
@@ -18,7 +19,7 @@ A command is first run during a fill, after a page has passed every check. A mis
 
 ### Proposed
 Nothing here is decided. The owner confirms or changes it before work starts.
-- `acred account check [<alias>]`, at a terminal. Without an alias it checks every account that has a command.
+- `acred account check [<name>]`, at a terminal. Without a name it checks every account that has a command.
 - For each field with a command it prints `ok` or the status that a fill would report. It never prints a value, or anything that the command printed.
 - A TOTP command passes only if it prints a code of 6 digits, as in a fill. No step of the queue is reserved.
 - It is not an MCP tool, and `acred doctor` goes on reading no secret.
@@ -38,12 +39,16 @@ Nothing here is decided. The owner confirms or changes it before work starts.
 ### Out of scope
 Saying why another manager failed, such as that it is locked, and running the check from the extension.
 
+### Check by hand
+When everything else is done, add this as an acceptance criterion and park the item, as `bl instructions workflow` says. It is not one from the start, because an unchecked `Human:` entry keeps an item from being started.
+
+> Human: check an account whose commands read a real 1Password item and one that reads a real Bitwarden item, locked and unlocked, and record the results under Verified in docs/design.md
+
 ## Acceptance criteria
 
 - [ ] acred account check says for each command of an account whether it gave a value, with the status a fill would report, and never shows a value or what a command printed
 - [ ] It exits with status 1 when a command failed, and --json gives the alias, field, and status of each
 - [ ] A TOTP command passes only with a code of 6 digits, and no step of the queue is reserved
-- [ ] Human: check an account whose commands read a real 1Password item and one that reads a real Bitwarden item, locked and unlocked, and record the results under Verified in docs/design.md
 
 ## Definition of done
 

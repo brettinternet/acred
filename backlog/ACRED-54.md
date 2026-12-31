@@ -3,7 +3,7 @@ id: ACRED-54
 title: Rename an account
 status: todo
 type: feature
-priority: medium
+priority: high
 labels: [cli, security]
 parent: ACRED-51
 blocked_by: [ACRED-53]
@@ -14,7 +14,7 @@ files:
   - internal/confirm/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:05:39Z
+updated: 2026-12-31T18:57:09Z
 ---
 
 Rename an account without entering its secrets again.

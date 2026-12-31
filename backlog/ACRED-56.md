@@ -3,7 +3,7 @@ id: ACRED-56
 title: Use one account across a whole website
 status: todo
 type: feature
-priority: medium
+priority: high
 labels: [security, extension, cli, mcp]
 parent: ACRED-51
 blocked_by: [ACRED-52, ACRED-53, ACRED-41]
@@ -17,7 +17,7 @@ files:
   - docs/
   - internal/tui/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:42:42Z
+updated: 2026-12-31T18:57:09Z
 ---
 
 An account saved on `github.com` is offered to a person on `gist.github.com` too, as in other password managers. Agents stay on the exact sites of the account unless the person lets them go further, for one host or for the whole website.
@@ -68,8 +68,8 @@ So `http`, other ports, loopback hosts, and IP addresses stay exact.
 - "Whole website, agents too" applies the rule below to agents as well, with nothing more: `https`, the default port, the same registrable domain. To an agent it is the sites `https://github.com` and `https://*.github.com`, and `list_accounts` shows it as these, so that agents have nothing new to learn.
 - Choosing it lets more happen, so it takes the approval that the parent item describes: `let agents use the account "github" anywhere on github.com`. Going back takes none. `save_account` cannot choose it.
 - It is offered only for a site that the wider rule can apply to, and so not for `http`, another port, a loopback host, an IP address, or a `*.` pattern.
-- For an agent on another host of a site that is set to the whole website: if acred can ask, ask, and on a yes add the exact origin and go on. This holds for accounts that are `allow` or `ask`. For `ask`, one question covers both. A no is `not_permitted`, and the same host is not asked about again while that MCP server runs. If acred cannot ask, or the site is set to only this host, refuse with `origin_not_allowed` as today, and say that the account is for the same website and how to add the site.
-- A `never` account is not mentioned to an agent, here as anywhere.
+- For an agent on another host of a site that is set to the whole website: if acred can ask, ask, and on a yes add the exact origin and go on. This holds for accounts that are `allow` or `confirm`. For `confirm`, one question covers both. A no is `not_permitted`, and the same host is not asked about again while that MCP server runs. If acred cannot ask, or the site is set to only this host, refuse with `origin_not_allowed` as today, and say that the account is for the same website and how to add the site.
+- A `deny` account is not mentioned to an agent, here as anywhere.
 - **No second copy.** Saving a new account with the username of an account of the same website says so, and offers that account instead: in the popup's form, and at the prompt of `acred account add`. The person can still save it.
 - `docs/design.md` gives both rules and why they differ. It also says what this opens: an agent that debugs the browser can start a person's fill, and so can now fill on any host of the website.
 

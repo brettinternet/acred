@@ -6,7 +6,7 @@ type: feature
 priority: medium
 labels: [cli, mcp, extension, totp, security]
 parent: ACRED-51
-blocked_by: [ACRED-68, ACRED-41]
+blocked_by: [ACRED-68, ACRED-41, ACRED-53, ACRED-56, ACRED-67]
 files:
   - internal/fill/
   - internal/cli/
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:42:41Z
+updated: 2026-12-31T18:57:07Z
 ---
 
 One click, key press, or call signs in all the way, when a site asks for the username, the password, and the code on pages of their own.
@@ -35,6 +35,7 @@ Such a sign-in takes three fills now. A person clicks, waits, and opens the popu
 - The popup's access comes from `activeTab`, which Chrome takes back when the tab goes to another origin. A sign-in that moves from `github.com` to `login.example.com` cannot go on without another click, unless the site was granted.
 - The worker lets one person's fill use the tab "while that fill runs", so the whole sign-in has to be one fill to it.
 - MCP clients built on the TypeScript SDK give up after 60 seconds, and a code can take 40 to come.
+- ACRED-53, ACRED-56, and ACRED-67 are done before this, and each put a question into `Filler.Fill`. Carry each answer through the whole sign-in, so that no later page asks again.
 
 ### How it goes on
 1. After a submit, stop at once if the account has nothing left to give: username, password, and code were all given or are not there.

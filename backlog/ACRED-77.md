@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-64, ACRED-76]
 files: [internal/importer/, internal/cli/, docs/, README.md]
 created: 2026-12-31T18:42:34Z
-updated: 2026-12-31T18:44:02Z
+updated: 2026-12-31T18:57:07Z
 ---
 
 Write every account to a file that other password managers can import.
@@ -36,6 +36,7 @@ A person should be able to leave acred, and be able to see that before they put 
 - **What the file cannot hold is listed**, by the name of the account: values from commands, patterns that were left out or changed, and once for all of them the setting for agents and previous passwords. An account with nothing left to write is left out and listed.
 - At the end it gives the path, and says to delete the file once it was imported.
 - No secret is in an error or a log.
+- If ACRED-58 is done, an export is one entry in the activity, with the number of accounts and no names. If it is not, ACRED-58 adds that.
 - `docs/design.md` says that this is the one place where acred writes secrets in the clear, and what it means for an agent with a shell, beside what it says of `tui.reveal`.
 
 ### Tests

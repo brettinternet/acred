@@ -5,6 +5,7 @@ status: todo
 type: feature
 priority: medium
 labels: [docs, mcp, tooling]
+blocked_by: [ACRED-62]
 files:
   - examples/
   - README.md
@@ -12,8 +13,9 @@ files:
   - internal/e2e/
   - Taskfile.dist.yaml
   - .github/
+  - internal/cli/
 created: 2026-12-31T18:43:30Z
-updated: 2026-12-31T18:50:41Z
+updated: 2026-12-31T18:57:09Z
 ---
 
 Add `examples/`, with one small directory for each thing acred does, that a person can copy and run to see it work.
@@ -50,6 +52,7 @@ The owner has not confirmed the set, and it may be cut down or added to while bu
 - `account add` needs a terminal even when nothing is prompted for, and the tests replace the prompter instead of driving a terminal.
 - The file store is selected with `ACRED_STORE=file`, `ACRED_STORE_PATH`, and `ACRED_STORE_KEY_FILE`. A key file that its group or others can read is refused, and Git does not keep such a mode, so an example makes its key when it is set up.
 - The repository's own `.mcp.json` and the README hold the same configurations. With `examples/` there are three copies.
+- ACRED-62 renames `--origin` to `--site`, so this comes after it. Later items change what `acred fill` and the MCP tools answer, such as ACRED-53, ACRED-55, and ACRED-68. Each changes the examples that it breaks, which the check in CI finds.
 - Prettier checks every YAML and Markdown file, and gitleaks every staged one. The fake seed and password in the test application carry `gitleaks:allow`.
 
 ### Requirements
@@ -70,6 +73,11 @@ The owner has not confirmed the set, and it may be cut down or added to while bu
 ### Out of scope
 The extension in an everyday browser, examples for a particular agent harness beyond its MCP configuration, real sites, a hosted demo, and putting the examples into the binary or the release archives.
 
+### Check by hand
+When everything else is done, add this as an acceptance criterion and park the item, as `bl instructions workflow` says. It is not one from the start, because an unchecked `Human:` entry keeps an item from being started.
+
+> Human: from a fresh clone on a Mac, with acred from Homebrew, follow sign-in and one agent example as written, in a real agent
+
 ## Acceptance criteria
 
 - [ ] examples/ has a directory for each example the owner chose, each with a README that says what to run and shows what to expect
@@ -78,7 +86,6 @@ The extension in an everyday browser, examples for a particular agent harness be
 - [ ] CI runs every example that needs no agent and fails when one stops working
 - [ ] The configurations in the README and in examples/ cannot differ without a failing check
 - [ ] The README links to the examples from Quickstart and Agents
-- [ ] Human: from a fresh clone on a Mac, with acred from Homebrew, follow sign-in and one agent example as written, in a real agent
 - [ ] A subcommand of acred serves the example site on loopback and prints its fake account, without opening a store or reading the configuration, and docs/design.md lists it
 
 ## Definition of done

@@ -3,7 +3,7 @@ id: ACRED-45
 title: Show and copy an account's values in the terminal UI
 status: todo
 type: feature
-priority: medium
+priority: high
 labels: [cli, security, config]
 parent: ACRED-42
 blocked_by: [ACRED-44]
@@ -20,7 +20,7 @@ files:
   - internal/cli/person.go
   - internal/confirm/
 created: 2026-12-31T16:47:20Z
-updated: 2026-12-31T18:42:38Z
+updated: 2026-12-31T18:57:09Z
 ---
 
 Open an account in the terminal UI to see what it holds, and show a value or copy it to the clipboard of the computer the person sits at, over SSH and in tmux too. The username, named fields that are not secret, and one-time codes need no approval. A password or a secret named field takes Touch ID each time, unless `tui.reveal` says otherwise.

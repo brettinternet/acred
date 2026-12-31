@@ -10,7 +10,7 @@ blocked_by: [ACRED-53, ACRED-46]
 related: [ACRED-63]
 files: [internal/importer/, internal/cli/, internal/vault/, docs/, README.md]
 created: 2026-12-31T18:42:34Z
-updated: 2026-12-31T18:44:02Z
+updated: 2026-12-31T18:57:06Z
 ---
 
 Read the file that another password manager exports, show what is in it, and add its logins to acred.
@@ -20,7 +20,7 @@ A person who starts with acred has their accounts somewhere else, and today type
 
 ### Decided
 - `acred import <file>`, at a terminal only. ACRED-78 and ACRED-79 offer the same operation in the terminal UI and the extension, so reading a file and comparing it with the store are not in the command.
-- **Imported accounts are `never` for agents.** An account that a person adds is `allow` (ACRED-53), but an import can bring hundreds of personal logins at once, a bank's among them, and the MCP server would list them all. `--agents allow` or `--agents ask` says otherwise for the whole file.
+- **Imported accounts are `deny` for agents.** An account that a person adds is `allow` (ACRED-53), but an import can bring hundreds of personal logins at once, a bank's among them, and the MCP server would list them all. `--agents allow` or `--agents confirm` says otherwise for the whole file.
 - **Logins only.** Notes, cards, identities, passkeys, and attachments have no place in acred. They are counted and named, never dropped without a word.
 - **The format is found from the contents**, not from the name of the file and not from a flag.
 
@@ -64,6 +64,7 @@ From memory, and not tried. Check each against the manager's own documentation o
 - Text from the file is escaped before it is printed. No value from it is in an error, not even in one about a line that could not be read, which gives the line's number.
 - `created_via` is `cli`. The file cannot set a command, whatever it holds.
 - It is refused without a terminal, and so is `--json`. The MCP server cannot import.
+- If ACRED-58 is done, an import is one entry in the activity, with the number of accounts and no names, and not a save for each. If it is not, ACRED-58 adds that.
 - README has the steps for each manager in a line each.
 
 ### Tests
@@ -84,7 +85,7 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 - [ ] acred import adds the logins of a CSV export of Chrome, Firefox, Apple Passwords, LastPass, and KeePassXC, a Bitwarden JSON export, and a 1Password 1PUX export, without being told which it is
 - [ ] What will be added, is already here, differs, or is skipped is shown before anything is written, and everything of the file that is left out is listed with the reason
 - [ ] No account that is here is changed without a yes for that account, and one that is changed keeps its name, sites, named fields, and setting for agents
-- [ ] Imported accounts are never for agents unless --agents says otherwise, and the MCP server neither lists nor fills them
+- [ ] Imported accounts are set to deny for agents unless --agents says otherwise, and the MCP server neither lists nor fills them
 - [ ] Importing the same file again adds nothing
 - [ ] No password, TOTP secret, or other value of the file is in any output or error, and the end says that the file still holds them
 

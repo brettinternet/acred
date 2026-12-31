@@ -3,7 +3,7 @@ id: ACRED-40
 title: Design the extension interface and change accounts in the popup
 status: todo
 type: feature
-priority: medium
+priority: high
 labels: [extension]
 refs: [docs/extension-ui.md]
 files:
@@ -13,7 +13,7 @@ files:
   - Taskfile.dist.yaml
   - docs/
 created: 2026-12-31T16:27:26Z
-updated: 2026-12-31T18:44:09Z
+updated: 2026-12-31T18:57:09Z
 ---
 
 Give the extension the interface designed in `docs/extension-ui.md`, and let a person add, replace, and remove accounts in the popup instead of a tab.
@@ -77,3 +77,5 @@ Icons or prompts in pages, a password generator, showing or copying a secret, li
 ## Notes
 
 2026-12-31: the owner did the check by hand, and it passed; what was seen is under criteria 5 and 9. Left for whoever closes this: in docs/design.md, move from 'Not verified' to 'Checked' that the popup stays open behind the Touch ID dialog, and that with the browser fullscreen 'Open in window' opens a new fullscreen window; renew the evidence, which is older than d934463, e2e06d2, and 8f62c3c; then bl done. ACRED-81 holds the idea that came out of the check.
+
+2026-12-31, later: the findings of the check by hand are in docs/design.md under Verified, docs/extension-ui.md, and docs/extension-accounts.md, as of 2581425. Left: renew the evidence, then bl done.

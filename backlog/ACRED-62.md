@@ -8,7 +8,7 @@ labels: [cli, docs]
 parent: ACRED-51
 files: [internal/cli/, docs/, README.md]
 created: 2026-12-31T18:05:40Z
-updated: 2026-12-31T18:42:41Z
+updated: 2026-12-31T18:57:06Z
 ---
 
 Call the same thing by the same word in the popup, the terminal UI, and the command line.
@@ -30,6 +30,7 @@ The extension says "Name" where the command line and `docs/tui.md` say "Alias", 
 
 - Words that programs and agents read stay: `alias` and `origins` in JSON, the MCP tools, the page script, and error codes. `docs/design.md` keeps `origin` where it means exactly that.
 - The command line's flag becomes `--site`, since it has long taken more than an origin. `--origin` goes, without a warning or an alias for it.
+- A setting that says whether a person is asked first has the values `allow`, `confirm`, and `deny`, as `extension.save` has them. `extension.reveal`, `tui.reveal`, `extension.fill`, and an account's setting for agents (ACRED-53) use the same, and not other words such as `ask` or `never`. A client may show them in words of its own, as the popup does.
 
 ### Found so far
 - The prompt is `Alias [github]: `, and the arguments are `[alias]` and `<alias>`, in `internal/cli/account.go`. Messages about an alias are there, in `site.go`, and in `internal/vault/account.go`, whose errors reach people and agents both.

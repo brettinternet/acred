@@ -5,9 +5,10 @@ status: draft
 type: feature
 priority: low
 labels: [cdp, extension, security]
+blocked_by: [ACRED-41, ACRED-55]
 files: [internal/cdp/, internal/fill/, extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2026-12-31T18:37:56Z
+updated: 2026-12-31T18:57:08Z
 ---
 
 Fill a sign-in form that the page shows in a frame served by another site.
@@ -21,6 +22,7 @@ Nothing here is decided. The owner confirms or changes it before work starts.
 - Only frames directly in the main frame, and only ones that are shown.
 - Fields in more than one frame are `ambiguous_field`, and the answer lists the frames by origin.
 - The main frame is looked at first, and what it has is filled as today.
+- A frame's origins match exactly, for a person too. The wider rule of ACRED-56 is for the page whose address a person sees.
 
 ### To check first
 From memory, and not tried.
@@ -32,6 +34,7 @@ From memory, and not tried.
 ### Found so far
 - `Open` in `internal/cdp/client.go` opens the private realm in the main frame, which it finds with `Page.getFrameTree`.
 - Tab selection matches the top-level origin, and the origin is checked again as `self.origin` inside the realm. In a frame these are two origins.
+- ACRED-41 moves the extension to TypeScript, and ACRED-55 makes a fill follow a sign-in through its pages. This comes after both.
 
 ### Requirements
 - Every check that a fill makes in the main frame holds in the frame: the origin in the realm, the fields before the secret is read, and the wait for the secret to leave.

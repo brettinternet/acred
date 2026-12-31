@@ -3,7 +3,7 @@ id: ACRED-41
 title: Write the extension in TypeScript, built with Bun
 status: todo
 type: feature
-priority: medium
+priority: high
 labels: [extension]
 blocked_by: [ACRED-40, ACRED-52, ACRED-68]
 files:
@@ -13,7 +13,7 @@ files:
   - Taskfile.dist.yaml
   - docs/development.md
 created: 2026-12-31T16:32:52Z
-updated: 2026-12-31T18:42:41Z
+updated: 2026-12-31T18:57:09Z
 ---
 
 Write the extension in strict TypeScript, bundled with Bun, and fix the weak spots that typing its messages exposes. What a person sees does not change.

@@ -5,9 +5,9 @@ status: todo
 type: feature
 priority: medium
 labels: [extension, release]
-blocked_by: [ACRED-40, ACRED-41, ACRED-47]
+blocked_by: [ACRED-40, ACRED-41, ACRED-47, ACRED-66]
 created: 2026-12-31T16:07:54Z
-updated: 2026-12-31T18:44:02Z
+updated: 2026-12-31T18:57:07Z
 ---
 
 Make everything about the extension ready for a store listing, short of uploading it.

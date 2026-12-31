@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:42:34Z
-updated: 2026-12-31T18:44:03Z
+updated: 2026-12-31T18:57:06Z
 ---
 
 Choose a file that another password manager exported in the extension's settings, and add its logins to acred after one approval.
@@ -26,7 +26,7 @@ Someone who lives in the browser exports their passwords from the browser, and s
 ### Decided
 - **On the settings page, not in the popup.** A popup closes when the system's file dialog opens.
 - **It only adds.** A login that matches an account that is here is left alone and counted. Changing accounts by the hundred needs a look at each, which `acred import` and the terminal UI have.
-- **Imported accounts are always `never` for agents**, with no choice here. The account's form changes it later (ACRED-49).
+- **Imported accounts are always `deny` for agents**, with no choice here. The account's form changes it later (ACRED-49).
 - **No backup, restore, or export in the extension.** An agent that debugs the browser would see the passphrase or the secrets, for every account at once. The passwords of an import pass through the browser too, but those are the person's own file, and nothing that is in acred comes out.
 - Reading the file and comparing it are done in the host, by the operation of ACRED-76. The extension has no parser.
 
@@ -65,7 +65,7 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 
 - [ ] A file chosen on the settings page adds its new logins after one approval outside the browser, which says how many, and extension.save governs it as it does a save
 - [ ] No account that is here is changed, and the answer does not say whether its password is the one in the file
-- [ ] Imported accounts are never for agents, and the popup fills them
+- [ ] Imported accounts are set to deny for agents, and the popup fills them
 - [ ] The page says how many were added, already here, and skipped, and why, and that the file still holds every password
 - [ ] A file that is too large, or that cannot be approved here, is refused with a message that names acred import
 - [ ] The file is in no storage, address, log, or error, and the socket for local processes and MCP cannot import

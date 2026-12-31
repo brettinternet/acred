@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-46, ACRED-64, ACRED-76]
 files: [internal/tui/, internal/cli/tui.go, docs/]
 created: 2026-12-31T18:42:34Z
-updated: 2026-12-31T18:42:34Z
+updated: 2026-12-31T18:57:06Z
 ---
 
 Do in the terminal UI what `acred import`, `acred backup`, and `acred restore` do, with the accounts of a file in a list to look through before anything is written.
@@ -27,7 +27,7 @@ An import or a restore is a list of decisions. The commands ask about one accoun
 - **Reading a file:** asks for its path, on the computer that acred runs on, which over SSH is not the one the person sits at. A leading `~` works. For a backup, it then asks for the passphrase.
 - **The list** has the name, the username, the sites, and one of `new`, `different`, `already here`, or `skipped`, in words and not by color alone. The ones that need a decision come first, then the new ones. The detail lines say which values differ or why it is skipped, and never a value.
 - `space` takes an account or leaves it out. New ones start as taken, and different ones as left. The others cannot be taken. `/` filters.
-- For an import, `ctrl+t` changes the setting for agents of what is taken, for all of it at once. It starts at `never`. A restored account keeps its own.
+- For an import, `ctrl+t` changes the setting for agents of what is taken, for all of it at once. It starts at `deny`. A restored account keeps its own.
 - A restored account with commands is marked, since they will run on this computer.
 - `ctrl+s` asks once, with the numbers: `Add 40 accounts and change 2? y/n`. An account that was changed since the list was made is left alone and reported.
 - `esc` during the writing stops after the account that is being written. The line then says how many were saved.
@@ -48,7 +48,7 @@ Export, looking for files, editing an account before it is imported (`e` does it
 
 - [ ] i opens an export of another manager or a backup of acred, lists what is in it, and writes only what is taken, after one question
 - [ ] An account that differs from the one here is changed only if the person takes it, and the list says which values differ without showing any
-- [ ] Imported accounts are never for agents unless the person changes that in the view, and restored ones keep their setting
+- [ ] Imported accounts are set to deny for agents unless the person changes that in the view, and restored ones keep their setting
 - [ ] b writes a backup that acred restore reads, with the approval that acred backup takes
 - [ ] No view holds a value of the file, or a typed passphrase or its length
 

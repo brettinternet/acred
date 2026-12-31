@@ -3,7 +3,7 @@ id: ACRED-43
 title: Show accounts, open tabs, and status in a terminal UI
 status: todo
 type: feature
-priority: medium
+priority: high
 labels: [cli]
 parent: ACRED-42
 blocked_by: [ACRED-52]
@@ -17,7 +17,7 @@ files:
   - internal/cli/operations.go
   - go.mod
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T18:42:38Z
+updated: 2026-12-31T18:57:09Z
 ---
 
 Open a terminal UI that shows the accounts, which of them fit an open tab, and what `doctor` finds. Nothing is changed or filled yet.

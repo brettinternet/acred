@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:15:20Z
-updated: 2026-12-31T18:15:33Z
+updated: 2026-12-31T18:57:05Z
 ---
 
 List the accounts of other sites in the popup, below those of the site in the tab, with a search once there are many.
@@ -62,7 +62,7 @@ search { position: sticky; z-index: 1; top: 48px; padding: 0 16px 8px; backgroun
 - "Add this site" is there only where the site could be saved: not without a website in the tab, and not for an `http` site that the extension refuses.
 - The popup keeps its size while the person types. Nothing else that `docs/extension-ui.md` says under Keeping still changes.
 - The socket for local processes and MCP get nothing more than today.
-- An account that agents may `never` use (ACRED-53) is listed, since the popup is a person's.
+- An account that is `deny` for agents (ACRED-53) is listed, since the popup is a person's.
 - `docs/design.md` says that the popup is given the name and sites of every account, and that an agent that debugs the browser can read them.
 
 ### Tests

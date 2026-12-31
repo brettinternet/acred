@@ -7,7 +7,7 @@ priority: medium
 labels: [security, cli, extension]
 files: [internal/, extension/, docs/]
 created: 2026-12-31T18:05:35Z
-updated: 2026-12-31T18:44:02Z
+updated: 2026-12-31T18:57:07Z
 ---
 
 Close the gaps between acred and the password manager a person already has, without giving agents more than they have today. ACRED-42 (the terminal UI) and ACRED-47 (accounts in the extension) are the base; these items fill in what both leave out.
@@ -15,7 +15,7 @@ Close the gaps between acred and the password manager a person already has, with
 This item holds what its children share. Work on the children, in the order their blockers give.
 
 ### Order
-The blockers also keep items that rewrite the same files apart, since a claim is on an item and not on its files. ACRED-62 goes first and alone. ACRED-41 moves the extension to TypeScript after ACRED-52 and ACRED-68, and every other item that changes `extension/` comes after it. Do not remove a blocker because the work looks independent.
+The blockers also keep items that rewrite the same files apart, since a claim is on an item and not on its files. ACRED-62 goes first and alone. ACRED-41 moves the extension to TypeScript after ACRED-52 and ACRED-68, and every other item that changes `extension/` comes after it. ACRED-55 comes after the items that put a question into a fill, which are ACRED-53, ACRED-56, and ACRED-67. Do not remove a blocker because the work looks independent.
 
 ### Checks by hand
 The checks that need a person are `Human:` entries of this item, each named for its child, so that no child waits for one. A child whose work changes what its check should do rewords that entry.
@@ -37,7 +37,7 @@ Icons inside web pages, "save this login?" prompts, and the number of matching a
 
 - [ ] Every child is done, and docs/design.md says for each what an agent can and cannot do with it
 - [ ] README says in a few lines what a person can do in the popup and the terminal UI, and what an agent can do
-- [ ] Human: ACRED-53. On a Mac, with acred mcp configured in an agent, set an account to ask and have the agent sign in. The dialog must name the account and the page. Approve once and decline once
+- [ ] Human: ACRED-53. On a Mac, with acred mcp configured in an agent, set an account to confirm for agents and have the agent sign in. The dialog must name the account and the page. Approve once and decline once
 - [ ] Human: ACRED-56. In Chrome on macOS, with an account saved on one host of a website, open the popup on another host and sign in
 - [ ] Human: ACRED-59. In Chrome on macOS, sign up on a test site and then change the password there, both from the popup
 - [ ] Human: ACRED-60. In Chrome on macOS, turn on two-factor sign-in on a real test account with Scan, and finish with the code that acred fills

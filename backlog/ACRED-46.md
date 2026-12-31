@@ -3,7 +3,7 @@ id: ACRED-46
 title: Add, edit, and remove accounts in the terminal UI
 status: todo
 type: feature
-priority: medium
+priority: high
 labels: [cli, security]
 parent: ACRED-42
 blocked_by: [ACRED-45, ACRED-54, ACRED-56, ACRED-62]
@@ -16,7 +16,7 @@ files:
   - internal/cli/operations.go
   - internal/vault/
 created: 2026-12-31T16:47:20Z
-updated: 2026-12-31T18:42:41Z
+updated: 2026-12-31T18:57:09Z
 ---
 
 Add, edit, and remove accounts in the terminal UI.

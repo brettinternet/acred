@@ -3,14 +3,14 @@ id: ACRED-44
 title: Fill from the terminal UI
 status: todo
 type: feature
-priority: medium
+priority: high
 labels: [cli, security]
 parent: ACRED-42
 blocked_by: [ACRED-43, ACRED-68]
 refs: [docs/tui.md]
 files: [internal/tui/, internal/cli/tui.go, docs/design.md]
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T18:42:38Z
+updated: 2026-12-31T18:57:09Z
 ---
 
 Sign in from the terminal UI: `enter` fills the selected account, and `F` fills with options.

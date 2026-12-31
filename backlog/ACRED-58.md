@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-53, ACRED-41, ACRED-46]
 files: [internal/activity/, internal/cli/, internal/tui/, extension/, docs/]
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:05:39Z
+updated: 2026-12-31T18:57:07Z
 ---
 
 Keep a short record of sign-ins, refusals, and changes, and show it to the person.
@@ -31,7 +31,7 @@ When an agent signs in, nothing tells the person, and when it is refused, only t
 
 ### Requirements
 - A failure to record never fails or delays the operation. `acred doctor` reports a file that cannot be written.
-- Recorded: fills, saves, renames, removals, and showing and copying a value, by any client. Listing is not.
+- Recorded: fills, saves, renames, removals, and showing and copying a value, by any client. Listing is not. An import, a backup, a restore, and an export are one entry each, with the number of accounts and no names, so that an import does not fill the record with saves. Whichever of this item and theirs (ACRED-64, ACRED-76, ACRED-77) is done second builds it.
 - `acred activity`, newest first, with `--json`. There is no MCP tool for it.
 - **Terminal UI:** `l` opens it, with the same columns, and `/` filters. `enter` on a refusal opens what fixes it: the form for a new account with the site filled in, or the account.
 - **Popup:** when an agent was refused on this site in the last 10 minutes, one line says so with the reason, and "Add account" or "Open". It goes after a successful sign-in there.

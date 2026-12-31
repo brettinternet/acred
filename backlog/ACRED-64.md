@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-45]
 files: [internal/backup/, internal/cli/, internal/vault/, docs/, README.md]
 created: 2026-12-31T18:05:40Z
-updated: 2026-12-31T18:42:43Z
+updated: 2026-12-31T18:57:07Z
 ---
 
 Write every account to one encrypted file, and bring them back from it, on this machine or another.
@@ -37,6 +37,7 @@ Accounts in the macOS keychain never leave the Mac they were saved on. That is r
 - A restored account is as it was, commands and its setting for agents included. Where that lets agents do more than the account here does, the list says so. The list marks those with commands, since they will run on this machine.
 - A wrong passphrase and a damaged file give one error, which does not say which. Nothing is written.
 - A newer format than this build knows is refused, with a hint to update. The export of another manager is refused, and names `acred import` (ACRED-76) once it exists.
+- If ACRED-58 is done, a backup and a restore are one entry each in the activity, with the number of accounts and no names. If it is not, ACRED-58 adds that.
 - `docs/design.md` gives the format, and says that the file is as safe as its passphrase, that it holds the TOTP secrets, and that it says from the outside only that it is acred's.
 - README says to make one, since items in the macOS keychain are marked for this device only and do not move to another Mac.
 

@@ -8,7 +8,7 @@ labels: [security, mcp]
 blocked_by: [ACRED-53]
 files: [internal/cli/, internal/fill/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2026-12-31T18:37:56Z
+updated: 2026-12-31T18:57:05Z
 ---
 
 Let the arguments of `acred mcp` name the accounts that its agent may use.
@@ -19,7 +19,7 @@ Every MCP server lists and fills every account that agents may use. A person who
 ### Proposed
 Nothing here is decided. The owner confirms or changes it before work starts.
 - `acred mcp --account <glob>`, which may be repeated, with the syntax of `--allow-save-alias`. Without it the server reaches what it does today.
-- An account outside the globs is treated as ACRED-53 treats one that is `never`: it is not listed, it is in no candidates, it does not make another account ambiguous, and a fill that names it is `not_permitted`.
+- An account outside the globs is treated as ACRED-53 treats one that is `deny`: it is not listed, it is in no candidates, it does not make another account ambiguous, and a fill that names it is `not_permitted`.
 - `save_account` can save only an alias inside the globs, so that an agent cannot make an account that it may not use.
 
 ### Found so far
