@@ -1,7 +1,7 @@
 // Command testhost is acred with a confirmer that a test answers, for the
 // browser tests: a test must never ask the person at the computer. It writes the
 // question to confirm/asked under HOME and reads the answer, "yes" or anything
-// else, from confirm/answer.
+// else, from confirm/answer. A question withdrawn leaves confirm/withdrawn.
 package main
 
 import (
@@ -50,6 +50,7 @@ func (fileConfirmer) Confirm(ctx context.Context, change confirm.Change) error {
 		}
 		select {
 		case <-ctx.Done():
+			_ = os.WriteFile(filepath.Join(dir, "withdrawn"), nil, 0o600)
 			return ctx.Err()
 		case <-time.After(20 * time.Millisecond):
 		}

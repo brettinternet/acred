@@ -52,7 +52,13 @@ func question(t *testing.T) (change confirm.Change) {
 func answer(t *testing.T, yes bool) {
 	t.Helper()
 	text := map[bool]string{true: "yes", false: "no"}[yes]
-	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), "confirm", "answer"), []byte(text), 0o600); err != nil {
+	dir := filepath.Join(os.Getenv("HOME"), "confirm")
+	// Whole or not there, as the confirmer polls for it: an empty answer is a no.
+	partial := filepath.Join(dir, "partial-answer")
+	if err := os.WriteFile(partial, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(partial, filepath.Join(dir, "answer")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -132,6 +138,11 @@ func (f form) remove(t *testing.T, name string) {
 func (f form) shows(t *testing.T, text string) {
 	t.Helper()
 	var got string
+	defer func() {
+		if t.Failed() {
+			t.Logf("the form shows %s", got)
+		}
+	}()
 	eventually(t, "the form to show "+text, func() bool {
 		got = f.x.Eval(t, f.tab, `function () { return document.getElementById("result").textContent }`)
 		return strings.Contains(got, text)
@@ -364,6 +375,12 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 	if got := heard(t); !strings.Contains(got, "may not have been made") {
 		t.Fatalf("answer = %s", got)
 	}
+	// The worker hears of the end before the host does, for which a yes until then
+	// is one to the question it still asks.
+	eventually(t, "the question to be withdrawn", func() bool {
+		_, err := os.Stat(filepath.Join(os.Getenv("HOME"), "confirm", "withdrawn"))
+		return err == nil
+	})
 	answer(t, true)
 	// The next host asks afresh, and takes that answer for its own question only.
 	p.x.Worker(t, `settled()`)

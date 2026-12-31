@@ -497,7 +497,7 @@ The host builds what is shown, from values it has validated: the operation, the 
 
 - One question is open at a time among all the hosts of a user. Another change asked for meanwhile is refused, not queued.
 - The host writes what it asked about. It asks before it takes the save lock, which is never held while a person answers, and under the lock requires the account to be as it was when asked: absent, or saved at the same time. Otherwise the change is refused, to be asked for again. `extension.save` is read again after the answer, so a `deny` set meanwhile holds.
-- The question is withdrawn, and nothing changes, when the browser closes the host's connection, as a browser that quits or a renamed instance does.
+- The question is withdrawn, and nothing changes, when the browser closes the host's connection, as a browser that quits or a renamed instance does. An approval given before the host learns of it stands, for the change that was shown.
 
 On macOS the question is the system's LocalAuthentication dialog, answered by Touch ID, an Apple Watch the person has set up to approve requests, or the login password, with a context of its own each time so that no earlier unlock answers it. It is reached without cgo.
 
