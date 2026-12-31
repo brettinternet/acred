@@ -1,7 +1,7 @@
 ---
 id: ACRED-36
 title: Save and remove accounts from the extension behind a confirmation outside the browser
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [extension, security, config]
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/design.md
 created: 2026-12-31T00:04:09Z
-updated: 2026-12-31T00:04:18Z
+updated: 2026-12-31T05:00:21Z
 ---
 
 Let a person create, replace, and remove accounts from the extension without ever being able to read one back, with each change confirmed outside the browser unless they turn that off.
