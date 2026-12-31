@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -254,7 +255,8 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 }
 
 // TestPopupUsernames shows each username under its name, once where they are the
-// same, and keeps the row's height without one or with a long one.
+// same, keeps the row's height without one or with a long one, and shows the
+// characters of a name or username that would hide or reorder it.
 func TestPopupUsernames(t *testing.T) {
 	p := newPerson(t)
 	p.save(t, vault.Account{Alias: "bob", Origins: []string{p.approved}, Username: "bob", Password: password})
@@ -263,6 +265,16 @@ func TestPopupUsernames(t *testing.T) {
 	p.save(t, vault.Account{Alias: "markup", Origins: []string{p.approved}, Username: "<img src=x>"})
 	long := strings.Repeat("long", 30) + "@example.com"
 	p.save(t, vault.Account{Alias: "long", Origins: []string{p.approved}, Username: long, Password: password})
+	p.save(t, vault.Account{Alias: "rtl", Origins: []string{p.approved}, Username: "مستخدم", Password: password})
+	p.save(t, vault.Account{Alias: "spoof", Origins: []string{p.approved}, Username: "a\u202eb\u200bc", Password: password})
+	// A name as an earlier build could store it.
+	meta, secret, err := p.store.Store.Get(t.Context(), alias)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.Store.Put(t.Context(), "old\u202ename", meta, secret); err != nil {
+		t.Fatal(err)
+	}
 	login := p.approved + "/login"
 	p.x.OpenTab(t, login)
 	p.x.Click(t, login)
@@ -272,7 +284,7 @@ func TestPopupUsernames(t *testing.T) {
 		return [...document.querySelectorAll("#accounts li > button:first-child")]
 			.map((row) => [row.firstChild.innerText, row.offsetHeight])
 	}`)
-	want := fmt.Sprintf(`[["bare",40],["bob",40],["cmd\nfrom a command",40],["long\n%s",40],["markup\n<img src=x>",40],["site\n%s",40]]`, long, username)
+	want := fmt.Sprintf(`[["bare",40],["bob",40],["cmd\nfrom a command",40],["long\n%s",40],["markup\n<img src=x>",40],["oldU+202Ename\n%s",40],["rtl\nمستخدم",40],["site\n%s",40],["spoof\naU+202EbU+200Bc",40]]`, long, username, username)
 	var rows, wanted any
 	if json.Unmarshal([]byte(got), &rows) != nil || json.Unmarshal([]byte(want), &wanted) != nil ||
 		fmt.Sprint(rows) != fmt.Sprint(wanted) {
@@ -285,6 +297,18 @@ func TestPopupUsernames(t *testing.T) {
 	}`, long)); got != "true" {
 		t.Fatalf("the long username is not cut with the whole in its title: %s", got)
 	}
+	got = p.x.Eval(t, popup, `function () {
+		return [document.querySelector('.quiet[title^="a⟨"]').title,
+			document.querySelector('[aria-label^="Change old"]').ariaLabel]
+	}`)
+	var strs []string
+	if json.Unmarshal([]byte(got), &strs) != nil ||
+		!slices.Equal(strs, []string{"a⟨U+202E⟩b⟨U+200B⟩c", "Change old⟨U+202E⟩name"}) {
+		t.Fatalf("title and accessible name = %s", got)
+	}
+	// What is sent back to the host is the name as it is stored.
+	p.choose(t, "oldU+202Ename")
+	p.closes(t)
 }
 
 // TestPersonShortcutAndRefusal covers one account, several, none, and an origin

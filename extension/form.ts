@@ -5,7 +5,7 @@
 
 import type { Account, Replies, Request } from "./messages";
 import { webURL } from "./origins";
-import { $, fail, say, send } from "./ui";
+import { $, fail, isolated, say, send } from "./ui";
 
 const form = $<HTMLFormElement>("save");
 const { alias, origins, username, password, totp } = form.elements as HTMLFormControlsCollection & {
@@ -110,7 +110,8 @@ export function openForm(given: URLSearchParams, done: (changed: boolean) => voi
   replaced = given.get("replace");
   alias.value = replaced ?? given.get("name") ?? "";
   origins.value = given.getAll("site").join("\n");
-  $("title").textContent = replaced === null ? "Add account" : `Replace ${replaced}`;
+  if (replaced === null) $("title").textContent = "Add account";
+  else $("title").replaceChildren("Replace ", isolated(replaced));
   submit.textContent = replaced === null ? "Save" : "Replace";
   remove.textContent = "Remove account";
   $("named").hidden = replaced !== null;
@@ -212,7 +213,8 @@ form.onsubmit = (event) => {
 let asked = false;
 function ask(asking: boolean): void {
   asked = asking;
-  remove.textContent = asking ? `Remove ${replaced}?` : "Remove account";
+  if (asking) remove.replaceChildren("Remove ", isolated(replaced!), "?");
+  else remove.textContent = "Remove account";
 }
 remove.onclick = () => {
   if (!asked) {

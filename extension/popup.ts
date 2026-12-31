@@ -3,7 +3,7 @@
 import { openForm, windowed } from "./form";
 import { PROGRESS, type Failure, type Listed, type Progress, type Running } from "./messages";
 import { pattern, webURL } from "./origins";
-import { $, element, fail, say, send } from "./ui";
+import { $, element, fail, isolated, say, send, spelled } from "./ui";
 
 let site: URL | null = null; // the URL of the tab, if it is a web page
 
@@ -11,8 +11,7 @@ const allowed = $<HTMLInputElement>("allowed");
 const retry = $<HTMLButtonElement>("retry");
 
 const rows = () => [...$("accounts").querySelectorAll<HTMLButtonElement>("button:first-child")];
-const row = (alias: string) =>
-  rows().find((button) => button.querySelector("b")!.textContent === alias);
+const row = (alias: string) => rows().find((button) => button.dataset.alias === alias);
 
 // Opens the form on an account, or on a new one with a name that is free.
 function edit(account?: Listed): void {
@@ -49,10 +48,16 @@ async function list(): Promise<void> {
     ...result.accounts.map((account) => {
       const { alias, username, totp } = account;
       const named = element("span", "");
-      named.append(element("b", alias));
-      if (username && username !== alias)
-        named.append(element("span", username, { className: "quiet", title: username }));
+      const name = element("b", "");
+      name.append(isolated(alias));
+      named.append(name);
+      if (username && username !== alias) {
+        const under = element("span", "", { className: "quiet", title: spelled(username) });
+        under.append(isolated(username));
+        named.append(under);
+      }
       const fill = element("button", "");
+      fill.dataset.alias = alias;
       fill.append(named, element("small", totp ? "TOTP" : ""));
       fill.onclick = async () => {
         say("");
@@ -61,7 +66,10 @@ async function list(): Promise<void> {
         if (error) await showFailure({ alias, ...error });
         else await follow({ op: "fill", alias });
       };
-      const more = element("button", "⋯", { ariaLabel: `Change ${alias}`, title: "Change" });
+      const more = element("button", "⋯", {
+        ariaLabel: `Change ${spelled(alias)}`,
+        title: "Change",
+      });
       more.onclick = () => edit(account);
       const item = element("li", "");
       item.append(fill, more);
