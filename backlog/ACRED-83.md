@@ -1,13 +1,13 @@
 ---
 id: ACRED-83
 title: Sign in with an account's passkey
-status: draft
+status: todo
 type: feature
 priority: medium
 labels: [cdp, security]
 blocked_by: [ACRED-82]
 created: 2026-12-31T19:42:41Z
-updated: 2026-12-31T19:42:41Z
+updated: 2026-12-31T20:45:31Z
 ---
 
 Answer a site's request for a passkey on the account's sites, with a signature made outside the browser.

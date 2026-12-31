@@ -1,13 +1,13 @@
 ---
 id: ACRED-82
 title: Add a passkey for acred to an account
-status: draft
+status: todo
 type: feature
 priority: medium
 labels: [cdp, security]
 blocked_by: [ACRED-73]
 created: 2026-12-31T19:42:38Z
-updated: 2026-12-31T19:53:22Z
+updated: 2026-12-31T20:52:45Z
 ---
 
 Let a person add to an account a passkey whose private key acred makes and keeps.
@@ -15,8 +15,8 @@ Let a person add to an account a passkey whose private key acred makes and keeps
 ### Intent
 The design is under Passkeys in `docs/design.md`, proposed and not implemented (ACRED-73). An account can hold a passkey only if acred made it, so this comes before signing in with one.
 
-### Open, for the owner
-acred would tell the site that a user was present, and verified where it requires that, when nobody is. WebAuthn allows neither claim without the act. Approve that, or require a person's confirmation for each use.
+### Decided
+The owner decided this on 2026-12-31. acred tells the site that a user was present, and verified where the site requires it, although nobody is there at that moment. Adding the passkey to acred is the consent, as saving a password is, so that an agent can sign in unattended. No question is asked for each use. `docs/design.md` and the help say plainly that the site is told this.
 
 ## Acceptance criteria
 
