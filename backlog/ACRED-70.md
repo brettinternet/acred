@@ -9,7 +9,7 @@ blocked_by: [ACRED-53]
 related: [ACRED-63]
 files: [internal/vault/, internal/cli/, internal/confirm/, docs/]
 created: 2026-12-31T18:37:39Z
-updated: 2026-12-31T19:06:30Z
+updated: 2026-12-31T19:53:37Z
 ---
 
 Let a field's command take the other manager's token from acred's store, so that the token is not in the environment of an agent.
@@ -69,3 +69,7 @@ When everything else is done, add this as an acceptance criterion and park the i
 - [ ] task ci passes on the final commit
 - [ ] No test was deleted, skipped, or weakened
 - [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+
+## Notes
+
+From ACRED-75 (finding 1, tried on 2026-12-31): an agent with a shell can start a browser of its own, serve a made-up page as the account's site, and have acred fill it there, since the agent chooses the browser that acred is pointed at. So a limit here guards against mistakes and a misled agent, and does not contain an agent with a shell. Word the docs and any question to a person accordingly.

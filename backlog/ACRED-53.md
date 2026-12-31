@@ -14,7 +14,7 @@ files:
   - internal/confirm/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:57:05Z
+updated: 2026-12-31T19:53:37Z
 ---
 
 Give each account a setting for agents: `allow`, `confirm`, or `deny`. These are the words of `extension.save`, so that acred has one set (ACRED-62).
@@ -72,3 +72,7 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 - [ ] task ci passes on the final commit
 - [ ] No test was deleted, skipped, or weakened
 - [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+
+## Notes
+
+From ACRED-75 (finding 1, tried on 2026-12-31): an agent with a shell can start a browser of its own, serve a made-up page as the account's site, and have acred fill it there, since the agent chooses the browser that acred is pointed at. So a limit here guards against mistakes and a misled agent, and does not contain an agent with a shell. Word the docs and any question to a person accordingly.
