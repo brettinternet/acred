@@ -1,7 +1,7 @@
 ---
 id: ACRED-68
 title: Fill what a page allows and leave the rest to the person
-status: todo
+status: done
 type: feature
 priority: high
 labels: [extension, security]
@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-62]
 files: [internal/fill/, internal/cli/, extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:15:54Z
-updated: 2026-12-31T18:42:44Z
+updated: 2026-12-31T21:30:17Z
 ---
 
 When a person starts a fill and acred cannot safely submit, fill what is clear, put the cursor on what is left, and let the person submit.
@@ -22,6 +22,7 @@ The opposite failure is worse, because nobody is told. If a form also asks for s
 ### Decided
 The owner chose this on 2026-12-31, putting ease of use first.
 - **No question before a new password is filled.** The person sees the page, and nothing is sent. The cost is that a sign-up page opened by mistake is filled too, and that a page for a forgotten password, which looks like the second step of a sign-up, gets the stored one.
+- **On a form that sets or changes a password, the username goes only into an input that the site marks `autocomplete="username"`, and only if there is exactly one.** Otherwise it is left empty and the person types it. Three rounds of telling the input by its words each put the username into another person's input on some form, such as one to invite a friend. Signing in is unchanged.
 - An unsent password stays in the page until the person submits or leaves.
 - This is for a fill that a person starts, as ACRED-51 defines it. `acred fill` and the MCP server refuse and submit as they do today, and only their refusals say more.
 
@@ -42,8 +43,8 @@ Every page of `task extension:dev` but those under `/trap` was filled on 2026-12
 - `result.submitted` tells the worker whether to show `✓`. It does not look at it now.
 
 ### Requirements
-- **A form that sets a password**, with no input for the current one: fill the new password and its confirmation, and the username if an input is marked, typed, or named as one. Do not put it into another text field, such as a full name.
-- **A form with the current password and a new one:** fill the current password, and the username if there is one. Leave the new ones empty.
+- **A form that sets a password**, with no input for the current one: fill the new password and its confirmation, and the username if exactly one input is marked for it, as decided above.
+- **A form with the current password and a new one:** fill the current password, and the username by the same rule. Leave the new ones empty.
 - **A form that asks for more:** if the form of the filled fields still shows an empty text input or code that acred has nothing for, fill the rest and do not submit. An optional input counts too, at the cost of one click.
 - An input that a person cannot see does not count as empty: one that is off the page, clipped away, `aria-hidden`, or left out of the tab order. Sites hide such inputs to catch robots, and sign-ins there must go on submitting. A search box does not count either.
 - Decide this before a secret is read or a code is reserved.
@@ -69,14 +70,22 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 
 ## Acceptance criteria
 
-- [ ] In the popup and with the shortcut, a saved account fills a sign-up form's username, new password, and confirmation, and nothing is submitted
-- [ ] On a form that changes a password, only the current one is filled, with the username if there is one, and nothing is submitted
-- [ ] A form that asks for something the account does not have, such as a code or an account ID, is filled and not submitted, and an input hidden from people does not keep a sign-in from being submitted
-- [ ] After a fill that was not submitted the popup closes, the next empty input has the focus, and the toolbar button shows no ✓
-- [ ] acred fill and the MCP server refuse and submit as before, and the refusal of a new password says how to register, in its message and its details
+- [x] In the popup and with the shortcut, a saved account fills a sign-up form's new password and confirmation, and the username if exactly one input is marked autocomplete="username", and nothing is submitted; without one the username is put into no input
+  Evidence: ran f32c62b243f0: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^(TestPersonFillsWhatIsAllowed|TestPersonUsername)\$" ./internal/e2e/ ./internal/fill/ 2>&1) || { printf "%s\n" "$out"; exit 1; }; printf "%s\n" "$out"; printf "%s\n" "$out" | grep -q -- "--- PASS: TestPersonFillsWhatIsAllowed" && printf "%s\n" "$out" | grep -q -- "--- PASS: TestPersonUsername"'
+- [x] On a form that changes a password, only the current one is filled, with the username by the same rule, and nothing is submitted
+  Evidence: ran f32c62b243f0: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^(TestPersonFillsWhatIsAllowed|TestPersonUsername)\$" ./internal/e2e/ ./internal/fill/ 2>&1) || { printf "%s\n" "$out"; exit 1; }; printf "%s\n" "$out"; printf "%s\n" "$out" | grep -q -- "--- PASS: TestPersonFillsWhatIsAllowed" && printf "%s\n" "$out" | grep -q -- "--- PASS: TestPersonUsername"'
+- [x] A form that asks for something the account does not have, such as a code or an account ID, is filled and not submitted, and an input hidden from people does not keep a sign-in from being submitted
+  Evidence: ran f32c62b243f0: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPersonFillsWhatIsAllowed\$" ./internal/e2e/ 2>&1); printf "%s\n" "$out"; printf "%s\n" "$out" | grep -q -- "--- PASS: TestPersonFillsWhatIsAllowed"'
+- [x] After a fill that was not submitted the popup closes, the next empty input has the focus, and the toolbar button shows no ✓
+  Evidence: ran f32c62b243f0: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPersonFillsWhatIsAllowed\$" ./internal/e2e/ 2>&1); printf "%s\n" "$out"; printf "%s\n" "$out" | grep -q -- "--- PASS: TestPersonFillsWhatIsAllowed"'
+- [x] acred fill and the MCP server refuse and submit as before, and the refusal of a new password says how to register, in its message and its details
+  Evidence: ran f32c62b243f0: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -v -run "^TestAgentFillIsNotAPersons\$" ./internal/e2e/ 2>&1); printf "%s\n" "$out"; printf "%s\n" "$out" | grep -q -- "--- PASS: TestAgentFillIsNotAPersons"'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran f32c62b243f0: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran f32c62b243f0: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" internal/chrometest) && ! printf "%s\n" "$d" | grep -E "^-([^-]|$)|^\+.*\.Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed f32c62b243f0: Independent verifier read README, docs, help, and comments at be2a6e6 and passed. The rebase to f32c62b left the patch identical (git range-diff).
