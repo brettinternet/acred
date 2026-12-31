@@ -524,6 +524,50 @@ On macOS the question is the system's LocalAuthentication dialog, answered by To
 
 On Linux, and elsewhere, `confirm` refuses. A desktop notification with Allow and Deny actions was considered. It would hold only where the notification service offers actions and nothing confined to the browser can answer them, and neither has been established on a desktop, so acred does not rely on it.
 
+## Passkeys
+
+**Proposed, and not implemented.** An account would hold a passkey of its own, and acred would sign the site's challenge itself. The private key would be made by acred, kept in the store, and never enter the browser. No operation returns it.
+
+### Signing in
+
+A site asks for a passkey by calling `navigator.credentials.get()`, usually when a button is pressed. acred has to be in the page before that call, and runs no daemon, so a sign-in takes two calls, as a sign-in with a code does:
+
+1. `acred fill <name> --only passkey`, or `only: ["passkey"]` over MCP. acred checks the tab as for any fill, replaces `get()` for passkey requests in the current document, and reports that it is waiting and that nothing was filled. `passkey` becomes a reserved field name.
+2. The agent presses the site's passkey button. The page's call stays pending.
+3. The same command again. acred reads the request, checks it, signs, and hands the assertion to the page's call. The result names the algorithm. With no request waiting it reports that again, and two waiting requests are refused.
+
+Before it signs, acred requires all of:
+
+- the document's origin, read in the isolated world as for every fill, to match the account;
+- the requested relying party ID to be the passkey's, and to be that origin's host or a parent of it that is not a public suffix. The browser no longer checks this, so acred must;
+- the request's list of allowed credentials, if it has one, to hold the passkey's.
+
+acred takes hold of the page's world first, then reads the origin, and reads the request and answers only through that hold, so a navigation in between stops it. The extension names the document, not only the tab. acred writes the origin it checked into the signed data, never one the page reports.
+
+The answer says a user was present, which every site requires, and, only if the site requires it, verified. Neither is true, and WebAuthn allows neither claim without the act. The consent is given beforehand, by adding the passkey or by permitting the agent to save one, but the site is told more than a password tells it. The signature counter is always 0, which means there is none, as with synced passkeys, so agents that sign in at once have nothing to keep in step.
+
+The replacement runs in the page's own world, since the page has to call it. `page.js` cannot do this from the isolated world, so it is a second script, and the [transport](#transport) needs a way to reach that world. Over CDP it is evaluated. acred puts the browser's function back once it has answered, or when the page aborts the request or its timeout passes, and the page's call then fails as a declined one does. Until then the person's own passkeys do not work in that document. The extension would ship it as a file and inject it with `scripting.executeScript` in the `MAIN` world, which needs no new permission.
+
+Not covered: a relying party ID on another of the site's domains (related origins), which the rule above refuses; a page that asks as it loads, before acred is there; one that offers a passkey only in a field's autofill menu (conditional mediation); code that kept its own reference to `get()` beforehand; and a site that requires attestation.
+
+### Registering
+
+acred does not take over a passkey that is already in a phone, a security key, or a password manager. A person signs in once by their own means and adds one for acred, with the same two calls around `navigator.credentials.create()`: acred replaces it, the person or agent presses the site's button, and the second call checks the origin and relying party, makes the key, saves it in the account, and answers the page, with no attestation. It refuses if the site's list of excluded credentials holds the account's passkey, and asks before replacing one. Saving is permitted as for any change to an account. This is the one change that keeps the rest of an account, and none of its sites changes. No other save drops a passkey without saying so.
+
+### What another CDP client can read
+
+Not the key: it is never in the browser. A client attached to the tab, or any script of the page, can read the site's challenge and acred's answer, which works once, for that challenge and origin. While a request is waiting it can also put a challenge of its own in its place, and so obtain one signature for each call that acred answers, to start one session elsewhere. While registering it can put its own public key in place of acred's, since nothing attests to it, and so keep a passkey of its own at the site; acred's then fails at the next sign-in. A client attached to the tab already uses the sessions of that browser ([trust boundaries](#trust-boundaries)), and a password it captured would work again and again.
+
+### Algorithms
+
+The site lists the algorithms it accepts, in its order of preference. WebAuthn Level 3 asks sites to offer `-8` (EdDSA), `-7` (ES256), and `-257` (RS256), and a browser assumes ES256 and RS256 when a site names none. All three are classical, and breakable by a large quantum computer. acred would take ML-DSA (`-50`, `-49`, `-48`; RFC 9964, FIPS 204, in Go's `crypto/mldsa`) whenever the site offers it, which Chrome 159's virtual authenticator already does, departing from the site's order only for that, and otherwise the site's first of EdDSA, ES256, and RS256. Registering and every sign-in name the algorithm, and say when it is classical.
+
+### Not chosen
+
+- **Chrome's virtual authenticator** (CDP's `WebAuthn` domain). acred would have to put the private key into the browser. Chrome 159 then returns it to any session on the tab that has the authenticator's ID. Only the session that added the authenticator is given the ID, so the key's safety would rest on a random number and on behavior Chrome does not promise. While it is there every script in the tab can sign in with it unless its automatic presence is turned off, the tab cannot use the person's own authenticators, and any client that detaches from the tab removes it.
+- **`chrome.debugger`** in the extension reaches the same domain, with the same exposure and a much broader permission.
+- **`chrome.webAuthenticationProxy`** lets an extension answer requests with a key outside the browser, and gives the origin. It takes over every passkey request of the whole profile, so the person's own passkeys stop working while it is attached.
+
 ## Stores
 
 A store keeps two opaque values per account name, the metadata and the secret, and never interprets them, so the origin rules stay acred's whatever holds the bytes. The contract is `vault.Store`: list and read metadata, read one whole item, create or replace one whole item, delete, and lock out other savers. One test suite runs against the in-memory store of the tests, the file store, and Secret Service; the keychain, which tests never touch, has tests of its own.
@@ -748,6 +792,16 @@ Checked by hand on the published v0.1.0 for Apple silicon: the signature, the st
 
 Not verified: opening a release that a browser downloaded; the keychain with the screen locked, after a restart, or over SSH with nobody logged in at the desktop; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
 
+Checked for [passkeys](#passkeys), none of which is implemented, against headless Google Chrome 159.0.8154.113 on macOS 27.2.1 (arm64), with two CDP connections and a throwaway profile:
+
+- A virtual authenticator belongs to the tab's frame tree. It serves that tab and its frames, also after a cross-site navigation, but not another tab or a popup. A tab takes one internal authenticator. It is gone when the session that added it detaches or its connection closes, when another session disables the domain, and when any other session on the tab detaches, even one that never used the domain.
+- A second session on the tab, given the authenticator's ID, reads the private key with `getCredentials`. It was sent no `credentialAdded` or `credentialAsserted` event, and `getCredentials` with that ID fails from another tab. A trace recorded while a credential was added held neither key nor ID.
+- A credential the page creates is returned with its private key, by `getCredentials` and in `credentialAdded`. The authenticator offers `packed` attestation with a test AAGUID, and creates ML-DSA (`-48`, `-49`, `-50`), `-8`, `-7`, and `-257` credentials.
+- A counter set to -1 stays 0. Any other value goes up by one for each sign-in, two authenticators given the same value report the same one, and 4294967295 wraps to 0.
+- With `get()` replaced in the page, an ES256 assertion made outside the browser reaches the page as `PublicKeyCredential` and `AuthenticatorAssertionResponse` instances, and its signature verifies. A reference to `get()` taken earlier still reaches the browser.
+
+And in ungoogled Chromium 159.0.8154.107 with a throwaway extension: `chrome.debugger` adds a credential and reads its key; a `webAuthenticationProxy` receives a page's request with its origin; and a `MAIN` world script injected with `scripting.executeScript` replaces `get()`. From Chromium's source, not tried with a real authenticator: a tab with a virtual one discovers no other.
+
 ## Deferred
 
-Capturing a TOTP secret while enrolling, changing the password of an existing account, forms inside cross-origin iframes or closed shadow roots, passkeys, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, the extension for Firefox and Safari, its publication in browser stores, a client that shows stored secrets, a confirmation on Linux, and stores that run as separate programs.
+Capturing a TOTP secret while enrolling, changing the password of an existing account, forms inside cross-origin iframes or closed shadow roots, [passkeys](#passkeys), Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, the extension for Firefox and Safari, its publication in browser stores, a client that shows stored secrets, a confirmation on Linux, and stores that run as separate programs.
