@@ -36,6 +36,7 @@ which on macOS reports `store_unavailable` when it opens the store.
 | `task test`                     | Run Go tests (`task cli:test PKG=./internal/cli -- -count=1 -v` for focused runs) |
 | `task race`                     | Run Go tests with `-race`                                                         |
 | `task test:browser`             | Run the page script and end-to-end tests in headless Chrome or Chromium           |
+| `task docs:demo`                | Record `docs/demo.gif` (requires ttyd and Chrome or Chromium)                     |
 | `task smoke`                    | Exercise `bin/acred` in an isolated temp directory                                |
 | `task security`                 | Betterleaks over Git history and `govulncheck ./...`                              |
 | `task ci`                       | Full gate: security, check, race, smoke                                           |
@@ -49,6 +50,7 @@ which on macOS reports `store_unavailable` when it opens the store.
 - `cmd/acred`: process entry point, signal handling, and `-ldflags` build metadata.
 - `internal/e2e`: the end-to-end tests and their test application (`testapp` serves it).
 - `internal/chrometest`: headless Chrome or Chromium for tests.
+- `internal/e2e/demo`: the shell that `docs/demo.tape` records.
 - `internal/cli`: `urfave/cli/v3` command tree, flags, human/JSON output, and exit codes (`0` ok,
   `1` runtime error, `2` usage error).
 
@@ -81,6 +83,14 @@ runs on its own, on two loopback ports, and prints its fake account:
 ```sh
 mise exec -- go run ./internal/e2e/testapp
 ```
+
+## Demo
+
+[`demo.tape`](demo.tape) records the README's GIF with VHS: `task docs:demo`. It types into
+`internal/e2e/demo`, a shell that runs the real `account list` and `fill` against the test application
+in a headless browser and draws the open page, as text, above the prompt. The account is fake and lives
+in memory; the user's store, configuration, and browser are not touched. VHS and FFmpeg come through
+mise; ttyd must be on `PATH`.
 
 ## Build metadata
 

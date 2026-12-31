@@ -32,10 +32,9 @@ const Values = `function () {
 	return all(document);
 }`
 
-// Binary returns CHROME_PATH, or the path of the installed Chrome, or else of
-// Chromium.
-func Binary(t *testing.T) string {
-	t.Helper()
+// Find returns CHROME_PATH, or the path of the installed Chrome, or else of
+// Chromium. It is empty when there is none.
+func Find() string {
 	bin := os.Getenv("CHROME_PATH")
 	for _, name := range []string{
 		"google-chrome", "google-chrome-stable", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -46,6 +45,13 @@ func Binary(t *testing.T) string {
 		}
 		bin, _ = exec.LookPath(name)
 	}
+	return bin
+}
+
+// Binary is Find for a test, which fails when there is no browser.
+func Binary(t *testing.T) string {
+	t.Helper()
+	bin := Find()
 	if bin == "" {
 		t.Fatal("Chrome or Chromium not found: install one or set CHROME_PATH")
 	}

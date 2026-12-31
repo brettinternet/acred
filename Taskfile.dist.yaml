@@ -82,6 +82,10 @@ tasks:
     cmd:
       task: cli:race
 
+  docs:demo:
+    desc: Record docs/demo.gif (requires ttyd and Chrome or Chromium)
+    cmd: mise exec vhs@0.12.1 ffmpeg@9.0.2 -- vhs docs/demo.tape
+
   smoke:
     desc: Exercise the built binary in an isolated environment
     cmds:

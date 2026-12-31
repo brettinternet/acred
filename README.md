@@ -2,87 +2,162 @@
 
 [![CI](https://github.com/brettinternet/acred/actions/workflows/ci.yaml/badge.svg)](https://github.com/brettinternet/acred/actions/workflows/ci.yaml)
 
-Local Go CLI and thin MCP server that fills saved credentials and time-based one-time passwords
-(TOTP) in Chrome over the Chrome DevTools Protocol (CDP), without a browser extension, keyboard
-shortcut, or separate vault unlock.
+`acred` signs coding agents in to websites without handing them the password. It fills saved
+usernames, passwords, and one-time codes in Chrome from your operating system's secret store, and only
+on the sites each account allows. There is no browser extension, cloud service, or vault to unlock.
 
-**Status:** in development. `acred account`, `acred doctor`, `acred fill`, and `acred mcp` are wired up, including
-[credential manager commands](docs/design.md#other-credential-managers) in place of stored values.
-Linux stores accounts through the Secret Service, tested only with GNOME Keyring. macOS uses the Data
-Protection keychain, which works only from a signed `acred.app`; unsigned macOS builds report
-`store_unavailable`. See [development](docs/development.md#setup) for building the signed app.
-
-`acred doctor` reports whether the secret store and browser are usable, and how to fix what is not.
-
-See [docs/design.md](docs/design.md) for the architecture, trust boundaries, and first milestone.
+![Two fills sign in with a password and a code, and a third refuses a look-alike site](docs/demo.gif)
 
 ## Install
 
 macOS or Linux, arm64 or amd64:
 
 ```sh
-brew install brettinternet/tap/acred                      # Homebrew (after first release)
-mise use -g github:brettinternet/acred@latest             # mise (pin with @0.1.0)
-mise trust && mise exec -- task init && task cli:build    # from source → bin/acred
+# From source → bin/acred
+git clone https://github.com/brettinternet/acred && cd acred
+mise trust && mise exec -- task init && mise exec -- task cli:build
+
+# After the first release
+brew install brettinternet/tap/acred
+mise use -g github:brettinternet/acred@latest
 ```
 
-## Usage
+On macOS the keychain opens only to a [signed build](docs/development.md#setup). On Linux, acred needs a
+Secret Service keyring such as GNOME Keyring.
+
+## Quickstart
+
+Save an account. The password and TOTP secret are not echoed:
+
+```console
+$ acred account add
+Site: github.com
+Alias [github.com]: github
+Username (empty to skip): ann@example.com
+Password (empty to skip):
+TOTP secret or otpauth URI (empty to skip):
+Saved account "github" for https://github.com with username, password, totp
+```
+
+Start a browser for acred to fill, and open the sign-in page in it:
 
 ```sh
-acred account add                                      # asks for the site, alias, and values
-acred fill                                             # sign in on the one tab that fits a saved account
-acred fill github                                      # the same, naming the account
-acred fill github --only password --submit             # confirm the password
+google-chrome --user-data-dir=.acred/profile --remote-debugging-port=0                             # Linux
+open -na 'Google Chrome' --args --user-data-dir="$PWD/.acred/profile" --remote-debugging-port=0    # macOS
 ```
 
-`account add` takes a host (`github.com`, `localhost:3000`), a page URL, or an origin as the site,
-and prints the origin it saved. `account list` (`ls`) shows accounts without their secrets, and
-`account rm` (`remove`) asks before deleting; scripts pass `--yes`.
+Then, from the same directory:
 
-A fill signs in: it fills the username, password, and code fields the page shows, and submits. With
-`--only` it fills exactly those fields and does not submit unless told to. See
-[field detection](docs/design.md#field-detection).
-
-## Configuration
-
-Preferences that should persist go in `~/.config/acred/config.yaml` (`$XDG_CONFIG_HOME`), or the file
-named by `ACRED_CONFIG`. Today that is which browser to fill; flags and variables override it. The
-first line gives editors completion and validation from the
-[published schema](https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json):
-
-```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json
-browser:
-    cdp-endpoint: http://127.0.0.1:9222 # or user-data-dir, not both
+```sh
+acred fill                                    # fill and submit whatever step the page shows
+acred fill github                             # the same, naming the account
+acred fill github --only password --submit    # confirm the password
+acred doctor                                  # what is wrong with the store or browser, and the fix
 ```
 
-See [configuration](docs/design.md#configuration).
+## Agents
 
-## MCP
-
-`acred mcp [--user-data-dir <dir> | --cdp-endpoint <url>]` serves `list_accounts` and `fill` over stdio:
-
-```json
-{ "mcpServers": { "acred": { "command": "acred", "args": ["mcp"] } } }
-```
-
-By default the server cannot create or change accounts. `--allow-save <pattern>` adds `save_account`,
-for accounts whose every origin matches a pattern; `--allow-save-alias <glob>` also limits the alias,
-and `--allow-overwrite` lets it replace accounts added at the terminal. Secrets saved this way pass
-through the model and harness logs. See
-[account changes over MCP](docs/design.md#account-changes-over-mcp).
+Give the agent a browser tool and acred, bound to the same profile. This configuration works unchanged
+in every checkout and worktree, each with its own browser:
 
 ```json
 {
     "mcpServers": {
-        "acred": { "command": "acred", "args": ["mcp", "--allow-save", "http://localhost:*"] }
+        "chrome-devtools": {
+            "command": "bunx",
+            "args": [
+                "chrome-devtools-mcp@latest",
+                "--userDataDir=.acred/profile",
+                "--chromeArg=--remote-debugging-port=0"
+            ]
+        },
+        "acred": { "command": "acred", "args": ["mcp"] }
     }
 }
 ```
 
-See [browser binding](docs/design.md#browser-binding) for pointing a browser tool at the same profile.
+The agent opens the page and calls `fill`. It learns what happened, not what was typed:
 
-## Documentation
+```json
+{
+    "alias": "github",
+    "target": "79EFFBAEE23E65CE3784E8EC37A63A2C",
+    "origin": "https://github.com",
+    "filled": ["username", "password"],
+    "submitted": true
+}
+```
 
-- [Design](docs/design.md)
-- [Development and releases](docs/development.md)
+On any other site it gets a refusal it can act on:
+
+```json
+{
+    "error": {
+        "code": "no_matching_account",
+        "message": "no saved account may be filled on the tab",
+        "details": {
+            "candidates": [
+                { "id": "79EFFBAEE23E65CE3784E8EC37A63A2C", "url": "https://github-login.example/" }
+            ]
+        }
+    }
+}
+```
+
+An agent that can debug the browser can still read what is on the page, so prefer dedicated test
+accounts. See [trust boundaries](docs/design.md#trust-boundaries).
+
+[Playwright MCP](docs/design.md#browser-binding) works too, as does one
+[shared browser](docs/design.md#workspaces-and-shared-sessions).
+
+### Let an agent save accounts
+
+By default an agent can only list and fill. This lets it save the accounts it creates in local
+applications, and nothing else:
+
+```json
+{ "command": "acred", "args": ["mcp", "--allow-save", "http://localhost:*"] }
+```
+
+Secrets saved this way pass through the model. See
+[account changes over MCP](docs/design.md#account-changes-over-mcp).
+
+## Use your password manager
+
+Any field can be a command that runs when it is filled, so the value stays where it is:
+
+```sh
+acred account add github --origin github.com \
+  --username-command 'op read op://dev/github/username' \
+  --password-command 'op read op://dev/github/password' \
+  --totp-command 'op read "op://dev/github/one-time password?attribute=otp"'
+```
+
+See [other credential managers](docs/design.md#other-credential-managers).
+
+## Choose the sites
+
+| `--origin`                        | Fills on                                          |
+| --------------------------------- | ------------------------------------------------- |
+| `github.com`                      | `https://github.com` only, not its subdomains     |
+| `localhost:3000`                  | `http://localhost:3000`                           |
+| `'http://localhost:*'`            | any local port, for a dev server in each worktree |
+| `'https://*.preview.example.com'` | every preview deployment under that host          |
+
+## Configuration
+
+Flags and variables cover everything. To make a browser the default everywhere, name it in
+`~/.config/acred/config.yaml`:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json
+browser:
+    cdp-endpoint: http://127.0.0.1:9222 # or user-data-dir
+```
+
+See [configuration](docs/design.md#configuration).
+
+## Docs
+
+- [Design](docs/design.md): field detection, failure codes, trust boundaries, platforms
+- [Development](docs/development.md): build, test, release, and [record the demo](docs/development.md#demo)
