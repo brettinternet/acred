@@ -232,8 +232,21 @@ func TestMCPErrors(t *testing.T) {
 	}
 
 	// Failures without a stable code of their own.
-	if e := s.fail(t, "fill", map[string]any{"submit": "yes"}); e.Code != "error" {
-		t.Fatalf("wrong type = %+v", e)
+	// Neither a value of the wrong type nor an unknown key is repeated: s.call
+	// refuses a result that holds a secret.
+	for _, args := range []map[string]any{
+		{"only": testPassword}, {"alias": []string{testPassword}}, {"submit": testPassword},
+		{"target": map[string]any{"a": testPassword}}, {"only": []any{map[string]any{"a": testPassword}}},
+		{testPassword: 1},
+	} {
+		if e := s.fail(t, "fill", args); e.Code != "usage" {
+			t.Fatalf("%v = %+v", args, e)
+		}
+	}
+	for _, args := range []map[string]any{{"url": []string{testPassword}}, {testPassword: 1}} {
+		if e := s.fail(t, "list_accounts", args); e.Code != "usage" {
+			t.Fatalf("%v = %+v", args, e)
+		}
 	}
 	e = s.fail(t, "list_accounts", map[string]any{"url": "https://bob:" + testPassword + "@example.com:x/"})
 	if e.Code != "usage" {

@@ -74,31 +74,30 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 	server := mcp.NewServer(&mcp.Implementation{Name: "acred", Version: build.Version}, nil)
 	server.AddReceivingMiddleware(cancelWith(ctx), structuredToolErrors)
 
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, &mcp.Tool{
 		Name: "list_accounts",
 		Description: "List saved accounts, the origins each may be filled on, and the fields each can fill. " +
 			"Never returns secrets.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listAccountsInput) (*mcp.CallToolResult, listAccountsResult, error) {
+	}, "optionally url", func(ctx context.Context, in listAccountsInput) (listAccountsResult, error) {
 		views, err := mcpListAccounts(ctx, deps, in.URL)
-		return nil, listAccountsResult{Accounts: views}, err
+		return listAccountsResult{Accounts: views}, err
 	})
 
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, &mcp.Tool{
 		Name: "fill",
 		Description: "Fill a saved account into the browser. Without only, sign in: fill the username, password, " +
 			"and one-time code fields the page shows, and submit (submit defaults to true). With only, fill " +
 			"exactly those fields and do not submit (submit defaults to false); their values stay in the page. " +
 			"Without alias, proceed only if exactly one open tab (or the target) is on an origin of exactly one " +
 			"saved account. A code fill may wait up to 40 seconds for a code no other sign-in is using.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in fillInput) (*mcp.CallToolResult, fill.Result, error) {
+	}, "optionally alias, only, target, and submit", func(ctx context.Context, in fillInput) (fill.Result, error) {
 		only, err := fill.ParseOnly(in.Only)
 		if err != nil {
-			return nil, fill.Result{}, &usageError{msg: "only: " + err.Error()}
+			return fill.Result{}, &usageError{msg: "only: " + err.Error()}
 		}
-		result, err := fillAccount(ctx, deps, binding,
+		return fillAccount(ctx, deps, binding,
 			fill.Options{Alias: in.Alias, Only: only, TargetID: in.Target, Submit: in.Submit})
-		return nil, result, err
 	})
 	if len(policy.origins) > 0 {
 		addSaveTool(server, deps, policy)
