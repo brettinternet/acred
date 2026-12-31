@@ -27,8 +27,8 @@ type fakeClient struct {
 	tabsErr  error
 	checks   []Check
 	hang     chan struct{} // the store does not return until this is closed
-	reads    int
-	told     error // why the checks were told the store failed
+	reads    int           // of the store, by Accounts and by the checks
+	told     error         // why the checks were told the store failed
 }
 
 func (c *fakeClient) Accounts(context.Context) ([]vault.AccountSummary, error) {
@@ -41,6 +41,10 @@ func (c *fakeClient) Accounts(context.Context) ([]vault.AccountSummary, error) {
 
 func (c *fakeClient) Tabs(context.Context) (Browser, error) { return c.browser, c.tabsErr }
 func (c *fakeClient) Checks(_ context.Context, readErr error) []Check {
+	// The checks list the store, unless they are told why it just failed.
+	if readErr == nil {
+		c.reads++
+	}
 	c.told = readErr
 	return c.checks
 }
@@ -140,6 +144,17 @@ func TestListCountsTheTabsAnAccountFits(t *testing.T) {
 	}
 }
 
+func TestDetailNamesTheFields(t *testing.T) {
+	list := accounts(t, "github")
+	list[0].Username, list[0].UsernameFromCommand = "", true
+	list[0].Fields = []string{"username", "password", "totp", "account"}
+	m := start(t, &fakeClient{accounts: list})
+	text := screenText(m)
+	if !strings.Contains(text, "password totp account · saved at the terminal") {
+		t.Errorf("no fields in the detail:\n%s", text)
+	}
+}
+
 func TestStoreThatDoesNotReturn(t *testing.T) {
 	client := &fakeClient{hang: make(chan struct{})}
 	defer close(client.hang)
@@ -167,14 +182,14 @@ func TestStoreIsReadOnlyAtTheStartAndOnR(t *testing.T) {
 		drive(t, m, cmd)
 	}
 	press(t, m, "j", "s", "?", "esc", "esc", "/", "m", "enter", "esc")
-	if client.reads != 1 {
+	if client.reads != 2 {
 		t.Fatalf("the store was read %d times before r", client.reads)
 	}
 
 	// The selection stays on its account as others come and go.
 	client.accounts = accounts(t, "aws", "github", "mail")
 	press(t, m, "r")
-	if client.reads != 2 || m.alias != "mail" || m.cursor != 2 {
+	if client.reads != 4 || m.alias != "mail" || m.cursor != 2 {
 		t.Fatalf("reads=%d selected %q at %d", client.reads, m.alias, m.cursor)
 	}
 
@@ -294,5 +309,27 @@ func TestRunWritesNoTrace(t *testing.T) {
 	}
 	if _, err := os.Stat(trace); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the trace file: %v", err)
+	}
+}
+
+// An escape sequence that a paste leaves open must not take in the paste's end,
+// which would take in every key after it.
+func TestCtrlCQuitsAfterAPasteThatLeavesASequenceOpen(t *testing.T) {
+	for _, pasted := range []string{"a\x1b]", "a\x1b]0;title", "a\x1bP1$r", "a\x1b_Gx", "a\x1b^x", "a\x1bXx"} {
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		input, keys := io.Pipe()
+		go func() {
+			// The filter, the paste, then ctrl+c, apart as a person sends them.
+			for _, typed := range []string{"/", "\x1b[200~" + pasted + "\x1b[201~", "\x03"} {
+				_, _ = io.WriteString(keys, typed)
+				time.Sleep(100 * time.Millisecond)
+			}
+		}()
+		err := Run(ctx, Options{Client: &fakeClient{}, Store: "file", Input: input, Output: io.Discard})
+		if err != nil || ctx.Err() != nil {
+			t.Errorf("%q: ctrl+c did not quit: %v", pasted, errors.Join(err, ctx.Err()))
+		}
+		cancel()
+		_ = keys.Close()
 	}
 }

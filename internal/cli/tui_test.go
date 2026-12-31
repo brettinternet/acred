@@ -44,19 +44,22 @@ func TestTUIStarts(t *testing.T) {
 	h.run(t, ExitUsage, "--json", "tui")
 
 	// At a terminal both open it, following the configuration file and, for tui,
-	// the flags.
+	// the flags. The file names another store than the flag does, so that a flag
+	// that is ignored shows.
+	named := vault.PlatformStore().Name
 	file := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(file, []byte("store:\n  type: file\nbrowser:\n  cdp-endpoint: http://127.0.0.1:1\n"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte("store:\n  type: "+named+"\nbrowser:\n  cdp-endpoint: http://127.0.0.1:1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("ACRED_CONFIG", file)
 	for _, tc := range []struct {
 		args     []string
+		store    string
 		endpoint string
 	}{
-		{nil, "http://127.0.0.1:1"},
-		{[]string{"tui"}, "http://127.0.0.1:1"},
-		{[]string{"tui", "--store", "file", "--cdp-endpoint", "http://127.0.0.1:2"}, "http://127.0.0.1:2"},
+		{nil, named, "http://127.0.0.1:1"},
+		{[]string{"tui"}, named, "http://127.0.0.1:1"},
+		{[]string{"tui", "--store", "file", "--cdp-endpoint", "http://127.0.0.1:2"}, vault.StoreFile, "http://127.0.0.1:2"},
 	} {
 		stores, bindings := make(chan string, 4), make(chan string, 4)
 		h.deps.OpenStore = func(o vault.Options) (vault.Store, error) {
@@ -82,7 +85,7 @@ func TestTUIStarts(t *testing.T) {
 				return ""
 			}
 		}
-		if store, endpoint := received("store read", stores), received("tabs read", bindings); store != "file" || endpoint != tc.endpoint {
+		if store, endpoint := received("store read", stores), received("tabs read", bindings); store != tc.store || endpoint != tc.endpoint {
 			t.Errorf("%v: store %q, browser %q", tc.args, store, endpoint)
 		}
 		if _, err := keys.Write([]byte("q")); err != nil {
