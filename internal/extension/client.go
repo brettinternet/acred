@@ -92,6 +92,11 @@ func (c *Client) dial(ctx context.Context) (err error) {
 	if err := checkPeer(c.conn, uid); err != nil {
 		return err
 	}
+	return c.greet(ctx)
+}
+
+// greet reads the host's greeting, the first message of a connection.
+func (c *Client) greet(ctx context.Context) error {
 	stop := context.AfterFunc(ctx, func() { _ = c.conn.SetReadDeadline(time.Unix(1, 0)) })
 	first, err := readFrame(c.conn, fromBrowserLimit)
 	if !stop() {

@@ -24,7 +24,7 @@ const (
 	// HostName names the native messaging host.
 	HostName = "io.github.brettinternet.acred"
 
-	protocolVersion = 1
+	protocolVersion = 2
 )
 
 const (
@@ -34,9 +34,11 @@ const (
 	fromBrowserLimit = 8 << 20
 )
 
-// The operations the socket carries, and the extension's first message.
+// The operations the socket carries, the extension's first message, and the one
+// of its requests that the host treats apart.
 const (
 	opHello = "hello"
+	opFill  = "fill"
 	opPages = "pages"
 	opOpen  = "open"
 	opCall  = "call"
@@ -67,6 +69,10 @@ type socketArgs struct {
 	Realm   string          `json:"realm,omitempty"`   // call, close; given to open by the host
 	Op      string          `json:"op,omitempty"`      // call
 	Arg     json.RawMessage `json:"arg,omitempty"`     // call
+	// Tab marks an operation of a fill the person started, which may use the
+	// access their click gave to that tab. Only the host sets it, on its own
+	// connection: forward builds what it sends, so none comes from the socket.
+	Tab string `json:"tab,omitempty"` // pages, open
 }
 
 type hello struct {

@@ -28,14 +28,21 @@ const (
 var errNameInUse = errors.New("another browser already uses this name; give one of them another name in the acred extension")
 
 // Host is the native messaging host of one browser: a relay between the
-// extension and the processes of one user.
+// extension and the processes of one user, which also answers the extension.
 type Host struct {
 	Dir string // the socket directory
 	UID int    // the only user served
+	// Person answers what a person asks from the extension. connect reaches the
+	// browser for a fill in their tab. An error's code and details are those of
+	// an *acrederr.Error.
+	Person func(ctx context.Context, request Request, connect func(context.Context) (*Client, error)) (any, error)
 }
 
 type relay struct {
-	uid int
+	uid     int
+	name    string // the instance's
+	welcome json.RawMessage
+	served  sync.WaitGroup // the connections' goroutines
 
 	writeMu sync.Mutex
 	browser io.Writer
@@ -47,6 +54,7 @@ type relay struct {
 	pending map[int64]request
 	conns   map[*hostConn]bool
 	closed  bool // no more connections are admitted
+	socket  int  // connections from the socket
 }
 
 // request is one the browser has not answered.
@@ -62,6 +70,7 @@ type hostConn struct {
 	out     chan message
 	done    chan struct{}
 	once    sync.Once
+	tab     string          // of the host's own connection, for a fill there
 	realms  map[string]bool // guarded by relay.mu
 	pending int             // guarded by relay.mu
 }
@@ -98,28 +107,27 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 	}
 
 	r := &relay{
-		uid: h.UID, browser: out, broken: make(chan struct{}),
+		uid: h.UID, name: greeting.Name, welcome: welcome, browser: out, broken: make(chan struct{}),
 		pending: map[int64]request{}, conns: map[*hostConn]bool{},
 	}
 	_ = r.toBrowser(message{ID: first.ID, Result: welcome})
 
-	var served sync.WaitGroup
-	served.Go(func() {
+	r.served.Go(func() {
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
 				return
 			}
-			c := r.add(conn)
-			if c == nil {
+			if r.add(conn) == nil {
 				_ = conn.Close()
-				continue
 			}
-			served.Go(func() { r.write(c, welcome) })
-			served.Go(func() { r.serve(c) })
 		}
 	})
 
+	// What the person asked for ends with the host.
+	personCtx, endPerson := context.WithCancel(ctx)
+	defer endPerson()
+	var person sync.WaitGroup
 	// Not waited for: a read of the browser's stream cannot be interrupted.
 	ended := make(chan error, 1)
 	go func() {
@@ -129,7 +137,16 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 				ended <- err
 				return
 			}
-			r.answer(m)
+			if m.Op == "" {
+				r.answer(m)
+				continue
+			}
+			// A fill can take a minute, and needs this loop for its answers.
+			r.mu.Lock()
+			if !r.closed {
+				person.Go(func() { r.answerPerson(personCtx, h, m) })
+			}
+			r.mu.Unlock()
 		}
 	}()
 	select {
@@ -143,31 +160,44 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 		err = errors.New("cannot write to the browser")
 	}
 	release()
+	endPerson()
 	r.mu.Lock()
 	r.closed = true
 	for c := range r.conns {
 		c.close()
 	}
 	r.mu.Unlock()
-	served.Wait()
+	person.Wait()
+	r.served.Wait()
 	return err
 }
 
-// add admits a connection of the served user, or returns nil.
+// add admits and serves a connection of the served user, or returns nil.
 func (r *relay) add(conn net.Conn) *hostConn {
 	if checkPeer(conn, r.uid) != nil {
 		return nil
 	}
+	return r.admitConn(conn, "")
+}
+
+// admitConn serves a connection: one of the socket's, or with a tab, the host's
+// own, which does not count against the socket's.
+func (r *relay) admitConn(conn net.Conn, tab string) *hostConn {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed || len(r.conns) >= maxConns {
+	if r.closed || tab == "" && r.socket >= maxConns {
 		return nil
 	}
 	c := &hostConn{
 		conn: conn, out: make(chan message, maxPending+1), done: make(chan struct{}),
-		realms: map[string]bool{},
+		tab: tab, realms: map[string]bool{},
 	}
 	r.conns[c] = true
+	if tab == "" {
+		r.socket++
+	}
+	r.served.Go(func() { r.write(c) })
+	r.served.Go(func() { r.serve(c) })
 	return c
 }
 
@@ -188,9 +218,9 @@ func (c *hostConn) send(m message) {
 }
 
 // write greets the connection, then writes its answers.
-func (r *relay) write(c *hostConn, welcome json.RawMessage) {
+func (r *relay) write(c *hostConn) {
 	defer c.close()
-	m := message{Result: welcome}
+	m := message{Result: r.welcome}
 	for {
 		_ = c.conn.SetWriteDeadline(time.Now().Add(sendTimeout))
 		if writeFrame(c.conn, m, fromBrowserLimit) != nil {
@@ -210,6 +240,9 @@ func (r *relay) serve(c *hostConn) {
 		c.close()
 		r.mu.Lock()
 		delete(r.conns, c)
+		if c.tab == "" {
+			r.socket--
+		}
 		maps.DeleteFunc(r.pending, func(_ int64, p request) bool { return p.conn == c })
 		realms := slices.Collect(maps.Keys(c.realms))
 		r.mu.Unlock()
@@ -282,6 +315,9 @@ func (r *relay) admit(c *hostConn, m message, args socketArgs) (out message, cod
 		}
 	default:
 		return out, acrederr.NotPermitted, "the socket carries only pages, open, call, and close"
+	}
+	if m.Op == opPages || m.Op == opOpen {
+		forwarded.Tab = c.tab
 	}
 	data, err := json.Marshal(forwarded)
 	if err != nil {
