@@ -5,9 +5,11 @@ package e2e_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -89,7 +91,13 @@ func TestExtensionSiteAccessAndName(t *testing.T) {
 		t.Fatal(err)
 	}
 	transport := chrometest.Transport{Chrome: x.Chrome, Browser: x.Client}
-	id, page := transport.Open(t, e.approved+"/login")
+	id, page := transport.Open(t, e.approved+"/login?password=left-in-url")
+	// The socket gives a page's URL redacted.
+	listed, err := x.Client.Pages(t.Context())
+	if err != nil || len(listed) != 1 || listed[0].URL != e.approved+"/login" {
+		t.Fatalf("Pages = %v, %v", listed, err)
+	}
+	reportsAndInstalls(t)
 	t.Setenv("ACRED_EXTENSION", chrometest.Instance)
 
 	x.Eval(t, id, fmt.Sprintf(`function () { location.href = %q }`, ungranted+"/login"))
@@ -127,4 +135,44 @@ func TestExtensionSiteAccessAndName(t *testing.T) {
 		return client.Close() == nil
 	})
 	e.cli(t, acrederr.BrowserUnavailable, "fill", "elsewhere")
+}
+
+// reportsAndInstalls runs the built acred, in the test's HOME, to install the
+// host manifest, report it and the connected instance, and remove it.
+func reportsAndInstalls(t *testing.T) {
+	t.Helper()
+	home := os.Getenv("HOME")
+	for _, dir := range []string{"Library/Application Support/Chromium", ".config/chromium"} {
+		if err := os.MkdirAll(filepath.Join(home, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	acred := func(args ...string) string {
+		cmd := exec.Command(filepath.Join(home, "acred"), append([]string{"--json"}, args...)...)
+		// No session bus, so that doctor reaches no keyring of the user's.
+		cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME=", "DBUS_SESSION_BUS_ADDRESS=disabled:")
+		out, _ := cmd.Output() // doctor exits 1: this build has no store
+		return string(out)
+	}
+	if got := acred("extension", "install"); !strings.Contains(got, `"browser":"chromium"`) {
+		t.Fatalf("install = %s", got)
+	}
+	got := acred("doctor", "--extension", chrometest.Instance)
+	var report struct {
+		Checks []struct{ Name, Status, Message string }
+	}
+	if err := json.Unmarshal([]byte(got), &report); err != nil {
+		t.Fatalf("doctor = %s: %v", got, err)
+	}
+	found := false
+	for _, c := range report.Checks {
+		found = found || c.Name == "extension" && c.Status == "ok" &&
+			c.Message == "manifest for chromium; chromium is connected"
+	}
+	if !found {
+		t.Fatalf("doctor = %s", got)
+	}
+	if got := acred("extension", "uninstall"); !strings.Contains(got, `"kept":[]`) || !strings.Contains(got, `"browser":"chromium"`) {
+		t.Fatalf("uninstall = %s", got)
+	}
 }
