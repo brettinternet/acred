@@ -687,3 +687,32 @@ func TestNamedFields(t *testing.T) {
 		}
 	}
 }
+
+func TestNamedFieldsOfSecretAndMetadataMustAgree(t *testing.T) {
+	service, store := newService(t)
+	saved, err := service.SaveIf(t.Context(), Account{
+		Alias: "a", Origins: []string{"https://example.com"}, CreatedVia: CreatedViaCLI,
+		Values: map[string]string{"account": "1"}, SecretValues: map[string]string{"pin": "4321-secret"},
+	}, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, sec, err := store.MemoryStore.Get(t.Context(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, changed := range map[string]string{
+		"missing":   "",
+		"renamed":   `"other":"4321-secret"`,
+		"extra":     `"pin":"4321-secret","other":"x"`,
+		"not named": `"pin":"4321-secret","account":"2"`,
+	} {
+		bad := strings.Replace(string(sec), `"pin":"4321-secret"`, changed, 1)
+		if err := store.Put(t.Context(), "a", meta, []byte(bad)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Reveal(t.Context(), saved); err == nil || !strings.Contains(err.Error(), "disagree") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

@@ -140,14 +140,17 @@ func resolveOnly(account vault.AccountSummary, only []string) ([]string, error) 
 
 // scriptFields returns the account's named fields to look for: all of them,
 // since one that is not listed still keeps its input from the username and
-// password. Their values are added once the secret is read.
+// password. A value that is not secret is checked against its input from the
+// first call; a secret one is added once the secret is read.
 func scriptFields(account vault.AccountSummary) []scriptField {
 	var fields []scriptField
 	for _, name := range account.Fields {
 		if slices.Contains(OnlyNames(), name) {
 			continue
 		}
-		fields = append(fields, scriptField{Name: name, Secret: slices.Contains(account.SecretFields, name)})
+		fields = append(fields, scriptField{
+			Name: name, Secret: slices.Contains(account.SecretFields, name), Value: account.Values[name],
+		})
 	}
 	return fields
 }
@@ -365,12 +368,8 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		}
 		secret = &account
 		for i, field := range args.Named {
-			switch {
-			case !filling(field.Name):
-			case field.Secret:
+			if field.Secret && filling(field.Name) {
 				args.Named[i].Value = account.SecretValues[field.Name]
-			default:
-				args.Named[i].Value = account.Values[field.Name]
 			}
 		}
 		if args.Username, err = value(vault.FieldUsername, secret.Username, secret.UsernameCommand); err != nil {

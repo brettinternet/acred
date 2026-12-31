@@ -414,6 +414,22 @@ var pages = map[string]string{
 
 	"pin-step": `<form method="post" action="/done"><input name="pin" type="password"><button>Next</button></form>`,
 
+	// Writing the username shows the PIN as typed, after the fields were checked.
+	"pin-turns-text": `<form method="post" action="/done">` + creds + `<input name="pin" type="password">
+		<button>Sign in</button></form><script>
+		document.querySelector("[name=email]").addEventListener("input",
+			() => document.querySelector("[name=pin]").type = "text");
+	</script>`,
+
+	// And here replaces the input, leaving the new one empty.
+	"account-replaced": `<form method="post" action="/done">` + creds + `<input name="account">
+		<button>Sign in</button></form><script>
+		document.querySelector("[name=email]").addEventListener("input", () => {
+			const old = document.querySelector("[name=account]");
+			setTimeout(() => old.replaceWith(Object.assign(document.createElement("input"), {name: "account"})));
+		});
+	</script>`,
+
 	"pin-number": `<form method="post" action="/done"><input name="account" type="number"><button>Next</button></form>`,
 
 	"pin-current": `<form method="post" action="/done">
@@ -739,6 +755,8 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 		{page: "pin-step", name: "not secret", alias: "coded", only: []string{"pin"},
 			code: acrederr.NoField, values: []string{""}},
 		{page: "pin-current", alias: "pin", filled: []string{"password"}, post: form("pin", password)},
+		{page: "pin-turns-text", alias: "pin", code: acrederr.NoField, values: []string{username, "", ""}},
+		{page: "account-replaced", alias: "worded", code: acrederr.NoField, values: []string{username, "", ""}},
 		{page: "pin-number", alias: "words", code: acrederr.NoField, values: []string{""}},
 		{page: "login", name: "named after the password input", alias: "plain-pw", filled: both, post: signin},
 		{page: "code-word", alias: "coded", filled: totpOnly, post: form("code", code)},

@@ -30,18 +30,21 @@ function acred(op, arg) {
 
   const autocomplete = (el) => (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
 
-  // A node's text without what a text area or select inside it holds.
+  // A node's text without what a text area or select inside it holds, for what
+  // is matched to a name or shown to the caller. Detection reads all of it.
   function words(node) {
     if (node.nodeType === Node.TEXT_NODE) return node.data;
     if (node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) return "";
     return node.nodeType === Node.ELEMENT_NODE ? [...node.childNodes].map(words).join("") : "";
   }
 
-  function label(el) {
+  const content = (node) => node.textContent;
+
+  function label(el, textOf = content) {
     const ids = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
     return [
-      ...[...(el.labels || [])].map(words),
-      ...ids.map((id) => el.getRootNode().getElementById(id)).map((l) => l && words(l)),
+      ...[...(el.labels || [])].map(textOf),
+      ...ids.map((id) => el.getRootNode().getElementById(id)).map((l) => l && textOf(l)),
       el.getAttribute("aria-label"),
     ]
       .filter(Boolean)
@@ -55,7 +58,7 @@ function acred(op, arg) {
     name: el.name,
     id: el.id,
     autocomplete: el.getAttribute("autocomplete") || "",
-    label: label(el).slice(0, 80),
+    label: label(el, words).slice(0, 80),
   });
 
   const refuse = (code, message, found = []) => ({ code, message, found: found.map(describe) });
@@ -486,6 +489,15 @@ function acred(op, arg) {
     const got = choose(every.filter(usable), every, boxes);
     if (got.code) return got;
     got.otp ??= [];
+    // A secret value comes only with the calls made once the secret is read.
+    const unfit = got.named.filter((n) => n.field.value && !holds(n, n.field.value));
+    if (unfit.length) {
+      return refuse(
+        "no_field",
+        "an input cannot hold its named field's value",
+        unfit.map((n) => n.el),
+      );
+    }
     const secret = got.named.filter((n) => n.field.secret);
     // A secret shown as typed would be in every snapshot of the page, so it
     // goes into such an input only for a submit to take it away.
@@ -533,15 +545,9 @@ function acred(op, arg) {
   function recheck() {
     const got = detect();
     if (got.code) return got;
-    if (!same(got)) return refuse("no_field", "the fields changed after they were detected; retry");
-    // Values come with the calls made once the secret is read.
-    const unfit = got.named.filter((n) => n.field.value && !holds(n, n.field.value));
-    if (!unfit.length) return {};
-    return refuse(
-      "no_field",
-      "an input cannot hold its named field's value",
-      unfit.map((n) => n.el),
-    );
+    return same(got)
+      ? {}
+      : refuse("no_field", "the fields changed after they were detected; retry");
   }
 
   function same(got) {
@@ -702,11 +708,27 @@ function acred(op, arg) {
       const split = chosen.otp.length > 1;
       chosen.otp.forEach((el, i) => set(el, split ? arg.code[i] : arg.code));
     }
-    if (!created || selfSubmitted()) return { submitted: selfSubmitted() };
+    const checked = created || chosen.named.length > 0;
+    if (!checked || selfSubmitted()) return { submitted: selfSubmitted() };
+    // After named fields were written: refuses, having cleared the secret
+    // fields, unless their inputs are still there holding the values.
+    const lost = () => {
+      if (selfSubmitted()) return;
+      const gone = chosen.named.filter(
+        ({ field, el }) => !el.isConnected || value.get.call(el) !== values.get(field.name),
+      );
+      if (!gone.length) return;
+      clear();
+      return refuse(
+        "no_field",
+        "the page changed a named field as it was filled; the secret fields were cleared",
+        gone.map((n) => n.el),
+      );
+    };
     // The submit checks again, after any wait for its button.
-    chosen.verify = verify;
+    chosen.verify = async () => (created ? await verify() : undefined) ?? lost();
     return settle()
-      .then(verify)
+      .then(chosen.verify)
       .then((refusal) => refusal ?? { submitted: selfSubmitted() });
   }
 

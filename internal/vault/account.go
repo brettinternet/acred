@@ -387,8 +387,7 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 		}
 		a.TOTP = &c
 	}
-	if !slices.Equal(a.fields(), sum.Fields) ||
-		!slices.Equal(slices.Sorted(maps.Keys(a.SecretValues)), slices.Sorted(slices.Values(sum.SecretFields))) {
+	if !slices.Equal(a.fields(), sum.Fields) {
 		return Account{}, AccountSummary{}, fmt.Errorf("account %q: metadata and secret disagree", alias)
 	}
 	return a, sum, nil
