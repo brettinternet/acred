@@ -1,7 +1,7 @@
 ---
 id: ACRED-48
 title: Add named fields in the extension's form
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [extension]
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T17:33:18Z
-updated: 2026-12-31T22:48:42Z
+updated: 2026-12-31T22:58:10Z
 ---
 
 Let a person add named fields, secret or not, when saving an account in the extension, and stop the form from losing what was typed when a save fails.
@@ -62,21 +62,21 @@ Editing an account that exists, changing a field's name, and importing.
 ## Acceptance criteria
 
 - [x] An account saved in the popup can hold named fields, secret or not, which are stored as account add stores them and are filled
-  Evidence: ran bb72e220630a: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^(TestExtensionSaveFields|TestPersonAddsFields)$' ./internal/cli/ ./internal/e2e/
+  Evidence: ran 689e8053d6b7: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -v -run '^(TestExtensionSaveFields|TestPersonAddsFields)$' ./internal/cli/ ./internal/e2e/
 - [x] A new field starts as secret, and its value is masked until the person unchecks Secret or presses Show
-  Evidence: ran bb72e220630a: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^TestPersonAddsFields$' ./internal/e2e/
+  Evidence: ran 689e8053d6b7: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -v -run '^(TestPersonAddsFields)$' ./internal/cli/ ./internal/e2e/
 - [x] A name or value that breaks the rules for named fields is refused without being repeated, and the form keeps what was typed
-  Evidence: ran bb72e220630a: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^(TestExtensionSaveRefusesArguments|TestPersonAddsFields)$' ./internal/cli/ ./internal/e2e/
+  Evidence: ran 689e8053d6b7: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -v -run '^(TestExtensionSaveRefusesArguments|TestPersonAddsFields)$' ./internal/cli/ ./internal/e2e/
 - [x] A save that is declined or fails leaves the form as it was, and one that succeeds or a form that is left empties it
-  Evidence: ran bb72e220630a: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^(TestPersonAddsFields|TestPersonChangesAccounts|TestFormInAWindow)$' ./internal/e2e/
+  Evidence: ran 689e8053d6b7: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -v -run '^(TestPersonAddsFields|TestPersonChangesAccounts|TestFormInAWindow)$' ./internal/cli/ ./internal/e2e/
 - [x] No name or value of a field is in an address, the worker's kept state, or extension storage
-  Evidence: ran bb72e220630a: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^(TestPersonAddsFields|TestFormInAWindow|TestChangeOutlivesItsPopup)$' ./internal/e2e/ # Test checks password, PIN and account ID are not in the address, worker state or storage, and that a window gets no rows; by code, the worker keeps only the alias and 'Open in window' passes name and sites.
+  Evidence: ran 689e8053d6b7: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -v -run '^(TestPersonAddsFields|TestFormInAWindow|TestChangeOutlivesItsPopup)$' ./internal/cli/ ./internal/e2e/ # Tests assert the values; that field names are absent too rests on the round 1 probes (handoff at 7f60174) and unchanged worker code.
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran bb72e220630a: mise exec -- task ci
+  Evidence: ran 689e8053d6b7: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran bb72e220630a: sh -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*t\.Skip\("' # No test deleted or skipped. Replaced by the new behavior, as the item names: two refusal cases for fields/secret_fields (now refusals of bad names and values), and 'inputs are empty' after a declined or denied save (now 'inputs hold what was typed, kept nowhere else').
+  Evidence: ran 689e8053d6b7: sh -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*t\.Skip\("' # Verifier also read the test diff in round 1; no Go or test file changed in the rebase (range-diff). Old refusal and empty-input assertions are replaced as the item names.
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran bb72e220630a: mise exec -- task check:format # Read docs diff after the rebase: design.md keeps both the passkey and the further-field statements; extension-ui.md describes the built form; extension-accounts.md keeps only what is unbuilt. No command help changed. Command checks formatting.
+  Evidence: ran 689e8053d6b7: mise exec -- task check:format # Verifier read the docs/design.md diff against main: passkey and further-field statements both kept.
