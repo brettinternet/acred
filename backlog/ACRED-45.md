@@ -1,7 +1,7 @@
 ---
 id: ACRED-45
 title: Show and copy an account's values in the terminal UI
-status: todo
+status: in-progress
 type: feature
 priority: high
 labels: [cli, security, config]
@@ -20,7 +20,7 @@ files:
   - internal/cli/person.go
   - internal/confirm/
 created: 2026-12-31T16:47:20Z
-updated: 2026-12-31T18:57:09Z
+updated: 2026-12-31T23:39:49Z
 ---
 
 Open an account in the terminal UI to see what it holds, and show a value or copy it to the clipboard of the computer the person sits at, over SSH and in tmux too. The username, named fields that are not secret, and one-time codes need no approval. A password or a secret named field takes Touch ID each time, unless `tui.reveal` says otherwise.
@@ -131,19 +131,32 @@ Showing or copying a TOTP seed, one approval that lasts for several values, a CL
 
 ## Acceptance criteria
 
-- [ ] Opening an account shows its username, named fields that are not secret, and sites, and of each secret only that it is there or comes from a command, which is not run
-- [ ] The value goes by tmux load-buffer in tmux, leaving no paste buffer, by OSC 52 over SSH and off macOS, and by the concealed pasteboard on macOS
-- [ ] A copied password, secret named field, or code is cleared after 45 seconds and on quitting, and on macOS only if nothing else was copied since
-- [ ] A code shown or copied has at least 10 seconds left and is never of a period that a fill was given, and asking again while it is valid gives the same one; the seed can be neither shown nor copied
-- [ ] The MCP server is refused both operations with not_permitted, and no command prints a stored value
-- [ ] No view, status line, error, or process argument holds a copied value, and a shown one is gone after 45 seconds, when its code ends, and when the account is left
-- [ ] docs/design.md describes the operations and what they mean for an agent with a shell
-- [ ] A password or secret named field takes an approval in the system's dialog each time by default, as tui.reveal says, set by the --reveal flag, ACRED_TUI_REVEAL, or the configuration file, in that order; without the approval no secret is read, no command runs, and no code is reserved
-- [ ] The published schema, docs/design.md, and the help of acred tui describe the setting and its default
-- [ ] Over SSH, off macOS, and wherever acred cannot ask, confirm shows these values as off, and choosing one says why and names the setting
+- [x] Opening an account shows its username, named fields that are not secret, and sites, and of each secret only that it is there or comes from a command, which is not run
+  Evidence: ran 4b723291a6e6: mise exec -- go test -count=1 ./internal/cli ./internal/tui -run 'TestRevealTakesAnApproval|TestSecretsDoNotStay|TestRevealIgnoresTheSettingForAgents' # view tests; pseudo-terminal frames of this were driven at 13c42d1, before the rebase onto ACRED-53
+- [x] The value goes by tmux load-buffer in tmux, leaving no paste buffer, by OSC 52 over SSH and off macOS, and by the concealed pasteboard on macOS
+  Evidence: ran 4b723291a6e6: mise exec -- go test -count=1 ./internal/clipboard # route order, a tmux server of the test's own with no buffer left, a pasteboard of its own with the concealed type; pseudo-terminal frames of this were driven at 13c42d1, before the rebase onto ACRED-53
+- [x] A copied password, secret named field, or code is cleared after 45 seconds and on quitting, and on macOS only if nothing else was copied since
+  Evidence: ran 4b723291a6e6: mise exec -- go test -count=1 ./internal/tui ./internal/clipboard -run 'TestSecretsDoNotStay|TestClearSparesALaterCopy|TestTmuxKeepsNoBuffer' # TestSecretsDoNotStay: two quit keys in a row, and a quit while the 45s space is on its way, leave the clearing to Run; it fails with the old quit put back. Also the built acred over OSC 52 in my own tmux server: copy a password then qq, C-c C-c, or q C-c in one read, 15 times each, the clearing space was written all 45 times. tmux and pasteboard clear on exit is in tui.Run, not under test
+- [x] A code shown or copied has at least 10 seconds left and is never of a period that a fill was given, and asking again while it is valid gives the same one; the seed can be neither shown nor copied
+  Evidence: ran 4b723291a6e6: mise exec -- go test -count=1 ./internal/cli -run TestRevealedCodeTakesItsOwnPeriod
+- [x] The MCP server is refused both operations with not_permitted, and no command prints a stored value
+  Evidence: ran 4b723291a6e6: sh -c 'mise exec -- go test -count=1 ./internal/cli -run TestRevealIsOutsideOtherGrants && ! rg -n "\.(reveal|view)\(ctx" internal/cli -g "!*_test.go" -g "!tui.go" -g "!reveal.go"'
+- [x] No view, status line, error, or process argument holds a copied value, and a shown one is gone after 45 seconds, when its code ends, and when the account is left
+  Evidence: ran 4b723291a6e6: sh -c 'mise exec -- go test -count=1 ./internal/tui -run "TestSecretsDoNotStay|TestHiddenCharactersAreEscaped" && test "$(rg -c "exec.Command" internal/clipboard/clipboard.go)" = 2 && rg -q "load.Stdin = strings.NewReader\(value\)" internal/clipboard/clipboard.go' # views and status line by test; the only process given a value is tmux load-buffer, on stdin; a shown value cut by a 60x10 window was marked "cut off" in the built acred
+- [x] docs/design.md describes the operations and what they mean for an agent with a shell
+  Evidence: ran 4b723291a6e6: sh -c 'rg -q "#### Showing and copying" docs/design.md && rg -q "agent with a shell, can read usernames" docs/design.md && rg -q "reveal. returns one value of one account" docs/design.md && rg -q "is opened, shown, and copied in the terminal UI as" docs/design.md'
+- [x] A password or secret named field takes an approval in the system's dialog each time by default, as tui.reveal says, set by the --reveal flag, ACRED_TUI_REVEAL, or the configuration file, in that order; without the approval no secret is read, no command runs, and no code is reserved
+  Evidence: ran 4b723291a6e6: mise exec -- go test -count=1 ./internal/cli ./internal/confirm -run 'TestRevealTakesAnApproval|TestRevealSetting|TestText|TestRevealIgnoresTheSettingForAgents' # the system dialog itself was not opened; that check is the Human entry on ACRED-42
+- [x] The published schema, docs/design.md, and the help of acred tui describe the setting and its default
+  Evidence: ran 4b723291a6e6: sh -c 'mise exec -- go test -count=1 ./internal/cli -run TestConfig && rg -q "ACRED_TUI_REVEAL" schema/config.schema.json docs/design.md && mise exec -- go run ./cmd/acred tui --help | rg -q "confirm, the"'
+- [x] Over SSH, off macOS, and wherever acred cannot ask, confirm shows these values as off, and choosing one says why and names the setting
+  Evidence: ran 4b723291a6e6: mise exec -- go test -count=1 ./internal/cli -run TestRevealTakesAnApproval # a nil Confirmer and ErrUnavailable are covered by the test; pseudo-terminal frames of this were driven at 13c42d1, before the rebase onto ACRED-53
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 4b723291a6e6: task ci # task ci and task test:browser (Chromium) passed at this head
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 4b723291a6e6: sh -c '! git diff cca2e2a HEAD -- "*_test.go" | rg "^-func Test|^-.*t\.(Error|Fatal|Skip)"' # compared with cca2e2a, the ACRED-53 head this is rebased on; the one rewritten end of TestSecretsDoNotStay asserted the old quit sequence, and now asserts that Run is left to clear, with more cases
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 4b723291a6e6: README, design.md, tui.md, extension docs, and acred tui help read for statements this change made false; editing stays marked proposed

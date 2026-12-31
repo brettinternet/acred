@@ -8,7 +8,7 @@ labels: [cli]
 refs: [docs/tui.md]
 files: [internal/tui/, internal/cli/, docs/, README.md]
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T18:42:38Z
+updated: 2026-12-31T23:03:19Z
 ---
 
 Give acred the terminal UI designed in `docs/tui.md`, for use in a local terminal and over SSH. Read that document first: it settles the layout, the keys, showing and copying values, editing, and what changes in the contract.
@@ -41,7 +41,7 @@ Implement first. Add only the tests a child names, through the model's `Update` 
 - [ ] Every child is done, and docs/tui.md reads as a description of what exists, without its Proposed notice
 - [ ] README shows how to open the TUI and names what it does over SSH and in tmux
 - [ ] Human: over SSH from Ghostty, with and without tmux, run acred tui --reveal allow, copy a password and paste it locally, then see that it is gone after 45 seconds
-- [ ] Human: on a Mac at its own screen, with and without tmux, run acred tui, show a password and copy one, and approve each with Touch ID. Press esc during a question and see the dialog go away
+- [ ] Human: on a Mac at its own screen, with and without tmux, run acred tui, show a password and copy one, and approve each with Touch ID. Press esc during a question and see the dialog go away. In a checkout of main, run: task cli:build; d=$(mktemp -d); head -c 32 /dev/urandom | base64 > "$d/key"; chmod 600 "$d/key"; export ACRED_STORE=file ACRED_STORE_PATH="$d/vault" ACRED_STORE_KEY_FILE="$d/key"; bin/acred account add check --site https://example.com (a made-up username and password, no TOTP secret); then bin/acred tui. o, j, y copies: the dialog names the password of the account "check", and the pasted password is gone 45 seconds later. v shows it. v, then y, then esc while the dialog is open says Cancelled. For tmux, from the same shell: tmux -L acred-check new-session bin/acred tui, and afterwards tmux -L acred-check kill-server. If the dialog does not open inside tmux, confirm has to refuse there as over SSH: file that as a bug
 
 ## Definition of done
 

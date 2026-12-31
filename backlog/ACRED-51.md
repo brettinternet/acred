@@ -7,7 +7,7 @@ priority: medium
 labels: [security, cli, extension]
 files: [internal/, extension/, docs/]
 created: 2026-12-31T18:05:35Z
-updated: 2026-12-31T18:57:07Z
+updated: 2026-12-31T22:53:58Z
 ---
 
 Close the gaps between acred and the password manager a person already has, without giving agents more than they have today. ACRED-42 (the terminal UI) and ACRED-47 (accounts in the extension) are the base; these items fill in what both leave out.
@@ -37,7 +37,7 @@ Icons inside web pages, "save this login?" prompts, and the number of matching a
 
 - [ ] Every child is done, and docs/design.md says for each what an agent can and cannot do with it
 - [ ] README says in a few lines what a person can do in the popup and the terminal UI, and what an agent can do
-- [ ] Human: ACRED-53. On a Mac, with acred mcp configured in an agent, set an account to confirm for agents and have the agent sign in. The dialog must name the account and the page. Approve once and decline once
+- [ ] Human: ACRED-53. On a Mac with the signed bundle (task cli:build), not over SSH, with acred mcp configured in an agent and a test account: run acred account edit <name> --agents confirm and have the agent sign in. The dialog must name the account and the page. Decline one fill (the agent is told the person declined) and approve the next; a two-page sign-in asks once for each page. Then run acred account edit <name> --agents allow: a dialog must ask to let agents use the account without asking you; approve it
 - [ ] Human: ACRED-56. In Chrome on macOS, with an account saved on one host of a website, open the popup on another host and sign in
 - [ ] Human: ACRED-59. In Chrome on macOS, sign up on a test site and then change the password there, both from the popup
 - [ ] Human: ACRED-60. In Chrome on macOS, turn on two-factor sign-in on a real test account with Scan, and finish with the code that acred fills
