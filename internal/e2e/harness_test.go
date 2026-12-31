@@ -95,23 +95,6 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
-// noSecrets fails the test if text holds the password, the seed, or a code of
-// a period near now.
-func (e *env) noSecrets(t *testing.T, text string) {
-	t.Helper()
-	secrets := []string{password, seed}
-	now := time.Now().Unix() / int64(period/time.Second)
-	for step := now - 6; step <= now+6; step++ {
-		secrets = append(secrets, e.totp.CodeAt(step))
-	}
-	for _, s := range secrets {
-		if strings.Contains(text, s) {
-			t.Errorf("text holds a secret:\n%s", text)
-			return
-		}
-	}
-}
-
 // outcome is what acred answered, by either interface.
 type outcome struct {
 	raw       string
