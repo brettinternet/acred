@@ -3,13 +3,15 @@
   <meta charset="utf-8" />
   <title>acred</title>
   <style>
+    :root {
+      color-scheme: light dark;
+    }
     body {
       width: 18rem;
       margin: 0.75rem;
       font:
         13px system-ui,
         sans-serif;
-      color-scheme: light dark;
     }
     #edit {
       display: block;
@@ -55,7 +57,7 @@
   <ul id="accounts" aria-label="Accounts"></ul>
   <p id="result" role="status"></p>
   <button id="edit">Add or remove account</button>
-  <form id="rename">
+  <form id="rename" method="dialog">
     <input
       id="name"
       aria-label="Name"

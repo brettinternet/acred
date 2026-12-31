@@ -3,13 +3,15 @@
   <meta charset="utf-8" />
   <title>acred</title>
   <style>
+    :root {
+      color-scheme: light dark;
+    }
     body {
       width: 18rem;
       margin: 0.75rem auto;
       font:
         13px system-ui,
         sans-serif;
-      color-scheme: light dark;
     }
     fieldset {
       border: 0;
@@ -36,7 +38,7 @@
       display: none;
     }
   </style>
-  <form id="save">
+  <form id="save" method="dialog">
     <fieldset>
       <label>Name <input name="alias" required autocomplete="off" spellcheck="false" /></label>
       <label>Sites <textarea name="origins" required rows="2" spellcheck="false"></textarea></label>
@@ -47,7 +49,7 @@
     </fieldset>
   </form>
   <hr />
-  <form id="remove">
+  <form id="remove" method="dialog">
     <fieldset>
       <label>
         Name <input name="alias" required list="accounts" autocomplete="off" spellcheck="false" />

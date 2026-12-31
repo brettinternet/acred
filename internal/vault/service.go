@@ -131,11 +131,17 @@ func (s *Service) Reveal(ctx context.Context, summary AccountSummary) (Account, 
 	return a, nil
 }
 
-// Delete removes an account.
+// Delete removes an account. It does not land between the check and the write
+// of a save.
 func (s *Service) Delete(ctx context.Context, alias string) error {
 	if err := ValidateAlias(alias); err != nil {
 		return unknownAccount(alias, err)
 	}
+	unlock, err := s.Store.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return mapNotFound(alias, s.Store.Delete(ctx, alias))
 }
 
@@ -154,7 +160,8 @@ func (s *Service) DeleteIf(ctx context.Context, alias string, check func(Account
 	if err := check(old); err != nil {
 		return err
 	}
-	return s.Delete(ctx, alias)
+	// Not Delete, which takes the lock held here.
+	return mapNotFound(alias, s.Store.Delete(ctx, alias))
 }
 
 // List returns account summaries sorted by alias without reading any secret.

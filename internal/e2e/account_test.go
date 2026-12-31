@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brettinternet/acred/internal/chrometest"
 	"github.com/brettinternet/acred/internal/confirm"
@@ -367,4 +368,43 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 	// The next host asks afresh, and takes that answer for its own question only.
 	p.x.Worker(t, `settled()`)
 	unchanged(t)
+}
+
+// TestFormNeverSubmitsNatively: a submit that no handler of the page stops would
+// put what was typed in the URL.
+func TestFormNeverSubmitsNatively(t *testing.T) {
+	p := newPerson(t, "127.0.0.1")
+	saving(t, "allow")
+	address := extension.Origin + "account.html#%"
+	f := form{p, p.x.OpenTab(t, address)}
+	location := func() (got string) {
+		eventually(t, "the page", func() bool {
+			got = f.x.Eval(t, f.tab, `function () { return document.readyState === "complete" && location.href }`)
+			return got != "" && got != "false"
+		})
+		return got
+	}
+
+	// A hash that does not decode offers no site, and the page works.
+	f.save(t, "typed", p.approved, username, password)
+	f.shows(t, "Saved typed")
+	if got := location(); got != fmt.Sprintf("%q", address) {
+		t.Fatalf("at %s", got)
+	}
+
+	// With no handler, as before the script has run, the browser sends nothing.
+	f.x.EvalMain(t, f.tab, `(() => {
+		const form = document.getElementById("save");
+		form.onsubmit = null;
+		form.addEventListener("submit", () => (document.title = "submitted"));
+	})()`)
+	f.save(t, "typed", p.approved, username, password)
+	eventually(t, "the submit", func() bool {
+		return f.x.Eval(t, f.tab, `function () { return document.title }`) == `"submitted"`
+	})
+	// A navigation would have replaced the document well within this.
+	time.Sleep(500 * time.Millisecond)
+	if got := location(); got != fmt.Sprintf("%q", address) {
+		t.Fatalf("submitted to %s", got)
+	}
 }

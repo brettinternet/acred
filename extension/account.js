@@ -5,8 +5,12 @@ const save = document.getElementById("save");
 const remove = document.getElementById("remove");
 const result = document.getElementById("result");
 
-// The origin the popup was opened from, which the browser gave it.
-const offered = decodeURIComponent(location.hash.slice(1));
+// The origin the popup was opened from, which the browser gave it. A hash that
+// is not one offers no site.
+let offered = "";
+try {
+  offered = decodeURIComponent(location.hash.slice(1));
+} catch {}
 save.elements.origins.value = offered;
 
 // A web address as the origin that is saved of it. What is not one, such as a
