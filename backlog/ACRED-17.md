@@ -14,7 +14,7 @@ files:
   - .taskfiles/release.yaml
   - docs/development.md
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-31T09:32:41Z
+updated: 2026-12-31T09:32:42Z
 ---
 
 Update the release pipeline so macOS release archives ship a signed, notarized, and stapled `acred.app` bundle with a `bin/acred` symlink while keeping Linux archives cross-compiled and `task release:snapshot` credential-free.
@@ -51,7 +51,7 @@ See `docs/design.md` section **Platforms → macOS** and `docs/development.md` s
 - [x] task release:snapshot remains credential-free locally and passes along with task check:scripts and task ci
   Evidence: ran 80a92c487878: task release:snapshot check:scripts ci
 - [x] docs/development.md documents the updated macOS archive layout and release secrets
-  Evidence: claimed 3be7904d3926: docs/development.md Releases section: archive layout, release environment secrets, 2027-02-01 certificate renewal; task check:format passes.
+  Evidence: ran bd908a9f366d: mise exec -- task check:format
 
 ## Definition of done
 
