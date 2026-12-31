@@ -14,7 +14,7 @@ files:
   - .taskfiles/release.yaml
   - docs/development.md
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-31T03:06:57Z
+updated: 2026-12-31T09:32:37Z
 ---
 
 Update the release pipeline so macOS release archives ship a signed, notarized, and stapled `acred.app` bundle with a `bin/acred` symlink while keeping Linux archives cross-compiled and `task release:snapshot` credential-free.
