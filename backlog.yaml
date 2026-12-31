@@ -28,6 +28,7 @@ evidence:
 labels:
   - cli
   - cdp
+  - extension
   - keychain
   - totp
   - mcp
