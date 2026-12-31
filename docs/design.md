@@ -465,6 +465,16 @@ The toolbar button opens a popup that lists the accounts that may be filled on t
 
 One thing differs. Where a fill to submit is refused with `no_submit_control`, because the fields are in no form or the button stays disabled, the host fills again with submit off, and the person presses what acred cannot choose. The values then stay in the page until it takes them. An agent's snapshot shows a password input as bullets, but a code as typed; a secret [named field](#what-a-named-field-may-take) whose input shows what is typed is still refused. A client that is not the person gets the refusal, and turns submit off itself if it wants that.
 
+**Proposed, and not implemented:** a fill that a person starts puts ease of use first. The person sees the page and can finish a form, so where acred cannot safely submit, it fills what is clear and leaves the rest to them. The origin check stays as it is, and so do the refusals for fields acred cannot tell apart. It submits a sign-in only when no empty field is left that the person can see.
+
+| The form                                           | A person's fill                                                                                     |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Sets a password, and asks for no current one       | fills the username and [the new password](#registration), without asking first, and does not submit |
+| Changes a password                                 | fills the current one, and the username if there is one, and does not submit                        |
+| Asks for more than the account has, such as a code | fills the rest, and does not submit. Today it submits, and the site refuses the form                |
+
+After a fill that was not submitted, the next empty field has the focus, and the toolbar button shows no `✓`, which then means that the form was submitted. An unsent password stays in the page until the person submits or leaves. The CLI and the MCP server go on refusing a new password unless it is listed.
+
 The fill runs in the native host over the browser's own stream and needs no socket, as a further connection of the relay with realms, limits, and request numbers of its own. The host is started by the browser, with none of acred's variables, so the store is the one the [configuration file](#configuration) selects, and a command of an account runs with the browser's environment.
 
 The click or the shortcut gives the extension access to the tab, so the fill needs no grant of the site. The host marks the operations of its own fill with the tab, and the worker lets only those, for that tab and while that fill runs, use the access. Nothing from the socket carries the mark, so a socket client cannot use it. A site that was not granted stays unlisted and refused to the socket before, during, and after.

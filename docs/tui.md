@@ -71,9 +71,10 @@ There is no passphrase, and no SSH server in acred.
 
 ## Filling
 
-`enter` is `acred fill <alias>`. One fill runs at a time; its line shows a spinner and the seconds that have passed, since a wait for a one-time code can take 40.
+`enter` signs in with the selected account, as `acred fill <alias>` does. One fill runs at a time; its line shows a spinner and the seconds that have passed, since a wait for a one-time code can take 40.
 
 - When the error is `ambiguous_tab`, the tabs it lists open as a menu, and choosing one fills there. URLs are redacted, as in every listing.
+- Where acred cannot safely submit, `enter` fills what is clear and leaves the rest to the person, as [the extension does](design.md#filling-as-a-person). The line then says that the form was not submitted.
 - Any other failure stays in the status line, message and code, until the next key.
 - `F` offers the fields of the account and `new-password`, whether to submit, and the tab. The defaults are those of the CLI: none chosen is a sign-in, which submits, and a chosen field turns submit off until it is turned on.
 - `esc` cancels. The fill clears the secret fields first, as it does when its call is cancelled today.
