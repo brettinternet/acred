@@ -1,7 +1,7 @@
 ---
 id: ACRED-17
 title: Package signed and notarized macOS app bundles in release workflow
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [release, tooling, keychain]
@@ -14,7 +14,7 @@ files:
   - .taskfiles/release.yaml
   - docs/development.md
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-31T09:32:42Z
+updated: 2026-12-31T09:32:45Z
 ---
 
 Update the release pipeline so macOS release archives ship a signed, notarized, and stapled `acred.app` bundle with a `bin/acred` symlink while keeping Linux archives cross-compiled and `task release:snapshot` credential-free.
@@ -60,4 +60,4 @@ See `docs/design.md` section **Platforms → macOS** and `docs/development.md` s
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran 80a92c487878: git diff --exit-code main...HEAD -- '*_test.go'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 3be7904d3926: docs/development.md and the docs/design.md bundle layout updated to the implemented pipeline; design.md still says a notarized release build is not verified.
+  Evidence: claimed 775a1b4ef26d: design.md and development.md updated for the published v0.1.0; the notarized build is no longer listed as unverified
