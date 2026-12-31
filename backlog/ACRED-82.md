@@ -1,13 +1,13 @@
 ---
 id: ACRED-82
 title: Add a passkey for acred to an account
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [cdp, security]
 blocked_by: [ACRED-73]
 created: 2026-12-31T19:42:38Z
-updated: 2026-12-31T20:52:45Z
+updated: 2026-12-31T22:16:01Z
 ---
 
 Let a person add to an account a passkey whose private key acred makes and keeps.
@@ -20,17 +20,25 @@ The owner decided this on 2026-12-31. acred tells the site that a user was prese
 
 ## Acceptance criteria
 
-- [ ] A passkey is added to an account over CDP with the two calls of the design, and the test application accepts the registration
-- [ ] The private key is made in acred, kept in the store's secret part, and is in no output, argument, log, tool response, or message to the browser
-- [ ] The origin and the relying party ID are checked against the account before anything is saved or answered
-- [ ] A replacement of a passkey is asked about, and no other save drops one without saying so
-- [ ] The result names the algorithm and says when it is classical, and ML-DSA is chosen when the site offers it
+- [x] A passkey is added to an account over CDP with the two calls of the design, and the test application accepts the registration
+  Evidence: ran 3b1858ac286e: sh -c 'env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -tags browser -run '\''^TestPasskeyRegistration$'\'' ./internal/e2e/'
+- [x] The private key is made in acred, kept in the store's secret part, and is in no output, argument, log, tool response, or message to the browser
+  Evidence: ran 3b1858ac286e: sh -c 'env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -tags browser -run '\''^TestRegisterPasskey$'\'' ./internal/fill/ && mise exec go -- go test -count=1 -run NoVerbPrintsAPrivateKey ./internal/passkey/ && env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -tags browser -run '\''^TestPasskeyRegistration$'\'' ./internal/e2e/'
+- [x] The origin and the relying party ID are checked against the account before anything is saved or answered
+  Evidence: ran 3b1858ac286e: sh -c 'env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -tags browser -run '\''^(TestRelyingPartyID|TestRegisterPasskey|TestPasskeyRegistration)$'\'' ./internal/origin/ ./internal/fill/ ./internal/e2e/'
+- [x] A replacement of a passkey is asked about, and no other save drops one without saying so
+  Evidence: ran 3b1858ac286e: sh -c 'env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -tags browser -run '\''^(TestNoClientDropsAPasskey|TestPasskeyIsNamedBeforeItIsLost|TestPasskeyRegistration|TestPasskeyAnswerNotConfirmed)$'\'' ./internal/cli/ ./internal/e2e/'
+- [x] The result names the algorithm and says when it is classical, and ML-DSA is chosen when the site offers it
+  Evidence: ran 3b1858ac286e: sh -c 'env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -tags browser -run '\''^(TestRegisterKeeps.*|TestPasskeyRegistration)$'\'' ./internal/passkey/ ./internal/e2e/'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 3b1858ac286e: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 3b1858ac286e: sh -c 'b=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $b HEAD)" && test -z "$(git diff $b HEAD -- "*_test.go" | grep "^-[^-]")" && test -z "$(git diff $b HEAD -- "*_test.go" | grep "^+.*t[.]Skip")"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 0fba7648d786: Read docs/design.md Passkeys after the fix: the rule for an unconfirmed answer and the public suffix sentence match internal/fill/passkey.go and internal/origin/rpid.go; README, docs, and help describe registration as implemented and sign-in with a passkey as proposed or not implemented
 
 ## Notes
 
