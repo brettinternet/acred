@@ -38,6 +38,7 @@ which on macOS reports `store_unavailable` when it opens the store.
 | `task test:browser`             | Run the page script and end-to-end tests in headless Chrome or Chromium           |
 | `task docs:demo`                | Record `docs/demo.gif` (requires ttyd and Chrome or Chromium)                     |
 | `task test:compiled`            | Run the compiled Linux program with a throwaway keyring (Docker on macOS)         |
+| `task extension:build`          | Assemble the browser extension in `bin/extension`, to load unpacked               |
 | `task smoke`                    | Exercise `bin/acred` in an isolated temp directory                                |
 | `task security`                 | Betterleaks over Git history and `govulncheck ./...`                              |
 | `task ci`                       | Full gate: security, check, race, smoke                                           |
@@ -50,7 +51,8 @@ which on macOS reports `store_unavailable` when it opens the store.
 
 - `cmd/acred`: process entry point, signal handling, and `-ldflags` build metadata.
 - `internal/e2e`: the end-to-end tests and their test application (`testapp` serves it).
-- `internal/chrometest`: headless Chrome or Chromium for tests.
+- `internal/chrometest`: headless Chrome or Chromium for tests, over each transport.
+- `extension/`: the browser extension. Its content script is `internal/fill/page.js`, copied at build.
 - `internal/e2e/demo`: the shell that `docs/demo.tape` records.
 - `internal/cli`: `urfave/cli/v3` command tree, flags, human/JSON output, and exit codes (`0` ok,
   `1` runtime error, `2` usage error).
@@ -75,6 +77,11 @@ CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium task test:browser
 ```
 
 On Linux, `ci.yaml` runs them a second time against a Chromium snapshot.
+
+Google Chrome ignores `--load-extension`, so the tests of the extension transport skip in it and run
+only in a Chromium: set `CHROME_PATH` to one, as `ci.yaml` does. They build acred, give the browser and
+its native host a temporary `HOME`, and grant the loopback test sites in the manifest of a copy of the
+extension, because a headless browser cannot make the click that grants a site.
 
 The end-to-end tests run the CLI and `acred mcp` in process with an in-memory store, while Chrome
 DevTools MCP and Playwright MCP drive the headless browser with temporary profiles. Both are pinned in

@@ -1,6 +1,6 @@
 # acred design
 
-acred is a local Go CLI that fills and submits saved credentials and time-based one-time passwords (TOTP) in Chrome. A thin Model Context Protocol (MCP) server exposes the same actions to coding agents. Once an account is configured and the OS permits access, sign-in requires no browser extension, keyboard shortcut, or separate vault unlock.
+acred is a local Go CLI that fills and submits saved credentials and time-based one-time passwords (TOTP) in Chrome. A thin Model Context Protocol (MCP) server exposes the same actions to coding agents. Once an account is configured and the OS permits access, sign-in requires no keyboard shortcut or separate vault unlock, and no browser extension unless the browser to fill has [no debugging port](#browser-extension).
 
 Everything stays on the machine: secrets live in the operating system's secret store, or in [encrypted files](#file-store) if the user chooses, the browser is reached over loopback, and acred talks to no network service.
 
@@ -18,12 +18,13 @@ Keeping each step separate lets the agent handle redirects and multi-page forms 
 
 ## Browser binding
 
-acred fills in exactly one browser. By default that is the one using the profile directory `.acred/profile` under the working directory. Either of these, or the same key in the [configuration file](#configuration), selects another:
+acred fills in exactly one browser. By default that is the one using the profile directory `.acred/profile` under the working directory. One of these, or the same key in the [configuration file](#configuration), selects another:
 
 - `--cdp-endpoint` or `ACRED_CDP_ENDPOINT`: a loopback endpoint such as `http://127.0.0.1:9222`.
 - `--user-data-dir` or `ACRED_USER_DATA_DIR`: a browser profile directory.
+- `--extension` or `ACRED_EXTENSION`: the name of the [acred extension](#browser-extension) in a running browser, reached without a debugging port.
 
-A flag overrides both variables, so a checked-in `--user-data-dir` still holds in a shell that exports an endpoint, and either variable overrides both keys of the file. Two flags, two variables with no flag, or two keys in the file is a usage error. An empty variable counts as unset; an empty flag is a usage error. acred never scans ports and never falls back to another browser.
+A flag overrides every variable, so a checked-in `--user-data-dir` still holds in a shell that exports an endpoint, and any variable overrides the keys of the file. Two flags, two variables with no flag, or two keys in the file is a usage error. An empty variable counts as unset; an empty flag is a usage error. acred never scans ports and never falls back to another browser.
 
 An endpoint is an `http` URL, or a `ws` WebSocket debugger URL, without user info. Its host must be `localhost`, an address in `127.0.0.0/8`, or `[::1]` (or one of these mapped into IPv6), in the standard spelling; anything else is refused before a connection is made. `localhost` is not resolved but dialled as `127.0.0.1`, then `::1`. For an `http` endpoint acred reads `webSocketDebuggerUrl` from `<endpoint>/json/version`, following no redirect and using no proxy, and holds that URL to the same rules. `acred mcp` checks the endpoint's form and host at startup and connects on each call.
 
@@ -230,11 +231,12 @@ acred account add [<alias>] [--origin <site>]... [--allow-http]
         [--username-command <cmd>] [--password-command <cmd>] [--totp-command <cmd>]
 acred account list|ls [--url <url>]
 acred account rm|remove <alias> [--yes]
+acred extension install|uninstall [--browser <name>]
 acred fill [<alias>] [--only <field>[,<field>...]] [--target <id>] [--submit | --no-submit]
 acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-overwrite]
 ```
 
-`fill` and `mcp` accept `--cdp-endpoint` and `--user-data-dir`. These, `doctor`, and the `account` commands accept `--store <name>`, which selects the [store](#stores).
+`fill`, `mcp`, and `doctor` accept `--cdp-endpoint`, `--user-data-dir`, and `--extension`. These and the `account` commands accept `--store <name>`, which selects the [store](#stores).
 
 | Scenario                       | Command                                        |
 | ------------------------------ | ---------------------------------------------- |
@@ -251,7 +253,7 @@ Failures carry a stable code and the facts needed to recover: `browser_unavailab
 
 A wrong alias is `unknown_account` even when no browser is running.
 
-On success, `--json` prints `{"alias", "origins", "fields", "created_via"}` for `account add`, `{"accounts":[…]}` of the same objects for `account list`, `{"removed":<alias>}` for `account rm`, and `{"alias", "target", "origin", "filled", "submitted"}` for a fill.
+On success, `--json` prints `{"alias", "origins", "fields", "created_via"}` for `account add`, `{"accounts":[…]}` of the same objects for `account list`, `{"removed":<alias>}` for `account rm`, `{"installed":[…]}` for `extension install`, `{"removed":[…], "kept":[…]}` for `extension uninstall`, and `{"alias", "target", "origin", "filled", "submitted"}` for a fill.
 
 ### Account changes over MCP
 
@@ -283,17 +285,18 @@ fail  browser  /work/app/.acred/profile (default): there is no profile directory
 
 Each check is `{"name", "status", "code", "message", "fix", "details"}`: a status of `ok`, `warn`, or `fail`, the stable failure code where one applies, and a fix the user can act on as written. `--json` prints `{"checks":[…]}`. The exit status is 1 if any check failed, with the report still on stdout and no error document after it. A bad command line is a usage error, as elsewhere. So is a broken configuration file, but `doctor` still reports it: the report holds the `config` check alone, failed with code `usage`, a message naming the file and key, and a fix, and the exit status is 2. The other checks do not run, since no setting can be trusted and none may fall back to its default.
 
-| Check     | Passes when                                                                         | Failures it tells apart                                                                                                                                                                                                                                                                                                                                                  |
-| --------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `config`  | the file is read, or there is none                                                  | warns for a missing file that `ACRED_CONFIG` names; fails for any file that is refused                                                                                                                                                                                                                                                                                   |
-| `store`   | the selected store answers a metadata listing, and the file store's key can be used | on macOS, an unsigned or unprofiled build, no keychain, a locked one, and denied access; on Linux, no session bus, no Secret Service provider, no default collection, and a dismissed prompt; for the file store, a key file that is not named, is missing, is not a key, or that others can read, a directory that others can reach, and an account that cannot be read |
-| `browser` | the bound browser takes a connection and lists tabs                                 | for a profile directory, no directory, a path that is not one or may not be read, no `DevToolsActivePort`, an unreadable one, one naming a port where nothing listens, and one naming a port that something else answers; for an endpoint, a host that is not loopback and a refused connection                                                                          |
+| Check       | Passes when                                                                         | Failures it tells apart                                                                                                                                                                                                                                                                                                                                                  |
+| ----------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `config`    | the file is read, or there is none                                                  | warns for a missing file that `ACRED_CONFIG` names; fails for any file that is refused                                                                                                                                                                                                                                                                                   |
+| `store`     | the selected store answers a metadata listing, and the file store's key can be used | on macOS, an unsigned or unprofiled build, no keychain, a locked one, and denied access; on Linux, no session bus, no Secret Service provider, no default collection, and a dismissed prompt; for the file store, a key file that is not named, is missing, is not a key, or that others can read, a directory that others can reach, and an account that cannot be read |
+| `browser`   | the bound browser takes a connection and lists tabs                                 | for a profile directory, no directory, a path that is not one or may not be read, no `DevToolsActivePort`, an unreadable one, one naming a port where nothing listens, and one naming a port that something else answers; for an endpoint, a host that is not loopback and a refused connection                                                                          |
+| `extension` | every manifest and instance found is usable                                         | warns for a manifest acred did not write, one naming a missing program, and an instance that does not connect; fails for an instance whose page script differs from acred's                                                                                                                                                                                              |
 
 The details of `config` are the file it looked for (`path`, absent if there is nowhere to look) and whether there is one (`found`). Those of `store` are its name (`store`), how it was selected (`selected_by`, and `setting` as for the browser), whether other processes of the same user can read an item (`same_user_access`), whether a replacement is atomic (`atomic_replace`), and how what a listing reads is stored (`metadata_at_rest`). The file store adds its directory (`path`), the key file if one is named (`key_file`), and `protection`, which is that of the key file. A key that is the wrong one passes, as does metadata changed but still readable, since only opening an account would tell. When no keyring is available or answers, the fix also names the file store. Those of `browser` are how the binding was selected (`flag`, `variable`, `file`, or `default`, with the flag, variable, or key in `setting`), the profile directory or endpoint, the browser's product and version, and the number of open pages. No page URL or title appears. The product and version are text from whatever listens on the port, so only the shape browsers use is repeated: a short name of letters, digits, and spaces, a slash, and a version of digits and dots. A browser that lists its pages gets `warn` if it does not say what it is, or if its version request fails or times out.
 
-`doctor` looks only at what is selected. It never reads a secret, starts a browser, scans ports, or tries another store, though a fix may name one. Unlike a fill, it writes nothing, not even `.acred/.gitignore`. Listing a locked Linux keyring asks for it to be unlocked, as every operation does. It is not an MCP tool, because tool errors already carry these facts.
+The `extension` check appears only where a host manifest or an instance's socket exists. Its details are the manifests (`browser`, `path`, the program it names in `acred`, and `foreign`) and the instances (`name`, `connected`, `product`, and, when it differs, `script`, with `acred_script`).
 
-Not implemented yet: checks of the extension, with the host manifests installed and the instances connected (ACRED-34).
+Apart from that check, `doctor` looks only at what is selected. It never reads a secret, starts a browser, scans ports, or tries another store, though a fix may name one. Unlike a fill, it writes nothing, not even `.acred/.gitignore`. Listing a locked Linux keyring asks for it to be unlocked, as every operation does. It is not an MCP tool, because tool errors already carry these facts.
 
 ## Configuration
 
@@ -306,7 +309,7 @@ store:
     path: /var/lib/agent/vault # file store only
     key-file: /run/secrets/acred # file store only
 browser: # at most one key
-    user-data-dir: /home/ann/.cache/acred/profile # or cdp-endpoint
+    user-data-dir: /home/ann/.cache/acred/profile # or cdp-endpoint, or extension
 ```
 
 The repository publishes the file's definition as a JSON Schema, [`schema/config.schema.json`](../schema/config.schema.json), which names every key, its values, and its default. The first line of the example points an editor at it for completion and validation. A test fails when the schema and the settings acred reads differ, so a key cannot be added to one and not the other.
@@ -330,27 +333,63 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 - Keep secrets out of the model's view by default. A fill returns only after the password or code has left the page, so a snapshot taken afterward does not contain it. What remains: the username stays visible, login request bodies are readable through network inspection, and a page can copy a value elsewhere. With submit off the values stay in the page, where Playwright MCP snapshots show a password in plaintext and Chrome DevTools MCP shows one bullet per character.
 - Any local process can attach to a debugging port. The dedicated profile limits exposure to the sessions signed in there.
 - acred never emits a TOTP seed, only codes.
+- A secret passes through the native host and the extension's worker on its way to the page. Neither logs or stores it, an error never repeats an argument, and the host sends it nowhere but into a realm whose origin acred checked.
+- Any process of the same user can connect to the extension's socket and have the page script find, fill, and submit sign-in fields in tabs on granted sites, with values of its own. That is less than a debugging port gives, but an everyday profile had neither before.
+- An everyday profile holds a person's real sessions, and fills there land among them. Dedicated, least-privileged accounts matter more there, not less.
 
 ## Transport
 
-`internal/fill` does not speak CDP. It depends on two interfaces that `internal/cdp` implements:
+`internal/fill` does not speak CDP. It depends on two interfaces, which `internal/cdp` and `internal/extension` implement:
 
 ```go
 type Browser interface {
 	Pages(ctx context.Context) ([]Page, error)              // top-level pages: ID, URL
-	Open(ctx context.Context, pageID string) (Realm, error) // private realm in the page's current document
+	Open(ctx context.Context, pageID string) (Realm, error) // realm running the page script in the page's current document
+	ScriptDigest() string                                   // SHA-256 of the page script the browser runs
 }
 
 type Realm interface {
-	// Call runs a function in the realm. It returns ErrGone once the document has been replaced.
-	Call(ctx context.Context, function string, args ...any) (json.RawMessage, error)
+	// Call runs one operation of the page script with one JSON argument. It returns ErrGone once the document has been replaced.
+	Call(ctx context.Context, op string, arg any) (json.RawMessage, error)
 	Close() error
 }
 ```
 
-All page logic is one script loaded into the realm. Element references stay in the realm's own global object, so only JSON crosses the transport, including the secret as an argument. A different transport therefore needs three things: list pages, open a realm that page scripts cannot reach and that dies with its document, and call a function in it. WebDriver BiDi's sandboxed realms have that shape.
+All page logic is one script, [`internal/fill/page.js`](../internal/fill/page.js), which is part of the contract: CDP can be sent its source, but a content script may not evaluate a string, so the extension ships the same file. A fill refuses with `browser_unavailable`, naming both digests and the fix, when a transport's digest is not that of the script acred was built with. Element references stay on the object the script is called on, so only JSON crosses the transport, including the secret as an argument. A transport therefore needs three things: list pages, open a realm that page scripts cannot reach and that dies with its document, and run an operation in it. WebDriver BiDi's sandboxed realms have that shape.
 
-The seam removes acred's dependence on CDP, not the browser's requirements. Another browser must also let a second client attach beside the agent's tool, which has not been established for any browser outside the Chromium family. A second transport, through a browser extension, is [planned](#planned-transports-and-clients).
+| Name        | Reaches                                                  | Page IDs       | Bound by                            |
+| ----------- | -------------------------------------------------------- | -------------- | ----------------------------------- |
+| `cdp`       | a Chromium-family browser with a debugging port          | CDP target IDs | `--user-data-dir`, `--cdp-endpoint` |
+| `extension` | a browser with the [acred extension](#browser-extension) | tab IDs        | `--extension`                       |
+
+The browser binding selects the transport and the browser in one step, so there is no separate setting for the transport. `--target` takes whichever ID the bound browser lists. The page script tests and the sign-in, with a navigation that lands between the origin check and the fill, run against each.
+
+The seam removes acred's dependence on CDP, not the browser's requirements. Over CDP another browser must also let a second client attach beside the agent's tool, which has not been established for any browser outside the Chromium family.
+
+## Browser extension
+
+CDP needs a browser started with a debugging port, which a person's everyday profile does not have. The extension, for Chromium-family browsers, is a second way in. It changes nothing about the default: an agent's own browser is still reached over CDP, with nothing installed in it.
+
+```
+acred fill ── socket ──▶ acred native-host ◀── native messaging ──▶ worker ◀── port ──▶ page script
+(store, origins, fill)   (started by the browser)                   (extension)        (content script)
+```
+
+- The extension is a worker, the page script as a content script, and a popup. It stores nothing but its name. Its ID is fixed by a public key in its manifest. `task extension:build` assembles it in `bin/extension`, to be loaded unpacked; it is not published to a store.
+- The native host is acred itself, started by the browser when the extension connects and stopped when the browser closes the connection. The browser passes it the caller's origin as its first argument, which is how acred knows to run as `native-host`, and it refuses any extension but acred's.
+- `acred extension install` writes the manifest that lets a browser start the host, naming the acred that ran, into the user data directory of each of Google Chrome, Chrome Beta, Chromium, Edge, and Brave that exists, or of the one `--browser` names. It writes nothing if a file of that name is not acred's. `acred extension uninstall` removes what `install` wrote. A browser started with another `--user-data-dir` reads manifests from that directory instead, which `install` does not write.
+
+The open native messaging port keeps the worker running. After the host exits, the worker reconnects with a growing delay, and a browser start or a change of tab starts it again.
+
+Messages in both directions are `{"id", "op", "args"}`, answered by `{"id", "result"}` or by `{"id", "error"}` with the error document of the CLI, each framed by a length in native byte order. The extension's first message carries a protocol version, the page script's digest, the instance name, and the browser's product. The host reads no more than 8 MiB from the browser and 1 MiB from the socket, and sends the browser no more than 1 MiB, which is its limit.
+
+A content script runs in an isolated world, the same kind of realm acred opens over CDP, so the fill is the same code. `Open` injects the script into the tab's main frame, where it opens a port to the worker, and `Call` is a message on that port. Each realm has its own object for the chosen elements. The browser closes the port when the document is replaced or the tab closes, which is `ErrGone`. The origin is still read inside the realm and checked by acred, not by the extension.
+
+A local acred process reaches the host through a Unix socket named for the extension instance, in `~/.acred/run`, which only the user may enter. The directory depends on `HOME` alone, which is all a browser can be counted on to pass the host. Both ends check that the other belongs to the same user. An instance is named for its browser, such as `chromium`, unless the person renames it in the popup. A lock file held by the host keeps a second profile from taking a name in use, and lets the next host replace a socket that an earlier one left. A socket with no host fails to connect with `browser_unavailable`.
+
+The socket carries four operations and nothing else: list pages, open a realm, call it, close it. No account can be listed, saved, or removed through it. Page URLs are redacted as tab selection redacts them. A connection reaches only the realms it opened, which close when it ends.
+
+The extension has access only to the sites a person granted, one at a time with "Allow this site" in its popup, and never to all sites by default. `Pages` lists the tabs on granted sites alone. A fill on a tab of another site, or of an account none of whose origins was granted, is refused with `not_permitted`. The access a click on the toolbar button gives to a tab does not count.
 
 ## Stores
 
@@ -454,6 +493,7 @@ These classical constraints are imposed from outside and accepted:
 
 - TOTP is HMAC-SHA1 with most issuers (RFC 6238). acred honors SHA-256 and SHA-512 when the `otpauth://` URI asks for them.
 - Access to the macOS keychain rests on Apple's code signing and notarization, which use classical public-key signatures.
+- The extension's ID is derived from an RSA public key, which the browser requires. It identifies the extension and protects nothing here; no private key is kept.
 - The Linux and Windows stores choose their own ciphers, which have not been reviewed. On Linux, secrets also cross the session bus without encryption of their own.
 
 ## Implementation
@@ -468,6 +508,8 @@ internal/origin    account origin parsing and matching
 internal/vault     accounts and the stores that keep them; secret commands
 internal/fill      tab selection, origin match, page script, fill and submit; defines Browser and Realm
 internal/cdp       browser resolution and the CDP implementation of Browser
+internal/extension the extension implementation of Browser: native host, socket, host manifests
+extension/         the Chromium extension, to which the build adds the page script
 internal/totp      code generation and the queue
 ```
 
@@ -526,7 +568,7 @@ Checked with ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 (arm64):
 
 Checked in a Debian 13 container (linux/arm64) with Debian's Chromium 156.0.8078.159 and Google Chrome 159.0.8154.112: `task test:browser` passes with Chromium alone, with both installed (which uses Chrome), and with `CHROME_PATH` naming Chromium.
 
-Checked there with a throwaway unpacked extension, headless, for the [planned extension](#planned-browser-extension):
+Checked there with a throwaway unpacked extension, headless, before the [extension](#browser-extension) was built:
 
 - `--load-extension` loads it. Chrome 159 ignores the flag.
 - A script injected into the isolated world with `scripting.executeScript` reads the page's `self.origin`, and state kept in its global object is invisible to the page. Evaluating a string there is refused by the content security policy.
@@ -536,6 +578,13 @@ Checked there with a throwaway unpacked extension, headless, for the [planned ex
 - The worker is a CDP target. A second client attached to it and ran code there, including the call that starts the native host.
 
 Checked by `task test:compiled` in a Debian 13 container (linux/arm64) with Debian's Chromium, against the compiled program and gnome-keyring under `dbus-run-session`: `account add` at a pseudo-terminal, `account list`, a two-step sign-in, and `account rm`; then `save_account`, `list_accounts`, and a two-step sign-in through `acred mcp` on stdio, which exits when its stdin closes. None of them shows the password, the seed, or a filled code.
+
+Checked with the extension in ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 (arm64), headless:
+
+- The page script tests and the sign-in with its navigations pass through the extension, and a two-step sign-in completes in a browser started with no debugging port.
+- The worker and its host outlive 75 seconds of idleness, and the worker starts a new host after its host is killed.
+
+The tests grant their loopback sites in the manifest of a copy of the extension, since the click that grants a site cannot be made headless. That click, and a fill in a headed everyday profile, are not verified.
 
 Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
 
@@ -547,7 +596,7 @@ Registering a development user will name its field: `acred fill dev-user --only 
 
 ## Planned: transports and clients
 
-Not implemented yet. Three parts of acred change for reasons outside it: where accounts are kept, how a page is reached, and who asks. The first is done, under [stores](#stores). Each is one seam with one contract, one explicit way to choose an implementation, and one suite of tests that every implementation passes. Accounts, origins, field detection, the fill sequence, the TOTP queue, and the failure codes are written once, against the contracts.
+Not implemented yet. Three parts of acred change for reasons outside it: where accounts are kept, how a page is reached, and who asks. The first two are done, under [transport](#transport) and [stores](#stores). Each is one seam with one contract, one explicit way to choose an implementation, and one suite of tests that every implementation passes. Accounts, origins, field detection, the fill sequence, the TOTP queue, and the failure codes are written once, against the contracts.
 
 ```
 clients       terminal        MCP server        extension
@@ -562,32 +611,6 @@ The same rules hold at each seam:
 - An implementation is compiled into acred and has a name. Which one runs is decided by a flag, a variable, or the [configuration file](#configuration), with a default per platform. acred never moves from the selected one to another when it fails.
 - An implementation says what it guarantees and [`doctor`](#doctor) reports it, so the rest of acred assumes nothing beyond the contract.
 - Adding one is a package, a name, and a pass through the suite.
-
-### Transports
-
-The contract is `fill.Browser` and `fill.Realm`, with one change (ACRED-34). Today `Call` is handed the page script's source, which CDP can run and an extension cannot: a content script may not evaluate a string. The script therefore becomes part of the contract.
-
-```go
-type Browser interface {
-	Pages(ctx context.Context) ([]Page, error)              // top-level pages: ID, URL
-	Open(ctx context.Context, pageID string) (Realm, error) // realm running the page script in the page's current document
-}
-
-type Realm interface {
-	// Call runs one operation of the page script. It returns ErrGone once the document has been replaced.
-	Call(ctx context.Context, op string, arg any) (json.RawMessage, error)
-	Close() error
-}
-```
-
-A transport reports the SHA-256 digest of the script it runs, and a fill refuses with `browser_unavailable` when that is not the script acred was built with. Over CDP acred sends the script itself, so the two always agree. Page IDs belong to the transport: CDP target IDs over CDP, tab IDs through the extension. `--target` takes whichever the bound browser lists.
-
-| Name        | Reaches                                                          | Bound by                            |
-| ----------- | ---------------------------------------------------------------- | ----------------------------------- |
-| `cdp`       | a Chromium-family browser with a debugging port                  | `--user-data-dir`, `--cdp-endpoint` |
-| `extension` | a browser with the [acred extension](#planned-browser-extension) | `--extension`                       |
-
-The browser binding selects the transport and the browser in one step, so there is no separate setting for the transport. The page script tests and the end-to-end sign-in become one suite, run against each.
 
 ### Clients
 
@@ -606,43 +629,24 @@ Each account records the client that saved it. `--allow-overwrite` is what lets 
 
 ## Planned: configuration
 
-Not implemented yet (ACRED-34, ACRED-36). These keys join the [configuration file](#configuration) and its schema:
+Not implemented yet (ACRED-36). These keys join the [configuration file](#configuration) and its schema:
 
 ```yaml
-browser:
-    extension: chromium # ACRED-34; instead of user-data-dir or cdp-endpoint
 extension: # ACRED-36
     save: confirm # confirm, allow, or deny
 ```
 
 `doctor` will print these too, and where each came from.
 
-## Planned: browser extension
+## Planned: extension clients
 
-Not implemented yet (ACRED-34, ACRED-35, ACRED-36), and for Chromium-family browsers first. CDP needs a browser started with a debugging port, which a person's everyday profile does not have and which browsers outside the Chromium family do not offer. An extension reaches those. It adds one transport and one client and changes nothing about the default: an agent's own browser is still reached over CDP, with nothing installed in it.
-
-```
-acred fill ── socket ──▶ acred native-host ◀── native messaging ──▶ worker ◀── port ──▶ page script
-(store, origins, fill)   (started by the browser)                   (extension)        (content script)
-```
-
-- The extension is a worker, the page script as a content script, and a small interface. It keeps no account data.
-- The native host is acred itself, started by the browser when the extension connects and stopped when the browser closes the connection. It refuses any extension but acred's, whose ID the browser passes it.
-- `acred extension install` writes the manifest that lets a browser start the host, for each supported browser it finds. `acred extension uninstall` removes it.
-
-Messages in both directions are `{"id", "op", "args"}`, answered by `{"id", "result"}` or by `{"id", "error"}` with the error document of the CLI. The first exchange carries a protocol version and the page script's digest.
-
-### As a transport
-
-A content script runs in an isolated world, the same kind of realm acred opens over CDP, so the fill is the same code. `Pages` lists the tabs the extension has access to. `Open` injects the page script into the tab's main frame, where it opens a port to the worker, and `Call` is a message on that port. The browser closes the port when the document is replaced or the tab closes, which is `ErrGone`. The origin is still read inside the realm and checked by acred, not by the extension.
-
-A local acred process reaches the host through a Unix socket in a directory only the user can enter, named for the extension instance. An instance is named for its browser unless the person renames it, and a second profile cannot take a name that is in use. So `--extension <name>`, `ACRED_EXTENSION`, or `browser.extension` binds one browser profile, as a profile directory does, and a socket left by a browser that has exited fails to connect. The host checks the peer's user ID. The socket carries the transport's calls and nothing else: no account can be listed, saved, or removed through it.
-
-The extension has access only to the sites it was granted, one origin at a time, and never to all sites. A fill started by a person needs no grant, because the click gives access to that tab. A fill started by an agent needs a standing grant for the account's origin, and refuses with `not_permitted` without one.
+Not implemented yet (ACRED-35, ACRED-36). The [extension](#browser-extension) is a transport today. It becomes a client as well.
 
 ### Filling as a person
 
 The toolbar button lists the accounts that may be filled on the current tab, and choosing one fills it. A keyboard shortcut fills at once when exactly one account fits. This is the [`fill`](#interface) operation an agent calls over MCP, with the tab the person is on as its target. The origin check, field detection, TOTP queue, submit, and wait for the secret to leave are the same, and so are the result and the failure codes, which the extension shows.
+
+A fill started by a person needs no grant of the site, because the click gives access to that tab.
 
 Nothing a page does can start a fill. The content script takes messages only from the worker, and the worker takes requests only from the extension's own pages.
 
@@ -657,12 +661,6 @@ What a write path can do is delete an account, or save an attacker's credentials
 - `deny`: the extension lists and fills only.
 
 The confirmation holds against a client confined to the browser. It does not hold against an agent with a shell, which can edit the configuration.
-
-### Trust boundaries of the extension
-
-- A secret passes through the worker's memory on its way to the page in a fill, and from the form in a save. It is never stored, logged, or returned, and the host sends a stored secret nowhere but into a realm whose origin acred checked.
-- Any process of the same user can connect to the socket and have the page script find, fill, and submit sign-in fields in tabs on granted origins, with values of its own. That is less than a debugging port gives, but the everyday profile had neither before.
-- The everyday profile holds a person's real sessions, and fills there land among them. Dedicated, least-privileged accounts matter more there, not less.
 
 ## Deferred
 
