@@ -318,7 +318,11 @@ async function ask(op, args) {
   return new Promise((resolve) => {
     const id = ++asked;
     waiting.set(id, resolve);
-    host.postMessage({ id, op, args });
+    try {
+      host.postMessage({ id, op, args });
+    } catch {
+      drop(); // a port that closed and has not said so yet
+    }
   });
 }
 
@@ -336,14 +340,17 @@ const badge = (text) => chrome.action.setBadgeText({ text });
 // on if the popup closes; how it ended is kept, with no secret, until the popup
 // shows it. At once is the shortcut, which opens the list if no one account fits.
 async function fill(alias, atOnce) {
+  if (filling) return;
+  // Before anything is awaited, so that the popup's next question finds it.
+  filling = { alias };
+  outcome = undefined;
   const tab = await activeTab();
-  if (filling || !tab) return;
-  if (!pattern(tab.url)) {
+  if (!pattern(tab?.url)) {
+    filling = undefined;
     if (atOnce) await popup();
     return;
   }
-  filling = { tab: String(tab.id), alias };
-  outcome = undefined;
+  filling.tab = String(tab.id);
   await badge("");
   const { result, error } = await ask("fill", { tab: filling.tab, alias });
   filling = undefined;
