@@ -339,3 +339,73 @@ func TestCancelClears(t *testing.T) {
 		t.Errorf("last op = %s, want clear", got)
 	}
 }
+
+// lateBrowser holds up one operation, whatever its context says.
+type lateBrowser struct {
+	*fakeBrowser
+	op    string
+	delay time.Duration
+}
+
+func (b lateBrowser) Open(context.Context, string) (Realm, error) { return b, nil }
+
+func (b lateBrowser) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
+	if op == b.op {
+		time.Sleep(b.delay)
+	}
+	return b.fakeBrowser.Call(ctx, op, arg)
+}
+
+// After the person approved, nothing is written to a page that left, or once the
+// call's time is up.
+func TestAfterTheApproval(t *testing.T) {
+	fx := newFixture(t)
+	for _, alias := range []string{"site", "plain"} {
+		summary, err := fx.filler.Accounts.Lookup(t.Context(), alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fx.filler.Accounts.SetAgents(t.Context(), summary, vault.AgentsConfirm); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fx.store.n = 0
+	options := func(alias string, deadline time.Duration) Options {
+		return Options{
+			Alias: alias, Deadline: time.Now().Add(deadline),
+			Approve: func(context.Context, vault.AccountSummary, string) error { return nil },
+		}
+	}
+	refused := func(code string, opts Options) {
+		t.Helper()
+		_, err := fx.filler.Fill(t.Context(), opts)
+		wantError(t, err, code)
+		if slices.Contains(fx.browser.ops, "fill") {
+			t.Error("the page was written")
+		}
+		fx.browser.ops = nil
+	}
+
+	fx.browser.steps["check"] = step{reply: scriptReply{Code: acrederr.NoField}}
+	refused(acrederr.NoField, options("plain", time.Minute))
+	if fx.store.n != 0 {
+		t.Errorf("read %d secrets for a page that changed", fx.store.n)
+	}
+	delete(fx.browser.steps, "check")
+
+	// The last look at the page answers too late.
+	fx.filler.Browser = lateBrowser{fx.browser, "check", 40 * time.Millisecond}
+	refused(acrederr.OutOfTime, options("plain", 20*time.Millisecond))
+
+	// A code whose turn comes after the call ends is not waited for.
+	fx.filler.Browser = fx.browser
+	fx.browser.steps["detect"] = step{reply: scriptReply{Filled: []string{"totp"}}}
+	if _, err := fx.filler.Queue.Reserve("site", 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	refused(acrederr.OutOfTime, options("site", 10*time.Second))
+	if time.Since(start) > 5*time.Second {
+		t.Error("waited for a turn after the call's end")
+	}
+}

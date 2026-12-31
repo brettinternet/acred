@@ -159,6 +159,10 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 	opts.Replace = func(ctx context.Context, account vault.AccountSummary) error {
 		return confirmNewPasskey(ctx, cmd, deps.Prompter, account)
 	}
+	if !cmd.Bool("yes") && (cmd.Bool("json") || !deps.Prompter.Terminal()) {
+		opts.CannotReplace = &usageError{msg: "the account has a passkey; replacing it needs --yes without a terminal " +
+			"or with --json. The page is still waiting"}
+	}
 	result, err := operations{deps, terminalGrant}.fill(ctx, deps.bound(binding), opts)
 	if err != nil {
 		return err
@@ -182,10 +186,6 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 func confirmNewPasskey(ctx context.Context, cmd *urfave.Command, prompter Prompter, account vault.AccountSummary) error {
 	if cmd.Bool("yes") {
 		return nil
-	}
-	if cmd.Bool("json") || !prompter.Terminal() {
-		return &usageError{msg: "the account has a passkey; replacing it needs --yes without a terminal or with --json. " +
-			"The page is still waiting"}
 	}
 	defer prompter.Close()
 	yes, err := askYesNo(ctx, prompter, fmt.Sprintf("Replace the passkey of account %q for %s? [y/N] ",

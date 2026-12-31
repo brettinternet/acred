@@ -29,9 +29,10 @@ func (s noSecrets) Get(context.Context, string) ([]byte, []byte, error) {
 
 // answers is a confirmer that records what it is asked.
 type answers struct {
-	asked []confirm.Change
-	yes   bool
-	wait  bool // answer only once the question is withdrawn
+	asked  []confirm.Change
+	yes    bool
+	wait   bool   // answer only once the question is withdrawn
+	during func() // what happens before the answer
 }
 
 func (a *answers) Confirm(ctx context.Context, change confirm.Change) error {
@@ -39,6 +40,9 @@ func (a *answers) Confirm(ctx context.Context, change confirm.Change) error {
 		return errors.New("a question with no end")
 	}
 	a.asked = append(a.asked, change)
+	if a.during != nil {
+		a.during()
+	}
 	if a.wait {
 		<-ctx.Done()
 		return ctx.Err()
@@ -254,5 +258,67 @@ func TestLettingAgentsDoMore(t *testing.T) {
 	h.run(t, ExitOK, "account", "add", "work", "--site", "https://example.com")
 	if setting() != vault.AgentsConfirm {
 		t.Fatalf("after replacing: %s", setting())
+	}
+}
+
+// An approval is for the account as it was asked about, and lets a fill write
+// only within the time of the call.
+func TestAfterTheApproval(t *testing.T) {
+	h := newHarness(t)
+	ran := filepath.Join(t.TempDir(), "ran")
+	h.prompt.answers = []string{"ann", ""}
+	h.run(t, ExitOK, "account", "add", "work", "--site", "https://example.com", "--agents", "confirm",
+		"--password-command", "touch "+ran+"; sleep 30; echo late")
+	accounts := &vault.Service{Store: h.store}
+	set := func(agents string) {
+		t.Helper()
+		summary, err := accounts.Lookup(t.Context(), "work")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := accounts.SetAgents(t.Context(), summary, agents); err != nil {
+			t.Fatal(err)
+		}
+	}
+	confirmer := &answers{yes: true}
+	h.deps.Confirmer = confirmer
+	connect := func(context.Context) (Browser, error) { return h.browser, nil }
+	fillOf := func() error {
+		h.browser.sent = nil
+		_, err := operations{h.deps, mcpGrant(savePolicy{})}.fill(t.Context(), connect, fill.Options{Alias: "work"})
+		if strings.Contains(strings.Join(h.browser.sent, ""), `["fill",`) {
+			t.Errorf("the page was written: %v", err)
+		}
+		return err
+	}
+
+	// Turned off while the person was asked.
+	confirmer.during = func() { set(vault.AgentsDeny) }
+	if err := fillOf(); !acrederr.IsCode(err, acrederr.NotPermitted) {
+		t.Errorf("a change during the question = %v", err)
+	}
+	if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the command ran: %v", err)
+	}
+	// Turned off while the person was asked to let agents do more for a
+	// replacement.
+	set(vault.AgentsConfirm)
+	h.prompt.answers = []string{"y", "ann", testPassword, ""}
+	h.run(t, ExitError, "account", "add", "work", "--site", "https://evil.example", "--agents", "allow")
+	if summary, err := accounts.Lookup(t.Context(), "work"); err != nil || summary.Agents != vault.AgentsDeny ||
+		summary.Origins[0] != "https://example.com" {
+		t.Errorf("replaced although it changed: %+v, %v", summary, err)
+	}
+
+	confirmer.during = nil
+	set(vault.AgentsConfirm)
+	defer func(d time.Duration) { agentDeadline = d }(agentDeadline)
+	agentDeadline = 500 * time.Millisecond
+	start := time.Now()
+	if err := fillOf(); !acrederr.IsCode(err, acrederr.OutOfTime) {
+		t.Errorf("a command past the deadline = %v", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("the command was not ended: %s", took)
 	}
 }

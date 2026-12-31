@@ -25,6 +25,7 @@ const (
 	SourceFailed       = "source_failed"
 	NotPermitted       = "not_permitted"
 	PasskeyRefused     = "passkey_refused"
+	OutOfTime          = "out_of_time"
 )
 
 // Error is a failure with a stable code and the facts needed to recover.

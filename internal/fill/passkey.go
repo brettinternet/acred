@@ -237,9 +237,7 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	if old != nil && slices.Contains(request.Excluded, base64.RawURLEncoding.EncodeToString(old.CredentialID)) {
 		return refuse("InvalidStateError", passkeyRefused("the site already has the passkey of account %q", account.Alias))
 	}
-	if _, err := approve(ctx, account, result.Origin, opts); err != nil {
-		return refuse("NotAllowedError", err)
-	}
+	// What this client cannot do is refused before the person is asked.
 	if old != nil {
 		if opts.Replace == nil {
 			return none, &acrederr.Error{
@@ -249,7 +247,23 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 				Details: map[string]any{"alias": account.Alias, "rp_id": old.RPID},
 			}
 		}
-		if err := opts.Replace(ctx, account); err != nil {
+		if opts.CannotReplace != nil {
+			return none, opts.CannotReplace
+		}
+	}
+	asked, err := approve(ctx, account, result.Origin, opts)
+	if err != nil {
+		return refuse("NotAllowedError", err)
+	}
+	// Up to the key being saved, which is the first write.
+	prep, cancelPrep := beforeWriting(ctx, asked, opts)
+	defer cancelPrep()
+	late := func() bool { return ctx.Err() == nil && errors.Is(prep.Err(), context.DeadlineExceeded) }
+	if old != nil {
+		if err := opts.Replace(prep, account); err != nil {
+			if late() {
+				return refuse("NotAllowedError", outOfTime(account))
+			}
 			if errors.Is(err, ErrNotReplaced) {
 				return refuse("NotAllowedError", err)
 			}
@@ -271,10 +285,16 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	if pending.Gone != nil && *pending.Gone {
 		return none, gone
 	}
-	saved, previous, err := f.Accounts.SetPasskey(ctx, account, &vault.Passkey{
+	if late() {
+		return refuse("NotAllowedError", outOfTime(account))
+	}
+	saved, previous, err := f.Accounts.SetPasskey(prep, account, &vault.Passkey{
 		RPID: rpID, CredentialID: made.CredentialID, Algorithm: algorithm, UserHandle: user, PrivateKey: made.PrivateKey,
 	})
 	if err != nil {
+		if late() {
+			return refuse("NotAllowedError", outOfTime(account))
+		}
 		return none, err
 	}
 	encode := base64.RawURLEncoding.EncodeToString

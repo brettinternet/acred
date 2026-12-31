@@ -15,10 +15,11 @@ import (
 // pageWorld is a page that asks for a passkey, and records all it is sent.
 type pageWorld struct {
 	*fakeBrowser
-	rp   string
-	gone bool // it stops waiting before it is answered
-	odd  bool // its reply to the answer says nothing
-	sent []string
+	rp     string
+	gone   bool // it stops waiting before it is answered
+	odd    bool // its reply to the answer says nothing
+	sent   []string
+	during func() // runs while the answer is on its way
 }
 
 func (p *pageWorld) Open(context.Context, string) (Realm, error) { return p, nil }
@@ -35,6 +36,9 @@ func (m mainPage) Call(_ context.Context, op string, arg any) (json.RawMessage, 
 		return nil, err
 	}
 	m.p.sent = append(m.p.sent, string(data))
+	if op == "answer" && m.p.during != nil {
+		m.p.during()
+	}
 	gone := op == "answer" && m.p.gone
 	reply := passkeyReply{Gone: &gone}
 	if op == "answer" && m.p.odd {
@@ -145,5 +149,22 @@ func TestRegisterPasskey(t *testing.T) {
 	}
 	if got := account(); got.Agents != vault.AgentsConfirm || string(got.Passkey.CredentialID) == string(a.Passkey.CredentialID) {
 		t.Fatalf("agents = %q, or the passkey was not replaced", got.Agents)
+	}
+
+	// The old passkey comes back even if the setting was changed while the page
+	// was answered.
+	kept := account().Passkey.CredentialID
+	page.gone, page.during = true, func() {
+		summary, err := fx.filler.Accounts.Lookup(t.Context(), "site")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fx.filler.Accounts.SetAgents(t.Context(), summary, vault.AgentsDeny); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantError(t, replace(nil), acrederr.PasskeyRefused)
+	if got := account(); string(got.Passkey.CredentialID) != string(kept) || got.Agents != vault.AgentsDeny {
+		t.Fatalf("agents = %q, or the old passkey was lost", got.Agents)
 	}
 }

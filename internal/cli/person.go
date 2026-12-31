@@ -31,13 +31,13 @@ const (
 // confirmTimeout is how long the person has to answer.
 const confirmTimeout = 2 * time.Minute
 
-// An agent's fill has agentDeadline from its start, within the 60 seconds that
-// MCP clients built on the TypeScript SDK wait, and the person has
-// agentAskTimeout of it to answer.
-const (
-	agentDeadline   = 55 * time.Second
-	agentAskTimeout = 45 * time.Second
-)
+// An agent's fill that asks the person writes nothing after agentDeadline from
+// its start, within the 60 seconds that MCP clients built on the TypeScript SDK
+// wait, and the person has agentAskTimeout of it to answer.
+const agentAskTimeout = 45 * time.Second
+
+// agentDeadline is a variable for the tests.
+var agentDeadline = 55 * time.Second
 
 // saveSetting is what a save or removal from the extension takes.
 func saveSetting(file configFile) (value, selectedBy string) {

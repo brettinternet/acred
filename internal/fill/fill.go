@@ -56,9 +56,12 @@ type Options struct {
 	// may not fill one.
 	Approve func(ctx context.Context, account vault.AccountSummary, origin string) error
 	// Deadline is when an agent's call ends, or zero. It bounds the wait for an
-	// approval, and the wait for a code after one.
+	// approval, and after one everything up to the first write to the page.
 	Deadline time.Time
 
+	// CannotReplace, if set, is why Replace cannot ask. It refuses the
+	// replacement of a passkey before the person is asked anything.
+	CannotReplace error
 	// Authorize refuses a client that may not save the account. Nil refuses
 	// every FieldNewPasskey.
 	Authorize func(vault.AccountSummary) error
@@ -99,6 +102,25 @@ func approve(ctx context.Context, account vault.AccountSummary, origin string, o
 		defer cancel()
 	}
 	return true, opts.Approve(ctx, account, origin)
+}
+
+// beforeWriting bounds, by the end of the call, what comes between an approval
+// and the first write. A fill that asked nothing is not bounded.
+func beforeWriting(ctx context.Context, asked bool, opts Options) (context.Context, context.CancelFunc) {
+	if !asked || opts.Deadline.IsZero() {
+		return context.WithCancel(ctx)
+	}
+	return context.WithDeadline(ctx, opts.Deadline)
+}
+
+// outOfTime refuses a fill that did not get to write within its call.
+func outOfTime(account vault.AccountSummary) error {
+	return &acrederr.Error{
+		Code: acrederr.OutOfTime,
+		Message: fmt.Sprintf("the person approved the use of account %q, but the time of this call was used up "+
+			"after that; nothing was filled, so try again", account.Alias),
+		Details: map[string]any{"alias": account.Alias},
+	}
 }
 
 // Retry is what to fill instead of a sign-in on a page that asks for a new
@@ -432,6 +454,16 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	if err != nil {
 		return Result{}, err
 	}
+	call, writing := ctx, false
+	ctx, cancel := beforeWriting(call, asked, opts)
+	defer cancel()
+	prepared := ctx
+	// Whatever failed once the time was up, the time is why.
+	defer func() {
+		if err != nil && !writing && call.Err() == nil && errors.Is(prepared.Err(), context.DeadlineExceeded) {
+			result, err = Result{}, outOfTime(account)
+		}
+	}()
 	if asked {
 		// The page may have left while the person was asked.
 		if _, err := s.call(ctx, "check", args); err != nil {
@@ -491,6 +523,10 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 			within = max(min(within, time.Until(opts.Deadline)), 0)
 		}
 		if reservation, err = f.Queue.ReserveWithin(alias, account.TOTPPeriod, within); err != nil {
+			// A turn that the answer left no time for.
+			if within < totp.MaxWait && acrederr.IsCode(err, acrederr.TOTPBusy) {
+				err = outOfTime(account)
+			}
 			return Result{}, err
 		}
 		if err := reservation.Wait(ctx); err != nil {
@@ -528,6 +564,12 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		}
 	}()
 
+	// Nothing is written once the time is up. What began in time may finish, since
+	// a half-filled page helps nobody.
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	ctx, writing = call, true
 	reply, err = s.call(ctx, "fill", args)
 	if err != nil {
 		return Result{}, err
