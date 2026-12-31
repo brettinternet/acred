@@ -532,6 +532,8 @@ func TestMCPSaveAccountEchoesNothing(t *testing.T) {
 		"field case":      with("Password_", testPassword),
 		"not an object":   testPassword,
 		"alias":           with("alias", testPassword+" x"),
+		"bare host":       with("origins", []string{"example.com"}),
+		"page URL":        with("origins", []string{"https://example.com/login"}),
 		"origin query":    with("origins", []string{"https://example.com?p=" + testPassword}),
 		"origin user":     with("origins", []string{"https://ann:" + testPassword + "@example.com"}),
 		"totp seed":       with("totp", testSeed+"!"),
