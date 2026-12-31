@@ -419,8 +419,15 @@ function acred(op, arg) {
       : users.length === 1
         ? users[0]
         : undefined;
-    // What a person's fill lists is for a form that sets a password.
-    if (arg.person && arg.only) username = ownUsername(anchor?.form);
+    // Where a person's fill lists fields for a form that sets or changes a
+    // password, the username goes only where ownUsername finds it.
+    if (arg.person && arg.only) {
+      const form = (anchor ?? username)?.form;
+      const sets =
+        arg.only.includes("new-password") ||
+        every.some((el) => asksForNew(el) && el.form === form && (el.form || shown(el)));
+      if (sets) username = ownUsername(form);
+    }
     const severalUsers = !anchor && users.length > 1;
     const what = "TOTP code";
 

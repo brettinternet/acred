@@ -1,0 +1,324 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+const spinnerInterval = 100 * time.Millisecond
+
+var spinnerFrames = [...]string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
+type (
+	fillMsg struct {
+		result fill.Result
+		err    error
+	}
+	spinnerMsg struct{}
+)
+
+// filling is the fill that runs. There is at most one.
+type filling struct {
+	options   fill.Options
+	started   time.Time
+	cancel    context.CancelFunc
+	cancelled bool
+	frame     int
+}
+
+func spinnerTick() tea.Cmd {
+	return tea.Tick(spinnerInterval, func(time.Time) tea.Msg { return spinnerMsg{} })
+}
+
+// startFill runs one fill. It holds running while it does, since a cancelled
+// fill still clears the page.
+func (m *model) startFill(options fill.Options) tea.Cmd {
+	if m.filling != nil {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.filling = &filling{options: options, started: time.Now(), cancel: cancel}
+	client := m.client
+	run := func() tea.Msg {
+		m.running.RLock()
+		defer m.running.RUnlock()
+		// Cancelled or quit before it began, so there is nothing to clear.
+		if ctx.Err() != nil {
+			return fillMsg{err: ctx.Err()}
+		}
+		result, err := client.Fill(ctx, options)
+		return fillMsg{result, err}
+	}
+	return tea.Batch(run, spinnerTick())
+}
+
+// awaitFills returns once no fill runs. The model's context must be cancelled
+// first, so that none starts after.
+func (m *model) awaitFills() {
+	m.running.Lock()
+	defer m.running.Unlock()
+}
+
+// filled shows how the fill ended, and offers the tabs if it could not choose.
+func (m *model) filled(msg fillMsg) tea.Cmd {
+	ran := m.filling
+	if ran == nil {
+		return nil
+	}
+	ran.cancel()
+	m.filling, m.message, m.fillDone, m.fillErr = nil, "", "", nil
+	switch {
+	case msg.err == nil:
+		m.fillDone = summary(ran.options, msg.result)
+	case ran.cancelled:
+		m.message = "Cancelled"
+	default:
+		if tabs := candidates(msg.err); len(tabs) > 0 {
+			m.screen, m.filtering = listScreen, false
+			m.panel = &panel{options: ran.options, tabs: tabs}
+		} else {
+			m.fillErr = msg.err
+		}
+	}
+	return m.reloadTabs()
+}
+
+// summary says what a fill did, in the words of acred fill.
+func summary(options fill.Options, result fill.Result) string {
+	text := "Filled " + strings.Join(result.Filled, ", ")
+	if result.Submitted {
+		return text + " · submitted"
+	}
+	text += " · not submitted"
+	if wantsSubmit(options) {
+		text += " · submit it in the browser"
+	}
+	return text
+}
+
+// wantsSubmit is the rule of acred fill: a sign-in submits and a fill of chosen
+// fields does not, unless told otherwise.
+func wantsSubmit(options fill.Options) bool {
+	if options.Submit != nil {
+		return *options.Submit
+	}
+	return len(options.Only) == 0
+}
+
+// candidates is the tabs of an ambiguous_tab refusal.
+func candidates(err error) []fill.Page {
+	e, ok := errors.AsType[*acrederr.Error](err)
+	if !ok || e.Code != acrederr.AmbiguousTab {
+		return nil
+	}
+	tabs, _ := e.Details["candidates"].([]fill.Page)
+	return tabs
+}
+
+// panel is drawn over the bottom of the list: the menu of tabs of a fill that
+// could not choose one, or else the options of a fill.
+type panel struct {
+	options fill.Options
+	cursor  int
+	tabs    []fill.Page // the menu's tabs, or those the options offer
+	form    bool
+	fields  []string // the fields the options offer
+	chosen  []string
+	tab     int // of tabs in the options, counted from 1; 0 leaves it to the fill
+}
+
+// The rows of the options below the fields.
+const (
+	submitRow = iota
+	tabRow
+	optionRows
+)
+
+func (p *panel) rows() int {
+	if p.form {
+		return len(p.fields) + optionRows
+	}
+	return len(p.tabs)
+}
+
+// openOptions offers the fields of a, new-password, whether to submit, and the
+// tab.
+func (m *model) openOptions(a vault.AccountSummary) {
+	var fields []string
+	for _, name := range a.Fields {
+		fields = append(fields, name)
+		if name == vault.FieldPassword {
+			fields = append(fields, fill.FieldNewPassword)
+		}
+	}
+	m.panel = &panel{options: fill.Options{Alias: a.Alias}, form: true, fields: fields, tabs: m.tabsFor(a)}
+}
+
+// toggle chooses or drops a field. password and new-password are one stored
+// value, so choosing one drops the other.
+func (p *panel) toggle(name string) {
+	if i := slices.Index(p.chosen, name); i >= 0 {
+		p.chosen = slices.Delete(p.chosen, i, i+1)
+		return
+	}
+	other := map[string]string{vault.FieldPassword: fill.FieldNewPassword, fill.FieldNewPassword: vault.FieldPassword}[name]
+	p.chosen = append(slices.DeleteFunc(p.chosen, func(c string) bool { return c == other }), name)
+}
+
+// request is the fill that the panel asks for.
+func (p *panel) request() (fill.Options, error) {
+	options := p.options
+	if !p.form {
+		options.TargetID = p.tabs[p.cursor].ID
+		return options, nil
+	}
+	var err error
+	if len(p.chosen) > 0 {
+		options.Only, err = fill.ParseOnly(p.chosen)
+	}
+	if p.tab > 0 {
+		options.TargetID = p.tabs[p.tab-1].ID
+	}
+	return options, err
+}
+
+func (m *model) panelKey(key string) tea.Cmd {
+	p := m.panel
+	if delta, ok := listMove(key, p.rows()); ok {
+		p.cursor = clamp(p.cursor+delta, 0, p.rows()-1)
+		return nil
+	}
+	switch key {
+	case "q":
+		return m.quit()
+	case "esc":
+		m.panel = nil
+	case "enter":
+		options, err := p.request()
+		m.panel = nil
+		if err != nil {
+			m.fillErr = err
+			return nil
+		}
+		return m.startFill(options)
+	case "space", "l", "right":
+		p.change(key, 1)
+	case "h", "left":
+		p.change(key, -1)
+	}
+	return nil
+}
+
+// change sets the option under the cursor. Only the tab has more than two
+// values, so only it takes a direction.
+func (p *panel) change(key string, step int) {
+	if !p.form {
+		return
+	}
+	switch row := p.cursor - len(p.fields); {
+	case row == tabRow:
+		p.tab = (p.tab + step + len(p.tabs) + 1) % (len(p.tabs) + 1)
+	case key != "space":
+	case row == submitRow:
+		options := p.options
+		options.Only = p.chosen
+		submit := !wantsSubmit(options)
+		p.options.Submit = &submit
+	default:
+		p.toggle(p.fields[p.cursor])
+	}
+}
+
+// panelRow is what one row of the panel says.
+func (m *model) panelRow(i int) []span {
+	t, p := m.theme, m.panel
+	if !p.form {
+		return []span{{p.tabs[i].URL, t.text}}
+	}
+	switch i - len(p.fields) {
+	case submitRow:
+		options := p.options
+		options.Only = p.chosen
+		value := "no"
+		if wantsSubmit(options) {
+			value = "yes"
+		}
+		return []span{{"submit  ", t.muted}, {value, t.text}}
+	case tabRow:
+		value := "the one that fits"
+		if p.tab > 0 {
+			value = p.tabs[p.tab-1].URL
+		}
+		return []span{{"tab     ", t.muted}, {value, t.text}}
+	}
+	mark := span{"[ ] ", t.faint}
+	if slices.Contains(p.chosen, p.fields[i]) {
+		mark = span{"[x] ", t.accent}
+	}
+	return []span{mark, {p.fields[i], t.text}}
+}
+
+// panelLines is the panel in at most height rows, its cursor in view.
+func (m *model) panelLines(height int) []string {
+	t, p := m.theme, m.panel
+	title := "which tab?"
+	if p.form {
+		title = "fill"
+	}
+	var lines []string
+	if height > 1 {
+		lines = []string{fitSpans([]span{{" ", style{}}, {p.options.Alias, t.strong}, {"  " + title, t.muted}}, m.width, style{})}
+		height--
+	}
+	visible := min(height, p.rows())
+	start := clamp(p.cursor-visible/2, 0, p.rows()-visible)
+	for i := start; i < start+visible; i++ {
+		rowStyle, marker := style{}, span{" ", style{}}
+		if i == p.cursor {
+			rowStyle, marker = t.selected, span{"▎", t.marker}
+		}
+		spans := append([]span{{" ", style{}}, marker, {" ", style{}}}, m.panelRow(i)...)
+		lines = append(lines, fitSpans(spans, m.width, rowStyle))
+	}
+	return lines
+}
+
+// overPanel draws the panel over the bottom of body, which has height rows.
+func (m *model) overPanel(body []string, height int) []string {
+	lines := m.panelLines(height)
+	if len(lines) < height {
+		lines = append([]string{""}, lines...)
+	}
+	for len(body) < height {
+		body = append(body, "")
+	}
+	return append(body[:height-len(lines)], lines...)
+}
+
+// fillingSpans is the status of the running fill. It shows the time that has
+// passed, since a fill reports no progress.
+func (m *model) fillingSpans() []span {
+	t, f := m.theme, m.filling
+	verb := "Filling"
+	if f.cancelled {
+		verb = "Cancelling"
+	}
+	spans := []span{
+		{" " + spinnerFrames[f.frame%len(spinnerFrames)] + " ", t.accent},
+		{fmt.Sprintf("%s %s · %ds", verb, f.options.Alias, int(time.Since(f.started).Seconds())), t.text},
+	}
+	if !f.cancelled {
+		spans = append(spans, span{"  ", style{}}, span{"esc", t.key}, span{" cancel", t.muted})
+	}
+	return spans
+}

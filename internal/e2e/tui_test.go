@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -69,19 +70,7 @@ func TestTUIShowsOpenTabs(t *testing.T) {
 			}
 			before := strings.Join(written(), " ")
 
-			input, keys := io.Pipe()
-			defer keys.Close()
-			deps := cli.DefaultDependencies(input, io.Discard)
-			deps.OpenStore = e.deps.OpenStore
-			deps.Prompter = unasked{}
-			deps.IsTerminal = func(io.Writer) bool { return true }
-			drawn := &drawing{}
-			ctx, stop := context.WithCancel(t.Context())
-			defer stop()
-			done := make(chan int, 1)
-			go func() {
-				done <- cli.RunWithDeps(ctx, []string{"acred"}, cli.BuildInfo{}, deps, drawn, io.Discard)
-			}()
+			drawn, _, stop := startTUI(t, e)
 			eventually(t, "the open tab", func() bool { return strings.Contains(drawn.text(), "open") })
 			text := drawn.text()
 			for _, want := range []string{username, "password totp", "127.0.0.1", "Chrom"} {
@@ -94,11 +83,102 @@ func TestTUIShowsOpenTabs(t *testing.T) {
 				t.Errorf("a full URL is drawn:\n%s", text)
 			}
 			stop()
+			if after := strings.Join(written(), " "); after != before {
+				t.Errorf("the working directory held %q, then %q", before, after)
+			}
+		})
+	}
+}
+
+// startTUI runs acred at a terminal. press types at it, and stop ends it as a
+// signal does.
+func startTUI(t *testing.T, e *env) (drawn *drawing, press func(...string), stop func()) {
+	t.Helper()
+	input, keys := io.Pipe()
+	deps := cli.DefaultDependencies(input, io.Discard)
+	deps.OpenStore, deps.Queue = e.deps.OpenStore, e.deps.Queue
+	deps.Prompter = unasked{}
+	deps.IsTerminal = func(io.Writer) bool { return true }
+	drawn = &drawing{}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan int, 1)
+	go func() {
+		done <- cli.RunWithDeps(ctx, []string{"acred"}, cli.BuildInfo{}, deps, drawn, io.Discard)
+	}()
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			cancel()
 			if code := <-done; code != cli.ExitOK {
 				t.Errorf("exit %d", code)
 			}
-			if after := strings.Join(written(), " "); after != before {
-				t.Errorf("the working directory held %q, then %q", before, after)
+			_ = keys.Close()
+		})
+	}
+	t.Cleanup(stop)
+	press = func(typed ...string) {
+		for _, key := range typed {
+			if _, err := keys.Write([]byte(key)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return drawn, press, stop
+}
+
+// Enter signs in, in both steps. With two tabs that fit, one is offered and
+// filled. F fills a new password.
+func TestTUIFills(t *testing.T) {
+	for _, transport := range chrometest.Transports {
+		// start opens the pages and the TUI, once it shows want of their tabs.
+		start := func(t *testing.T, want string, paths ...string) (*env, *drawing, func(...string)) {
+			t.Helper()
+			e := newEnv(t)
+			t.Chdir(t.TempDir())
+			browser := transport.Start(t)
+			t.Setenv(browser.Env, browser.Value)
+			for _, path := range paths {
+				browser.Open(t, e.approved+path)
+			}
+			drawn, press, _ := startTUI(t, e)
+			eventually(t, "the open tabs", func() bool { return strings.Contains(drawn.text(), want) })
+			return e, drawn, press
+		}
+		t.Run(transport.Name+" two steps", func(t *testing.T) {
+			e, _, press := start(t, "open", "/login")
+			press("\r")
+			eventually(t, "the password", func() bool { return len(accepted(e.app, "/login")) == 1 })
+			// Enter does nothing until the first fill has ended, so press it
+			// until the code arrives.
+			eventually(t, "the code", func() bool {
+				press("\r")
+				time.Sleep(200 * time.Millisecond)
+				return len(accepted(e.app, "/totp")) == 1
+			})
+		})
+		t.Run(transport.Name+" two tabs", func(t *testing.T) {
+			e, drawn, press := start(t, "2 tabs", "/login?password=left-in-url", "/login")
+			press("\r")
+			eventually(t, "the menu", func() bool { return strings.Contains(drawn.text(), "which tab?") })
+			if len(e.app.Posts()) != 0 || strings.Contains(drawn.text(), "left-in-url") {
+				t.Fatalf("posts %v, screen:\n%s", e.app.Posts(), drawn.text())
+			}
+			press("j", "\r")
+			eventually(t, "the sign-in", func() bool { return len(accepted(e.app, "/login")) == 1 })
+		})
+		t.Run(transport.Name+" new password", func(t *testing.T) {
+			e, drawn, press := start(t, "open", "/register")
+			// username, new-password, and submit.
+			press("F", " ", "j", "j", " ", "j", "j", " ", "\r")
+			defer func() {
+				if t.Failed() {
+					t.Log(drawn.text())
+				}
+			}()
+			eventually(t, "the registration", func() bool { return len(e.app.Posts()) == 1 })
+			post := e.app.Posts()[0]
+			if post.Path != "/register" || post.Form.Get("password") != password || post.Form.Get("confirm") != password {
+				t.Fatalf("posted %s", post.Path)
 			}
 		})
 	}
