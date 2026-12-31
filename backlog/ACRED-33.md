@@ -1,7 +1,7 @@
 ---
 id: ACRED-33
 title: Test and document Chromium-family browsers beyond Chrome
-status: todo
+status: done
 type: test
 priority: medium
 labels: [cdp, tooling, docs]
@@ -15,7 +15,7 @@ files:
   - docs/design.md
   - docs/development.md
 created: 2026-12-31T00:04:09Z
-updated: 2026-12-31T00:04:18Z
+updated: 2026-12-31T01:21:46Z
 ---
 
 Test acred against Chromium-family browsers other than Google Chrome, starting with ungoogled Chromium, and say in the documentation which ones are tested.
@@ -46,13 +46,20 @@ Electron applications, Chrome on Android, Chrome's approval-based debugging of t
 
 ## Acceptance criteria
 
-- [ ] The browser tests find Chromium at its standard macOS and Linux locations when Chrome is absent, and CHROME_PATH still overrides discovery
-- [ ] CI runs the browser tests against Chrome and against Chromium on Linux
-- [ ] The CLI and acred mcp sign in through --cdp-endpoint to a headed ungoogled Chromium started by hand and driven by Chrome DevTools MCP
-- [ ] docs/design.md names the browsers and versions tested, and docs/development.md says how to test against another browser
+- [x] The browser tests find Chromium at its standard macOS and Linux locations when Chrome is absent, and CHROME_PATH still overrides discovery
+  Evidence: ran 4133b38c4684: sh /var/folders/jp/1mwx72h172955139pth4h8800000gn/T/tmp.ZIeIt8DPb0/discovery.sh # Verifier: asserted picks on macOS (sandbox-exec) and Linux (stubs, offline debian:13): absent, Chromium alone, both, CHROME_PATH set, missing, empty. No browser started; script in a temp dir.
+- [x] CI runs the browser tests against Chrome and against Chromium on Linux
+  Evidence: ran 4133b38c4684: docker run --rm --pull=never --network=none -v /Users/brett/dev/me/acred/.worktrees/acred-33-chromium:/repo:ro -w /repo rhysd/actionlint:latest .github/workflows/ci.yaml # Verifier: read plus actionlint; action v2.2.0 source read at the pinned SHA; snapshot 1739867 reports 159.0.8154.0. Not run on GitHub (accepted).
+- [x] The CLI and acred mcp sign in through --cdp-endpoint to a headed ungoogled Chromium started by hand and driven by Chrome DevTools MCP
+  Evidence: ran 4133b38c4684: sh /var/folders/jp/1mwx72h172955139pth4h8800000gn/T/tmp.ZIeIt8DPb0/headed.sh # Verifier: headed run, once; requires non-headless Chrome/159.0.8154.107 and TestByHand PASS.
+- [x] docs/design.md names the browsers and versions tested, and docs/development.md says how to test against another browser
+  Evidence: ran 4133b38c4684: sh -c 'rg -q "ungoogled Chromium 159 on macOS" docs/design.md && rg -q "Debian 13 container .*Chromium 156" docs/design.md && rg -q "^CHROME_PATH=.* task test:browser" docs/development.md && mise exec -- task check:format' # Verifier: claims compared with observed runs and linux.log.
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 4133b38c4684: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 4133b38c4684: git diff --quiet main HEAD -- '*_test.go' # Verifier: no test file changed; the diff to internal/chrometest changes only discovery order and messages.
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 4133b38c4684: Docs and task descriptions reviewed against the diff; design.md changes only Platforms and Verified and settles no new contract; no command help changed.
