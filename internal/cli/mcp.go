@@ -88,13 +88,14 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 	server := mcp.NewServer(&mcp.Implementation{Name: "acred", Version: build.Version}, nil)
 	server.AddReceivingMiddleware(cancelWith(ctx), structuredToolErrors)
 
+	ops := operations{deps, mcpGrant(policy)}
 	addTool(server, &mcp.Tool{
 		Name: "list_accounts",
 		Description: "List saved accounts, the origins each may be filled on, and the fields each can fill. " +
 			"Never returns secrets.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, "optionally url", func(ctx context.Context, in listAccountsInput) (listAccountsResult, error) {
-		views, err := mcpListAccounts(ctx, deps, in.URL)
+		views, err := mcpListAccounts(ctx, ops, in.URL)
 		return listAccountsResult{Accounts: views}, err
 	})
 
@@ -113,7 +114,7 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 		if err != nil {
 			return fill.Result{}, &usageError{msg: "only: " + err.Error()}
 		}
-		return fillAccount(ctx, deps, binding,
+		return ops.fill(ctx, deps.bound(binding),
 			fill.Options{Alias: in.Alias, Only: only, TargetID: in.Target, Submit: in.Submit})
 	})
 	if len(policy.origins) > 0 {
@@ -122,18 +123,14 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 	return server
 }
 
-func mcpListAccounts(ctx context.Context, deps Dependencies, pageURL string) ([]accountView, error) {
+func mcpListAccounts(ctx context.Context, ops operations, pageURL string) ([]accountView, error) {
 	if pageURL != "" {
 		if _, err := origin.Normalize(pageURL); err != nil {
 			// Not err, which quotes a URL that may carry a password.
 			return nil, &usageError{msg: "url must be an http or https URL"}
 		}
 	}
-	accounts, err := deps.accounts()
-	if err != nil {
-		return nil, err
-	}
-	return listViews(ctx, accounts, pageURL)
+	return ops.list(ctx, pageURL)
 }
 
 // cancelWith cancels a request when ctx is done. The SDK does not: closing a

@@ -230,16 +230,13 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	if err := deps.Prompter.Close(); err != nil {
 		return fmt.Errorf("restore terminal: %w", err)
 	}
-	if err := accounts.Save(ctx, account, allowHTTP); err != nil {
-		return err
-	}
-	// Read back for the canonical origins.
-	saved, err := accounts.Lookup(ctx, alias)
+	// The view has the canonical origins.
+	saved, err := operations{deps, terminalGrant}.save(ctx, account, allowHTTP)
 	if err != nil {
 		return err
 	}
 	if cmd.Bool("json") {
-		return writeJSON(out, viewOf(saved))
+		return writeJSON(out, saved)
 	}
 	_, err = fmt.Fprintf(out, "Saved account %q for %s with %s\n",
 		alias, strings.Join(saved.Origins, ", "), strings.Join(saved.Fields, ", "))
@@ -409,11 +406,7 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 	if err != nil {
 		return err
 	}
-	accounts, err := deps.accounts()
-	if err != nil {
-		return err
-	}
-	views, err := listViews(ctx, accounts, pageURL)
+	views, err := operations{deps, terminalGrant}.list(ctx, pageURL)
 	if err != nil {
 		return err
 	}
@@ -434,19 +427,6 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", v.Alias, strings.Join(v.Origins, ","), listedFields(v), v.CreatedVia)
 	}
 	return w.Flush()
-}
-
-// listViews returns what may be shown of the accounts, filtered by pageURL if set.
-func listViews(ctx context.Context, accounts *vault.Service, pageURL string) ([]accountView, error) {
-	summaries, err := accounts.List(ctx, pageURL)
-	if err != nil {
-		return nil, err
-	}
-	views := make([]accountView, len(summaries))
-	for i, s := range summaries {
-		views[i] = viewOf(s)
-	}
-	return views, nil
 }
 
 // removeAccount deletes an account once the person agrees, or --yes says so.
@@ -488,7 +468,7 @@ func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 			return fmt.Errorf("restore terminal: %w", err)
 		}
 	}
-	if err := accounts.Delete(ctx, alias); err != nil {
+	if err := (operations{deps, terminalGrant}).remove(ctx, alias); err != nil {
 		return err
 	}
 	if cmd.Bool("json") {
