@@ -4,7 +4,7 @@ title: Save and remove accounts from the extension behind a confirmation outside
 status: in-progress
 type: feature
 priority: medium
-labels: [extension, security, config]
+labels: [extension, security, config, needs-human]
 milestone: m3
 blocked_by: [ACRED-31, ACRED-35]
 refs: [docs/design.md]
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/design.md
 created: 2026-12-31T00:04:09Z
-updated: 2026-12-31T05:00:21Z
+updated: 2026-12-31T05:23:52Z
 ---
 
 Let a person create, replace, and remove accounts from the extension without ever being able to read one back, with each change confirmed outside the browser unless they turn that off.
@@ -48,15 +48,24 @@ Reading or revealing a secret, editing part of an account, importing from anothe
 
 ## Acceptance criteria
 
-- [ ] The extension creates, replaces, and removes whole accounts, takes no commands, and records created_via as extension
-- [ ] No message from the host carries a stored secret except a fill argument, and no operation reads one
-- [ ] Under the default, a change is applied only after approval outside the browser that shows the operation, alias, origins, and whether it replaces, and a save driven through the worker over CDP is not applied without it
-- [ ] extension.save set to allow applies changes without asking, deny refuses them, and confirm with no confirmer on the platform refuses
+- [x] The extension creates, replaces, and removes whole accounts, takes no commands, and records created_via as extension
+  Evidence: ran dd0a3b285808: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run TestPersonChangesAccounts ./internal/e2e
+- [x] No message from the host carries a stored secret except a fill argument, and no operation reads one
+  Evidence: ran dd0a3b285808: go test -count=1 -run 'TestExtension(Save|Account)' ./internal/cli
+- [x] Under the default, a change is applied only after approval outside the browser that shows the operation, alias, origins, and whether it replaces, and a save driven through the worker over CDP is not applied without it
+  Evidence: ran dd0a3b285808: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonChangesAccounts|TestWorkerChangesNothingUnconfirmed' ./internal/e2e
+- [x] extension.save set to allow applies changes without asking, deny refuses them, and confirm with no confirmer on the platform refuses
+  Evidence: ran dd0a3b285808: go test -count=1 -run 'TestExtensionSaveSettings|TestExtensionSaveWithoutConfirmer' ./internal/cli
 - [ ] The confirmation is verified by hand on macOS with Touch ID and the password, and on GNOME or recorded as refusing there
-- [ ] A rejected or failed change repeats no username, password, or seed
+- [x] A rejected or failed change repeats no username, password, or seed
+  Evidence: ran dd0a3b285808: go test -count=1 -run 'TestExtensionSaveRefusesArguments|TestExtensionSaveNotConfirmed|TestExtensionSaveSettings' ./internal/cli
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran dd0a3b285808: task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: claimed dd0a3b285808: git diff d24ff5c -- "*_test.go": none deleted or skipped; operations_test now uses the deny grant for the extension refusal, vault_test adapts to the SaveIf signature, extension_test expects the new doctor text
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed dd0a3b285808: planned sections removed from docs/design.md; Linux refusal, unverified macOS dialog, and limits of the confirmation stated; README and schema updated
+- [ ] Human: on the Mac, in /Users/brett/dev/me/acred/.worktrees/acred-36-extension-save (or main after merge) run: task cli:build && go run -tags handcheck ./internal/confirm/handcheck bin/acred . Step 1 approve with Touch ID; step 2 click Use Password and type the login password; steps 3 and 4 Cancel; step 5 wait two minutes. Pass: approved, approved, refused x3; each dialog names acred and shows operation, alias, every origin; step 4 ends with https://the-end.example uncut; step 5 dialog closes by itself. Then record the result under Verified in docs/design.md and check acceptance criterion 5.
