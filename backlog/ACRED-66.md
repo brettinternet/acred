@@ -1,7 +1,7 @@
 ---
 id: ACRED-66
 title: Sign in from the right-click menu
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [extension]
@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-41]
 files: [extension/, internal/e2e/, README.md, docs/]
 created: 2026-12-31T18:15:21Z
-updated: 2026-12-31T22:41:42Z
+updated: 2026-12-31T22:49:07Z
 ---
 
 Right-click a field and sign in, without going to the toolbar.
@@ -47,17 +47,17 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 ## Acceptance criteria
 
 - [x] Right-clicking an input of a web page offers "Sign in with acred", which fills when one account fits and opens the popup otherwise
-  Evidence: ran 5bf3e787aae2: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/e2e -count=1 -v -run '\''TestPersonSignsInFromTheMenu$|TestPersonShortcutAndRefusal$'\'' 2>&1); rc=$?; echo "$out" | tail -12; [ $rc = 0 ] && echo "$out" | grep -q -- "--- PASS: TestPersonSignsInFromTheMenu " && echo "$out" | grep -q -- "--- PASS: TestPersonShortcutAndRefusal " && ! echo "$out" | grep -q -- "--- SKIP"'
+  Evidence: ran a5ed2e042145: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/e2e -count=1 -v -run '\''TestPersonSignsInFromTheMenu$|TestPersonShortcutAndRefusal$'\'' 2>&1); rc=$?; echo "$out" | tail -12; [ $rc = 0 ] && echo "$out" | grep -q -- "--- PASS: TestPersonSignsInFromTheMenu " && echo "$out" | grep -q -- "--- PASS: TestPersonShortcutAndRefusal " && ! echo "$out" | grep -q -- "--- SKIP"'
 - [x] It needs no access to sites and adds no warning when the extension is installed
-  Evidence: ran 5bf3e787aae2: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/e2e -count=1 -v -run '\''TestPersonSignsInFromTheMenu$'\'' 2>&1); rc=$?; echo "$out" | tail -8; [ $rc = 0 ] && echo "$out" | grep -q -- "--- PASS: TestPersonSignsInFromTheMenu "'
+  Evidence: ran a5ed2e042145: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/e2e -count=1 -v -run '\''TestPersonSignsInFromTheMenu$'\'' 2>&1); rc=$?; echo "$out" | tail -8; [ $rc = 0 ] && echo "$out" | grep -q -- "--- PASS: TestPersonSignsInFromTheMenu "'
 - [x] README and docs/extension-ui.md describe it beside the shortcut
-  Evidence: ran 5bf3e787aae2: sh -c 'grep -q '\''Alt+Shift+F`, or "Sign in with acred" in the right-click menu'\'' README.md && grep -q '\''Alt+Shift+F`, and "Sign in with acred" in the right-click menu'\'' docs/extension-ui.md'
+  Evidence: ran a5ed2e042145: sh -c 'grep -q '\''Alt+Shift+F`, or "Sign in with acred" in the right-click menu'\'' README.md && grep -q '\''Alt+Shift+F`, and "Sign in with acred" in the right-click menu'\'' docs/extension-ui.md'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 5bf3e787aae2: mise exec -- task ci
+  Evidence: ran a5ed2e042145: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 5bf3e787aae2: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") || exit 1; ! echo "$d" | grep -E "^-[^-]" | grep -vE "^-[[:space:]]*//" && ! echo "$d" | grep -E "^\+.*\.Skip"'
+  Evidence: ran a5ed2e042145: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") || exit 1; ! echo "$d" | grep -E "^-[^-]" | grep -vE "^-[[:space:]]*//" && ! echo "$d" | grep -E "^\+.*\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 5bf3e787aae2: Verifier read at 5bf3e78: README, docs/design.md, docs/extension-ui.md and the code comments against git diff main...HEAD. They describe the built item, its http/https and editable scope, the permission and the main-frame fill; the real menu choice is stated as unverified; the resolved 'a person' sentence keeps popup, shortcut and terminal UI and adds the menu; no command help changes needed. Note: 'inputs' also covers textarea and contenteditable (contexts editable).
+  Evidence: claimed a5ed2e042145: Verify: PASS @ 5bf3e78 by an independent verifier, by reading; since then two phrases in docs/extension-ui.md and docs/design.md were corrected on its note, that the item is also on textareas
