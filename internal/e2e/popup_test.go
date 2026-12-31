@@ -175,8 +175,8 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 	id := p.x.OpenTab(t, login)
 
 	p.x.Click(t, login)
-	shown := p.shows(t, alias, p.approved, "TOTP")
-	for _, hidden := range []string{username, password, seed, "elsewhere", "tenantid", "acme-corp", "badgecode", "4711"} {
+	shown := p.shows(t, alias, username, p.approved, "TOTP")
+	for _, hidden := range []string{password, seed, "elsewhere", "tenantid", "acme-corp", "badgecode", "4711"} {
 		if strings.Contains(shown, hidden) {
 			t.Fatalf("the popup shows %q: %s", hidden, shown)
 		}
@@ -251,6 +251,40 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 	p.x.Click(t, login)
 	p.shows(t, alias)
 	p.noSecrets(t, p.x.Eval(t, p.x.Popup(t), `function () { return document.body.innerHTML }`))
+}
+
+// TestPopupUsernames shows each username under its name, once where they are the
+// same, and keeps the row's height without one or with a long one.
+func TestPopupUsernames(t *testing.T) {
+	p := newPerson(t)
+	p.save(t, vault.Account{Alias: "bob", Origins: []string{p.approved}, Username: "bob", Password: password})
+	p.save(t, vault.Account{Alias: "bare", Origins: []string{p.approved}, Password: password})
+	p.save(t, vault.Account{Alias: "cmd", Origins: []string{p.approved}, UsernameCommand: "false"})
+	p.save(t, vault.Account{Alias: "markup", Origins: []string{p.approved}, Username: "<img src=x>"})
+	long := strings.Repeat("long", 30) + "@example.com"
+	p.save(t, vault.Account{Alias: "long", Origins: []string{p.approved}, Username: long, Password: password})
+	login := p.approved + "/login"
+	p.x.OpenTab(t, login)
+	p.x.Click(t, login)
+	p.shows(t, username, "from a command", "<img src=x>")
+	popup := p.x.Popup(t)
+	got := p.x.Eval(t, popup, `function () {
+		return [...document.querySelectorAll("#accounts li > button:first-child")]
+			.map((row) => [row.firstChild.innerText, row.offsetHeight])
+	}`)
+	want := fmt.Sprintf(`[["bare",40],["bob",40],["cmd\nfrom a command",40],["long\n%s",40],["markup\n<img src=x>",40],["site\n%s",40]]`, long, username)
+	var rows, wanted any
+	if json.Unmarshal([]byte(got), &rows) != nil || json.Unmarshal([]byte(want), &wanted) != nil ||
+		fmt.Sprint(rows) != fmt.Sprint(wanted) {
+		t.Fatalf("rows = %s, want %s", got, want)
+	}
+	// Cut on the screen, and whole on hover.
+	if got := p.x.Eval(t, popup, fmt.Sprintf(`function () {
+		const name = [...document.querySelectorAll("#accounts .quiet")].find((e) => e.title === %q);
+		return !!name && name.scrollWidth > name.clientWidth;
+	}`, long)); got != "true" {
+		t.Fatalf("the long username is not cut with the whole in its title: %s", got)
+	}
 }
 
 // TestPersonShortcutAndRefusal covers one account, several, none, and an origin

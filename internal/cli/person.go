@@ -40,9 +40,10 @@ func saveSetting(file configFile) (value, selectedBy string) {
 // listedAccount is what the extension shows of an account. Nothing else of it is
 // sent to the browser.
 type listedAccount struct {
-	Alias   string   `json:"alias"`
-	Origins []string `json:"origins"`
-	TOTP    bool     `json:"totp"`
+	Alias    string   `json:"alias"`
+	Username string   `json:"username,omitempty"`
+	Origins  []string `json:"origins"`
+	TOTP     bool     `json:"totp"`
 }
 
 // savedAccount is what the host answers a save with.
@@ -96,7 +97,7 @@ func (d Dependencies) answer(
 		}
 		listed := make([]listedAccount, len(views))
 		for i, v := range views {
-			listed[i] = listedAccount{v.Alias, v.Origins, slices.Contains(v.Fields, vault.FieldTOTP)}
+			listed[i] = listedAccount{v.Alias, v.username, v.Origins, slices.Contains(v.Fields, vault.FieldTOTP)}
 		}
 		return map[string][]listedAccount{"accounts": listed}, nil
 	case "fill":

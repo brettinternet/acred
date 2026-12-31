@@ -175,14 +175,18 @@ The reservation is made after the origin and the fields have been checked, so a 
 
 Each account is one item in the secret store, so policy and secret cannot drift apart, and the [configuration file](#configuration) holds no account data. The item has two parts:
 
-- Its metadata holds what acred needs before it may fill: the origins, the names of the fields it can fill, the TOTP digits and period, where the account was created, when it was saved, and any further fields that are not secret. It is kept in the item's attributes.
-- Its secret holds the username, the password, the TOTP secret, and the values of secret further fields.
+- Its metadata holds what acred needs before it may fill, and what a list shows: the origins, the names of the fields it can fill, the username or that a command prints it, the TOTP digits and period, where the account was created, when it was saved, and any further fields that are not secret. It is kept in the item's attributes.
+- Its secret holds the password, the TOTP secret, the values of secret further fields, and the [commands](#other-credential-managers), that of the username included.
 
 An account needs at least one of a username, a password, a TOTP secret, and a [further field](#further-fields), so it can hold, say, only a password. An account saved before metadata named its fields is listed with none, and is refused by a fill until it is added again.
 
 A fill looks the item up directly by name and reads only the metadata until the page has passed every check. Listing accounts never reads a secret. When acred does read the secret, it reads the metadata again with it and stops if the account was replaced in the meantime, so a new secret is never filled under old origins.
 
-Metadata is not confidential. A Linux keyring may store attributes unencrypted, so the list of origins can be readable on disk there.
+The username is in the metadata, and only there, so that a list can tell two accounts of one site apart without reading a secret. One being saved is at most 512 bytes of UTF-8 with no control characters, and a refusal does not repeat it. An account saved while the secret still held the username lists without one, and still fills it; saving it again moves the username.
+
+People are shown it, in the [popup](#filling-as-a-person) and by `account list` when its output is a terminal, as `from a command` where a command prints it; no command runs to list. Agents are not given it: `list_accounts`, the answer of `save_account`, `--json` output, and a list to a pipe leave it out. That keeps it out of a transcript, and is no [boundary](#trust-boundaries) against an agent with a shell.
+
+Metadata is not confidential. The file store keeps it readable, and a Linux keyring may store attributes unencrypted, so usernames and the list of origins can be readable on disk there.
 
 An origin is an exact serialized origin such as `https://github.com`: a scheme, a host, and a port only if it is not the scheme's default. A path, query, fragment, or user info is refused, and a host outside ASCII must be given in its punycode form, as browsers serialize it. Two relaxations exist for local development:
 
@@ -219,7 +223,7 @@ Some forms ask for more than a username and password, such as an account ID, a c
 - `--field account=123456789012` stores a value that is not secret. It is metadata, so account listings show it, to agents as well.
 - `--secret-field pin` prompts for the value without echo and treats it like a password: it is kept in the secret, read after the page has passed its checks, never returned, and cleared if it stays in the page after a submit. Only its name is metadata, because fields are located before the secret is read. An empty answer leaves the field out.
 
-A name is 1 to 64 bytes, trimmed, and may not be `username`, `password`, `new-password`, or `totp`, or hold a comma (which separates names in `--only`), `=` (which ends a name in `--field`), or a control or invisible format character. No two fields of an account have the same name, ignoring case. An account holds at most 16. A value has no control characters and is at most 512 bytes, or 4096 for a secret one, which keeps the metadata small enough for an item's attributes. No refusal repeats a name or value, either of which may be a secret typed in the wrong place. Metadata of an account without further fields is unchanged, and an earlier build refuses to read one that has them.
+A name is 1 to 64 bytes, trimmed, and may not be `username`, `password`, `new-password`, or `totp`, or hold a comma (which separates names in `--only`), `=` (which ends a name in `--field`), or a control or invisible format character. No two fields of an account have the same name, ignoring case. An account holds at most 16. A value has no control characters and is at most 512 bytes, or 4096 for a secret one, which keeps the metadata small enough for an item's attributes. No refusal repeats a name or value, either of which may be a secret typed in the wrong place.
 
 A further field matches an input whose `name`, `id`, `aria-label`, placeholder, or label text, including `aria-labelledby`, equals the field's name, trimmed, with runs of space as one, and ignoring case. It never matches by similarity, and an input that matches by two of these is one match. A field that matches several inputs, and an input that matches several fields, is `ambiguous_field`.
 
@@ -265,7 +269,7 @@ A TOTP command prints a current code, which is what these tools offer, so the TO
 
 Two consequences follow. The manager's unlock model applies, so the "no separate unlock" property holds only for the built-in store: Bitwarden, for instance, needs `BW_SESSION` in acred's environment. And whatever acred can run, an agent with a shell in the same environment can run too, with access to the whole vault, so point acred at a vault or service account that holds only what agents may use. A command that fails, cannot start, times out, prints nothing or too much, or, for TOTP, prints anything but a code is `source_failed`, reported without its output.
 
-`acred account check [<name>]` tries commands without a browser, so that a mistyped reference, a locked manager, or a missing session shows before a fill. It runs each command of the named account, or of every account, as a fill would, and prints for each `ok` or the `status` that the fill's `source_failed` would report. It never prints a value or anything a command printed, and so not the command's own error. A TOTP command passes only with a code of 6 digits; no step of the queue is reserved. Which values come from commands is recorded only in the secret, so the check reads the secret of each account it looks at, and stops at one it cannot read. It exits with status 1 if a command failed. It needs a terminal, and is a usage error without one. It is not an MCP tool, and `doctor` still reads no secret.
+`acred account check [<name>]` tries commands without a browser, so that a mistyped reference, a locked manager, or a missing session shows before a fill. It runs each command of the named account, or of every account, as a fill would, and prints for each `ok` or the `status` that the fill's `source_failed` would report. It never prints a value or anything a command printed, and so not the command's own error. A TOTP command passes only with a code of 6 digits; no step of the queue is reserved. The command strings are kept only in the secret, so the check reads the secret of each account it looks at, and stops at one it cannot read. It exits with status 1 if a command failed. It needs a terminal, and is a usage error without one. It is not an MCP tool, and `doctor` still reads no secret.
 
 Commands are registered only at the terminal; an account saved any other way cannot hold one. Nothing received over MCP is ever executed.
 
@@ -393,7 +397,7 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 
 ## Clients
 
-The terminal, the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, and `remove`, which have one implementation and give the same result and error documents. A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
+The terminal, the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, and `remove`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
 
 | Operation | Terminal                | MCP server                             | Extension                         |
 | --------- | ----------------------- | -------------------------------------- | --------------------------------- |
@@ -464,7 +468,7 @@ The extension has access only to the sites a person granted, one at a time with 
 
 ### Filling as a person
 
-The toolbar button opens a popup that lists the accounts that may be filled on the active tab's origin, which the browser gives, never the page: each name, its origins, and whether it has TOTP. Nothing else of an account is sent to the browser, so no username, and no further field. Choosing one fills it in that tab. The shortcut, `Alt+Shift+F` unless changed in the browser's extension shortcuts, fills at once when exactly one account fits, and otherwise opens the popup. Either is the [`fill`](#interface) of the CLI with the tab as its target, so the origin check, field detection, TOTP queue, submit, wait for the secret to leave, result, and failure codes are the same.
+The toolbar button opens a popup that lists the accounts that may be filled on the active tab's origin, which the browser gives, never the page: each name, its username, its origins, and whether it has TOTP. Nothing else of an account is sent to the browser, so no further field. Choosing one fills it in that tab. The shortcut, `Alt+Shift+F` unless changed in the browser's extension shortcuts, fills at once when exactly one account fits, and otherwise opens the popup. Either is the [`fill`](#interface) of the CLI with the tab as its target, so the origin check, field detection, TOTP queue, submit, wait for the secret to leave, result, and failure codes are the same.
 
 One thing differs. Where a fill to submit is refused with `no_submit_control`, because the fields are in no form or the button stays disabled, the host fills again with submit off, and the person presses what acred cannot choose. The values then stay in the page until it takes them. An agent's snapshot shows a password input as bullets, but a code as typed; a secret [further field](#what-a-further-field-may-take) whose input shows what is typed is still refused. A client that is not the person gets the refusal, and turns submit off itself if it wants that.
 
@@ -607,7 +611,7 @@ Limits:
 
 - Random 96-bit nonces allow about 2^32 saves under one key (NIST SP 800-38D). acred does not count them.
 - Nothing detects a whole file replaced by an older copy of itself, or deleted.
-- Names, origins, and the other metadata are readable by whoever can read the files.
+- Names, usernames, origins, and the other metadata are readable by whoever can read the files.
 - There is no key rotation. To change the key, remove the accounts and add them again.
 
 ## Platforms

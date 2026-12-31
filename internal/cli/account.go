@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -24,12 +25,22 @@ type accountView struct {
 	// Values holds the named fields that are not secret, if there are any.
 	Values     map[string]string `json:"values,omitempty"`
 	CreatedVia string            `json:"created_via"`
+	// username is what a person is shown as the username. It is unexported so
+	// that no JSON document holds it: an agent is not given it.
+	username string
 }
 
 func viewOf(s vault.AccountSummary) accountView {
 	// An account saved by an earlier build names none, and lists as [].
 	fields := append([]string{}, s.Fields...)
-	return accountView{Alias: s.Alias, Origins: s.Origins, Fields: fields, Values: s.Values, CreatedVia: s.CreatedVia}
+	username := s.Username
+	if s.UsernameFromCommand {
+		username = "from a command"
+	}
+	return accountView{
+		Alias: s.Alias, Origins: s.Origins, Fields: fields, Values: s.Values, CreatedVia: s.CreatedVia,
+		username: username,
+	}
 }
 
 func accountCommand(deps Dependencies, out, errOut io.Writer) *urfave.Command {
@@ -102,7 +113,9 @@ as the page does, by an input's name, ID, label, or placeholder:
 				Aliases: []string{"ls"},
 				Usage:   "Show the saved accounts, without their secrets",
 				Description: `   acred account list
-   acred account ls --url https://github.com/login    only those for this page`,
+   acred account ls --url https://github.com/login    only those for this page
+
+Usernames are listed only when the output is a terminal, and not with --json.`,
 				Flags: []urfave.Flag{
 					storeFlag(),
 					&urfave.StringFlag{Name: "url", Usage: "only accounts that may be filled on this page"},
@@ -337,10 +350,16 @@ func askValues(ctx context.Context, prompter Prompter, account *vault.Account, s
 	askPassword := account.PasswordCommand == "" && account.Password == ""
 	for {
 		var err error
-		if account.UsernameCommand == "" {
-			if account.Username, err = prompter.Line(ctx, "Username (empty to skip): "); err != nil {
+		for account.UsernameCommand == "" {
+			username, err := prompter.Line(ctx, "Username (empty to skip): ")
+			if err != nil {
 				return err
 			}
+			if err = vault.CheckUsername(username); err == nil {
+				account.Username = username
+				break
+			}
+			prompter.Say(err.Error())
 		}
 		if askPassword {
 			if account.Password, err = prompter.Secret(ctx, "Password (empty to skip): "); err != nil {
@@ -438,10 +457,22 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 		_, err = fmt.Fprintln(errOut, msg)
 		return err
 	}
+	// Usernames are for a person, so a pipe, such as an agent reads, gets none.
+	usernames := deps.IsTerminal != nil && deps.IsTerminal(out)
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tSITES\tFIELDS\tCREATED_VIA")
+	row := func(name, username, sites, fields, via string) {
+		if usernames {
+			name += "\t" + username
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", name, sites, fields, via)
+	}
+	row("NAME", "USERNAME", "SITES", "FIELDS", "CREATED_VIA")
 	for _, v := range views {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", v.Alias, strings.Join(v.Origins, ","), listedFields(v), v.CreatedVia)
+		username := v.username
+		if hidesCharacters(username) {
+			username = strconv.Quote(username)
+		}
+		row(v.Alias, username, strings.Join(v.Origins, ","), listedFields(v), v.CreatedVia)
 	}
 	return w.Flush()
 }

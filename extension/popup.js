@@ -2,7 +2,7 @@
 let site; // the URL of the tab, if it is a web page
 
 const rows = () => [...$("accounts").querySelectorAll("button:first-child")];
-const row = (alias) => rows().find((button) => button.firstChild.textContent === alias);
+const row = (alias) => rows().find((button) => button.querySelector("b").textContent === alias);
 
 // Opens the form on an account, or on a new one with a name that is free.
 function edit(account) {
@@ -37,9 +37,13 @@ async function list() {
   $("accounts").hidden = !result.accounts.length;
   $("accounts").replaceChildren(
     ...result.accounts.map((account) => {
-      const { alias, totp } = account;
+      const { alias, username, totp } = account;
+      const named = element("span", "");
+      named.append(element("b", alias));
+      if (username && username !== alias)
+        named.append(element("span", username, { className: "quiet", title: username }));
       const fill = element("button", "");
-      fill.append(element("b", alias), element("small", totp ? "TOTP" : ""));
+      fill.append(named, element("small", totp ? "TOTP" : ""));
       fill.onclick = async () => {
         say("");
         await send({ op: "fill", alias });

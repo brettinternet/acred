@@ -37,6 +37,8 @@ type Dependencies struct {
 	ProbeBrowser func(ctx context.Context, binding Binding) (ProbedBrowser, error)
 	Queue        *totp.Queue
 	Prompter     Prompter
+	// IsTerminal reports whether output goes to a terminal. Nil means it does not.
+	IsTerminal func(io.Writer) bool
 	// MCPTransport carries the mcp command's protocol.
 	MCPTransport mcp.Transport
 	// Stdin carries the native-host command's protocol.

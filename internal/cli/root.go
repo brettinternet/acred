@@ -162,6 +162,7 @@ func DefaultDependencies(in io.Reader, errOut io.Writer) Dependencies {
 		ProbeBrowser: probeBrowser,
 		Queue:        &totp.Queue{},
 		Prompter:     &terminal{in: in, errOut: errOut},
+		IsTerminal:   isTerminal,
 		MCPTransport: stdioTransport(os.Stdin, os.Stdout),
 		Stdin:        in,
 		Confirmer:    confirm.Platform(),

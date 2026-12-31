@@ -52,6 +52,12 @@ func newLineEditor(rw io.ReadWriter) *term.Terminal {
 	return lines
 }
 
+// isTerminal reports whether out is a terminal.
+func isTerminal(out io.Writer) bool {
+	f, ok := out.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
 func (t *terminal) file() (*os.File, bool) {
 	f, ok := t.in.(*os.File)
 	return f, ok && term.IsTerminal(int(f.Fd()))

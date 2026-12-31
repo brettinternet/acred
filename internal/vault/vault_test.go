@@ -80,15 +80,19 @@ func TestSaveRevealRoundTrip(t *testing.T) {
 		t.Fatalf("summary = %+v", sum)
 	}
 
-	// Metadata alone is readable and holds no secret.
-	meta, err := store.Metadata(ctx, "github")
+	// Metadata alone is readable and holds no secret. The username is in it, and
+	// only there.
+	meta, sec, err := store.MemoryStore.Get(ctx, "github")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{testPassword, "octocat", "seed"} {
+	for _, s := range []string{testPassword, "seed"} {
 		if strings.Contains(string(meta), s) {
 			t.Errorf("metadata contains %q: %s", s, meta)
 		}
+	}
+	if sum.Username != "octocat" || strings.Contains(string(sec), "octocat") {
+		t.Errorf("summary username = %q; secret holds it too: %t", sum.Username, strings.Contains(string(sec), "octocat"))
 	}
 
 	got, err := svc.Reveal(ctx, sum)
