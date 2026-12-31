@@ -1,7 +1,7 @@
 ---
 id: ACRED-30
 title: Add acred doctor to report what is missing and the next step
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [cli, tooling]
@@ -15,7 +15,7 @@ files:
   - README.md
   - docs/design.md
 created: 2026-12-31T00:03:52Z
-updated: 2026-12-31T02:14:24Z
+updated: 2026-12-31T02:38:38Z
 ---
 
 Add `acred doctor`, which reports whether the selected store and browser are usable, why not, and what to do next.
@@ -46,19 +46,19 @@ Fixing anything, and an interactive setup wizard.
 ## Acceptance criteria
 
 - [x] acred doctor reports the selected store and the browser binding, how each was selected, and ok, warn, or fail for each
-  Evidence: ran f6b363dcd340: task test PKG=./internal/cli -- -count=1 -run Doctor
+  Evidence: ran eafec7f72458: task test PKG=./internal/cli -- -count=1 -run Doctor
 - [x] Every failing check carries a stable code and a fix the user can act on as written, for each cause the task lists
-  Evidence: ran f6b363dcd340: sh -c 'task test PKG="./internal/cli ./internal/cdp ./internal/vault" -- -count=1 && sh scripts/test-linux-keyring.sh' # By hand: changed fixes run as printed in sh and zsh (keyring ones against real gnome-keyring in a container, browser restart with headless Chrome).
+  Evidence: ran eafec7f72458: sh -c 'task test PKG="./internal/cli ./internal/cdp ./internal/vault" -- -count=1 && sh scripts/test-linux-keyring.sh' # By hand: changed fixes run as printed in sh and zsh (keyring ones against real gnome-keyring in a container, browser restart with headless Chrome).
 - [x] The exit status is 0 only when no check failed, and --json prints the checks document
-  Evidence: ran f6b363dcd340: task test PKG=./internal/cli -- -count=1 -run Doctor
+  Evidence: ran eafec7f72458: task test PKG=./internal/cli -- -count=1 -run Doctor
 - [x] doctor never reads a secret, starts a browser, scans ports, or probes a store or browser other than the selected one
-  Evidence: ran f6b363dcd340: task test PKG=./internal/cli -- -count=1 -run Doctor
+  Evidence: ran eafec7f72458: task test PKG=./internal/cli -- -count=1 -run Doctor
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran f6b363dcd340: task ci
+  Evidence: ran eafec7f72458: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran f6b363dcd340: sh -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func Test|^[+].*[.]Skip"'
+  Evidence: ran eafec7f72458: sh -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func Test|^[+].*[.]Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed f6b363dcd340: Read the diff: docs/design.md Doctor table and text match the changed causes and warnings; README and help describe only what ships.
+  Evidence: claimed df6280f29426: Read the diff: docs/design.md Doctor table and text match the changed causes and warnings; README and help describe only what ships. [Confirmed by the independent verifier at ef5ee23; landed as eafec7f7245892a4e2acaefa51f6b538efe0fe3a, with the recheck's three small findings fixed by the supervisor.]
