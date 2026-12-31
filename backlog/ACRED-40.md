@@ -1,7 +1,7 @@
 ---
 id: ACRED-40
 title: Design the extension interface and change accounts in the popup
-status: todo
+status: done
 type: feature
 priority: high
 labels: [extension]
@@ -13,7 +13,7 @@ files:
   - Taskfile.dist.yaml
   - docs/
 created: 2026-12-31T16:27:26Z
-updated: 2026-12-31T18:57:09Z
+updated: 2026-12-31T19:13:38Z
 ---
 
 Give the extension the interface designed in `docs/extension-ui.md`, and let a person add, replace, and remove accounts in the popup instead of a tab.
@@ -47,32 +47,32 @@ Icons or prompts in pages, a password generator, showing or copying a secret, li
 ## Acceptance criteria
 
 - [x] Opening the popup on a site focuses its first account, and Enter fills it; arrow keys move between accounts, success closes the popup, and a failure stays with its message and code
-  Evidence: ran d78c7dc6ef1d: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonFillsFromThePopup|TestPersonShortcutAndRefusal' ./internal/e2e
+  Evidence: ran e212d2646383: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonFillsFromThePopup|TestPersonShortcutAndRefusal' ./internal/e2e
 - [x] Adding, replacing, and removing an account work in the toolbar popup with no tab opened, and "Open in window" gives the same form in a small window
-  Evidence: ran d78c7dc6ef1d: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonChangesAccounts|TestFormInAWindow' ./internal/e2e
+  Evidence: ran e212d2646383: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonChangesAccounts|TestFormInAWindow' ./internal/e2e
 - [x] A save or removal whose popup closed still ends, and how it ended is shown on the toolbar button and, if it failed, when the popup next opens
-  Evidence: ran d78c7dc6ef1d: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run TestChangeOutlivesItsPopup ./internal/e2e
+  Evidence: ran e212d2646383: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run TestChangeOutlivesItsPopup ./internal/e2e
 - [x] What is typed as a username, password, or TOTP secret is emptied when sent and is never in an address, the worker's kept state, or extension storage, including through "Open in window"
-  Evidence: ran d78c7dc6ef1d: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonChangesAccounts|TestFormInAWindow|TestChangeOutlivesItsPopup|TestFormNeverSubmitsNatively' ./internal/e2e
+  Evidence: ran e212d2646383: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonChangesAccounts|TestFormInAWindow|TestChangeOutlivesItsPopup|TestFormNeverSubmitsNatively' ./internal/e2e
 - [x] Only the site checkbox asks for site access, and clearing it revokes that access
-  Evidence: claimed f4600390be83: Step 2 of the check by hand (criterion 9), by the owner in Chrome on macOS, 2026-12-31: the checkbox asked for site access, and clearing it took the site off the list in Settings. A save asked for none.
+  Evidence: claimed e212d2646383: Step 2 of the check by hand (criterion 9), by the owner in Chrome on macOS, 2026-12-31: the checkbox asked for site access, and clearing it took the site off the list in Settings. A save asked for none. No extension file has changed since.
 - [x] With no native host the popup shows how to set acred up, and any other failed connection shows its reason and a retry
-  Evidence: ran d78c7dc6ef1d: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run TestPopupWithoutAHost ./internal/e2e
+  Evidence: ran e212d2646383: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run TestPopupWithoutAHost ./internal/e2e
 - [x] Every state in docs/extension-ui.png is compared with the built extension in light and dark, by keyboard alone, at 200% zoom, and with a long alias and host
-  Evidence: claimed d78c7dc6ef1d: Rendered every state from the built pages in light and dark (docs/extension-ui.png is that render) and compared it with the design. In headless Chromium the real popup was captured with one account, and with 18 accounts and a 68-character alias: it wraps, and the heading and footer stay. After the popup was widened and given a fixed place for messages, the position of every element was sampled during ten changes of state, with 1, 3, and 18 accounts and a 68-character alias: nothing moved, and the same check on the version before reports the shift. The real popup kept its size and positions through a no_field failure. The form window at 200% zoom does not scroll sideways; the popup ignores zoom. The browser tests drive it by keyboard. Found and fixed: a popup that navigated lost the keyboard, and the footer was cut off in a long list.
+  Evidence: claimed e212d2646383: Drawn again at this commit from bin/extension after task extension:build, in headless Chromium with a stand-in for the extension API, in light and dark: accounts, filling, failed, no accounts, acred not found, not connected, no site, settings, add, and replace. Each is as docs/extension-ui.png shows it, which 8f62c3c drew last and no extension file has changed since. With 18 accounts, a 68-character alias, and a long host, the heading and the row wrap and the heading and footer stay. After a key press the focused row and input have the ring, and without one only the gray row. The form's window at 200 CSS pixels wide, which is its 400 at 200% zoom, does not scroll sideways, with the long alias too. The browser tests under criteria 1 to 4 drive the real popup by keyboard and pass.
 - [x] The manifest and the build carry the icon at 16, 32, 48, and 128 pixels, and it is legible on a light and a dark toolbar
-  Evidence: claimed d78c7dc6ef1d: task extension:build puts icon16, icon32, icon48, and icon128 in bin/extension, and the manifest names them. The icon of d922c45 was rendered at 16, 32, and 48 pixels on white, light gray, and two dark toolbar colors, and is legible on each.
+  Evidence: claimed e212d2646383: task extension:build at this commit puts icon16, icon32, icon48, and icon128 in bin/extension, byte for byte those of extension/, at 16, 32, 48, and 128 pixels, and the manifest names them. The icon of 9c5d038 was drawn at each size on white, light gray, and two dark toolbar colors in Chromium: the keyhole is legible on each, at 16 pixels too.
 - [x] Human: load bin/extension unpacked in Chrome on macOS (or reload it), run `task extension:dev` and open its sign-in page. (1) Save an account from the popup and approve with Touch ID. (2) Check "Allow agents on this site", accept the prompt, reopen the popup, and clear it: the site must leave the list in Settings. (3) Use "Open in window", copy something from another application, and save; repeat with the browser fullscreen. Note whether the popup stays open behind Touch ID and how the window opens in fullscreen
   Evidence: claimed f4600390be83: By hand by the owner in Chrome on macOS, 2026-12-31: all three steps passed. (1) Saved from the popup and approved with Touch ID; the popup stays open behind the Touch ID dialog. (2) The site checkbox asked for site access, and clearing it took the site off the list in Settings. (3) Open in window saved after a copy from another application. With the browser fullscreen (ctrl+cmd+F) the window opens as a new fullscreen window, not a small one, and the save still worked.
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran d78c7dc6ef1d: task ci
+  Evidence: ran e212d2646383: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed d78c7dc6ef1d: No test deleted or skipped. Tests of behavior the design replaces assert the new behavior and keep what they guard; TestChangeOutlivesItsPopup, TestFormInAWindow, and TestPopupWithoutAHost are new.
+  Evidence: claimed e212d2646383: No test was deleted or skipped: since d78c7dc the test files only gained 18 lines, in internal/e2e/popup_test.go. Tests of behavior the design replaced assert the new behavior and keep what they guard.
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed d78c7dc6ef1d: docs/design.md, docs/extension-ui.md, docs/development.md, and the README describe the implemented behavior, and design.md lists what is not verified.
+  Evidence: claimed e212d2646383: docs/design.md, docs/extension-ui.md, docs/development.md, and the README describe the popup as built, and none of them marks it proposed. As of 2581425, docs/design.md under Verified has what the owner's check by hand found, and what is left unverified: an approval with an Apple Watch.
 
 ## Notes
 
