@@ -107,7 +107,7 @@ type scripted struct {
 
 func (b scripted) Open(context.Context, string) (fill.Realm, error) { return b, nil }
 
-func (b scripted) Call(context.Context, string, ...any) (json.RawMessage, error) {
+func (b scripted) Call(context.Context, string, any) (json.RawMessage, error) {
 	return json.Marshal(map[string]any{"code": b.code, "message": "refused", "found": []map[string]string{{"name": "q"}}})
 }
 

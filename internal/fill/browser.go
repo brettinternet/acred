@@ -3,9 +3,25 @@ package fill
 
 import (
 	"context"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 )
+
+// Script is the page script: a function of an operation's name and one argument,
+// called with `this` the realm's global object. A transport runs exactly these
+// bytes.
+//
+//go:embed page.js
+var Script string
+
+// ScriptDigest returns the hex SHA-256 digest of Script.
+func ScriptDigest() string {
+	sum := sha256.Sum256([]byte(Script))
+	return hex.EncodeToString(sum[:])
+}
 
 // ErrGone is returned by Realm.Call once the realm's document has been replaced or its tab closed.
 var ErrGone = errors.New("realm gone")
@@ -19,13 +35,18 @@ type Page struct {
 
 // Browser lists pages and opens private realms in them.
 type Browser interface {
-	Pages(ctx context.Context) ([]Page, error)              // top-level pages: ID, URL
-	Open(ctx context.Context, pageID string) (Realm, error) // private realm in the page's current document
+	Pages(ctx context.Context) ([]Page, error) // top-level pages: ID, URL
+	// Open returns a private realm that runs the page script in the page's
+	// current document.
+	Open(ctx context.Context, pageID string) (Realm, error)
+	// ScriptDigest is the hex SHA-256 digest of the page script the browser runs.
+	ScriptDigest() string
 }
 
 // Realm is a private script realm bound to one document.
 type Realm interface {
-	// Call runs a function in the realm. It returns ErrGone once the document has been replaced.
-	Call(ctx context.Context, function string, args ...any) (json.RawMessage, error)
+	// Call runs an operation of the page script with one argument, which is sent
+	// as JSON. It returns ErrGone once the document has been replaced.
+	Call(ctx context.Context, op string, arg any) (json.RawMessage, error)
 	Close() error
 }

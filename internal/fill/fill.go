@@ -2,7 +2,6 @@ package fill
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,9 +15,6 @@ import (
 	"github.com/brettinternet/acred/internal/totp"
 	"github.com/brettinternet/acred/internal/vault"
 )
-
-//go:embed page.js
-var pageScript string
 
 const (
 	defaultCallTimeout = 5 * time.Second
@@ -59,6 +55,21 @@ type Result struct {
 	Origin    string   `json:"origin"`
 	Filled    []string `json:"filled"` // field names
 	Submitted bool     `json:"submitted"`
+}
+
+// checkScript refuses a browser that runs another page script than the one
+// acred was built with.
+func checkScript(digest string) error {
+	want := ScriptDigest()
+	if digest == want {
+		return nil
+	}
+	return &acrederr.Error{
+		Code: acrederr.BrowserUnavailable,
+		Message: fmt.Sprintf("the browser runs the page script with SHA-256 %q, and acred was built with %q; "+
+			"update the acred extension and acred to the same version, then reload the extension", digest, want),
+		Details: map[string]any{"browser_script": digest, "acred_script": want},
+	}
 }
 
 // ParseOnly checks the names of the fields to fill, and returns each once in
@@ -110,7 +121,7 @@ func (s *session) call(ctx context.Context, op string, args scriptArgs) (scriptR
 	callCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	var reply scriptReply
-	raw, err := s.realm.Call(callCtx, pageScript, op, args)
+	raw, err := s.realm.Call(callCtx, op, args)
 	if err != nil {
 		return reply, s.fail(ctx, err)
 	}
@@ -159,6 +170,9 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	s := &session{timeout: f.CallTimeout}
 	if s.timeout <= 0 {
 		s.timeout = defaultCallTimeout
+	}
+	if err := checkScript(f.Browser.ScriptDigest()); err != nil {
+		return Result{}, err
 	}
 	submit := len(opts.Only) == 0
 	if opts.Submit != nil {

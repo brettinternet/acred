@@ -54,14 +54,15 @@ func (b *fakeBrowser) Open(context.Context, string) (Realm, error) { return b, b
 
 func (b *fakeBrowser) Close() error { return nil }
 
-func (b *fakeBrowser) Call(ctx context.Context, _ string, args ...any) (json.RawMessage, error) {
-	op := args[0].(string)
+func (b *fakeBrowser) ScriptDigest() string { return ScriptDigest() }
+
+func (b *fakeBrowser) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
 	b.ops = append(b.ops, op)
-	if code := args[1].(scriptArgs).Code; code != "" {
+	if code := arg.(scriptArgs).Code; code != "" {
 		b.code = code
 	}
 	if op == "fill" {
-		b.filled = args[1].(scriptArgs)
+		b.filled = arg.(scriptArgs)
 	}
 	s := b.steps[op]
 	if s.hang {

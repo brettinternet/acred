@@ -149,7 +149,9 @@ func (c Chrome) Eval(t *testing.T, id, function string) string {
 		return ""
 	}
 	defer realm.Close()
-	raw, err := realm.Call(ctx, function)
+	raw, err := realm.(interface {
+		Run(context.Context, string, ...any) (json.RawMessage, error)
+	}).Run(ctx, function)
 	if err != nil {
 		return ""
 	}

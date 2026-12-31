@@ -66,20 +66,21 @@ type fakeBrowser struct {
 
 func (b *fakeBrowser) Pages(context.Context) ([]fill.Page, error) { return b.pages, nil }
 func (b *fakeBrowser) Close() error                               { return nil }
+func (b *fakeBrowser) ScriptDigest() string                       { return fill.ScriptDigest() }
 
 func (b *fakeBrowser) Open(_ context.Context, id string) (fill.Realm, error) {
 	b.opened = id
 	return b, nil
 }
 
-func (b *fakeBrowser) Call(_ context.Context, _ string, args ...any) (json.RawMessage, error) {
-	raw, err := json.Marshal(args)
+func (b *fakeBrowser) Call(_ context.Context, op string, arg any) (json.RawMessage, error) {
+	raw, err := json.Marshal([]any{op, arg})
 	if err != nil {
 		return nil, err
 	}
 	b.sent = append(b.sent, string(raw))
 	var parsed struct{ Only []string }
-	data, _ := json.Marshal(args[1])
+	data, _ := json.Marshal(arg)
 	_ = json.Unmarshal(data, &parsed)
 	filled := parsed.Only
 	if filled == nil {

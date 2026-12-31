@@ -284,6 +284,9 @@ func (c *Client) targets(ctx context.Context, withTabs bool) ([]targetInfo, erro
 	return res.TargetInfos, nil
 }
 
+// ScriptDigest is that of the script acred holds: CDP runs what it is sent.
+func (c *Client) ScriptDigest() string { return fill.ScriptDigest() }
+
 // Open opens a private isolated world in the main frame of a page. targetID
 // may name the page or the tab that holds it.
 func (c *Client) Open(ctx context.Context, targetID string) (fill.Realm, error) {
@@ -495,9 +498,14 @@ type callArgument struct {
 	Value any `json:"value"`
 }
 
-// Call runs function with this bound to the realm's global object and returns
-// its JSON result, awaiting a returned promise.
-func (r *realm) Call(ctx context.Context, function string, args ...any) (json.RawMessage, error) {
+// Call runs an operation of the page script.
+func (r *realm) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
+	return r.Run(ctx, fill.Script, op, arg)
+}
+
+// Run runs function with this bound to the realm's global object and returns
+// its JSON result, awaiting a returned promise. Tests use it to read a page.
+func (r *realm) Run(ctx context.Context, function string, args ...any) (json.RawMessage, error) {
 	arguments := make([]callArgument, len(args))
 	for i, a := range args {
 		arguments[i] = callArgument{Value: a}
