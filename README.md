@@ -145,6 +145,21 @@ On any other site it gets a refusal it can act on:
 }
 ```
 
+Its only other tool by default is `list_accounts`, and nothing reads a secret back:
+
+```json
+{
+    "accounts": [
+        {
+            "alias": "github",
+            "origins": ["https://github.com"],
+            "fields": ["username", "password", "totp"],
+            "created_via": "cli"
+        }
+    ]
+}
+```
+
 An agent that can debug the browser can still read what is on the page, so prefer dedicated test
 accounts. See [trust boundaries](docs/design.md#trust-boundaries).
 
@@ -163,7 +178,9 @@ and save this as `playwright-mcp.json`:
 { "browser": { "launchOptions": { "args": ["--remote-debugging-port=0"] } } }
 ```
 
-Several agents can also [share one browser](docs/design.md#workspaces-and-shared-sessions).
+Several agents can also [share one browser](docs/design.md#workspaces-and-shared-sessions). Those signing
+in to one account at once [take turns for a code](docs/design.md#totp-queue), since a site accepts each
+code once.
 
 ### Let an agent save accounts
 
@@ -213,7 +230,8 @@ See [named fields](docs/design.md#named-fields).
 
 ## Use your password manager
 
-Any field can be a command that runs when it is filled, so the value stays where it is:
+Any field can be a command that runs when it is filled. The value stays in your manager, which syncs as
+before, and acred holds only the sites and the commands:
 
 ```sh
 acred account add github --origin github.com \
@@ -222,7 +240,8 @@ acred account add github --origin github.com \
   --totp-command 'op read "op://dev/github/one-time password?attribute=otp"'
 ```
 
-See [other credential managers](docs/design.md#other-credential-managers).
+An agent with a shell can run `op` too, so give it a vault or service account that holds only what
+agents may use. See [other credential managers](docs/design.md#other-credential-managers).
 
 ## Machines without a keyring
 
