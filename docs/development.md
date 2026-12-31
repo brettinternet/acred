@@ -41,7 +41,7 @@ which on macOS reports `store_unavailable` when it opens the store.
 | `task docs:icon`                | Render the app and extension icons (requires Xcode 26+)                           |
 | `task test:compiled`            | Run the compiled Linux program with a throwaway keyring (Docker on macOS)         |
 | `task extension:build`          | Build the browser extension into `bin/extension`, to load unpacked                |
-| `task extension:check`          | Type-check the extension and the page script                                      |
+| `task extension:check`          | Type-check the extension and the page scripts                                     |
 | `task extension:dev`            | Build acred and the extension, then serve the sign-in test application            |
 | `task smoke`                    | Exercise `bin/acred` in an isolated temp directory                                |
 | `task security`                 | Betterleaks over Git history and `govulncheck ./...`                              |
@@ -83,7 +83,7 @@ Nothing is added at run time.
 | `origins.ts`  | Web addresses, origins, and match patterns                           |
 
 `task extension:check`, part of `task check`, installs the pinned `typescript` and `chrome-types` from
-`extension/bun.lock` and type-checks the sources, and `page.js`, which stays JavaScript, with
+`extension/bun.lock` and type-checks the sources, and `page.js` and `passkey.js`, which stay JavaScript, with
 `checkJs` and without strict mode. The build needs neither.
 
 ## Words

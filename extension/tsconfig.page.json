@@ -8,5 +8,5 @@
     "strict": false,
     "noEmit": true
   },
-  "files": ["../internal/fill/page.js"]
+  "files": ["../internal/fill/page.js", "../internal/fill/passkey.js"]
 }
