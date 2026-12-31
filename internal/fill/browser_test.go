@@ -203,6 +203,12 @@ var pages = map[string]string{
 }
 
 func TestPageScript(t *testing.T) {
+	for _, transport := range chrometest.Transports {
+		t.Run(transport.Name, func(t *testing.T) { testPageScript(t, transport.Start) })
+	}
+}
+
+func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 	var mu sync.Mutex
 	var posts []url.Values
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -237,7 +243,7 @@ func TestPageScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	browser := chrometest.Start(t)
+	browser := start(t)
 	now := time.Unix(3_000_000, 0) // the start of a step, so no fill waits
 	code := config.Code(now)
 
@@ -346,7 +352,7 @@ func TestPageScript(t *testing.T) {
 			mu.Lock()
 			posts = nil
 			mu.Unlock()
-			id := browser.OpenTab(t, server.URL+"/"+tc.page)
+			id, page := browser.Open(t, server.URL+"/"+tc.page)
 			// The queue reads the clock only after the fields are detected.
 			clock := func() time.Time { return now }
 			if tc.replace {
@@ -363,7 +369,7 @@ func TestPageScript(t *testing.T) {
 			}
 			cache := t.TempDir()
 			filler := &fill.Filler{
-				Browser:     browser.Client,
+				Browser:     browser.Browser,
 				Accounts:    accounts,
 				Queue:       &totp.Queue{CacheDir: cache, Now: clock},
 				CallTimeout: 3 * time.Second,
@@ -372,7 +378,7 @@ func TestPageScript(t *testing.T) {
 			alias := cmp.Or(tc.alias, "site")
 			// An explicit target: the tab of an open dialog may outlive its subtest.
 			result, err := filler.Fill(t.Context(),
-				fill.Options{Alias: alias, Only: tc.only, TargetID: id, Submit: tc.submit})
+				fill.Options{Alias: alias, Only: tc.only, TargetID: page, Submit: tc.submit})
 			submit := len(tc.only) == 0
 			if tc.submit != nil {
 				submit = *tc.submit
