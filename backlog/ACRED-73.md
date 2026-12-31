@@ -1,13 +1,14 @@
 ---
 id: ACRED-73
 title: Find out how an agent can sign in with a passkey
-status: draft
+status: todo
 type: feature
 priority: medium
 labels: [cdp, security]
+blocked_by: [ACRED-62]
 files: [internal/cdp/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2026-12-31T18:37:56Z
+updated: 2026-12-31T19:06:31Z
 ---
 
 Find out whether acred can sign an agent in with a passkey, and write down how, or why not.

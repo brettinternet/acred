@@ -1,15 +1,15 @@
 ---
 id: ACRED-81
 title: Open in window from every view of the popup
-status: draft
+status: todo
 type: feature
 priority: low
 labels: [extension]
-blocked_by: [ACRED-41]
+blocked_by: [ACRED-41, ACRED-49]
 related: [ACRED-40, ACRED-49]
 files: [extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:44:03Z
-updated: 2026-12-31T18:44:09Z
+updated: 2026-12-31T19:06:31Z
 ---
 
 Put "Open in window" in the popup's header on every view, as a small icon button, in place of the button in the form.
@@ -17,8 +17,8 @@ Put "Open in window" in the popup's header on every view, as a small icon button
 ### Intent
 The popup closes when it loses the focus, and what was typed goes with it. "Open in window" avoids that, but it is offered in the form only, where a person finds it after they needed it. Bitwarden has a button for it in the header of every view. The owner raised this on 2026-12-31, after ACRED-40's check by hand.
 
-### Proposed
-Nothing here is decided. The owner confirms or changes it before work starts.
+### Decided
+The owner confirmed these on 2026-12-31.
 - One icon button in the header, with a name for screen readers, on the list, the account, the form, and each view that a later item adds.
 - The window opens on the view that the popup showed. It is given what "Open in window" passes today and no more: the site and the name, never a value.
 
@@ -26,7 +26,7 @@ Nothing here is decided. The owner confirms or changes it before work starts.
 - ACRED-40's check by hand: with the browser fullscreen (ctrl+cmd+F), the window opens as a new fullscreen window and not as a small one. Find out whether a small window can be had there, or say that it cannot.
 - `docs/extension-ui.md`, under Add, replace, and remove, has the button at the top of the form, and keeps the header in sight. ACRED-65 puts a search under the header.
 - ACRED-48 and ACRED-49 say what "Open in window" passes for the form and for an account.
-- ACRED-41 moves the extension to TypeScript. This comes after it.
+- ACRED-41 moves the extension to TypeScript, and ACRED-49 builds the account's view. This comes after both.
 
 ### Out of scope
 Keeping drafts, and a window that stays on top.

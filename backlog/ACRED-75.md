@@ -1,13 +1,14 @@
 ---
 id: ACRED-75
 title: Decide whether to stand between agents and the browser
-status: draft
+status: todo
 type: feature
 priority: low
 labels: [cdp, security]
+blocked_by: [ACRED-62]
 files: [docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2026-12-31T18:37:56Z
+updated: 2026-12-31T19:06:31Z
 ---
 
 Decide whether acred should stand between an agent and the browser, so that the agent cannot read what acred fills.
@@ -25,6 +26,9 @@ The only way to contain such an agent is to control its connection to the browse
 
 ### Out of scope
 Building it. This item ends with a decision in `docs/design.md`.
+
+### The decision
+The decision is the owner's. Write what was weighed, what was tried, and a recommendation into the item's notes. Then add `Human: decide whether acred stands between agents and the browser, from the notes of this item` as an acceptance criterion and park the item, as `bl instructions workflow` says. Whoever takes it up after the answer writes the decision into `docs/design.md`.
 
 ## Acceptance criteria
 

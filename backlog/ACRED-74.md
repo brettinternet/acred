@@ -1,14 +1,14 @@
 ---
 id: ACRED-74
 title: Fill a sign-in form inside a frame of another site
-status: draft
+status: todo
 type: feature
 priority: low
 labels: [cdp, extension, security]
 blocked_by: [ACRED-41, ACRED-55]
 files: [internal/cdp/, internal/fill/, extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2026-12-31T18:57:08Z
+updated: 2026-12-31T19:06:31Z
 ---
 
 Fill a sign-in form that the page shows in a frame served by another site.
@@ -16,8 +16,8 @@ Fill a sign-in form that the page shows in a frame served by another site.
 ### Intent
 acred fills only the main frame. A page that shows its sign-in form in a frame from another origin, such as an identity provider inside an application's page, gets `no_field`. The agent's only other way is to type the password, which it does not have. `docs/design.md` lists such frames as deferred.
 
-### Proposed
-Nothing here is decided. The owner confirms or changes it before work starts.
+### Decided
+The owner confirmed these on 2026-12-31.
 - A frame is filled only if **both** its own origin and the origin of the page around it are origins of the account. A real sign-in page that another site puts in a frame then gets nothing.
 - Only frames directly in the main frame, and only ones that are shown.
 - Fields in more than one frame are `ambiguous_field`, and the answer lists the frames by origin.

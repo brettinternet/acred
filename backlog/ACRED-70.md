@@ -1,7 +1,7 @@
 ---
 id: ACRED-70
 title: Keep another manager's token where agents cannot read it
-status: draft
+status: todo
 type: feature
 priority: high
 labels: [security, cli, keychain]
@@ -9,7 +9,7 @@ blocked_by: [ACRED-53]
 related: [ACRED-63]
 files: [internal/vault/, internal/cli/, internal/confirm/, docs/]
 created: 2026-12-31T18:37:39Z
-updated: 2026-12-31T18:57:08Z
+updated: 2026-12-31T19:06:30Z
 ---
 
 Let a field's command take the other manager's token from acred's store, so that the token is not in the environment of an agent.
@@ -19,9 +19,9 @@ A command such as `op read …` runs with acred's environment. So the token that
 
 The aim is that the accounts saved in acred are the only items of the other manager that an agent can use, and only on their sites, without the person rearranging their vault.
 
-### Proposed
-Nothing here is decided. The owner confirms or changes it before work starts.
-- A token is an item in the store, apart from the accounts, saved at the terminal without echo. An account names the tokens its commands get. The commands and flags are to be designed.
+### Decided
+The owner confirmed these on 2026-12-31.
+- A token is an item in the store, apart from the accounts, saved at the terminal without echo. An account names the tokens its commands get. The commands and flags are designed while it is built, and written into `docs/design.md`.
 - Saving or replacing an account that has a command takes an approval outside the browser, as ACRED-51 has it for a change that lets more happen. Otherwise an agent in a pseudo-terminal runs `acred account add` with a command for any item and a site of its own, such as `http://localhost:*`, fills it in a page that it serves, and reads the value there.
 - This holds only where the store keeps an item from other processes of the user, which is the macOS keychain. With Secret Service and the file store any process of the user can read the token, and the advice to scope it stays.
 
@@ -37,6 +37,8 @@ Nothing here is decided. The owner confirms or changes it before work starts.
 ### Requirements
 - The token is read after the page has passed every check, as the secret is, and is given to the command's process alone. It is in no argument, log, error, listing, or `--json` document.
 - A variable from the store replaces one of the same name in acred's environment.
+- Several tokens can be kept, for more than one account of another manager or for more than one manager. A command gets the ones that its account names, and no other.
+- A backup (ACRED-64) and an export (ACRED-77) hold no token, since one can be made again in the other manager. A restored account with a command says which token it wants. Whichever of these items is done later says so in `docs/design.md`.
 - Where acred cannot ask, a save with a command takes a yes at a terminal, as ACRED-51 has it.
 - `acred doctor` says whether the selected store keeps a token from other processes of the user.
 - `docs/design.md`, under Other credential managers and Trust boundaries, says what this stops and what it does not: an agent that debugs the browser still reads what is filled.
@@ -60,6 +62,7 @@ When everything else is done, add this as an acceptance criterion and park the i
 - [ ] The token is given to the command's process alone, after the page has passed every check, and is in no argument, log, error, or listing
 - [ ] Saving or replacing an account that has a command takes an approval outside the browser, or a yes at a terminal where acred cannot ask
 - [ ] acred doctor and docs/design.md say on which stores a token is kept from other processes of the user, and that an agent that debugs the browser still reads what is filled
+- [ ] Several tokens can be kept, a command gets only the ones that its account names, and no backup or export holds one
 
 ## Definition of done
 

@@ -1,7 +1,7 @@
 ---
 id: ACRED-72
 title: Test an account's commands without a browser
-status: draft
+status: todo
 type: feature
 priority: low
 labels: [cli]
@@ -9,7 +9,7 @@ blocked_by: [ACRED-62]
 related: [ACRED-63]
 files: [internal/cli/, internal/vault/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2026-12-31T18:57:08Z
+updated: 2026-12-31T19:06:30Z
 ---
 
 Run an account's commands once at the terminal and say for each whether it gave a value, without showing it.
@@ -17,8 +17,8 @@ Run an account's commands once at the terminal and say for each whether it gave 
 ### Intent
 A command is first run during a fill, after a page has passed every check. A mistyped reference, a locked manager, or a missing session is then `source_failed` with an exit status, told to an agent that cannot mend it. The person has no way to try a command except to open a sign-in page and fill it. `docs/design.md` also lists the commands of real credential managers as not verified.
 
-### Proposed
-Nothing here is decided. The owner confirms or changes it before work starts.
+### Decided
+The owner confirmed these on 2026-12-31.
 - `acred account check [<name>]`, at a terminal. Without a name it checks every account that has a command.
 - For each field with a command it prints `ok` or the status that a fill would report. It never prints a value, or anything that the command printed.
 - A TOTP command passes only if it prints a code of 6 digits, as in a fill. No step of the queue is reserved.
