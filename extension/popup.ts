@@ -1,35 +1,45 @@
 // The accounts of the site in the active tab, to fill or to change.
-let site; // the URL of the tab, if it is a web page
 
-const rows = () => [...$("accounts").querySelectorAll("button:first-child")];
-const row = (alias) => rows().find((button) => button.querySelector("b").textContent === alias);
+import { openForm, windowed } from "./form";
+import { PROGRESS, type Failure, type Listed, type Progress, type Running } from "./messages";
+import { pattern, webURL } from "./origins";
+import { $, element, fail, say, send } from "./ui";
+
+let site: URL | null = null; // the URL of the tab, if it is a web page
+
+const allowed = $<HTMLInputElement>("allowed");
+const retry = $<HTMLButtonElement>("retry");
+
+const rows = () => [...$("accounts").querySelectorAll<HTMLButtonElement>("button:first-child")];
+const row = (alias: string) =>
+  rows().find((button) => button.querySelector("b")!.textContent === alias);
 
 // Opens the form on an account, or on a new one with a name that is free.
-function edit(account) {
+function edit(account?: Listed): void {
   const fields = new URLSearchParams();
   if (account) {
     fields.set("replace", account.alias);
     for (const origin of account.origins) fields.append("site", origin);
   } else {
-    if (!row(site.hostname)) fields.set("name", site.hostname);
-    fields.set("site", site.origin);
+    if (!row(site!.hostname)) fields.set("name", site!.hostname);
+    fields.set("site", site!.origin);
   }
   openForm(fields, (changed) => {
     if (changed) $("accounts").ariaBusy = "true"; // not the list as it was
-    load();
+    void load();
   });
 }
 
 // What keeps the accounts from being listed takes their place, until it is gone.
-function stuck(error) {
+function stuck(error?: { code: string; message: string }): void {
   $("stuck").hidden = !error;
   if (!error) return;
   $("accounts").hidden = $("empty").hidden = $("add").hidden = true;
   fail(error, $("reason"));
-  $("retry").focus();
+  retry.focus();
 }
 
-async function list() {
+async function list(): Promise<void> {
   const { result, error } = await send({ op: "list" });
   $("accounts").ariaBusy = null;
   stuck(error);
@@ -59,57 +69,72 @@ async function list() {
   const none = !result.accounts.length;
   $("empty").hidden = !none;
   $("add").hidden = none;
-  (none ? $("first") : rows()[0]).focus();
+  (none ? $("first") : rows()[0]!).focus();
 }
 
-const disable = (running) => {
-  for (const button of document.querySelectorAll("#accounts button, #add, #first")) {
+const disable = (running: boolean) => {
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    "#accounts button, #add, #first",
+  )) {
     button.disabled = running;
   }
 };
 
-async function showFailure(failure) {
+async function showFailure(failure: Failure): Promise<void> {
   fail(failure);
   row(failure.alias)?.focus();
   await send({ op: "seen" });
 }
 
+// Waits until the worker says that nothing runs, and how the last of it failed.
+const ended = (alias: string) =>
+  new Promise<Progress>((resolve) => {
+    const port = chrome.runtime.connect(undefined, { name: PROGRESS });
+    port.onMessage.addListener((message) => {
+      const now = message as Progress;
+      if (now.running) return;
+      port.disconnect();
+      resolve(now);
+    });
+    port.onDisconnect.addListener(() => {
+      const message = "the extension stopped before it said how this ended";
+      resolve({ failure: { alias, code: "browser_unavailable", message } });
+    });
+  });
+
 // Shows what runs until it ends. A fill that succeeds closes the popup, which
 // gives the keyboard back to the page.
-async function follow({ op, alias }) {
-  const filled = op === "fill" && row(alias);
-  const note = filled && filled.lastChild.textContent;
+async function follow({ op, alias }: Running): Promise<void> {
+  const filled = op === "fill" ? row(alias) : undefined;
+  const mark = filled?.querySelector("small");
+  const note = mark?.textContent ?? "";
   disable(true);
-  if (filled) {
-    filled.ariaBusy = true;
-    filled.lastChild.textContent = "Filling…";
+  if (filled && mark) {
+    filled.ariaBusy = "true";
+    mark.textContent = "Filling…";
   } else say(op === "fill" ? "Filling…" : "Waiting for approval…");
-  let now;
-  do {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    now = await send({ op: "state" });
-  } while (now.running);
-  if (op === "fill" && !now.failure) {
+  const { failure } = await ended(alias);
+  if (op === "fill" && !failure) {
     window.close();
     return;
   }
   disable(false);
-  if (filled) {
+  if (filled && mark) {
     filled.ariaBusy = null;
-    filled.lastChild.textContent = note;
+    mark.textContent = note;
   }
   say("");
   if (op !== "fill") await list();
-  if (now.failure) await showFailure(now.failure);
+  if (failure) await showFailure(failure);
 }
 
-async function load() {
+async function load(): Promise<void> {
   say("");
-  $("retry").disabled = true;
+  retry.disabled = true;
   const { connected, error, missing, running, failure } = await send({ op: "state" });
-  $("retry").disabled = false;
+  retry.disabled = false;
   $("setup").hidden = !missing;
-  document.querySelector("footer").hidden = missing;
+  document.querySelector("footer")!.hidden = missing;
   $("nowhere").hidden = !connected || !!site;
   if (missing) $("site").textContent = "Set up acred";
   else if (!connected) stuck({ message: `Not connected: ${error || "no answer"}`, code: "" });
@@ -124,12 +149,11 @@ async function load() {
 addEventListener("keydown", () => document.documentElement.classList.add("keys"), { once: true });
 
 $("accounts").onkeydown = (event) => {
-  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-  if (!step) return;
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
   event.preventDefault();
-  const item = document.activeElement.closest("li");
-  const next = step > 0 ? item?.nextElementSibling : item?.previousElementSibling;
-  next?.firstChild.focus();
+  const item = document.activeElement?.closest("li");
+  const next = event.key === "ArrowDown" ? item?.nextElementSibling : item?.previousElementSibling;
+  (next?.firstChild as HTMLElement | null | undefined)?.focus();
 };
 
 $("add").onclick = $("first").onclick = () => edit();
@@ -137,16 +161,16 @@ $("settings").onclick = async () => {
   await chrome.runtime.openOptionsPage();
   window.close();
 };
-$("retry").onclick = load;
+retry.onclick = load;
 
 // The browser's access to the site, which agents need and the person's own fill
 // does not.
-async function access() {
-  const origins = [`${site.origin}/*`];
-  const show = async () => ($("allowed").checked = await chrome.permissions.contains({ origins }));
-  $("allowed").onchange = async () => {
+async function access(): Promise<void> {
+  const origins = [pattern(site!.href)!];
+  const show = async () => (allowed.checked = await chrome.permissions.contains({ origins }));
+  allowed.onchange = async () => {
     // A permission is asked for during the click, so nothing is awaited first.
-    const asked = $("allowed").checked
+    const asked = allowed.checked
       ? chrome.permissions.request({ origins })
       : chrome.permissions.remove({ origins });
     await asked.catch(() => {}); // such as for access the browser will not take back
@@ -156,7 +180,7 @@ async function access() {
   $("access").hidden = false;
 }
 
-(async () => {
+void (async () => {
   if (windowed) {
     document.body.className = "page";
     openForm(new URLSearchParams(location.hash.slice(1)), () => window.close());
@@ -164,8 +188,8 @@ async function access() {
   }
   // The click that opened this popup lets it read the tab's address.
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (URL.canParse(tab?.url) && /^https?:$/.test(new URL(tab.url).protocol)) {
-    site = new URL(tab.url);
+  site = webURL(tab?.url);
+  if (site) {
     $("site").textContent = site.protocol === "https:" ? site.host : site.origin;
     await access();
   }

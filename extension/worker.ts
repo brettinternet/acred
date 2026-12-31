@@ -1,0 +1,75 @@
+// The worker answers the native host's four operations: pages, open, call, and
+// close. For the extension's own pages and the keyboard shortcut it also asks the
+// host to list, fill, save, and remove. It stores nothing but the instance's
+// name, and nothing here may log a message or keep one: the arguments of a fill
+// and of a save hold secrets.
+
+import { connect, rename, serve, unavailable, wake } from "./host";
+import { PROGRESS, type Replies, type Request } from "./messages";
+import { change, fill, list, seen, shortcut, status, watch } from "./person";
+import { bind, operations } from "./realms";
+
+// Whether a message is from the extension's own pages, and no web page or
+// content script.
+const own = (sender: chrome.runtime.MessageSender | undefined) =>
+  sender?.id === chrome.runtime.id && !!sender.url?.startsWith(chrome.runtime.getURL(""));
+
+const FAILED = "the extension failed";
+
+async function answer(request: Request): Promise<Replies[Request["op"]]> {
+  switch (request.op) {
+    case "state":
+      return status();
+    case "seen":
+      await seen();
+      return { result: null };
+    case "list":
+      return list();
+    case "fill":
+      // Answered before it ends, which the progress port tells of.
+      void fill(String(request.alias), false);
+      return { result: null };
+    case "save":
+      return change("save", request.account);
+    case "remove":
+      return change("remove", request.account);
+    case "rename":
+      await rename(request.name);
+      return status();
+    default:
+      return unavailable("the extension has no such operation");
+  }
+}
+
+// What a request that failed unexpectedly is answered with.
+function failed(request: Request): Replies[Request["op"]] {
+  if (request?.op === "state" || request?.op === "rename") {
+    return { name: "", connected: false, error: FAILED, missing: false };
+  }
+  return unavailable(FAILED);
+}
+
+chrome.runtime.onMessage.addListener((request: Request, sender, respond) => {
+  if (!own(sender)) return;
+  answer(request)
+    .catch(() => failed(request))
+    .then(respond);
+  return true;
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== PROGRESS) bind(port);
+  else if (own(port.sender)) watch(port);
+  else port.disconnect();
+});
+
+chrome.commands.onCommand.addListener((command) => {
+  if (command === "fill") shortcut();
+});
+
+// Events that start the worker, or that find it without a host after one crashed.
+chrome.runtime.onStartup.addListener(connect);
+chrome.runtime.onInstalled.addListener(connect);
+chrome.tabs.onActivated.addListener(wake);
+chrome.tabs.onUpdated.addListener(wake);
+serve(operations);

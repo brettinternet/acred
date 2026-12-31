@@ -40,7 +40,8 @@ which on macOS reports `store_unavailable` when it opens the store.
 | `task docs:demo`                | Record `docs/demo.gif` (requires ttyd and Chrome or Chromium)                     |
 | `task docs:icon`                | Render the app and extension icons (requires Xcode 26+)                           |
 | `task test:compiled`            | Run the compiled Linux program with a throwaway keyring (Docker on macOS)         |
-| `task extension:build`          | Assemble the browser extension in `bin/extension`, to load unpacked               |
+| `task extension:build`          | Build the browser extension into `bin/extension`, to load unpacked                |
+| `task extension:check`          | Type-check the extension and the page script                                      |
 | `task extension:dev`            | Build acred and the extension, then serve the sign-in test application            |
 | `task smoke`                    | Exercise `bin/acred` in an isolated temp directory                                |
 | `task security`                 | Betterleaks over Git history and `govulncheck ./...`                              |
@@ -56,14 +57,34 @@ which on macOS reports `store_unavailable` when it opens the store.
 - `internal/e2e`: the end-to-end tests and their test application (`testapp` serves it, and
   `acred example-site` the pages the examples use).
 - `internal/chrometest`: headless Chrome or Chromium for tests, over each transport.
-- `extension/`: the browser extension, whose interface [extension-ui.md](extension-ui.md) describes. Its
-  content script is `internal/fill/page.js`, copied at build.
+- `extension/`: the browser extension, whose interface [extension-ui.md](extension-ui.md) describes, in
+  [TypeScript](#extension). Its content script is `internal/fill/page.js`, copied at build.
 - `internal/e2e/demo`: the shell that `docs/demo.tape` records.
 - `internal/tui`: the terminal UI (Bubble Tea), over a `Client` interface that `internal/cli` implements.
 - `internal/cli`: `urfave/cli/v3` command tree, flags, human/JSON output, and exit codes (`0` ok,
   `1` runtime error, `2` usage error).
 
 Keep all application packages under `internal/`.
+
+## Extension
+
+The sources are strict TypeScript. `scripts/build-extension.sh`, which `task extension:build` and the
+browser tests run, bundles `worker.ts`, `popup.ts`, `options.ts`, and `content.ts` with `bun build`,
+unminified, and copies the manifest, pages, style, icons, and `internal/fill/page.js` byte for byte.
+Nothing is added at run time.
+
+| File          | Holds                                                                |
+| ------------- | -------------------------------------------------------------------- |
+| `messages.ts` | The messages between the pages and the worker, and those of the host |
+| `worker.ts`   | The worker's events, and which request of a page does what           |
+| `host.ts`     | The connection to the native host                                    |
+| `realms.ts`   | The page script's realms, which the host calls                       |
+| `person.ts`   | What the person started, and the progress pushed to an open page     |
+| `origins.ts`  | Web addresses, origins, and match patterns                           |
+
+`task extension:check`, part of `task check`, installs the pinned `typescript` and `chrome-types` from
+`extension/bun.lock` and type-checks the sources, and `page.js`, which stays JavaScript, with
+`checkJs` and without strict mode. The build needs neither.
 
 ## Words
 
@@ -106,9 +127,8 @@ CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium task test:browser
 On Linux, `ci.yaml` runs them a second time against a Chromium snapshot.
 
 Google Chrome ignores `--load-extension`, so the tests of the extension transport skip in it and run
-only in a Chromium: set `CHROME_PATH` to one, as `ci.yaml` does. They build acred, give the browser and
-its native host a temporary `HOME`, and grant the loopback test sites in the manifest of a copy of the
-extension, because a headless browser cannot make the click that grants a site.
+only in a Chromium: set `CHROME_PATH` to one, as `ci.yaml` does. They build acred and the extension, give the browser and
+its native host a temporary `HOME`, and grant the loopback test sites in the built manifest, because a headless browser cannot make the click that grants a site.
 
 The end-to-end tests run the CLI and `acred mcp` in process with an in-memory store, while Chrome
 DevTools MCP and Playwright MCP drive the headless browser with temporary profiles. Both are pinned in
