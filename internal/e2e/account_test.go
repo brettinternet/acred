@@ -311,9 +311,9 @@ func TestPersonChangesAccounts(t *testing.T) {
 }
 
 // TestUnexpectedFailure fails a fill, a save, and a removal inside the worker, by
-// breaking once a browser function that each calls, and a fill whose worker gives
-// the popup no answer. The open popup says so, and the next of each works with the
-// same worker.
+// breaking once a browser function that each calls. The open popup says so, and
+// the next of each works with the same worker. It also stops the worker while it
+// has a fill and a save, before it answers: the popup stays open and says so.
 func TestUnexpectedFailure(t *testing.T) {
 	p := newPerson(t)
 	saving(t, "allow")
@@ -337,14 +337,24 @@ func TestUnexpectedFailure(t *testing.T) {
 	if strings.Contains(shown, "in the page") {
 		t.Fatalf("a fill that acred was not asked for says: %s", shown)
 	}
-	// As when the worker stops before it answers, which fills nothing here.
-	p.x.EvalMain(t, p.x.Popup(t), `void ((real) => {
-		chrome.runtime.sendMessage = () => {
-			chrome.runtime.sendMessage = real;
-			return Promise.reject(new Error("stopped"));
-		};
-	})(chrome.runtime.sendMessage)`)
-	p.choose(t, alias)
+	// Holds the worker in its next call of a browser function, which it makes
+	// before it answers the popup, and stops it there.
+	stopDuring := func(api, method string, ask func()) {
+		t.Helper()
+		popup := p.x.Popup(t)
+		p.x.EvalMain(t, popup, `void (document.title = "",
+			new BroadcastChannel("held").onmessage = () => (document.title = "held"))`)
+		p.x.Worker(t, fmt.Sprintf(`void (%s.%s = () => {
+			new BroadcastChannel("held").postMessage(null);
+			for (;;);
+		})`, api, method))
+		ask()
+		eventually(t, "the worker held in "+method, func() bool {
+			return p.x.Eval(t, popup, `function () { return document.title }`) == `"held"`
+		})
+		p.x.StopWorker(t)
+	}
+	stopDuring("chrome.tabs", "query", func() { p.choose(t, alias) })
 	p.shows(t, alias+": the extension stopped before it answered", acrederr.BrowserUnavailable)
 	p.choose(t, alias)
 	p.closes(t)
@@ -378,6 +388,13 @@ func TestUnexpectedFailure(t *testing.T) {
 	}
 	remove()
 	eventually(t, "the removal", func() bool { return p.stored(t, "made") == nil })
+
+	f = p.change(t, "")
+	f.typed(t, "alias", "made")
+	stopDuring("chrome.action", "setBadgeText", func() { f.save(t, p.approved, username, password) })
+	p.shows(t, "stopped before it answered; the change may not have been made", acrederr.BrowserUnavailable)
+	f.save(t, p.approved, username, password)
+	p.shows(t, "made", "Settings")
 }
 
 // TestChangeOutlivesItsPopup: the system's dialog takes the focus, which closes

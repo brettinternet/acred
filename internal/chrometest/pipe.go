@@ -188,11 +188,23 @@ func (x Extension) InPage(t *testing.T, expression string) string {
 	return x.EvalMain(t, created.TargetID, expression)
 }
 
+func (x Extension) workerTarget(t *testing.T) string {
+	t.Helper()
+	return x.pipe.target(t, "service_worker", func(u string) bool { return u == extension.Origin+"worker.js" })
+}
+
+// StopWorker stops the extension's worker where it is, as the browser may. The
+// next message or event starts another.
+func (x Extension) StopWorker(t *testing.T) {
+	t.Helper()
+	x.pipe.call(t, "", "Target.closeTarget", map[string]any{"targetId": x.workerTarget(t)})
+}
+
 // Worker evaluates an expression in the extension's worker, awaits its promise,
 // and returns its JSON.
 func (x Extension) Worker(t *testing.T, expression string) string {
 	t.Helper()
-	worker := x.pipe.target(t, "service_worker", func(u string) bool { return u == extension.Origin+"worker.js" })
+	worker := x.workerTarget(t)
 	var attached struct{ SessionID string }
 	result := x.pipe.call(t, "", "Target.attachToTarget", map[string]any{"targetId": worker, "flatten": true})
 	if err := json.Unmarshal(result, &attached); err != nil {
