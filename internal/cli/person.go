@@ -103,13 +103,7 @@ func (d Dependencies) answer(
 	case "fill":
 		open := func(ctx context.Context) (Browser, error) { return opened(connect(ctx)) }
 		opts := fill.Options{Alias: request.Alias, TargetID: request.Tab}
-		result, err := ops.fill(ctx, open, opts)
-		if acrederr.IsCode(err, acrederr.NoSubmitControl) {
-			// The person is at the page, and can press what acred cannot choose.
-			opts.Submit = new(bool)
-			result, err = ops.fill(ctx, open, opts)
-		}
-		return result, err
+		return ops.fill(ctx, open, opts)
 	case confirm.Save, confirm.Remove:
 		if setting == saveDeny {
 			return nil, deniedBySetting()
@@ -125,7 +119,7 @@ func (d Dependencies) answer(
 // extensionGrant is that of a person at the browser, who lists and fills, and
 // saves and removes as extension.save says.
 func (d Dependencies) extensionGrant(setting string) grant {
-	g := grant{list: true, fill: true}
+	g := grant{list: true, fill: true, person: true}
 	if setting == saveDeny {
 		return g
 	}

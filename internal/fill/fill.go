@@ -46,6 +46,17 @@ type Options struct {
 	Only     []string
 	TargetID string // empty selects the tab
 	Submit   *bool  // nil submits a sign-in and not a fill of Only
+	// Person says that a person started the fill and sees the page: a form that
+	// asks for more than is filled is not submitted, and after a fill that was
+	// not submitted the cursor goes on what is left.
+	Person bool
+}
+
+// Retry is what to fill instead of a sign-in on a page that asks for a new
+// password. It is in that refusal's details as retry.
+type Retry struct {
+	Only   []string `json:"only"`
+	Submit bool     `json:"submit"`
 }
 
 // Result reports what a fill did. It never holds a secret.
@@ -169,6 +180,7 @@ type scriptArgs struct {
 	Named    []scriptField `json:"named,omitempty"`
 	Digits   int           `json:"digits"`
 	Submit   bool          `json:"submit"`
+	Person   bool          `json:"person,omitempty"`
 	Username string        `json:"username,omitempty"`
 	Password string        `json:"password,omitempty"`
 	Code     string        `json:"code,omitempty"`
@@ -183,6 +195,8 @@ type scriptReply struct {
 	Filled    []string            `json:"filled"`
 	Submitted bool                `json:"submitted"`
 	Left      bool                `json:"left"`
+	More      bool                `json:"more"` // the form asks for more than is filled
+	Retry     *Retry              `json:"retry"`
 }
 
 // session is one fill's realm and how far the fill has come, which decides what
@@ -210,6 +224,9 @@ func (s *session) call(ctx context.Context, op string, args scriptArgs) (scriptR
 		details := map[string]any{}
 		if len(reply.Found) > 0 {
 			details["found"] = reply.Found
+		}
+		if reply.Retry != nil {
+			details["retry"] = reply.Retry
 		}
 		return reply, &acrederr.Error{Code: reply.Code, Message: reply.Message, Details: details}
 	}
@@ -332,7 +349,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	// the secret is read.
 	args := scriptArgs{
 		Only: opts.Only, Have: account.Fields, Named: scriptFields(account),
-		Digits: account.TOTPDigits, Submit: submit,
+		Digits: account.TOTPDigits, Submit: submit, Person: opts.Person,
 	}
 	if args.Digits == 0 {
 		args.Digits = totp.DefaultDigits
@@ -341,6 +358,9 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		return Result{}, err
 	}
 	result.Filled = reply.Filled
+	if reply.More {
+		submit, args.Submit = false, false
+	}
 	// A sign-in page may show a field the account has no value for.
 	if err := checkValues(account, result.Filled); err != nil {
 		return Result{}, err
@@ -437,6 +457,10 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	s.submitted = reply.Submitted
 	result.Submitted = reply.Submitted
 	if !submit {
+		if opts.Person && !result.Submitted {
+			// The values are in the page whether or not the cursor moves.
+			_, _ = s.call(ctx, "focus", scriptArgs{})
+		}
 		return result, nil
 	}
 
