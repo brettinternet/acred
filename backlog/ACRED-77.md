@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-64, ACRED-76]
 files: [internal/importer/, internal/cli/, docs/, README.md]
 created: 2026-12-31T18:42:34Z
-updated: 2026-12-31T18:42:34Z
+updated: 2026-12-31T18:44:02Z
 ---
 
 Write every account to a file that other password managers can import.
@@ -47,6 +47,9 @@ A person should be able to leave acred, and be able to see that before they put 
 ### Out of scope
 CSV, 1PUX, choosing accounts, an encrypted Bitwarden export, and deleting the file for the person.
 
+### Check by hand
+The check that needs a person is a `Human:` entry of ACRED-51, named for this item, so that this one does not wait for it. Reword it there if this work changes what it should do.
+
 ## Acceptance criteria
 
 - [ ] acred export writes every account to one Bitwarden JSON file, and acred import reads it back with the same usernames, passwords, TOTP secrets, and named fields
@@ -54,7 +57,6 @@ CSV, 1PUX, choosing accounts, an encrypted Bitwarden export, and deleting the fi
 - [ ] Everything that the file cannot hold is listed, values from commands included, and no command runs
 - [ ] An existing file is never replaced, and the new one can be read by its owner only
 - [ ] It needs a terminal, and the terminal UI, the extension, and the MCP server do not have it
-- [ ] Human: import an export into a real Bitwarden account and one other manager, sign in with an account that has a TOTP secret, then delete the file
 
 ## Definition of done
 

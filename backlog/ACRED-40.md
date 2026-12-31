@@ -13,7 +13,7 @@ files:
   - Taskfile.dist.yaml
   - docs/
 created: 2026-12-31T16:27:26Z
-updated: 2026-12-31T18:40:36Z
+updated: 2026-12-31T18:44:09Z
 ---
 
 Give the extension the interface designed in `docs/extension-ui.md`, and let a person add, replace, and remove accounts in the popup instead of a tab.
@@ -73,3 +73,7 @@ Icons or prompts in pages, a password generator, showing or copying a secret, li
   Evidence: claimed d78c7dc6ef1d: No test deleted or skipped. Tests of behavior the design replaces assert the new behavior and keep what they guard; TestChangeOutlivesItsPopup, TestFormInAWindow, and TestPopupWithoutAHost are new.
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed d78c7dc6ef1d: docs/design.md, docs/extension-ui.md, docs/development.md, and the README describe the implemented behavior, and design.md lists what is not verified.
+
+## Notes
+
+2026-12-31: the owner did the check by hand, and it passed; what was seen is under criteria 5 and 9. Left for whoever closes this: in docs/design.md, move from 'Not verified' to 'Checked' that the popup stays open behind the Touch ID dialog, and that with the browser fullscreen 'Open in window' opens a new fullscreen window; renew the evidence, which is older than d934463, e2e06d2, and 8f62c3c; then bl done. ACRED-81 holds the idea that came out of the check.

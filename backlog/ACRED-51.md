@@ -7,7 +7,7 @@ priority: medium
 labels: [security, cli, extension]
 files: [internal/, extension/, docs/]
 created: 2026-12-31T18:05:35Z
-updated: 2026-12-31T18:42:44Z
+updated: 2026-12-31T18:44:02Z
 ---
 
 Close the gaps between acred and the password manager a person already has, without giving agents more than they have today. ACRED-42 (the terminal UI) and ACRED-47 (accounts in the extension) are the base; these items fill in what both leave out.
@@ -45,6 +45,9 @@ Icons inside web pages, "save this login?" prompts, and the number of matching a
 - [ ] Human: ACRED-64. On a Mac with the signed bundle, back up the keychain, restore into the file store, and sign in from there
 - [ ] Human: ACRED-66. In Chrome on macOS, sign in to the test application from the menu on a site that agents were not allowed on, and once on a site with two accounts
 - [ ] Human: ACRED-68. In Chrome on macOS, run task extension:dev, save an account for it, and choose it in the popup on /register and on /login/account. Without clicking in the page, type: the text must go into the next empty input, or into the last one filled if none is empty
+- [ ] Human: ACRED-76. Export from a real browser, a real Bitwarden account, and a real 1Password account, import each with acred import, sign in with one account of each, one of them with a TOTP secret, then delete the files
+- [ ] Human: ACRED-77. Import an export into a real Bitwarden account and one other manager, sign in with an account that has a TOTP secret, then delete the file
+- [ ] Human: ACRED-79. On a Mac with the signed bundle, export the passwords of a real browser, import them in the settings, approve with Touch ID, and sign in with one from the popup
 
 ## Definition of done
 

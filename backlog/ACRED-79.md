@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:42:34Z
-updated: 2026-12-31T18:42:34Z
+updated: 2026-12-31T18:44:03Z
 ---
 
 Choose a file that another password manager exported in the extension's settings, and add its logins to acred after one approval.
@@ -58,6 +58,9 @@ Someone who lives in the browser exports their passwords from the browser, and s
 ### Out of scope
 Changing accounts that are here, choosing logins, dropping a file on the page, and reading the browser's own passwords, for which there is no API.
 
+### Check by hand
+The check that needs a person is a `Human:` entry of ACRED-51, named for this item, so that this one does not wait for it. Reword it there if this work changes what it should do.
+
 ## Acceptance criteria
 
 - [ ] A file chosen on the settings page adds its new logins after one approval outside the browser, which says how many, and extension.save governs it as it does a save
@@ -67,7 +70,6 @@ Changing accounts that are here, choosing logins, dropping a file on the page, a
 - [ ] A file that is too large, or that cannot be approved here, is refused with a message that names acred import
 - [ ] The file is in no storage, address, log, or error, and the socket for local processes and MCP cannot import
 - [ ] docs/design.md says what the approval does not show, and why the extension has no backup, restore, or export
-- [ ] Human: on a Mac with the signed bundle, export the passwords of a real browser, import them in the settings, approve with Touch ID, and sign in with one from the popup
 
 ## Definition of done
 

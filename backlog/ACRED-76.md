@@ -6,11 +6,11 @@ type: feature
 priority: medium
 labels: [cli, security]
 parent: ACRED-51
-blocked_by: [ACRED-53]
+blocked_by: [ACRED-53, ACRED-46]
 related: [ACRED-63]
 files: [internal/importer/, internal/cli/, internal/vault/, docs/, README.md]
 created: 2026-12-31T18:42:34Z
-updated: 2026-12-31T18:42:34Z
+updated: 2026-12-31T18:44:02Z
 ---
 
 Read the file that another password manager exports, show what is in it, and add its logins to acred.
@@ -39,10 +39,10 @@ From memory, and not tried. Check each against the manager's own documentation o
 - 1PUX: `accounts[].vaults[].items[]`, with the username and password in `details.loginFields` by `designation`, the TOTP secret in a field of `details.sections`, and the sites in `overview.urls`.
 
 ### Found so far
-- `siteOrigin` and `suggestedAlias` in `internal/cli/site.go` make an origin from a page's URL and a name from an origin. The numbering of a name that is taken is in `askAlias` in `internal/cli/account.go`. ACRED-46 also needs it split out.
+- `siteOrigin` and `suggestedAlias` in `internal/cli/site.go` make an origin from a page's URL and a name from an origin. The numbering of a name that is taken was in `askAlias` in `internal/cli/account.go`, and ACRED-46 split it out.
 - `totp.Parse` reads a bare secret, and the URI parser beside it reads an `otpauth://` one.
 - `Account.Validate` has every rule for an account. Use it, and repeat none of its rules.
-- `Service.SaveIf` writes a whole account, and gives its check a summary only. Taking the file's password into an account that exists must read, merge, and write under one lock, as in ACRED-46 and ACRED-49. Whichever is done first builds it.
+- `Service.SaveIf` writes a whole account, and gives its check a summary only. Taking the file's password into an account that exists must read, merge, and write under one lock. ACRED-46 built that as the edit that keeps values, so use it.
 - ACRED-52 puts the username where a listing has it, so that finding the account that a login matches needs no secret.
 
 ### Requirements
@@ -76,6 +76,9 @@ From memory, and not tried. Check each against the manager's own documentation o
 ### Out of scope
 Encrypted exports, KDBX files, reading another manager's or a browser's own database, notes, choosing logins one by one (ACRED-78), and keeping the two in step.
 
+### Check by hand
+The check that needs a person is a `Human:` entry of ACRED-51, named for this item, so that this one does not wait for it. Reword it there if this work changes what it should do.
+
 ## Acceptance criteria
 
 - [ ] acred import adds the logins of a CSV export of Chrome, Firefox, Apple Passwords, LastPass, and KeePassXC, a Bitwarden JSON export, and a 1Password 1PUX export, without being told which it is
@@ -84,7 +87,6 @@ Encrypted exports, KDBX files, reading another manager's or a browser's own data
 - [ ] Imported accounts are never for agents unless --agents says otherwise, and the MCP server neither lists nor fills them
 - [ ] Importing the same file again adds nothing
 - [ ] No password, TOTP secret, or other value of the file is in any output or error, and the end says that the file still holds them
-- [ ] Human: export from a real browser, a real Bitwarden account, and a real 1Password account, import each with acred import, sign in with one account of each, one of them with a TOTP secret, then delete the files
 
 ## Definition of done
 

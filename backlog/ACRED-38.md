@@ -7,7 +7,7 @@ priority: medium
 labels: [extension, release]
 blocked_by: [ACRED-40, ACRED-41, ACRED-47]
 created: 2026-12-31T16:07:54Z
-updated: 2026-12-31T18:42:41Z
+updated: 2026-12-31T18:44:02Z
 ---
 
 Make everything about the extension ready for a store listing, short of uploading it.
@@ -25,7 +25,7 @@ The extension can only be installed from a checkout with `task extension:build`,
 - Keep refusing an extension and an acred that do not match. The message says which releases they are and how to update each, whether the extension came from the store or a checkout.
 - Add a task target that builds the store zip, with the manifest version taken from the release version. Unpacked builds keep working.
 - Check whether the store accepts a manifest with `key`, and leave it out of the zip if not. The pinned ID itself is settled in the publishing task.
-- Draft the listing: description, screenshots of the interface with the accounts of ACRED-47, a single-purpose statement, a justification for each permission that the manifest then has, data-use answers, and a privacy policy that can be linked publicly. Today the permissions are `activeTab`, `nativeMessaging`, `scripting`, `storage`, and the optional host permissions, and ACRED-66 adds `contextMenus`. The answers must cover everything that acred then sends to the browser: the usernames of a site's accounts (ACRED-52), the names and sites of all accounts (ACRED-65), the plain values of an account that is opened, and a stored secret when the person shows it. State that the extension needs acred installed.
+- Draft the listing: description, screenshots of the interface with the accounts of ACRED-47, a single-purpose statement, a justification for each permission that the manifest then has, data-use answers, and a privacy policy that can be linked publicly. Today the permissions are `activeTab`, `nativeMessaging`, `scripting`, `storage`, and the optional host permissions, and ACRED-66 adds `contextMenus`. The answers must cover everything that then passes through the extension: a file of passwords that the person imports (ACRED-79), and what acred sends to the browser, which is the usernames of a site's accounts (ACRED-52), the names and sites of all accounts (ACRED-65), the plain values of an account that is opened, and a stored secret when the person shows it. State that the extension needs acred installed.
 - Keep the docs saying unpacked until a listing is live.
 
 ### Out of scope
