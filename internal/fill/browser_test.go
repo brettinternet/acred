@@ -39,6 +39,12 @@ const (
 
 const otpBox = `<input maxlength="1" name="d" autocomplete="one-time-code">`
 
+// onPIN runs script once, when the PIN is written.
+func onPIN(script string) string {
+	return `<script>document.querySelector("[name=pin]").addEventListener("change", (e) => {` + script +
+		`}, {once: true});</script>`
+}
+
 var pages = map[string]string{
 	"login": `<form method="post" action="/done">` + creds + `<button name="action" value="signin">Sign in</button></form>`,
 
@@ -437,6 +443,28 @@ var pages = map[string]string{
 			(e) => e.target.value = e.target.value.replace(/(.{4})(?=.)/g, "$1-"));
 	</script>`,
 
+	// The page replaces the PIN input, or shows it, once it is written.
+	"pin-emptied": `<form method="post" action="/done">` + creds + `<input name="pin" type="password">
+		<button>Sign in</button></form>` + onPIN(`e.target.replaceWith(Object.assign(
+		document.createElement("input"), {name: "pin", type: "password"}))`),
+
+	"pin-cloned": `<form method="post" action="/done">` + creds + `<input name="pin" type="password">
+		<button>Sign in</button></form>` + onPIN(`e.target.replaceWith(e.target.cloneNode())`),
+
+	"pin-cloned-shown": `<form method="post" action="/done">` + creds + `<input name="pin" type="password">
+		<button>Sign in</button></form>` + onPIN(`const copy = e.target.cloneNode();
+		copy.type = "text"; e.target.replaceWith(copy)`),
+
+	"pin-shown": `<form method="post" action="/done">` + creds + `<input name="pin" type="password">
+		<button>Sign in</button></form>` + onPIN(`e.target.type = "text"`),
+
+	// Alone, the old input is gone as after a submit.
+	"pin-step-cloned": `<form method="post" action="/done"><input name="pin" type="password">
+		<button>Next</button></form>` + onPIN(`e.target.replaceWith(e.target.cloneNode())`),
+
+	"register-pin": register + `<input name="pin" type="password">` + newPassword + newAgain +
+		`<button>Sign up</button></form>` + onPIN(`e.target.replaceWith(e.target.cloneNode())`),
+
 	"pin-number": `<form method="post" action="/done"><input name="account" type="number"><button>Next</button></form>`,
 
 	"pin-current": `<form method="post" action="/done">
@@ -766,6 +794,13 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 		{page: "account-replaced", alias: "worded", code: acrederr.NoField, values: []string{username, "", ""}},
 		{page: "account-dashed", alias: "aws", filled: []string{"username", "password", "account id"},
 			post: form("email", username, "pw", password, "acct", "1234-5678-9012")},
+		{page: "pin-emptied", alias: "pin", code: acrederr.NoField, values: []string{username, "", ""}},
+		{page: "pin-cloned", alias: "pin", code: acrederr.NoField, values: []string{username, "", ""}},
+		{page: "pin-cloned-shown", alias: "pin", code: acrederr.NoField, values: []string{username, "", ""}},
+		{page: "pin-shown", alias: "pin", code: acrederr.NoField, values: []string{username, "", ""}},
+		{page: "pin-step-cloned", alias: "pin", code: acrederr.NoField, values: []string{""}},
+		{page: "register-pin", alias: "pin", only: []string{"new-password", "pin"}, submit: &yes,
+			code: acrederr.NoField, values: []string{"", "", "", ""}},
 		{page: "pin-number", alias: "words", code: acrederr.NoField, values: []string{""}},
 		{page: "login", name: "named after the password input", alias: "plain-pw", filled: both, post: signin},
 		{page: "code-word", alias: "coded", filled: totpOnly, post: form("code", code)},

@@ -74,6 +74,7 @@ with, replace, or remove:
 
    acred account add dev-user --origin 'http://localhost:*' --generate-password
    acred fill dev-user --only username,new-password --submit
+
 A site may ask for more than a username and password. Name each further field
 as the page does, by an input's name, ID, label, or placeholder:
 
@@ -350,7 +351,11 @@ func askValues(ctx context.Context, prompter Prompter, account *vault.Account, s
 			account.UsernameCommand+account.PasswordCommand+account.TOTPCommand != "" {
 			return nil
 		}
-		prompter.Say("an account needs a username, password, or TOTP secret")
+		needs := "an account needs a username, password, or TOTP secret"
+		if len(secretNames) > 0 {
+			needs = "an account needs a username, password, TOTP secret, or field"
+		}
+		prompter.Say(needs)
 	}
 }
 

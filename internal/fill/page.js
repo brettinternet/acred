@@ -630,9 +630,13 @@ function acred(op, arg) {
   // filled.
   const sent = () => (realm.chosen.secrets.length ? realm.chosen.secrets : realm.chosen.all);
 
-  // The inputs that hold a new password, whichever they are; none when the fill
-  // writes no new password.
-  const holding = () => allInputs().filter((el) => value.get.call(el) === realm.chosen.written);
+  // The inputs that hold a secret this fill has written and must not leave
+  // behind, whichever they are: a new password or a secret named field. None
+  // when the fill writes neither.
+  const holding = () => {
+    const { written } = realm.chosen;
+    return written ? allInputs().filter((el) => written.includes(value.get.call(el))) : [];
+  };
 
   // An input a new password could go into, as a page replacing one would show.
   const takesNew = (el) =>
@@ -644,19 +648,23 @@ function acred(op, arg) {
         !autocomplete(el).some((t) => t === "current-password" || t === "one-time-code")));
 
   // Whether the page has submitted before acred did. Fields gone or empty show
-  // it, but a new password may only have moved to another input.
+  // it, but a secret may only have moved to another input.
   function selfSubmitted() {
-    const { submitted, written } = realm.chosen;
+    const { submitted, fresh } = realm.chosen;
     if (submitted) return true;
-    if (!left(sent())) return false;
-    return written === undefined || (!holding().length && !allInputs().some(takesNew));
+    if (!left(sent()) || holding().length) return false;
+    return fresh === undefined || !allInputs().some(takesNew);
   }
 
   // What to say after clear().
-  const cleared = () =>
-    holding().length
-      ? "the page put the new password back, so it is still in the page"
-      : "the secret fields were cleared";
+  const cleared = () => {
+    const back = holding();
+    if (!back.length) return "the secret fields were cleared";
+    const fresh = back.every((el) => value.get.call(el) === realm.chosen.fresh);
+    let what = "the value of a secret field";
+    if (fresh) what = "the new password";
+    return `the page put ${what} back, so it is still in the page`;
+  };
 
   function clear() {
     for (const el of new Set([...realm.chosen.secrets, ...holding()])) {
@@ -672,8 +680,10 @@ function acred(op, arg) {
     const created = arg.only?.includes("new-password");
     const long = tooShort();
     if (long) return long;
-    if (created) chosen.written = arg.password;
     const values = new Map((arg.named ?? []).map((f) => [f.name, f.value]));
+    const secrets = chosen.named.filter((n) => n.field.secret).map((n) => values.get(n.field.name));
+    if (created) secrets.push((chosen.fresh = arg.password));
+    if (secrets.length) chosen.written = secrets;
     // A handler for an earlier field may have changed a later one, so each
     // named field's type is checked again as it is set.
     const setNamed = (secret) =>
@@ -686,7 +696,9 @@ function acred(op, arg) {
         });
     const moved = () => {
       clear();
-      return refuse("no_field", "a named field changed while filling; retry");
+      return settle().then(() =>
+        refuse("no_field", `a named field changed while filling; ${cleared()}; retry`),
+      );
     };
     if (chosen.form) listen(chosen.form, "submit", () => (chosen.submitted = true), true);
     if (chosen.username && arg.username !== undefined) set(chosen.username, arg.username);
@@ -713,21 +725,24 @@ function acred(op, arg) {
     // A page may format a value that is not secret, as with dashes in an account
     // ID, and it still holds it.
     const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-    const holding = ({ field, el }) => {
+    const keeps = ({ field, el }) => {
       const want = values.get(field.name);
       const has = value.get.call(el);
       return has === want || (!field.secret && bare(want) !== "" && bare(has) === bare(want));
     };
     // After named fields were written: refuses, having cleared the secret
     // fields, unless their inputs are still there holding the values.
-    const lost = () => {
+    const lost = async () => {
       if (selfSubmitted()) return;
-      const gone = chosen.named.filter((n) => !n.el.isConnected || !holding(n));
+      const gone = chosen.named.filter(
+        (n) => !n.el.isConnected || (n.field.secret && n.el.type !== n.type) || !keeps(n),
+      );
       if (!gone.length) return;
       clear();
+      await settle();
       return refuse(
         "no_field",
-        "the page changed a named field as it was filled; the secret fields were cleared",
+        `the page changed a named field as it was filled; ${cleared()}`,
         gone.map((n) => n.el),
       );
     };
