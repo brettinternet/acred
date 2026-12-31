@@ -162,6 +162,19 @@ var pages = map[string]string{
 	"marked-username": `<form method="post" action="/done"><input name="mfa-username" autocomplete="username">
 		<input name="pw" type="password"><button>Sign in</button></form>`,
 
+	// The confirmation is not marked, or the new password is not yet usable.
+	"signup-confirm": `<form method="post" action="/done"><input name="email" type="email">
+		<input name="pw" type="password" autocomplete="new-password"><input name="confirm" type="password">
+		<button>Sign up</button></form>`,
+
+	"signup-locked": `<form method="post" action="/done"><input name="email" type="email">
+		<input name="pw" type="password" autocomplete="new-password" disabled><button>Sign up</button></form>`,
+
+	"signin-and-signup": `<form method="post" action="/done">` + creds + `<button>Sign in</button></form>
+		<form><input type="password" autocomplete="new-password"></form>`,
+
+	"hidden-signup-view": creds + `<input type="password" autocomplete="new-password" hidden>`,
+
 	"keeps-value": `<form>` + creds + `<button>Sign in</button></form><script>
 		document.forms[0].addEventListener("submit", (e) => e.preventDefault());
 	</script>`,
@@ -239,7 +252,13 @@ func TestPageScript(t *testing.T) {
 		{page: "otp", name: "replaced while waiting", only: totpOnly, submit: &yes, replace: true,
 			code: acrederr.NoField, values: []string{"", ""}},
 		{page: "two-passwords", code: acrederr.AmbiguousField, values: []string{"", ""}},
-		{page: "new-password", filled: both, post: form("email", username, "pw", password, "next", "")},
+		{page: "new-password", code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "new-password", name: "named", only: []string{"password"}, submit: &yes,
+			filled: []string{"password"}, post: form("email", "", "pw", password, "next", "")},
+		{page: "signup-confirm", code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "signup-locked", code: acrederr.NoField, values: []string{"", ""}},
+		{page: "signin-and-signup", filled: both, post: login},
+		{page: "hidden-signup-view", filled: both, values: []string{username, password, ""}, submit: &no},
 		{page: "disabled-button", filled: both, post: signin},
 		{page: "stays-disabled", code: acrederr.NoSubmitControl, values: []string{username, ""}},
 		{page: "self-submit", filled: both, post: login},

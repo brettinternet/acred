@@ -20,11 +20,13 @@ function acred(op, arg) {
     }
   }
 
-  function usable(el) {
-    if (el.type === "hidden" || el.hidden || el.readOnly || el.matches(":disabled")) return false;
+  function shown(el) {
     const box = el.getBoundingClientRect();
     return box.width > 0 && box.height > 0 && el.checkVisibility({ visibilityProperty: true });
   }
+
+  const usable = (el) =>
+    el.type !== "hidden" && !el.hidden && !el.readOnly && !el.matches(":disabled") && shown(el);
 
   const autocomplete = (el) => (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
 
@@ -100,6 +102,11 @@ function acred(op, arg) {
     );
   }
 
+  // A page that shows the password as typed has it in a text input.
+  const asksForNew = (el) =>
+    (el.type === "password" || el.type === "text") && autocomplete(el).includes("new-password");
+  const newOnly = (found) => refuse("no_field", "the page asks for a new password", found);
+
   // Chooses the elements to fill: those of the fields in arg.only, or, to sign
   // in, of whichever sign-in fields the page shows.
   function choose(inputs) {
@@ -108,12 +115,8 @@ function acred(op, arg) {
       unmistakable.all.includes(el) || autocomplete(el).includes("one-time-code");
     const isNew = (el) => autocomplete(el).includes("new-password");
     const passwords = inputs.filter((el) => el.type === "password" && !isCode(el) && !isNew(el));
-    // A page that shows the password as typed has it in a text input.
-    const created = inputs.filter(
-      (el) => (el.type === "password" || el.type === "text") && isNew(el) && !isCode(el),
-    );
+    const created = inputs.filter((el) => asksForNew(el) && !isCode(el));
     const asksNew = passwords.length === 0 && created.length > 0;
-    const newOnly = () => refuse("no_field", "the page asks for a new password", created);
     const users = inputs.filter((el) => !isCode(el) && isUsername(el));
     const password = passwords.length === 1 ? passwords[0] : undefined;
     // Beside a password the username is the field before it, marked or not.
@@ -136,7 +139,7 @@ function acred(op, arg) {
       const wanted = (name) => arg.only.includes(name);
       if (wanted("password") && !password) {
         if (passwords.length > 1) return several("password", passwords);
-        return asksNew ? newOnly() : none("password");
+        return asksNew ? newOnly(created) : none("password");
       }
       if (wanted("username") && !username) {
         return severalUsers ? several("username", users) : none("username");
@@ -157,7 +160,7 @@ function acred(op, arg) {
     }
 
     // Signing in never fills a new password, nor submits a sign-up form.
-    if (asksNew) return newOnly();
+    if (asksNew) return newOnly(created);
     if (passwords.length > 1) return several("password", passwords);
     // Beside a sign-in field, an invite or company code is not a verification code.
     const broad = !unmistakable.all.length && !passwords.length && !users.length;
@@ -204,13 +207,21 @@ function acred(op, arg) {
   }
 
   function detect() {
-    const inputs = [...walk(document)].filter((el) => el instanceof HTMLInputElement && usable(el));
-    const got = choose(inputs);
+    const every = [...walk(document)].filter((el) => el instanceof HTMLInputElement);
+    const got = choose(every.filter(usable));
     if (got.code) return got;
     got.otp ??= [];
     got.secrets = got.password ? [got.password, ...got.otp] : got.otp;
     const all = got.username ? [got.username, ...got.secrets] : got.secrets;
     got.form = all[0].form;
+    // Signing in never submits a form that asks for a new password, shown or
+    // not. Outside forms only a shown one counts: a single-page app may keep a
+    // hidden sign-up view around.
+    const forms = new Set(all.map((el) => el.form));
+    const created = every.filter(
+      (el) => asksForNew(el) && forms.has(el.form) && (el.form || shown(el)),
+    );
+    if (!arg.only && created.length) return newOnly(created);
     if (arg.submit && (!got.form || all.some((el) => el.form !== got.form))) {
       return refuse(
         "no_submit_control",
