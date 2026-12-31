@@ -1,8 +1,8 @@
 // The worker answers the native host's four operations: pages, open, call, and
-// close. For the extension's own pages and the keyboard shortcut it also asks the
-// host to list, fill, save, and remove. It stores nothing but the instance's
-// name, and nothing here may log a message or keep one: the arguments of a fill
-// and of a save hold secrets.
+// close. For the extension's own pages, the keyboard shortcut, and the
+// right-click menu it also asks the host to list, fill, save, and remove. It
+// stores nothing but the instance's name, and nothing here may log a message or
+// keep one: the arguments of a fill and of a save hold secrets.
 
 import { connect, rename, serve, unavailable, wake } from "./host";
 import { PROGRESS, type Replies, type Request } from "./messages";
@@ -66,6 +66,21 @@ chrome.runtime.onConnect.addListener((port) => {
 chrome.commands.onCommand.addListener((command) => {
   if (command === "fill") shortcut();
 });
+
+// The one item of the right-click menu does what the shortcut does, for a click
+// in a frame too. The browser keeps the item while the worker is stopped, and may
+// still have it when this runs again.
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: "fill",
+      title: "Sign in with acred",
+      contexts: ["editable"],
+      documentUrlPatterns: ["http://*/*", "https://*/*"],
+    });
+  });
+});
+chrome.contextMenus.onClicked.addListener(() => shortcut());
 
 // Events that start the worker, or that find it without a host after one crashed.
 chrome.runtime.onStartup.addListener(connect);

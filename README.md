@@ -230,7 +230,8 @@ the result says so. **Signing in with the passkey is not implemented yet.** See
 
 A browser with no debugging port takes the [acred extension](docs/design.md#browser-extension). Releases
 do not include it: build it from a checkout and load `bin/extension` unpacked. Its button lists the accounts for the page and
-fills the one you choose (`Alt+Shift+F` fills the only one). On a sign-up or change-password page,
+fills the one you choose. `Alt+Shift+F`, or "Sign in with acred" in the right-click menu of an input,
+fills the only one, and opens that list otherwise. On a sign-up or change-password page,
 or a form that asks for more than the account has, it fills what it can and leaves you to submit. For `acred` and agents to fill there
 too, check "Allow agents on this site" in the popup. It also adds, replaces, and removes accounts, which you confirm with Touch ID
 or your password (by default, and macOS only; see [`extension.save`](docs/design.md#changing-accounts)):

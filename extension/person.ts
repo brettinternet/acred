@@ -1,6 +1,6 @@
-// What the person started from the extension's pages or the shortcut: to list,
-// fill, save, and remove. Nothing here may log a message or keep one: the
-// arguments of a fill and of a save hold secrets.
+// What the person started from the extension's pages, the shortcut, or the
+// right-click menu: to list, fill, save, and remove. Nothing here may log a
+// message or keep one: the arguments of a fill and of a save hold secrets.
 
 import { ask, connection, instanceName, unavailable } from "./host";
 import type { Account, Failure, Progress, Replies, Status, WireError } from "./messages";
@@ -119,8 +119,8 @@ export async function change<Op extends "save" | "remove">(
 }
 
 // Fills in the active tab: the account named, or else the one that fits. It goes
-// on if the popup closes. At once is the shortcut, which opens the list if no one
-// account fits.
+// on if the popup closes. At once is the shortcut or the menu, which open the
+// list if no one account fits.
 export async function fill(alias: string, atOnce: boolean): Promise<void> {
   if (filling) return;
   // Before anything is awaited, so that the popup's next question finds it.
