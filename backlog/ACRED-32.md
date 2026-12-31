@@ -1,7 +1,7 @@
 ---
 id: ACRED-32
 title: Add an encrypted file store for machines without a keyring and make the store selectable
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [keychain, security, config]
@@ -15,7 +15,7 @@ files:
   - docs/design.md
   - docs/development.md
 created: 2026-12-31T00:04:09Z
-updated: 2026-12-31T03:33:20Z
+updated: 2026-12-31T03:52:30Z
 ---
 
 Add an encrypted file store, selected explicitly, for machines that have no keychain or keyring: CI runners, containers, and servers reached only over SSH.
@@ -48,21 +48,21 @@ Key rotation, a passphrase, hardware-bound keys, and out-of-process store plugin
 ## Acceptance criteria
 
 - [x] A store is selected by --store, ACRED_STORE, or store.type, the file store is never chosen for the user, and doctor names it as the fix when no keyring answers
-  Evidence: ran b1f179a90114: mise exec -- sh -c 'go test -count=1 -run "TestStoreSelection|TestFileStoreCommands|TestDoctor" ./internal/cli && task test:compiled'
+  Evidence: ran 1580490371e8: mise exec -- sh -c 'go test -count=1 -run "TestStoreSelection|TestFileStoreCommands|TestDoctor" ./internal/cli && task test:compiled'
 - [x] With the file store the compiled program adds, lists, fills, replaces, and removes an account in a Linux container with no D-Bus session bus
-  Evidence: ran b1f179a90114: mise exec -- task test:compiled
+  Evidence: ran 1580490371e8: mise exec -- task test:compiled
 - [x] Secrets are sealed with AES-256-GCM with the alias and metadata as associated data, listing needs no key, and a changed file or a wrong key fails the read and never fills
-  Evidence: ran b1f179a90114: mise exec -- go test -count=1 -run 'TestFileStore|TestRevealRefusesChangedOrigins|TestDoctorUnreadableAccount' ./internal/vault ./internal/cli
+  Evidence: ran 1580490371e8: mise exec -- go test -count=1 -run 'TestFileStore|TestRevealRefusesChangedOrigins|TestDoctorUnreadableAccount' ./internal/vault ./internal/cli
 - [x] A replacement is atomic, files are private to the user, and a key file readable by others is refused
-  Evidence: ran b1f179a90114: mise exec -- go test -count=1 -run 'TestFileStorePrivate|TestFileStoreKeyFile|TestFileStoreDirectory|TestFileStoreInterruptedSave|TestFileStore$' ./internal/vault
+  Evidence: ran 1580490371e8: mise exec -- go test -count=1 -run 'TestFileStorePrivate|TestFileStoreKeyFile|TestFileStoreDirectory|TestFileStoreInterruptedSave|TestFileStore$' ./internal/vault
 - [x] One store suite passes against the memory store, the file store, and Secret Service
-  Evidence: ran b1f179a90114: sh scripts/test-linux-keyring.sh
+  Evidence: ran 1580490371e8: sh scripts/test-linux-keyring.sh
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran b1f179a90114: sh -c 'd=$(mktemp -d "${TMPDIR:-/tmp}/acred-32-ci.XXXXXX") && git clone -q --single-branch --branch acred-32-file-store . "$d/repo" && cd "$d/repo" && git rev-parse --short HEAD && MISE_TRUSTED_CONFIG_PATHS="$d/repo" mise exec -- task ci' # task ci run in a single-branch clone of b1f179a in the OS temp dir: the shared repository's betterleaks git scan fails on another branch (18299d2, ACRED-34), which is not in this branch's history.
+  Evidence: ran 1580490371e8: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed b1f179a90114: git diff 6ea1eef..b1f179a: no test removed or skipped. exerciseStore moved to internal/vault/store_test.go and extended; TestConfigRefused's unknown-key case 'store: {}' became 'extension: {}' because store is now a key; TestDoctorUnreadableAccount's expected fix follows the new wording.
+  Evidence: claimed 1580490371e8: git diff 41ac14b..1580490: no test removed or skipped. exerciseStore moved to internal/vault/store_test.go and extended; TestConfigRefused's unknown-key case 'store: {}' became 'extension: {}' because store is now a key; main's TestCompiledProgram is unchanged apart from its temporary-home setup moving to throwawayHome.
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed b1f179a90114: README, docs/design.md, docs/development.md, schema and help describe the implemented behavior; design.md updated at b1f179a for key refusal, damaged-file repair, and when doctor names the file store.
+  Evidence: claimed 1580490371e8: git diff 41ac14b..1580490: README, docs/design.md, docs/development.md, schema and help describe the implemented behavior.
