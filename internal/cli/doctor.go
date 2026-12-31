@@ -101,7 +101,7 @@ func runDoctor(ctx context.Context, cmd *urfave.Command, deps Dependencies, out 
 	// A broken file settles no setting, and none may fall back to its default.
 	if file.problem == nil {
 		checks = append(checks, checkStore(ctx, deps), checkBrowser(ctx, deps, binding, bindingErr))
-		if c := checkExtension(ctx); c != nil {
+		if c := checkExtension(ctx, file, deps.Confirmer != nil); c != nil {
 			checks = append(checks, *c)
 		}
 	}

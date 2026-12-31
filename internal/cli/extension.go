@@ -140,9 +140,10 @@ type probedInstance struct {
 	Script    string `json:"script,omitempty"` // only one that differs from acred's
 }
 
-// checkExtension reports the host manifests and the instances with a socket. It
-// is nil where there is neither, as for someone who does not use the extension.
-func checkExtension(ctx context.Context) *check {
+// checkExtension reports the host manifests, the instances with a socket, and
+// what the extension may save. It is nil where there is no manifest and no
+// socket, as for someone who does not use the extension.
+func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 	manifests, manifestErr := extension.Manifests()
 	names, socketErr := extension.Instances()
 	if len(manifests) == 0 && len(names) == 0 {
@@ -209,6 +210,13 @@ func checkExtension(ctx context.Context) *check {
 		result.Fix = "update the acred extension and acred to the same version, then reload the extension"
 		parts = append(parts, "the page script of "+strings.Join(differ, ", ")+" differs from acred's")
 	}
+	setting, selectedBy := saveSetting(file)
+	result.Details["save"], result.Details["save_selected_by"] = setting, selectedBy
+	saving := saveKey + " " + setting + " (" + selectedBy + ")"
+	if setting == saveConfirm && !canAsk {
+		saving += ", which refuses here, with no way to ask"
+	}
+	parts = append(parts, saving)
 	result.Message = strings.Join(parts, "; ")
 	return result
 }

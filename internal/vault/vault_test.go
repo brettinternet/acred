@@ -491,7 +491,7 @@ func TestSaveIfExcludesOtherSaves(t *testing.T) {
 		t.Fatal(err)
 	}
 	cli := make(chan error, 1)
-	_, err := s.SaveIf(t.Context(), account(CreatedViaMCP), false, func(AccountSummary) error {
+	_, err := s.SaveIf(t.Context(), account(CreatedViaMCP), false, func(*AccountSummary) error {
 		go func() { cli <- s.Save(t.Context(), account(CreatedViaCLI), false) }()
 		select {
 		case err := <-cli:

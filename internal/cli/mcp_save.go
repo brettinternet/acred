@@ -57,15 +57,15 @@ func (p savePolicy) mayUseOrigins(rules []origin.Rule) error {
 
 // mayReplace is the check of an account a save would replace, or nil if any may
 // be replaced.
-func (p savePolicy) mayReplace() func(vault.AccountSummary) error {
+func (p savePolicy) mayReplace() func(*vault.AccountSummary) error {
 	if p.unrestricted || p.overwrite {
 		return nil
 	}
-	return func(old vault.AccountSummary) error {
-		if old.CreatedVia == vault.CreatedViaMCP {
+	return func(old *vault.AccountSummary) error {
+		if old == nil || old.CreatedVia == vault.CreatedViaMCP {
 			return nil
 		}
-		return notPermitted("the account was added at the terminal; replacing it needs --allow-overwrite",
+		return notPermitted("the account was not saved over MCP; replacing it needs --allow-overwrite",
 			map[string]any{"alias": old.Alias, "created_via": old.CreatedVia})
 	}
 }
@@ -74,7 +74,7 @@ func savePolicyFlags() []urfave.Flag {
 	return []urfave.Flag{
 		&urfave.StringSliceFlag{Name: "allow-save", Usage: `add the save_account tool, for accounts whose every origin matches a pattern (repeatable; "*" matches all)`},
 		&urfave.StringSliceFlag{Name: "allow-save-alias", Usage: "let save_account use only aliases that match a glob (repeatable)"},
-		&urfave.BoolFlag{Name: "allow-overwrite", Usage: "let save_account replace accounts added at the terminal"},
+		&urfave.BoolFlag{Name: "allow-overwrite", Usage: "let save_account replace accounts not saved over MCP"},
 	}
 }
 
@@ -139,8 +139,8 @@ func addSaveTool(server *mcp.Server, deps Dependencies, policy savePolicy) {
 // the username, password, or seed; a refusal names the alias or origin refused.
 func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in saveInput) (accountView, error) {
 	var none accountView
-	if vault.ValidateNewAlias(in.Alias) != nil {
-		return none, &usageError{msg: `alias must not be empty, ".", or "..", or hold whitespace, control or format characters, or path separators`}
+	if err := checkNewAlias(in.Alias); err != nil {
+		return none, err
 	}
 	// The operation checks the grant again; here a refusal comes before those of
 	// what the grant would not let be saved anyway.
@@ -148,12 +148,8 @@ func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in s
 		return none, err
 	}
 
-	rules, bad, err := parseAccountOrigins(in.Origins, in.AllowHTTP)
+	rules, err := checkNewOrigins(in.Origins, in.AllowHTTP, "needs allow_http")
 	if err != nil {
-		return none, &usageError{msg: fmt.Sprintf("origins[%d] is not an account origin: want scheme://host[:port] "+
-			"with no path, query, or user info; http on a host that is not loopback needs allow_http", bad)}
-	}
-	if err := validateNewOrigins(rules); err != nil {
 		return none, err
 	}
 	if err := policy.mayUseOrigins(rules); err != nil {
@@ -194,6 +190,26 @@ func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in s
 		}
 	}
 	return operations{deps, mcpGrant(policy)}.save(ctx, account, in.AllowHTTP)
+}
+
+// The refusals of a new account that came from a client, which repeat nothing
+// of it.
+func checkNewAlias(alias string) error {
+	if vault.ValidateNewAlias(alias) != nil {
+		return &usageError{msg: `alias must not be empty, ".", or "..", or hold whitespace, control or format characters, or path separators`}
+	}
+	return nil
+}
+
+// checkNewOrigins parses them. insecure ends the refusal with what an http
+// origin on a host that is not loopback takes.
+func checkNewOrigins(origins []string, allowHTTP bool, insecure string) ([]origin.Rule, error) {
+	rules, bad, err := parseAccountOrigins(origins, allowHTTP)
+	if err != nil {
+		return nil, &usageError{msg: fmt.Sprintf("origins[%d] is not an account origin: want scheme://host[:port] "+
+			"with no path, query, or user info; http on a host that is not loopback %s", bad, insecure)}
+	}
+	return rules, validateNewOrigins(rules)
 }
 
 func notPermitted(message string, details map[string]any) error {

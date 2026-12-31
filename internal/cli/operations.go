@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"slices"
 
+	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
 )
@@ -12,6 +14,9 @@ import (
 type grant struct {
 	list, fill, remove bool
 	save               savePolicy
+	// approve, if set, is asked before an account is saved or removed, and the
+	// change is made only if the account is then as approve was told.
+	approve func(context.Context, confirm.Change) error
 }
 
 // The terminal is the person at their own shell.
@@ -104,7 +109,23 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 	if err != nil {
 		return none, err
 	}
-	saved, err := accounts.SaveIf(ctx, account, allowHTTP, policy.mayReplace())
+	check := policy.mayReplace()
+	if o.grant.approve != nil {
+		// What is asked about is what is written.
+		if account, err = account.Validate(allowHTTP); err != nil {
+			return none, err
+		}
+		asked, err := accounts.Current(ctx, account.Alias)
+		if err != nil {
+			return none, err
+		}
+		change := confirm.Change{Operation: confirm.Save, Alias: account.Alias, Origins: account.Origins, Replaces: asked != nil}
+		if err := o.grant.approve(ctx, change); err != nil {
+			return none, err
+		}
+		check = func(now *vault.AccountSummary) error { return unchanged(asked, now) }
+	}
+	saved, err := accounts.SaveIf(ctx, account, allowHTTP, check)
 	if err != nil {
 		return none, err
 	}
@@ -120,5 +141,26 @@ func (o operations) remove(ctx context.Context, alias string) error {
 	if err != nil {
 		return err
 	}
-	return accounts.Delete(ctx, alias)
+	if o.grant.approve == nil {
+		return accounts.Delete(ctx, alias)
+	}
+	asked, err := accounts.Lookup(ctx, alias)
+	if err != nil {
+		return err
+	}
+	change := confirm.Change{Operation: confirm.Remove, Alias: asked.Alias, Origins: asked.Origins}
+	if err := o.grant.approve(ctx, change); err != nil {
+		return err
+	}
+	return accounts.DeleteIf(ctx, alias, func(now vault.AccountSummary) error { return unchanged(&asked, &now) })
+}
+
+// unchanged refuses a change of an account that is no longer as the person was
+// told: absent, or the one saved then.
+func unchanged(asked, now *vault.AccountSummary) error {
+	if asked == nil && now == nil ||
+		asked != nil && now != nil && asked.SavedAt.Equal(now.SavedAt) && slices.Equal(asked.Origins, now.Origins) {
+		return nil
+	}
+	return notPermitted("the account changed while you were asked; nothing was changed, so ask again", nil)
 }

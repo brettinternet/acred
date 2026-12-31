@@ -1,7 +1,8 @@
 // The worker answers the native host's four operations: pages, open, call, and
 // close. For the extension's own pages and the keyboard shortcut it also asks the
-// host to list and fill. It stores nothing but the instance's name, and nothing
-// here may log a message or keep one: a fill's arguments hold secrets.
+// host to list, fill, save, and remove. It stores nothing but the instance's
+// name, and nothing here may log a message or keep one: the arguments of a fill
+// and of a save hold secrets.
 
 const HOST = "io.github.brettinternet.acred";
 const PROTOCOL = 2;
@@ -21,7 +22,7 @@ const realms = new Map(); // realm ID -> the realm
 // What the person asked of the host. Its request numbers are the extension's,
 // apart from the host's: a message with an op is a request, one without an answer.
 let asked = 1; // the hello is 1
-const waiting = new Map(); // request number -> resolve
+const waiting = new Map(); // request number -> {op, resolve}
 let filling; // {tab, alias} while a fill the person started runs
 let outcome; // how the last one ended, {alias, result} or {alias, error}, until shown
 
@@ -77,13 +78,12 @@ async function connect() {
 
 function drop() {
   host = undefined;
-  for (const answer of waiting.values()) {
-    answer({
-      error: {
-        code: "browser_unavailable",
-        message: "the connection to acred was lost; values may still be in the page",
-      },
-    });
+  for (const { op, resolve } of waiting.values()) {
+    const left = ["save", "remove"].includes(op)
+      ? "the change may not have been made"
+      : "values may still be in the page";
+    const message = `the connection to acred was lost; ${left}`;
+    resolve({ error: { code: "browser_unavailable", message } });
   }
   waiting.clear();
   for (const id of [...realms.keys()]) close({ realm: id });
@@ -93,7 +93,7 @@ async function receive(port, { id, op, args, result, error }) {
   if (!op) {
     if (id !== 1) {
       if (port !== host) return;
-      waiting.get(id)?.({ result, error });
+      waiting.get(id)?.resolve({ result, error });
       waiting.delete(id);
       return;
     }
@@ -317,7 +317,7 @@ async function ask(op, args) {
   }
   return new Promise((resolve) => {
     const id = ++asked;
-    waiting.set(id, resolve);
+    waiting.set(id, { op, resolve });
     try {
       host.postMessage({ id, op, args });
     } catch {
@@ -326,12 +326,12 @@ async function ask(op, args) {
   });
 }
 
-// The accounts that may be filled on the active tab, by the address the browser
-// gives for it.
-async function list() {
-  const tab = await activeTab();
-  if (!pattern(tab?.url)) return { result: { accounts: [] } };
-  return ask("list", { url: new URL(tab.url).origin });
+// The accounts that may be filled on the page at url, or else on the active tab,
+// by the address the browser gives for it.
+async function list(url) {
+  const address = url ?? (await activeTab())?.url;
+  if (!pattern(address)) return { result: { accounts: [] } };
+  return ask("list", { url: new URL(address).origin });
 }
 
 const badge = (text) => chrome.action.setBadgeText({ text });
@@ -382,12 +382,17 @@ chrome.commands.onCommand.addListener((command) => {
 });
 
 // The extension's own pages, and no web page or content script, ask for the
-// state, the list, and a fill, and rename.
+// state, the list, a fill, a save, and a removal, and rename.
 chrome.runtime.onMessage.addListener((message, sender, answer) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(""))) return;
   (async () => {
     if (message.op === "list") {
-      answer(await list());
+      answer(await list(message.url));
+      return;
+    }
+    if (message.op === "save" || message.op === "remove") {
+      // As it came: the host takes or refuses the whole of it.
+      answer(await ask(message.op, message.account));
       return;
     }
     if (message.op === "fill") {

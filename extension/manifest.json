@@ -9,6 +9,9 @@
   "permissions": ["activeTab", "nativeMessaging", "scripting", "storage"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "worker.js" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; form-action 'none'"
+  },
   "action": { "default_popup": "popup.html" },
   "commands": {
     "fill": {

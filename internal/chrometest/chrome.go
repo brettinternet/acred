@@ -185,6 +185,16 @@ func (c Chrome) OpenTab(t *testing.T, address string) string {
 // has its APIs, and awaits its promise.
 func (c Chrome) EvalMain(t *testing.T, id, expression string) {
 	t.Helper()
+	var result struct{ ExceptionDetails any }
+	raw := c.Command(t, id, "Runtime.evaluate", map[string]any{"expression": expression, "awaitPromise": true})
+	if err := json.Unmarshal(raw, &result); err != nil || result.ExceptionDetails != nil {
+		t.Fatalf("evaluate %s: %v %v", expression, err, result.ExceptionDetails)
+	}
+}
+
+// Command calls one CDP method of the page and returns its result.
+func (c Chrome) Command(t *testing.T, id, method string, params map[string]any) json.RawMessage {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(c.HTTP, "http")+"/devtools/page/"+id, nil)
@@ -192,18 +202,19 @@ func (c Chrome) EvalMain(t *testing.T, id, expression string) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.CloseNow() }()
-	err = wsjson.Write(ctx, conn, map[string]any{"id": 1, "method": "Runtime.evaluate",
-		"params": map[string]any{"expression": expression, "awaitPromise": true}})
+	conn.SetReadLimit(16 << 20) // a screenshot
+	err = wsjson.Write(ctx, conn, map[string]any{"id": 1, "method": method, "params": params})
 	var reply struct {
 		Error  any
-		Result struct{ ExceptionDetails any }
+		Result json.RawMessage
 	}
 	if err == nil {
 		err = wsjson.Read(ctx, conn, &reply)
 	}
-	if err != nil || reply.Error != nil || reply.Result.ExceptionDetails != nil {
-		t.Fatalf("evaluate %s: %v %v %v", expression, err, reply.Error, reply.Result.ExceptionDetails)
+	if err != nil || reply.Error != nil {
+		t.Fatalf("%s: %v %v", method, err, reply.Error)
 	}
+	return reply.Result
 }
 
 // Eval runs function in the tab and returns its JSON, or "" while it cannot run.

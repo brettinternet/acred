@@ -21,10 +21,13 @@ import (
 	"github.com/brettinternet/acred/internal/totp"
 )
 
-// Where an account was created. MCP may replace a CLI account only with --allow-overwrite.
+// Where an account was created. MCP may replace one that was not saved over MCP
+// only with --allow-overwrite.
 const (
 	CreatedViaCLI = "cli"
 	CreatedViaMCP = "mcp"
+	// CreatedViaExtension is one saved in the form of the browser extension.
+	CreatedViaExtension = "extension"
 )
 
 // The names of the values an account can fill, in the order they are filled.
@@ -194,6 +197,10 @@ func ValidateNewAlias(alias string) error {
 	return nil
 }
 
+func createdVia(via string) bool {
+	return via == CreatedViaCLI || via == CreatedViaMCP || via == CreatedViaExtension
+}
+
 // parseOrigins parses, canonicalizes, and deduplicates origins in order.
 func parseOrigins(raw []string, allowHTTP bool) ([]string, []origin.Rule, error) {
 	if len(raw) == 0 {
@@ -214,8 +221,8 @@ func parseOrigins(raw []string, allowHTTP bool) ([]string, []origin.Rule, error)
 	return origins, rules, nil
 }
 
-// validate checks a whole account and returns it with canonical origins.
-func (a Account) validate(allowHTTP bool) (Account, error) {
+// Validate checks a whole account and returns it with canonical origins.
+func (a Account) Validate(allowHTTP bool) (Account, error) {
 	if err := ValidateNewAlias(a.Alias); err != nil {
 		return Account{}, err
 	}
@@ -257,8 +264,8 @@ func (a Account) validate(allowHTTP bool) (Account, error) {
 		}
 		a.TOTP = &c
 	}
-	if a.CreatedVia != CreatedViaCLI && a.CreatedVia != CreatedViaMCP {
-		return Account{}, fmt.Errorf("created_via must be %q or %q", CreatedViaCLI, CreatedViaMCP)
+	if !createdVia(a.CreatedVia) {
+		return Account{}, fmt.Errorf("created_via must be %q, %q, or %q", CreatedViaCLI, CreatedViaMCP, CreatedViaExtension)
 	}
 	return a, nil
 }
@@ -321,7 +328,7 @@ func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 	if err != nil {
 		return fail(err)
 	}
-	if m.CreatedVia != CreatedViaCLI && m.CreatedVia != CreatedViaMCP {
+	if !createdVia(m.CreatedVia) {
 		return fail(fmt.Errorf("unknown created_via %q", m.CreatedVia))
 	}
 	savedAt, err := time.Parse(time.RFC3339Nano, m.SavedAt)

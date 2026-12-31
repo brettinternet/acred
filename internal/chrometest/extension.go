@@ -58,7 +58,7 @@ func HostStore() vault.Options {
 	}
 }
 
-// PrepareExtension builds acred and a copy of the extension, and gives the test
+// PrepareExtension builds acred, whose confirmer a test answers, and a copy of the extension, and gives the test
 // a HOME of its own for the sockets. It returns the extension's directory and
 // the profile's files: the host manifest naming that acred.
 //
@@ -75,7 +75,7 @@ func PrepareExtension(t *testing.T, hosts ...string) (dir string, profile map[st
 	t.Cleanup(func() { _ = os.RemoveAll(work) })
 
 	acred := filepath.Join(work, "acred")
-	build := exec.Command("go", "build", "-o", acred, "./cmd/acred")
+	build := exec.Command("go", "build", "-o", acred, "./internal/chrometest/testhost")
 	build.Dir = root()
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
