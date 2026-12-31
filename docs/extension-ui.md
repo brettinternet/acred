@@ -32,6 +32,7 @@ The popup is one page, whose list gives way to the form. It does not go from pag
 
 The heading is the tab's host, with `http://` in front when the page is not HTTPS. Each row is the account's name, and `TOTP` if it has one. Sites are not repeated in the rows, because the heading has already said which site this is; the form shows them.
 
+- A row shows the username under the name, unless the two are the same, or `from a command`. A row with a short username is no taller than one without.
 - `↑` and `↓` move between accounts, `Enter` fills, `Tab` reaches the rest.
 - The account that `Enter` fills is on a gray background with `↵` at its end. The focus ring waits for the first key: the browser would otherwise draw one as the popup opens, for a person who has only clicked. An input always has it, to show where typing goes.
 - While a fill runs, its row says "Filling…" and the others are disabled.

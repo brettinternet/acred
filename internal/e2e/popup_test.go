@@ -175,8 +175,8 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 	id := p.x.OpenTab(t, login)
 
 	p.x.Click(t, login)
-	shown := p.shows(t, alias, p.approved, "TOTP")
-	for _, hidden := range []string{username, password, seed, "elsewhere", "tenantid", "acme-corp", "badgecode", "4711"} {
+	shown := p.shows(t, alias, username, p.approved, "TOTP")
+	for _, hidden := range []string{password, seed, "elsewhere", "tenantid", "acme-corp", "badgecode", "4711"} {
 		if strings.Contains(shown, hidden) {
 			t.Fatalf("the popup shows %q: %s", hidden, shown)
 		}
@@ -251,6 +251,31 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 	p.x.Click(t, login)
 	p.shows(t, alias)
 	p.noSecrets(t, p.x.Eval(t, p.x.Popup(t), `function () { return document.body.innerHTML }`))
+}
+
+// TestPopupUsernames shows each username under its name, once where they are the
+// same, and keeps the row's height without one.
+func TestPopupUsernames(t *testing.T) {
+	p := newPerson(t)
+	p.save(t, vault.Account{Alias: "bob", Origins: []string{p.approved}, Username: "bob", Password: password})
+	p.save(t, vault.Account{Alias: "bare", Origins: []string{p.approved}, Password: password})
+	p.save(t, vault.Account{Alias: "cmd", Origins: []string{p.approved}, UsernameCommand: "false"})
+	p.save(t, vault.Account{Alias: "markup", Origins: []string{p.approved}, Username: "<img src=x>"})
+	login := p.approved + "/login"
+	p.x.OpenTab(t, login)
+	p.x.Click(t, login)
+	p.shows(t, username, "from a command", "<img src=x>")
+	popup := p.x.Popup(t)
+	got := p.x.Eval(t, popup, `function () {
+		return [...document.querySelectorAll("#accounts li > button:first-child")]
+			.map((row) => [row.firstChild.innerText, row.offsetHeight])
+	}`)
+	want := fmt.Sprintf(`[["bare",40],["bob",40],["cmd\nfrom a command",40],["markup\n<img src=x>",40],["site\n%s",40]]`, username)
+	var rows, wanted any
+	if json.Unmarshal([]byte(got), &rows) != nil || json.Unmarshal([]byte(want), &wanted) != nil ||
+		fmt.Sprint(rows) != fmt.Sprint(wanted) {
+		t.Fatalf("rows = %s, want %s", got, want)
+	}
 }
 
 // TestPersonShortcutAndRefusal covers one account, several, none, and an origin

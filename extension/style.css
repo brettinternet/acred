@@ -310,6 +310,12 @@ li span {
   text-align: start;
 }
 
+/* The username under the name. Two lines fit the row's height. */
+#accounts button:first-child > span {
+  display: grid;
+  line-height: 18px;
+}
+
 #accounts button + button {
   width: 40px;
   color: var(--quiet);

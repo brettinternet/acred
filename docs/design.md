@@ -175,14 +175,18 @@ The reservation is made after the origin and the fields have been checked, so a 
 
 Each account is one item in the secret store, so policy and secret cannot drift apart, and the [configuration file](#configuration) holds no account data. The item has two parts:
 
-- Its metadata holds what acred needs before it may fill: the origins, the names of the fields it can fill, the TOTP digits and period, where the account was created, when it was saved, and any further fields that are not secret. It is kept in the item's attributes.
-- Its secret holds the username, the password, the TOTP secret, and the values of secret further fields.
+- Its metadata holds what acred needs before it may fill: the origins, the names of the fields it can fill, the username or that a command prints it, the TOTP digits and period, where the account was created, when it was saved, and any further fields that are not secret. It is kept in the item's attributes.
+- Its secret holds the password, the TOTP secret, the values of secret further fields, and the [commands](#other-credential-managers), that of the username included.
 
 An account needs at least one of a username, a password, a TOTP secret, and a [further field](#further-fields), so it can hold, say, only a password. An account saved before metadata named its fields is listed with none, and is refused by a fill until it is added again.
 
 A fill looks the item up directly by name and reads only the metadata until the page has passed every check. Listing accounts never reads a secret. When acred does read the secret, it reads the metadata again with it and stops if the account was replaced in the meantime, so a new secret is never filled under old origins.
 
-Metadata is not confidential. A Linux keyring may store attributes unencrypted, so the list of origins can be readable on disk there.
+The username is in the metadata, and only there, so that a list can tell two accounts of one site apart without reading a secret. One being saved is at most 512 bytes of UTF-8 with no control characters, and a refusal does not repeat it. An account saved while the secret still held the username lists without one, and still fills it; saving it again moves the username.
+
+People are shown it, in the [popup](#filling-as-a-person) and by `account list` when its output is a terminal, as `from a command` where a command prints it; no command runs to list. Agents are not given it: `list_accounts`, the answer of `save_account`, `--json` output, and a list to a pipe leave it out. That keeps it out of a transcript, and is no [boundary](#trust-boundaries) against an agent with a shell.
+
+Metadata is not confidential. The file store keeps it readable, and a Linux keyring may store attributes unencrypted, so usernames and the list of origins can be readable on disk there.
 
 An origin is an exact serialized origin such as `https://github.com`: a scheme, a host, and a port only if it is not the scheme's default. A path, query, fragment, or user info is refused, and a host outside ASCII must be given in its punycode form, as browsers serialize it. Two relaxations exist for local development:
 
@@ -464,7 +468,7 @@ The extension has access only to the sites a person granted, one at a time with 
 
 ### Filling as a person
 
-The toolbar button opens a popup that lists the accounts that may be filled on the active tab's origin, which the browser gives, never the page: each name, its origins, and whether it has TOTP. Nothing else of an account is sent to the browser, so no username, and no further field. Choosing one fills it in that tab. The shortcut, `Alt+Shift+F` unless changed in the browser's extension shortcuts, fills at once when exactly one account fits, and otherwise opens the popup. Either is the [`fill`](#interface) of the CLI with the tab as its target, so the origin check, field detection, TOTP queue, submit, wait for the secret to leave, result, and failure codes are the same.
+The toolbar button opens a popup that lists the accounts that may be filled on the active tab's origin, which the browser gives, never the page: each name, its username, its origins, and whether it has TOTP. Nothing else of an account is sent to the browser, so no further field. Choosing one fills it in that tab. The shortcut, `Alt+Shift+F` unless changed in the browser's extension shortcuts, fills at once when exactly one account fits, and otherwise opens the popup. Either is the [`fill`](#interface) of the CLI with the tab as its target, so the origin check, field detection, TOTP queue, submit, wait for the secret to leave, result, and failure codes are the same.
 
 One thing differs. Where a fill to submit is refused with `no_submit_control`, because the fields are in no form or the button stays disabled, the host fills again with submit off, and the person presses what acred cannot choose. The values then stay in the page until it takes them. An agent's snapshot shows a password input as bullets, but a code as typed; a secret [further field](#what-a-further-field-may-take) whose input shows what is typed is still refused. A client that is not the person gets the refusal, and turns submit off itself if it wants that.
 
@@ -607,7 +611,7 @@ Limits:
 
 - Random 96-bit nonces allow about 2^32 saves under one key (NIST SP 800-38D). acred does not count them.
 - Nothing detects a whole file replaced by an older copy of itself, or deleted.
-- Names, origins, and the other metadata are readable by whoever can read the files.
+- Names, usernames, origins, and the other metadata are readable by whoever can read the files.
 - There is no key rotation. To change the key, remove the accounts and add them again.
 
 ## Platforms

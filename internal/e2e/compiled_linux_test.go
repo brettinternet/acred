@@ -174,6 +174,37 @@ func (c *compiled) atTerminal(t *testing.T, answers []struct{ prompt, answer str
 	return stdout.String()
 }
 
+// listAtTerminal runs `account list` with a terminal as its stdout, as a person
+// does, and returns what the terminal shows.
+func (c *compiled) listAtTerminal(t *testing.T) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), processTimeout)
+	defer cancel()
+	master, slave := openPTY(t)
+	cmd := c.command(ctx, "account", "list")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = slave.Close()
+	terminal := &screen{}
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		_, _ = io.Copy(terminal, master)
+	}()
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("acred account list: %v\n%s", err, terminal)
+	}
+	select {
+	case <-read:
+	case <-time.After(exitTimeout):
+		t.Fatal("acred account list left its terminal open")
+	}
+	c.show(terminal.String())
+	return terminal.String()
+}
+
 // server starts `acred mcp` on stdio. stop closes its stdin, waits for it to
 // exit by itself, and checks all it wrote.
 func (c *compiled) server(t *testing.T, args ...string) (session *mcp.ClientSession, stop func()) {
@@ -467,7 +498,12 @@ func TestCompiledProgramFileStore(t *testing.T) {
 		{"Replace it?", "y"}, {"Username", username}, {"Password", password},
 		{"TOTP secret", fmt.Sprintf("otpauth://totp/test?secret=%s&period=%d", seed, period/time.Second)},
 	}, `"totp"`)
-	answered(c.run(t, "account", "list"), `"site"`, e.approved, `"username"`, `"password"`, `"totp"`)
+	listed := c.run(t, "account", "list")
+	answered(listed, `"site"`, e.approved, `"username"`, `"password"`, `"totp"`)
+	if strings.Contains(listed, username) {
+		t.Fatalf("account list --json holds the username: %s", listed)
+	}
+	answered(c.listAtTerminal(t), "USERNAME", username)
 
 	browser.open(t, e.approved+"/login")
 	browser.await(t, e, "Sign in")

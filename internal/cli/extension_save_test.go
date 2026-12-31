@@ -168,13 +168,18 @@ func (h *browserHost) send(op string, args any) int64 {
 	return h.next
 }
 
-// reply is the next message of the host, which never holds a secret.
+// reply is the next message of the host, which never holds a secret. The list
+// alone gives a username.
 func (h *browserHost) reply() reply {
 	h.t.Helper()
 	select {
 	case r := <-h.replies:
+		checked := r.raw
+		if strings.Contains(checked, `"accounts":`) {
+			checked = strings.ReplaceAll(checked, `"username":"`+fakeUser+`",`, "")
+		}
 		for _, secret := range []string{fakeUser, fakePassword, fakeSeed, "kept-password"} {
-			if strings.Contains(r.raw, secret) {
+			if strings.Contains(checked, secret) {
 				h.t.Fatalf("a reply holds %q: %s", secret, r.raw)
 			}
 		}
@@ -447,7 +452,7 @@ func TestExtensionAccountNeedsOverwriteOverMCP(t *testing.T) {
 	h := startBrowserHost(t, "allow", false)
 	h.wants(h.send("save", extensionArgs("new")), "")
 	listed := h.wants(h.send("list", map[string]any{"url": "https://bank.example"}), "")
-	if string(listed.Result) != `{"accounts":[{"alias":"new","origins":["https://bank.example"],"totp":true}]}` {
+	if string(listed.Result) != `{"accounts":[{"alias":"new","username":"`+fakeUser+`","origins":["https://bank.example"],"totp":true}]}` {
 		t.Fatalf("list = %s", listed.Result)
 	}
 	deps := Dependencies{OpenStore: func(vault.Options) (vault.Store, error) { return h.store, nil }}

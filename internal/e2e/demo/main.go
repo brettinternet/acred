@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -170,6 +171,8 @@ func acred() (int, error) {
 		OpenStore:   func(vault.Options) (vault.Store, error) { return store, nil },
 		OpenBrowser: cli.OpenBrowser,
 		Queue:       &totp.Queue{},
+		// The output is collected, then printed to the recorded terminal.
+		IsTerminal: func(io.Writer) bool { return true },
 	}
 	v, err := connect()
 	if err != nil {

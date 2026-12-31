@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -758,4 +760,84 @@ func TestNamedFieldCommands(t *testing.T) {
 	if strings.Contains(out+errOut+listed+listedErr+filled+filledErr, "pin-4321-secret") {
 		t.Fatal("output holds the secret field's value")
 	}
+}
+
+// A person at a terminal is shown usernames. An agent is not: neither MCP nor
+// --json nor a pipe holds one. No listing reads a secret or runs a command.
+func TestUsernamesAreForPeople(t *testing.T) {
+	const stored, kept = "stored-user@example.com", "secret-kept-user"
+	h := newHarness(t)
+	h.prompt.answers = []string{strings.Repeat("x", 513), stored, testPassword, ""}
+	h.run(t, ExitOK, "account", "add", "literal", "--site", "https://example.com")
+	if said := strings.Join(h.prompt.said, "\n"); !strings.Contains(said, "at most 512 bytes") || strings.Contains(said, "xxx") {
+		t.Fatalf("said = %q", said)
+	}
+	ran := filepath.Join(t.TempDir(), "ran")
+	h.prompt.answers = []string{testPassword, ""}
+	h.run(t, ExitOK, "account", "add", "command", "--site", "https://example.com", "--username-command", "touch "+ran)
+	// Saved when the secret held the username.
+	meta := `{"origins":["https://example.com"],"fields":["username","password"],"created_via":"cli","saved_at":"2026-01-01T00:00:00Z"}`
+	sec := `{"username":"` + kept + `","password":"` + testPassword + `"}` // gitleaks:allow (test fixture)
+	if err := h.store.Put(t.Context(), "old", []byte(meta), []byte(sec)); err != nil {
+		t.Fatal(err)
+	}
+	if meta, sec, err := h.store.Get(t.Context(), "literal"); err != nil || !strings.Contains(string(meta), stored) ||
+		strings.Contains(string(sec), stored) {
+		t.Fatalf("the username is not in the metadata alone: %s, %v", meta, err)
+	}
+
+	store := &secretReads{Store: h.store}
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return store, nil }
+	terminal := false
+	h.deps.IsTerminal = func(io.Writer) bool { return terminal }
+	hidden := func(what, got string) {
+		t.Helper()
+		for _, username := range []string{stored, kept, "from a command", "USERNAME"} {
+			if strings.Contains(got, username) {
+				t.Fatalf("%s holds %q: %s", what, username, got)
+			}
+		}
+	}
+	out, _ := h.run(t, ExitOK, "account", "list")
+	hidden("a list to a pipe", out)
+	terminal = true
+	out, _ = h.run(t, ExitOK, "account", "list")
+	var columns []string
+	for line := range strings.Lines(out) {
+		columns = append(columns, strings.Join(strings.Fields(line), " "))
+	}
+	want := []string{
+		"NAME USERNAME SITES FIELDS CREATED_VIA",
+		"command from a command https://example.com username,password cli",
+		"literal " + stored + " https://example.com username,password cli",
+		"old https://example.com username,password cli",
+	}
+	if !slices.Equal(columns, want) {
+		t.Fatalf("list = %q", out)
+	}
+	out, _ = h.run(t, ExitOK, "--json", "account", "list")
+	hidden("account list --json", out)
+
+	s := serveMCP(t, h.deps, "--allow-save", "*", "--allow-overwrite")
+	hidden("list_accounts", s.call(t, false, "list_accounts", nil))
+	hidden("save_account", s.call(t, false, "save_account", map[string]any{
+		"alias": "literal", "origins": []string{"https://example.com"}, "username": stored, "password": testPassword,
+	}))
+	refused := saveArgs("long", "https://example.com")
+	refused["username"] = stored + "\n"
+	if got := s.call(t, true, "save_account", refused); !strings.Contains(got, "control characters") {
+		t.Fatalf("save_account = %s", got)
+	} else {
+		hidden("a refusal", got)
+	}
+	if _, err := os.Stat(ran); store.n != 0 || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("listing read %d secrets; command: %v", store.n, err)
+	}
+
+	out, _ = h.run(t, ExitOK, "--json", "fill", "old")
+	hidden("fill", out)
+	if !strings.Contains(strings.Join(h.browser.sent, "\n"), `"username":"`+kept+`"`) {
+		t.Fatalf("the username in the secret was not filled: %v", h.browser.sent)
+	}
+	h.run(t, ExitOK, "account", "rm", "old", "--yes")
 }

@@ -63,6 +63,12 @@ func promptSecretFields(ctx context.Context, prompter Prompter, names []string) 
 	return values, nil
 }
 
+// hidesCharacters reports whether text, drawn as it is, would not show all of
+// what it holds.
+func hidesCharacters(text string) bool {
+	return strings.ContainsFunc(text, func(c rune) bool { return !unicode.IsGraphic(c) })
+}
+
 // listedFields is the FIELDS column of account list: each name, with its value
 // if that is not secret.
 func listedFields(v accountView) string {
@@ -73,7 +79,7 @@ func listedFields(v accountView) string {
 			continue
 		}
 		// Quoted when it would read as more than one value, or hide characters.
-		if strings.ContainsAny(value, `,"`) || strings.ContainsFunc(value, func(c rune) bool { return !unicode.IsGraphic(c) }) {
+		if strings.ContainsAny(value, `,"`) || hidesCharacters(value) {
 			value = strconv.Quote(value)
 		}
 		fields[i] = fmt.Sprintf("%s=%s", name, value)

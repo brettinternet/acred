@@ -92,11 +92,16 @@ func (a Account) GoString() string { return a.String() }
 func (a Account) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(a.String())) }
 
 // AccountSummary is what may be known about an account without its secret.
-// It never holds a username, password, or TOTP seed.
+// It never holds a password or TOTP seed. The username is for people: no client
+// gives it to an agent.
 type AccountSummary struct {
 	Alias   string
 	Origins []string
-	Fields  []string // names of the values it has, named fields included; see CheckFillable
+	// Username is empty without one, with a command that prints it, and for an
+	// account saved when the secret still held it.
+	Username            string
+	UsernameFromCommand bool
+	Fields              []string // names of the values it has, named fields included; see CheckFillable
 	// Values are the named fields that are not secret. SecretFields are the
 	// names of the others.
 	Values       map[string]string
@@ -132,6 +137,10 @@ func (s AccountSummary) CheckFillable() error {
 type metadata struct {
 	Origins []string `json:"origins"`
 	Fields  []string `json:"fields,omitempty"` // username, password, and totp
+	// The username is kept here alone, so that a listing can show it. The command
+	// that prints one is in the secret.
+	Username            string `json:"username,omitempty"`
+	UsernameFromCommand bool   `json:"username_from_command,omitempty"`
 	// Fields are located before the secret is read, so the names of the secret
 	// ones are here too.
 	Values       map[string]string `json:"values,omitempty"`
@@ -148,7 +157,9 @@ type totpMetadata struct {
 
 // secret is the document kept in the item's secret.
 type secret struct {
-	Username        string      `json:"username"`
+	// Username is never written: it is read from an account saved when the
+	// secret held it.
+	Username        string      `json:"username,omitempty"`
 	Password        string      `json:"password"`
 	TOTP            *totpSecret `json:"totp,omitempty"`
 	UsernameCommand string      `json:"username_command,omitempty"`
@@ -161,6 +172,17 @@ type secret struct {
 type totpSecret struct {
 	Seed      []byte         `json:"seed"`
 	Algorithm totp.Algorithm `json:"algorithm"`
+}
+
+// maxUsername keeps the metadata small enough for an item's attributes.
+const maxUsername = 512 // bytes
+
+// CheckUsername checks a username being saved. Its error never quotes it.
+func CheckUsername(username string) error {
+	if len(username) > maxUsername || !utf8.ValidString(username) || strings.ContainsFunc(username, unicode.IsControl) {
+		return fmt.Errorf("a username is at most %d bytes of UTF-8, with no control characters", maxUsername)
+	}
+	return nil
 }
 
 // ValidateAlias rejects an alias that is empty or holds whitespace, control
@@ -244,6 +266,9 @@ func (a Account) Validate(allowHTTP bool) (Account, error) {
 			return Account{}, fmt.Errorf("%s has both a value and a command", f.name)
 		}
 	}
+	if err := CheckUsername(a.Username); err != nil {
+		return Account{}, err
+	}
 	if len(a.fields()) == 0 {
 		return Account{}, errors.New("an account needs a username, password, TOTP secret, or further field, or a command for one")
 	}
@@ -275,11 +300,12 @@ func (a Account) encode() (meta, sec []byte, err error) {
 	fields := a.fields()
 	m := metadata{
 		Origins: a.Origins, Fields: fields[:len(fields)-len(a.Values)-len(a.SecretValues)],
+		Username: a.Username, UsernameFromCommand: a.UsernameCommand != "",
 		Values: a.Values, SecretFields: slices.Sorted(maps.Keys(a.SecretValues)),
 		CreatedVia: a.CreatedVia, SavedAt: a.SavedAt.UTC().Format(time.RFC3339Nano),
 	}
 	s := secret{
-		Username: a.Username, Password: a.Password,
+		Password:        a.Password,
 		UsernameCommand: a.UsernameCommand, PasswordCommand: a.PasswordCommand, TOTPCommand: a.TOTPCommand,
 		SecretValues: a.SecretValues,
 	}
@@ -346,6 +372,7 @@ func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 	}
 	s := AccountSummary{
 		Alias: alias, Origins: origins, Fields: append(m.Fields, named...), Values: m.Values, SecretFields: m.SecretFields,
+		Username: m.Username, UsernameFromCommand: m.UsernameFromCommand,
 		CreatedVia: m.CreatedVia, SavedAt: savedAt, rules: rules,
 	}
 	if m.TOTP != nil {
@@ -374,6 +401,20 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 		}
 		return Account{}, AccountSummary{}, fmt.Errorf("secret of account %q is malformed", alias)
 	}
+	// The username is in one place: the metadata, or the secret of an account
+	// saved before that.
+	disagree := func() (Account, AccountSummary, error) {
+		return Account{}, AccountSummary{}, fmt.Errorf("account %q: metadata and secret disagree", alias)
+	}
+	if sum.Username != "" {
+		if s.Username != "" || s.UsernameCommand != "" {
+			return disagree()
+		}
+		s.Username = sum.Username
+	}
+	if sum.UsernameFromCommand && s.UsernameCommand == "" {
+		return disagree()
+	}
 	a := Account{
 		Alias:           alias,
 		Origins:         sum.Origins,
@@ -395,7 +436,7 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 		a.TOTP = &c
 	}
 	if !slices.Equal(a.fields(), sum.Fields) {
-		return Account{}, AccountSummary{}, fmt.Errorf("account %q: metadata and secret disagree", alias)
+		return disagree()
 	}
 	return a, sum, nil
 }
