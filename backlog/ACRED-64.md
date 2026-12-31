@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-45]
 files: [internal/backup/, internal/cli/, internal/vault/, docs/, README.md]
 created: 2026-12-31T18:05:40Z
-updated: 2026-12-31T18:05:40Z
+updated: 2026-12-31T18:42:35Z
 ---
 
 Write every account to one encrypted file, and bring them back from it, on this machine or another.
@@ -20,7 +20,8 @@ Accounts in the macOS keychain never leave the Mac they were saved on. That is r
 ### Decided
 - `acred backup <file>` and `acred restore <file>`, at a terminal only.
 - A passphrase, typed twice. The key comes from it by Argon2id, with a random salt, and the contents are sealed with AES-256-GCM. No asymmetric cryptography is used, so the 256-bit key and cipher are all that matters against a quantum computer.
-- One file with everything, or nothing. An export in the clear is not offered.
+- One file with everything, or nothing. It is always encrypted. A file for another manager, which is not, is `acred export` (ACRED-77).
+- At the command line first. ACRED-78 offers both in the terminal UI, so what a restore will change is worked out apart from the command that asks about it. The extension gets neither, as ACRED-79 says.
 
 ### Found so far
 - `vault.Store` gives each item as two opaque values, the metadata and the secret. Keep both as they are, so that a backup holds whatever later builds add, previous passwords included. A restore goes through `vault` and its checks, and not straight into the store.
@@ -33,9 +34,9 @@ Accounts in the macOS keychain never leave the Mac they were saved on. That is r
 - The passphrase has at least 12 characters, or acred makes one of 6 random words if none is typed, and shows it once. It is never an argument, a variable, or in a log.
 - An existing file is not replaced. The new one has mode 0600 and appears only when it is complete.
 - **Restore:** lists what is in the file before it writes: the name, the sites, and whether it is new, the same, or different here. Accounts that are new are added after one question. For each that differs, ask, and keep the one that is here by default.
-- A restored account is as it was, commands included. The list marks those with commands, since they will run on this machine.
+- A restored account is as it was, commands and its setting for agents included. Where that lets agents do more than the account here does, the list says so. The list marks those with commands, since they will run on this machine.
 - A wrong passphrase and a damaged file give one error, which does not say which. Nothing is written.
-- A newer format than this build knows is refused, with a hint to update.
+- A newer format than this build knows is refused, with a hint to update. The export of another manager is refused, and names `acred import` (ACRED-76) once it exists.
 - `docs/design.md` gives the format, and says that the file is as safe as its passphrase, that it holds the TOTP secrets, and that it says from the outside only that it is acred's.
 - README says to make one, since items in the macOS keychain are marked for this device only and do not move to another Mac.
 
@@ -46,7 +47,7 @@ Accounts in the macOS keychain never leave the Mac they were saved on. That is r
 - The file holds no name, site, or username in the clear.
 
 ### Out of scope
-Backups on a schedule, syncing, importing from other managers, choosing accounts, and changing a passphrase.
+Backups on a schedule, syncing, importing from other managers (ACRED-76), exporting for them (ACRED-77), choosing accounts, and changing a passphrase.
 
 ## Acceptance criteria
 
