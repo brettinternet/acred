@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -298,4 +299,109 @@ func (e *env) runCode(t *testing.T, args ...string) string {
 	}
 	e.noSecrets(t, o.raw)
 	return o.code()
+}
+
+// putHook is a store that does something once a write has landed, while acred
+// is still saving.
+type putHook struct {
+	vault.Store
+	then func()
+	full bool // it takes no more writes
+}
+
+func (s *putHook) Put(ctx context.Context, alias string, metadata, secret []byte) error {
+	if s.full {
+		return errors.New("the disk is full")
+	}
+	err := s.Store.Put(ctx, alias, metadata, secret)
+	if then := s.then; then != nil {
+		s.then = nil
+		then()
+	}
+	return err
+}
+
+// A page that is gone, or a caller that gave up, between the save and the answer
+// does not cost the account the passkey it had.
+func TestPasskeyAnswerNotConfirmed(t *testing.T) {
+	e := newEnv(t)
+	chrome := chrometest.Start(t)
+	t.Setenv("ACRED_USER_DATA_DIR", chrome.Dir)
+	site := strings.Replace(e.approved, "127.0.0.1", "localhost", 1)
+	inner, err := e.deps.OpenStore(vault.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &putHook{Store: inner}
+	e.deps.OpenStore = func(vault.Options) (vault.Store, error) { return store, nil }
+	accounts := &vault.Service{Store: inner}
+	saved := vault.Account{
+		Alias: alias, Origins: []string{site}, Username: username, Password: password, CreatedVia: vault.CreatedViaCLI,
+	}
+	if err := accounts.Save(t.Context(), saved, false); err != nil {
+		t.Fatal(err)
+	}
+	credential := func() string {
+		t.Helper()
+		summary, err := accounts.Lookup(t.Context(), alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if summary.Passkey == nil {
+			return ""
+		}
+		return string(summary.Passkey.CredentialID)
+	}
+	// Both calls on a new tab, with then done as the key is saved. It returns the
+	// second call's output.
+	register := func(ctx context.Context, then func(tab string)) string {
+		t.Helper()
+		tab := chrome.OpenTab(t, site+"/passkey?again=1")
+		args := []string{"fill", alias, "--only", "new-passkey", "--yes", "--target", tab}
+		e.cli(t, "", args...)
+		chrome.Eval(t, tab, `function () { document.getElementById("add").click() }`)
+		saving := false
+		store.then = func() { saving = true; then(tab) }
+		var out outcome
+		eventually(t, "a second call that finds the request", func() bool {
+			var err error
+			if out, err = e.runCLI(ctx, args...); err != nil {
+				t.Fatal(err)
+			}
+			return saving
+		})
+		e.noSecrets(t, out.raw)
+		if out.code() == "" {
+			t.Fatalf("confirmed: %s", out.raw)
+		}
+		return out.raw
+	}
+	navigate := func(tab string) {
+		chrome.Command(t, tab, "Page.navigate", map[string]any{"url": site + "/passkey"})
+	}
+	closeTab := func(tab string) { chrome.Command(t, tab, "Page.close", nil) }
+	kept := func(before, message string) {
+		t.Helper()
+		if credential() != before || !strings.Contains(message, "was kept") || !strings.Contains(message, "second passkey") {
+			t.Fatalf("old passkey kept = %v: %s", credential() == before, message)
+		}
+	}
+
+	// The first one stays: the site may have it.
+	message := register(t.Context(), navigate)
+	first := credential()
+	if first == "" || !strings.Contains(message, "check on the site") {
+		t.Fatalf("first registration: %s", message)
+	}
+	kept(first, register(t.Context(), navigate))
+	kept(first, register(t.Context(), closeTab))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	kept(first, register(ctx, func(string) { cancel() }))
+
+	// Where it cannot be put back, that is said.
+	message = register(t.Context(), func(tab string) { navigate(tab); store.full = true })
+	if credential() == first || !strings.Contains(message, "old passkey of account") || !strings.Contains(message, "is lost") {
+		t.Fatalf("failed restore: %s", message)
+	}
 }

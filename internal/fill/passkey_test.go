@@ -16,6 +16,7 @@ type pageWorld struct {
 	*fakeBrowser
 	rp   string
 	gone bool // it stops waiting before it is answered
+	odd  bool // its reply to the answer says nothing
 	sent []string
 }
 
@@ -33,7 +34,11 @@ func (m mainPage) Call(_ context.Context, op string, arg any) (json.RawMessage, 
 		return nil, err
 	}
 	m.p.sent = append(m.p.sent, string(data))
-	reply := passkeyReply{Gone: op == "answer" && m.p.gone}
+	gone := op == "answer" && m.p.gone
+	reply := passkeyReply{Gone: &gone}
+	if op == "answer" && m.p.odd {
+		reply.Gone = nil
+	}
 	if op == "wait" {
 		reply.Requests = []passkeyRequest{{ID: 1, RP: m.p.rp, Challenge: "Y2hhbGxlbmdl", User: "dXNlcg"}}
 	}
@@ -96,5 +101,17 @@ func TestRegisterPasskey(t *testing.T) {
 		if strings.Contains(text, key[:40]) || strings.Contains(text, testPassword) || strings.Contains(text, testSeed) {
 			t.Fatalf("a secret left acred: %s", text)
 		}
+	}
+
+	// A reply that confirms nothing is not a yes.
+	page.odd = true
+	_, err = fx.filler.Fill(t.Context(), Options{
+		Alias: "site", Only: []string{FieldNewPasskey},
+		Authorize: func(vault.AccountSummary) error { return nil },
+		Replace:   func(context.Context, vault.AccountSummary) error { return nil },
+	})
+	wantError(t, err, acrederr.PasskeyRefused)
+	if string(account().Passkey.CredentialID) != string(a.Passkey.CredentialID) {
+		t.Fatal("dropped the old passkey for one the page did not confirm")
 	}
 }

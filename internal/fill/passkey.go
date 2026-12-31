@@ -70,7 +70,7 @@ type passkeyRequest struct {
 
 type passkeyReply struct {
 	Unsupported bool             `json:"unsupported"`
-	Gone        bool             `json:"gone"`
+	Gone        *bool            `json:"gone"` // of a request; absent from a reply that does not say
 	Requests    []passkeyRequest `json:"requests"`
 }
 
@@ -102,6 +102,36 @@ func passkeyKept(err error, format string, args ...any) error {
 		return fmt.Errorf("%s: %w", message, err)
 	}
 	return &acrederr.Error{Code: coded.Code, Message: message + ": " + coded.Error(), Details: coded.Details, Err: err}
+}
+
+// unconfirmed is the failure of a registration whose key is in the account saved
+// but whose answer, for the reason cause, was not confirmed. A passkey that was
+// there is put back, whatever the cause: the site keeps it when another is
+// registered. Without one the new key is kept, since the site may have it,
+// unless the page stopped waiting before it was answered.
+func (f *Filler) unconfirmed(
+	ctx context.Context, saved vault.AccountSummary, previous *vault.Passkey, stopped bool, cause error,
+) error {
+	if previous == nil && !stopped {
+		return passkeyKept(cause, "the passkey was saved in account %q, but the page may not have received it, "+
+			"so check on the site that it was added", saved.Alias)
+	}
+	// A cancelled call puts it back too.
+	if _, _, err := f.Accounts.SetPasskey(context.WithoutCancel(ctx), saved, previous); err != nil {
+		if previous == nil {
+			return passkeyKept(err, "the page stopped waiting, and the passkey saved in account %q, which the site "+
+				"does not have, could not be taken out", saved.Alias)
+		}
+		return passkeyKept(err, "the old passkey of account %q is lost: the page did not confirm the new one, and the old "+
+			"one could not be put back; sign in to the site by other means, run the command again to add a passkey, "+
+			"and remove the others there", saved.Alias)
+	}
+	if previous == nil {
+		return passkeyRefused("the page stopped waiting for the passkey, so none was saved; " +
+			"run the command again and press the site's button")
+	}
+	return passkeyKept(cause, "the old passkey of account %q was kept, since the new one was not confirmed; "+
+		"the site may now list a second passkey, which can be removed there", saved.Alias)
 }
 
 // register adds a passkey to the account, whose origins allow result.Origin. A
@@ -227,7 +257,7 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	if err != nil {
 		return none, err
 	}
-	if pending.Gone {
+	if pending.Gone != nil && *pending.Gone {
 		return none, gone
 	}
 	saved, previous, err := f.Accounts.SetPasskey(ctx, account, &vault.Passkey{
@@ -243,17 +273,15 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 		AttestationObject: encode(made.AttestationObject), AuthenticatorData: encode(made.AuthenticatorData),
 		PublicKey: encode(made.PublicKey),
 	})
-	if err != nil {
-		// The page may have the answer, so the key is kept.
-		return none, passkeyKept(err, "the passkey was saved in account %q, but the page may not have received it, "+
-			"so check on the site that it was added", account.Alias)
+	stopped := err == nil && answered.Gone != nil && *answered.Gone
+	switch {
+	case stopped:
+		err = passkeyRefused("the page stopped waiting for the passkey")
+	case err == nil && answered.Gone == nil:
+		err = passkeyRefused("the page's reply does not say that it took the passkey")
 	}
-	if answered.Gone {
-		if _, _, err := f.Accounts.SetPasskey(context.WithoutCancel(ctx), saved, previous); err != nil {
-			return none, passkeyKept(err, "the page stopped waiting, and the passkey saved in account %q, which the site "+
-				"does not have, could not be taken out", account.Alias)
-		}
-		return none, gone
+	if err != nil {
+		return none, f.unconfirmed(ctx, saved, previous, stopped, err)
 	}
 	status := PasskeyAdded
 	if old != nil {

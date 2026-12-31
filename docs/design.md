@@ -585,7 +585,7 @@ acred does not take over a passkey that is already in a phone, a security key, o
 Before it saves or answers anything, acred requires all of:
 
 - the document's origin, read in the isolated world as for every fill, to match the account;
-- the requested relying party ID, which is that origin's host when the request leaves it out, to be that host or a parent of it that one party registered, so never a public suffix. The browser no longer checks this, so acred must;
+- the requested relying party ID, which is that origin's host when the request leaves it out, to be that host or a parent of it that one party registered, so never a parent that is a public suffix. A host that is itself one, such as `github.io`, may be its own, as in a browser. The browser no longer checks this, so acred must;
 - one waiting request. Two are both refused;
 - a user ID of 1 to 64 bytes, an algorithm acred has, and no demand for a security key (`authenticatorAttachment: "cross-platform"`);
 - the site's list of excluded credentials not to hold the account's passkey.
@@ -602,7 +602,7 @@ The replacement of `create()` runs in the page's own world, since the page has t
 
 The page gets objects of the browser's `PublicKeyCredential` and `AuthenticatorAttestationResponse` types. Their inherited getters and methods throw `TypeError` on an object the browser did not make, so acred defines every one, `toJSON()` and `getClientExtensionResults()` included. The only extension it answers is `credProps`.
 
-The key is saved before the page is answered. If the page stops waiting in between, acred takes it out again and keeps the one that was there. If the answer cannot be confirmed, the key stays and the error says to check on the site. A site that rejects a registration after receiving it leaves acred holding a key the site does not know, and after a replacement the old one is gone: add it again.
+The key is saved before the page is answered. An answer that acred cannot confirm is treated one way, whatever the reason: the page stopped waiting, navigated, or closed, the call timed out or was cancelled, the connection was lost, or the reply made no sense. If the account had a passkey, acred puts it back. Registering another takes nothing away at the site, so the old one still works; the error says that it was kept, and that the site may now list a second one, which can be removed there. If putting it back fails, the error says that the old passkey is lost and how to add one again. If the account had none, the new one is kept, since the site may have it, and the error says to check on the site. Only when the page says that it had stopped waiting, so that nothing was given to it, is that first one taken out. A site that rejects a registration after receiving it leaves acred holding a key the site does not know, and after a replacement the old one is gone: add it again.
 
 Not covered: a page that asks as it loads, before acred is there; code that kept its own reference to `create()` beforehand; a site that shows its button only where the browser reports an authenticator of its own (`isUserVerifyingPlatformAuthenticatorAvailable()`); a relying party ID on another of the site's domains (related origins); and a site that requires attestation.
 
