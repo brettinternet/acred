@@ -1,12 +1,12 @@
 ---
 id: ACRED-86
 title: Stop the end-to-end secret check from failing by chance
-status: in-progress
+status: done
 type: bug
 priority: low
 labels: [tooling]
 created: 2026-12-31T20:45:31Z
-updated: 2026-12-31T20:51:10Z
+updated: 2026-12-31T21:28:22Z
 ---
 
 The tests can fail when a TOTP code happens to occur in a target ID.
@@ -21,13 +21,13 @@ The tests can fail when a TOTP code happens to occur in a target ID.
 ## Acceptance criteria
 
 - [x] An answer whose target ID holds the digits of a current code passes, and the same code anywhere else in the answer fails
-  Evidence: ran e49c0689219d: mise exec -- go test -tags browser ./internal/e2e -run '^TestSecretCheck$' -count=1 -v # TestSecretCheck: codes inside a target ID pass, the same code elsewhere fails; full test:browser and test:compiled passed
+  Evidence: ran 8be0ad19e6de: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/e2e -run '^TestSecretCheck$' -count=1 -v # round 2 verifier run
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran e49c0689219d: mise exec -- task ci
+  Evidence: ran 8be0ad19e6de: mise exec -- task ci # round 2 verifier run
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran e49c0689219d: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip"' # No Test func removed and no skip added. noSecrets moved to secrets_test.go; its only narrowing is emptying target ID values, which the item asks for
+  Evidence: ran 8be0ad19e6de: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && test -n "$d" && ! printf "%s\n" "$d" | grep -E "^-func Test|^\+.*\.Skip" && GOOS=linux CGO_ENABLED=0 mise exec -- go vet -tags browser,compiled,handcheck ./... && CGO_ENABLED=0 mise exec -- go vet -tags browser,compiled,handcheck ./... && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task test:browser && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task test:compiled'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed e49c0689219d: Test-only change: git diff from merge-base touches internal/e2e/*_test.go only; no README, docs, help, or design contract changed or made false
+  Evidence: ran 8be0ad19e6de: sh -c 'files=$(git diff --name-only main...HEAD) && test -n "$files" && ! printf "%s\n" "$files" | grep -Ev "^internal/e2e/[^/]+_test\.go$"' # round 2 verifier run
