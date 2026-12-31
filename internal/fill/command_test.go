@@ -50,7 +50,7 @@ func TestCommandsFillOnlyTheirFields(t *testing.T) {
 	// A literal username beside a password command, and the reverse.
 	fx := newFixture(t)
 	fx.commands(t, "", `printf 'pw-%s\r\n' "$ACRED_TEST_VALUE"`, "")
-	if _, err := fx.filler.Login(t.Context(), "cmd", Options{}); err != nil {
+	if _, err := fx.signIn(t.Context(), "cmd", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := fx.browser.filled; got.Username != "literal-user" || got.Password != "pw-from-env" {
@@ -58,7 +58,7 @@ func TestCommandsFillOnlyTheirFields(t *testing.T) {
 	}
 	// Only the one trailing newline goes.
 	fx.commands(t, `printf ' user \n\n'`, "", "")
-	if _, err := fx.filler.Login(t.Context(), "cmd", Options{}); err != nil {
+	if _, err := fx.signIn(t.Context(), "cmd", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := fx.browser.filled; got.Username != " user \n" || got.Password != testPassword {
@@ -68,7 +68,7 @@ func TestCommandsFillOnlyTheirFields(t *testing.T) {
 	// An identifier-first page leaves the password command alone.
 	fx.commands(t, "echo ann", ran(marker, "echo pw"), "")
 	fx.browser.steps["detect"] = step{reply: scriptReply{Filled: []string{"username"}}}
-	if _, err := fx.filler.Login(t.Context(), "cmd", Options{}); err != nil {
+	if _, err := fx.signIn(t.Context(), "cmd", false); err != nil {
 		t.Fatal(err)
 	}
 	if exists(marker) || fx.browser.filled.Username != "ann" || fx.browser.filled.Password != "" {
@@ -85,7 +85,7 @@ func TestRefusalsRunNoCommand(t *testing.T) {
 		fx := newFixture(t)
 		fx.commands(t, ran(marker, "echo ann"), ran(marker, "echo pw"), "")
 		fx.browser.steps[op] = step{reply: reply}
-		if _, err := fx.filler.Login(t.Context(), "cmd", Options{Submit: true, TargetID: "P1"}); err == nil || exists(marker) {
+		if _, err := fx.filler.Fill(t.Context(), Options{Alias: "cmd", TargetID: "P1"}); err == nil || exists(marker) {
 			t.Fatalf("%s refusal: err=%v ran=%t", op, err, exists(marker))
 		}
 	}
@@ -120,7 +120,7 @@ func TestCommandFailureReportsExitStatusAlone(t *testing.T) {
 	} {
 		fx := newFixture(t)
 		fx.commands(t, "", command, "")
-		result, err := fx.filler.Login(t.Context(), "cmd", Options{Submit: true})
+		result, err := fx.signIn(t.Context(), "cmd", true)
 		e := wantError(t, err, acrederr.SourceFailed)
 		if e.Details["status"] != status {
 			t.Errorf("status = %v, want %q", e.Details["status"], status)
@@ -160,7 +160,7 @@ func TestTOTPCommandWaitsItsTurn(t *testing.T) {
 	fx.filler.Queue = &totp.Queue{CacheDir: fx.cache, Now: func() time.Time { return time.Unix(2_999_999, 0) }}
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	if _, err := fx.filler.TOTP(ctx, "cmd", Options{}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := fx.code(ctx, "cmd", false); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("error = %v", err)
 	}
 	if !fx.reserved(t) || exists(marker) {
@@ -169,7 +169,7 @@ func TestTOTPCommandWaitsItsTurn(t *testing.T) {
 
 	// At the start of a free step there is nothing to wait for.
 	fx.filler.Queue.Now = func() time.Time { return time.Unix(3_000_030, 0) }
-	if _, err := fx.filler.TOTP(t.Context(), "cmd", Options{}); err != nil {
+	if _, err := fx.code(t.Context(), "cmd", false); err != nil {
 		t.Fatal(err)
 	}
 	if fx.browser.code != "123456" {
@@ -184,7 +184,7 @@ func TestTOTPCommandOutputMustBeACode(t *testing.T) {
 		fx := newFixture(t)
 		fx.browser.steps["detect"] = step{reply: scriptReply{Filled: []string{"totp"}}}
 		fx.commands(t, "", "", command)
-		result, err := fx.filler.TOTP(t.Context(), "cmd", Options{Submit: true})
+		result, err := fx.code(t.Context(), "cmd", true)
 		e := wantError(t, err, acrederr.SourceFailed)
 		if out := fmt.Sprintf("%+v %v %v %v", result, e.Message, e.Details, e.Err); strings.Contains(out, "7182") {
 			t.Errorf("%s: leaked: %s", command, out)

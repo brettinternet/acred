@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -75,7 +76,7 @@ func TestSaveRevealRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantOrigins := []string{"https://github.com", "http://*.app.localhost:*"}
-	if fmt.Sprint(sum.Origins) != fmt.Sprint(wantOrigins) || !sum.HasTOTP || sum.TOTPDigits != 8 || sum.TOTPPeriod != time.Minute || sum.CreatedVia != CreatedViaCLI || sum.SavedAt.IsZero() {
+	if fmt.Sprint(sum.Origins) != fmt.Sprint(wantOrigins) || !slices.Equal(sum.Fields, FieldNames()) || sum.TOTPDigits != 8 || sum.TOTPPeriod != time.Minute || sum.CreatedVia != CreatedViaCLI || sum.SavedAt.IsZero() {
 		t.Fatalf("summary = %+v", sum)
 	}
 
@@ -152,7 +153,7 @@ func TestRevealFailsAfterReplace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(sum.Origins) != "[https://evil.example]" || sum.HasTOTP {
+	if fmt.Sprint(sum.Origins) != "[https://evil.example]" || slices.Contains(sum.Fields, FieldTOTP) {
 		t.Fatalf("after replace: %+v", sum)
 	}
 	got, err := svc.Reveal(ctx, sum)
@@ -198,8 +199,7 @@ func TestSaveValidation(t *testing.T) {
 		"no origins":         func(a *Account) { a.Origins = nil },
 		"origin path":        func(a *Account) { a.Origins = []string{"https://github.com/login"} },
 		"http not allowed":   func(a *Account) { a.Origins = []string{"http://dev.example"} },
-		"no username":        func(a *Account) { a.Username = "" },
-		"no password":        func(a *Account) { a.Password = "" },
+		"no values":          func(a *Account) { a.Username, a.Password, a.TOTP = "", "", nil },
 		"zero TOTP":          func(a *Account) { a.TOTP = &totp.Config{} },
 		"unknown created_by": func(a *Account) { a.CreatedVia = "web" },
 	}
@@ -438,7 +438,7 @@ func TestCommandAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !sum.HasTOTP || sum.TOTPDigits != 6 || sum.TOTPPeriod != 30*time.Second {
+	if !slices.Equal(sum.Fields, FieldNames()) || sum.TOTPDigits != 6 || sum.TOTPPeriod != 30*time.Second {
 		t.Fatalf("summary = %+v", sum)
 	}
 	got, err := svc.Reveal(ctx, sum)
@@ -556,4 +556,64 @@ func TestLockFileGivesUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	again()
+}
+
+func TestPartialAccounts(t *testing.T) {
+	ctx := context.Background()
+	for _, fields := range [][]string{{FieldUsername}, {FieldPassword}, {FieldTOTP}, {FieldPassword, FieldTOTP}} {
+		svc, _ := newService(t)
+		a := testAccount(t)
+		if !slices.Contains(fields, FieldUsername) {
+			a.Username = ""
+		}
+		if !slices.Contains(fields, FieldPassword) {
+			a.Password = ""
+		}
+		if !slices.Contains(fields, FieldTOTP) {
+			a.TOTP = nil
+		}
+		if err := svc.Save(ctx, a, false); err != nil {
+			t.Fatal(err)
+		}
+		sum, err := svc.Lookup(ctx, a.Alias)
+		if err != nil || !slices.Equal(sum.Fields, fields) {
+			t.Fatalf("Lookup = %+v, %v, want fields %v", sum, err, fields)
+		}
+		got, err := svc.Reveal(ctx, sum)
+		if err != nil || got.Username != a.Username || got.Password != a.Password || (got.TOTP == nil) != (a.TOTP == nil) {
+			t.Fatalf("Reveal = %v, %v", got, err)
+		}
+	}
+}
+
+// Metadata of an earlier build names no fields. The account is refused, and can
+// still be listed, replaced, and removed.
+func TestAccountOfEarlierBuild(t *testing.T) {
+	ctx := context.Background()
+	svc, store := newService(t)
+	meta := `{"origins":["https://example.com"],"created_via":"cli","saved_at":"2026-01-01T00:00:00Z"}`
+	if err := store.Put(ctx, "old", []byte(meta), []byte(`{"username":"ann","password":"`+testPassword+`"}`)); err != nil { // gitleaks:allow (test fixture)
+		t.Fatal(err)
+	}
+	list, err := svc.List(ctx, "https://example.com/")
+	if err != nil || aliases(list) != "old" || len(list[0].Fields) != 0 {
+		t.Fatalf("List = %+v, %v", list, err)
+	}
+	sum, err := svc.Lookup(ctx, "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range []error{sum.CheckFillable(), func() error { _, err := svc.Reveal(ctx, sum); return err }()} {
+		if err == nil || !strings.Contains(err.Error(), "add it again") {
+			t.Fatalf("err = %v, want a request to add it again", err)
+		}
+	}
+	a := testAccount(t)
+	a.Alias = "old"
+	if err := svc.Save(ctx, a, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(ctx, "old"); err != nil {
+		t.Fatal(err)
+	}
 }

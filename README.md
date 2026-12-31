@@ -24,9 +24,22 @@ mise use -g github:brettinternet/acred@latest             # mise (pin with @0.1.
 mise trust && mise exec -- task init && task cli:build    # from source → bin/acred
 ```
 
+## Usage
+
+```sh
+acred account add github --origin https://github.com   # prompts; an empty answer leaves a value out
+acred fill                                             # sign in on the one tab that fits a saved account
+acred fill github                                      # the same, naming the account
+acred fill github --only password --submit             # confirm the password
+```
+
+A fill signs in: it fills the username, password, and code fields the page shows, and submits. With
+`--only` it fills exactly those fields and does not submit unless told to. See
+[field detection](docs/design.md#field-detection).
+
 ## MCP
 
-`acred mcp [--user-data-dir <dir> | --cdp-endpoint <url>]` serves `list_accounts`, `fill_login`, and `fill_totp` over stdio:
+`acred mcp [--user-data-dir <dir> | --cdp-endpoint <url>]` serves `list_accounts` and `fill` over stdio:
 
 ```json
 { "mcpServers": { "acred": { "command": "acred", "args": ["mcp"] } } }

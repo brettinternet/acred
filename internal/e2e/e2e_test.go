@@ -52,19 +52,17 @@ func TestTwoStepLogin(t *testing.T) {
 				browser.await(t, e, "Signed in as "+username)
 			}
 			filled := func(o outcome, fields ...string) {
-				if !slices.Equal(o.Filled, fields) || !o.Submitted {
-					t.Fatalf("fill = %s, want %v submitted", o.raw, fields)
+				if o.Alias != alias || !slices.Equal(o.Filled, fields) || !o.Submitted {
+					t.Fatalf("fill = %s, want %v of %s submitted", o.raw, fields, alias)
 				}
 			}
-			signIn( // the CLI
-				func() { filled(e.cli(t, "", "fill", "login", alias), "username", "password") },
-				func() { filled(e.cli(t, "", "fill", "totp", alias), "totp") },
+			signIn( // the CLI, without an alias
+				func() { filled(e.cli(t, "", "fill"), "username", "password") },
+				func() { filled(e.cli(t, "", "fill"), "totp") },
 			)
-			signIn( // acred mcp
-				func() {
-					filled(server.call(t, "", "fill_login", map[string]any{"alias": alias}), "username", "password")
-				},
-				func() { filled(server.call(t, "", "fill_totp", map[string]any{"alias": alias}), "totp") },
+			signIn( // acred mcp, without an alias
+				func() { filled(server.call(t, "", "fill", map[string]any{}), "username", "password") },
+				func() { filled(server.call(t, "", "fill", map[string]any{}), "totp") },
 			)
 			if logins, codes := accepted(e.app, "/login"), accepted(e.app, "/totp"); len(logins) != 2 || len(codes) != 2 {
 				t.Fatalf("accepted %d passwords and %d codes, want 2 of each: %v", len(logins), len(codes), e.app.Posts())
@@ -83,25 +81,46 @@ func TestOriginAndNavigation(t *testing.T) {
 	t.Run("redirect", func(t *testing.T) {
 		browser.open(t, e.approved+"/redirect")
 		browser.await(t, e, "Sign in")
-		o := e.cli(t, acrederr.NoMatchingTab, "fill", "login", alias)
-		server.call(t, acrederr.NoMatchingTab, "fill_login", map[string]any{"alias": alias})
+		o := e.cli(t, acrederr.NoMatchingTab, "fill", alias)
+		server.call(t, acrederr.NoMatchingTab, "fill", map[string]any{"alias": alias})
+		e.cli(t, acrederr.NoMatchingAccount, "fill")
+		server.call(t, acrederr.NoMatchingAccount, "fill", map[string]any{})
 		tabs := o.Error.Details.Candidates
 		if len(tabs) != 1 || tabs[0]["url"] != e.unapproved+"/login" {
 			t.Fatalf("candidates = %v", tabs)
 		}
-		for _, fill := range []string{"login", "totp"} {
-			e.cli(t, acrederr.OriginNotAllowed, "fill", fill, alias, "--target", tabs[0]["id"])
-			server.call(t, acrederr.OriginNotAllowed, "fill_"+fill, map[string]any{"alias": alias, "target": tabs[0]["id"]})
-		}
+		id := tabs[0]["id"]
+		e.cli(t, acrederr.OriginNotAllowed, "fill", alias, "--target", id)
+		server.call(t, acrederr.OriginNotAllowed, "fill", map[string]any{"alias": alias, "target": id})
+		e.cli(t, acrederr.OriginNotAllowed, "fill", alias, "--only", "totp", "--submit", "--target", id)
+		server.call(t, acrederr.OriginNotAllowed, "fill",
+			map[string]any{"alias": alias, "only": []string{"totp"}, "submit": true, "target": id})
+		e.cli(t, acrederr.NoMatchingAccount, "fill", "--target", id)
+		server.call(t, acrederr.NoMatchingAccount, "fill", map[string]any{"target": id})
 		browser.emptyInputs(t, 3)
 	})
 
 	// A code fill waits for its period after checking the origin and the
 	// fields. Taking the current period first holds it there while the page leaves.
-	for _, to := range []string{"unapproved", "reload"} {
-		t.Run("navigation during a fill: "+to, func(t *testing.T) {
-			browser.open(t, e.approved+"/trap/totp?to="+to)
-			browser.await(t, e, "Verification")
+	for _, tc := range []struct {
+		page, heading, to string
+		inputs            int
+	}{
+		{"totp", "Verification", "unapproved", 1},
+		{"totp", "Verification", "reload", 1},
+		{"combined", "Sign in with a code", "reload", 3},
+	} {
+		to := tc.to
+		t.Run("navigation during a fill: "+tc.page+" "+to, func(t *testing.T) {
+			// Release a wait the last trap page left, or Spring would count it.
+			browser.open(t, e.approved+"/login")
+			e.app.Spring()
+			browser.open(t, e.approved+"/trap/"+tc.page+"?to="+to)
+			browser.await(t, e, tc.heading)
+			// Not so late in a period that the next begins while the fill is held.
+			if left := period - time.Duration(time.Now().UnixNano())%period; left < 3*time.Second {
+				time.Sleep(left)
+			}
 			e.deps.Queue.CacheDir = t.TempDir()
 			if _, err := e.deps.Queue.Reserve(alias, period); err != nil {
 				t.Fatal(err)
@@ -114,7 +133,7 @@ func TestOriginAndNavigation(t *testing.T) {
 			}
 			done := make(chan answer, 1)
 			go func() {
-				o, err := e.runCLI(ctx, "fill", "totp", alias)
+				o, err := e.runCLI(ctx, "fill", alias)
 				done <- answer{o, err}
 			}()
 			defer func() { // on failure, do not leave the fill running
@@ -136,6 +155,8 @@ func TestOriginAndNavigation(t *testing.T) {
 				markers, err := filepath.Glob(filepath.Join(e.deps.Queue.CacheDir, "acred", "totp", "*", "*"))
 				return err == nil && len(markers) == 2
 			})
+			// Nothing sits in the page during the wait, neither password nor code.
+			browser.emptyInputs(t, tc.inputs)
 			await("the trap page", func() bool { return e.app.Spring() > 0 })
 			select {
 			case got := <-done:
@@ -146,13 +167,13 @@ func TestOriginAndNavigation(t *testing.T) {
 
 			got := <-done
 			done <- got
-			e.check(t, acrederr.Navigated, "fill totp", got.o, got.err)
+			e.check(t, acrederr.Navigated, "fill", got.o, got.err)
 			if to == "unapproved" {
 				browser.await(t, e, "Sign in")
 				browser.emptyInputs(t, 3)
 			} else {
-				browser.await(t, e, "Verification")
-				browser.emptyInputs(t, 1)
+				browser.await(t, e, tc.heading)
+				browser.emptyInputs(t, tc.inputs)
 			}
 		})
 	}
@@ -176,14 +197,14 @@ func TestWorkspaces(t *testing.T) {
 	b.open(t, e.approved+"/login")
 
 	t.Chdir(dirA)
-	e.cli(t, "", "fill", "login", alias)
+	e.cli(t, "", "fill", alias)
 	a.await(t, e, "Verification")
 	b.await(t, e, "Sign in")
 	b.emptyInputs(t, 2)
 
 	a.open(t, e.approved+"/login")
 	t.Chdir(dirB)
-	serverB.call(t, "", "fill_login", map[string]any{"alias": alias})
+	serverB.call(t, "", "fill", map[string]any{"alias": alias})
 	b.await(t, e, "Verification")
 	a.await(t, e, "Sign in")
 	a.emptyInputs(t, 2)
@@ -203,8 +224,8 @@ func TestWorkspaces(t *testing.T) {
 	}
 	refused := func(server acredMCP) {
 		t.Helper()
-		e.cli(t, acrederr.BrowserUnavailable, "fill", "login", alias)
-		server.call(t, acrederr.BrowserUnavailable, "fill_login", map[string]any{"alias": alias})
+		e.cli(t, acrederr.BrowserUnavailable, "fill", alias)
+		server.call(t, acrederr.BrowserUnavailable, "fill", map[string]any{"alias": alias})
 	}
 
 	// A running browser's port with another browser's GUID.
@@ -236,10 +257,10 @@ func TestConcurrentTOTP(t *testing.T) {
 	browser := startTool(t, devTools, dir)
 	server := e.mcp(t)
 	browser.open(t, e.approved+"/login")
-	e.cli(t, "", "fill", "login", alias) // the code page needs a passed password step
+	e.cli(t, "", "fill", alias) // the code page needs a passed password step
 	browser.await(t, e, "Verification")
 	browser.call(t, "new_page", map[string]any{"url": e.approved + "/totp"})
-	tabs := e.cli(t, acrederr.AmbiguousTab, "fill", "totp", alias).Error.Details.Candidates
+	tabs := e.cli(t, acrederr.AmbiguousTab, "fill", alias).Error.Details.Candidates
 	if len(tabs) != 2 {
 		t.Fatalf("candidates = %v", tabs)
 	}
@@ -252,16 +273,16 @@ func TestConcurrentTOTP(t *testing.T) {
 	}
 	viaCLI, viaMCP := make(chan answer, 1), make(chan answer, 1)
 	go func() {
-		o, err := e.runCLI(ctx, "fill", "totp", alias, "--target", tabs[0]["id"])
+		o, err := e.runCLI(ctx, "fill", alias, "--only", "totp", "--submit", "--target", tabs[0]["id"])
 		viaCLI <- answer{o, err}
 	}()
 	go func() {
-		o, err := server.run(ctx, "fill_totp", map[string]any{"alias": alias, "target": tabs[1]["id"]})
+		o, err := server.run(ctx, "fill", map[string]any{"alias": alias, "target": tabs[1]["id"]})
 		viaMCP <- answer{o, err}
 	}()
 	first, second := <-viaCLI, <-viaMCP
-	e.check(t, "", "fill totp", first.o, first.err)
-	e.check(t, "", "fill_totp", second.o, second.err)
+	e.check(t, "", "CLI fill", first.o, first.err)
+	e.check(t, "", "MCP fill", second.o, second.err)
 
 	deadline := time.Now().Add(5 * time.Second)
 	for len(accepted(e.app, "/totp")) < 2 && time.Now().Before(deadline) {
@@ -283,8 +304,9 @@ func TestMultiTab(t *testing.T) {
 	browser.open(t, e.approved+"/login?password=left-in-url#fragment")
 	browser.call(t, "new_page", map[string]any{"url": e.approved + "/buttonless"})
 
-	o := e.cli(t, acrederr.AmbiguousTab, "fill", "login", alias)
-	fromMCP := server.call(t, acrederr.AmbiguousTab, "fill_login", map[string]any{"alias": alias})
+	e.cli(t, acrederr.AmbiguousAccount, "fill")
+	o := e.cli(t, acrederr.AmbiguousTab, "fill", alias)
+	fromMCP := server.call(t, acrederr.AmbiguousTab, "fill", map[string]any{"alias": alias})
 	ids := map[string]string{} // by URL
 	for _, answered := range []outcome{o, fromMCP} {
 		if strings.Contains(answered.raw, "left-in-url") || strings.Contains(answered.raw, "fragment") || strings.Contains(answered.raw, "title") {
@@ -303,7 +325,7 @@ func TestMultiTab(t *testing.T) {
 	}
 
 	// The page target ID of the first tab.
-	if got := e.cli(t, "", "fill", "login", alias, "--target", pageID); got.TargetID != pageID {
+	if got := e.cli(t, "", "fill", "--target", pageID); got.Alias != alias || got.Target != pageID {
 		t.Fatalf("filled %s, want target %s", got.raw, pageID)
 	}
 	browser.await(t, e, "no button") // the second tab, still waiting
@@ -314,7 +336,7 @@ func TestMultiTab(t *testing.T) {
 	if tab == "" || tab == pageID || tab == ids[e.approved+"/buttonless"] {
 		t.Fatalf("no tab target ID in %q", report)
 	}
-	if got := server.call(t, "", "fill_login", map[string]any{"alias": alias, "target": tab}); got.Target != tab {
+	if got := server.call(t, "", "fill", map[string]any{"target": tab}); got.Alias != alias || got.Target != tab {
 		t.Fatalf("filled %s, want target %s", got.raw, tab)
 	}
 	browser.await(t, e, "Verification")
@@ -345,11 +367,11 @@ func TestCDPEndpoint(t *testing.T) {
 	}
 
 	id := chrome.OpenTab(t, e.approved+"/login")
-	e.cli(t, "", "fill", "login", alias, "--target", id, "--cdp-endpoint", chrome.HTTP)
+	e.cli(t, "", "fill", alias, "--target", id, "--cdp-endpoint", chrome.HTTP)
 	filled(1)
 	t.Setenv("ACRED_CDP_ENDPOINT", "ws://localhost:"+port+path)
 	id = chrome.OpenTab(t, e.approved+"/login")
-	e.mcp(t).call(t, "", "fill_login", map[string]any{"alias": alias, "target": id})
+	e.mcp(t).call(t, "", "fill", map[string]any{"alias": alias, "target": id})
 	filled(2)
 	if _, err := os.Stat(".acred"); !os.IsNotExist(err) {
 		t.Fatalf(".acred exists: %v", err)
@@ -378,14 +400,14 @@ func TestAppPages(t *testing.T) {
 	logins := 0
 	fillPage := func(t *testing.T, path string, extra ...string) {
 		t.Helper()
-		e.cli(t, "", slices.Concat([]string{"fill", "login", alias}, open(t, path), extra)...)
+		e.cli(t, "", slices.Concat([]string{"fill", alias}, open(t, path), extra)...)
 		logins++
 		await(t, "/login", logins)
 	}
 
 	t.Run("identifier first", func(t *testing.T) {
 		tab := open(t, "/identifier")
-		e.cli(t, "", slices.Concat([]string{"fill", "login", alias}, tab)...)
+		e.cli(t, "", slices.Concat([]string{"fill", alias}, tab)...)
 		await(t, "/identifier", 1)
 		deadline := time.Now().Add(5 * time.Second)
 		for chrome.Eval(t, tab[3], `function () { return location.pathname === "/password" && document.readyState === "complete" }`) != "true" {
@@ -394,7 +416,7 @@ func TestAppPages(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		e.cli(t, "", slices.Concat([]string{"fill", "login", alias}, tab)...)
+		e.cli(t, "", slices.Concat([]string{"fill", alias}, tab)...)
 		logins++
 		await(t, "/login", logins)
 	})
@@ -403,16 +425,34 @@ func TestAppPages(t *testing.T) {
 	}
 	t.Run("form-less", func(t *testing.T) {
 		tab := open(t, "/formless")
-		e.cli(t, acrederr.NoSubmitControl, slices.Concat([]string{"fill", "login", alias}, tab)...)
-		e.cli(t, "", slices.Concat([]string{"fill", "login", alias, "--no-submit"}, tab)...)
+		e.cli(t, acrederr.NoSubmitControl, slices.Concat([]string{"fill", alias}, tab)...)
+		e.cli(t, "", slices.Concat([]string{"fill", alias, "--no-submit"}, tab)...)
 		want := fmt.Sprintf("[%q,%q]", username, password)
 		if got := chrome.Eval(t, tab[3], chrometest.Values); got != want {
 			t.Fatalf("values = %s, want %s", got, want)
 		}
 	})
+	t.Run("password confirmation", func(t *testing.T) {
+		tab := open(t, "/password?username="+username)
+		got := e.cli(t, "", slices.Concat([]string{"fill", "--only", "password"}, tab)...)
+		if got.Submitted || !slices.Equal(got.Filled, []string{"password"}) {
+			t.Fatalf("fill = %s", got.raw)
+		}
+		filled := chrome.Eval(t, tab[3], `function () { return document.querySelector("[type=password]").value }`)
+		if want := fmt.Sprintf("%q", password); filled != want || len(accepted(e.app, "/login")) != logins {
+			t.Fatalf("password field = %s, posts %v", filled, e.app.Posts())
+		}
+	})
+	t.Run("password and code", func(t *testing.T) {
+		got := e.cli(t, "", slices.Concat([]string{"fill"}, open(t, "/combined"))...)
+		if !slices.Equal(got.Filled, []string{"username", "password", "totp"}) {
+			t.Fatalf("fill = %s", got.raw)
+		}
+		await(t, "/combined", 1)
+	})
 	t.Run("multi-box TOTP", func(t *testing.T) {
 		fillPage(t, "/login") // /totp accepts a code only after this step
-		e.cli(t, "", slices.Concat([]string{"fill", "totp", alias}, open(t, "/totp/multi"))...)
+		e.cli(t, "", slices.Concat([]string{"fill", alias}, open(t, "/totp/multi"))...)
 		await(t, "/totp", 1)
 	})
 }

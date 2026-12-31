@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -66,12 +67,12 @@ func (b *fakeBrowser) Call(_ context.Context, _ string, args ...any) (json.RawMe
 		return nil, err
 	}
 	b.sent = append(b.sent, string(raw))
-	var parsed struct{ Kind string }
+	var parsed struct{ Only []string }
 	data, _ := json.Marshal(args[1])
 	_ = json.Unmarshal(data, &parsed)
-	filled := []string{"username", "password"}
-	if parsed.Kind == "totp" {
-		filled = []string{"totp"}
+	filled := parsed.Only
+	if filled == nil {
+		filled = []string{"username", "password"}
 	}
 	return json.Marshal(map[string]any{"origin": "https://example.com", "filled": filled, "left": true})
 }
@@ -148,7 +149,7 @@ func TestAccountCommands(t *testing.T) {
 	h.prompt.answers = []string{"ann", testPassword, testSeed}
 	out, _ := h.run(t, ExitOK, "--json", "account", "add", "site",
 		"--origin", "https://Example.com:443", "--origin", "http://localhost:*")
-	if want := `{"alias":"site","origins":["https://example.com","http://localhost:*"],"has_totp":true,"created_via":"cli"}` + "\n"; out != want {
+	if want := `{"alias":"site","origins":["https://example.com","http://localhost:*"],"fields":["username","password","totp"],"created_via":"cli"}` + "\n"; out != want {
 		t.Fatalf("add = %q, want %q", out, want)
 	}
 	// The username echoes; the password and TOTP seed must not.
@@ -158,12 +159,12 @@ func TestAccountCommands(t *testing.T) {
 	h.add(t, "other", "https://other.example", "")
 
 	out, _ = h.run(t, ExitOK, "account", "list", "--json", "--url", "https://example.com/login?next=/")
-	if want := `{"accounts":[{"alias":"site","origins":["https://example.com","http://localhost:*"],"has_totp":true,"created_via":"cli"}]}` + "\n"; out != want {
+	if want := `{"accounts":[{"alias":"site","origins":["https://example.com","http://localhost:*"],"fields":["username","password","totp"],"created_via":"cli"}]}` + "\n"; out != want {
 		t.Fatalf("list --url = %q, want %q", out, want)
 	}
 	out, _ = h.run(t, ExitOK, "account", "list")
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) != 3 || strings.Join(strings.Fields(lines[1]), " ") != "other https://other.example false cli" ||
+	if len(lines) != 3 || strings.Join(strings.Fields(lines[1]), " ") != "other https://other.example username,password cli" ||
 		!strings.HasPrefix(lines[2], "site ") {
 		t.Fatalf("list = %q", out)
 	}
@@ -181,7 +182,7 @@ func TestAccountCommands(t *testing.T) {
 
 	h.prompt.answers = []string{"y", "bob", "new-password", ""}
 	out, _ = h.run(t, ExitOK, "--json", "account", "add", "site", "--origin", "https://new.example")
-	if want := `{"alias":"site","origins":["https://new.example"],"has_totp":false,"created_via":"cli"}` + "\n"; out != want {
+	if want := `{"alias":"site","origins":["https://new.example"],"fields":["username","password"],"created_via":"cli"}` + "\n"; out != want {
 		t.Fatalf("replace = %q, want %q", out, want)
 	}
 	if h.password(t, "site") != "new-password" {
@@ -217,7 +218,7 @@ func TestCommandAccountCommands(t *testing.T) {
 		t.Fatalf("prompts = %q", h.prompt.asked)
 	}
 	out, _ := h.run(t, ExitOK, "--json", "account", "list")
-	if !strings.Contains(out, `{"alias":"all","origins":["https://example.com"],"has_totp":true,"created_via":"cli"}`) {
+	if !strings.Contains(out, `{"alias":"all","origins":["https://example.com"],"fields":["username","password","totp"],"created_via":"cli"}`) {
 		t.Fatalf("list = %q", out)
 	}
 
@@ -234,9 +235,9 @@ func TestAliasNamedHelp(t *testing.T) {
 	for _, alias := range []string{"h", "help"} {
 		h.add(t, alias, "https://example.com", "")
 		h.run(t, ExitOK, "account", "rm", alias)
-		out, _ := h.run(t, ExitError, "--json", "fill", "login", alias)
+		out, _ := h.run(t, ExitError, "--json", "fill", alias)
 		if !strings.Contains(out, `"code":"unknown_account"`) {
-			t.Fatalf("fill login %s = %q", alias, out)
+			t.Fatalf("fill %s = %q", alias, out)
 		}
 	}
 }
@@ -260,8 +261,15 @@ func TestRefusedCommandLines(t *testing.T) {
 		"rm without alias":  {"account", "rm"},
 		"unknown command":   {"account", "show"},
 		"unknown root":      {"bogus"},
-		"fill without name": {"fill", "login"},
-		"fill unknown flag": {"fill", "totp", "site", "--bogus"},
+		"old fill command":  {"fill", "login", "site"},
+		"two aliases":       {"fill", "site", testPassword},
+		"field as argument": {"fill", "site", "--only", "username", testPassword},
+		"unknown field":     {"fill", "site", "--only", "username," + testPassword},
+		"empty only":        {"fill", "site", "--only="},
+		"empty alias":       {"fill", ""},
+		"empty target":      {"fill", "site", "--target="},
+		"both submits":      {"fill", "site", "--submit", "--no-submit"},
+		"fill unknown flag": {"fill", "site", "--bogus"},
 		"help topic":        {"help", "bogus"},
 		"group help topic":  {"account", "help", "bogus"},
 		"completion shell":  {"completion", "bogus"},
@@ -269,14 +277,16 @@ func TestRefusedCommandLines(t *testing.T) {
 	for name, args := range tests {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
+			opened := 0
+			h.deps.OpenStore = func() (vault.Store, error) { opened++; return h.store, nil }
 			out, _ := h.run(t, ExitUsage, append([]string{"--json"}, args...)...)
 			var env errorEnvelope
 			if err := json.Unmarshal([]byte(out), &env); err != nil || env.Error.Code != "usage" {
 				t.Fatalf("stdout = %q (%v)", out, err)
 			}
 			h.run(t, ExitUsage, args...)
-			if len(h.prompt.asked) != 0 || len(h.bound) != 0 {
-				t.Fatalf("prompted %v, opened browsers %v", h.prompt.asked, h.bound)
+			if len(h.prompt.asked) != 0 || len(h.bound) != 0 || opened != 0 {
+				t.Fatalf("prompted %v, opened browsers %v, opened the store %d times", h.prompt.asked, h.bound, opened)
 			}
 		})
 	}
@@ -292,7 +302,7 @@ func TestRefusedCommandLines(t *testing.T) {
 		"account list --url --json":             true,
 		"account list --bogus --url --json":     true,
 		"version --url --json":                  true,
-		"fill totp --bogus --cdp-endpoint=x -j": true,
+		"fill site --bogus --cdp-endpoint=x -j": true,
 	} {
 		out, errOut := newHarness(t).run(t, ExitUsage, strings.Fields(line)...)
 		if strings.HasPrefix(out, `{"error":{"code":"usage"`) != wantJSON || (errOut == "") != wantJSON {
@@ -312,22 +322,43 @@ func TestFill(t *testing.T) {
 	h := newHarness(t)
 	h.add(t, "site", "https://example.com", testSeed)
 
-	out, errOut := h.run(t, ExitOK, "fill", "login", "site", "--json")
-	want := `{"target_id":"P1","origin":"https://example.com","filled":["username","password"],"submitted":true}` + "\n"
-	if out != want || errOut != "" {
-		t.Fatalf("login = %q %q, want %q", out, errOut, want)
+	want := `{"alias":"site","target":"P1","origin":"https://example.com","filled":["username","password"],"submitted":true}` + "\n"
+	for _, args := range [][]string{{"fill", "site", "--json"}, {"fill", "--json"}} {
+		out, errOut := h.run(t, ExitOK, args...)
+		if out != want || errOut != "" {
+			t.Fatalf("%v = %q %q, want %q", args, out, errOut, want)
+		}
 	}
 	if !strings.Contains(strings.Join(h.browser.sent, ""), testPassword) {
 		t.Fatal("the password never reached the page")
 	}
 
 	h.browser.sent = nil
-	out, _ = h.run(t, ExitOK, "fill", "totp", "site", "--target", "T9", "--no-submit")
-	if want := "Filled totp on https://example.com (target T9), not submitted\n"; out != want {
+	out, _ := h.run(t, ExitOK, "fill", "site", "--only", "totp", "--target", "T9")
+	if want := "Filled totp of account \"site\" on https://example.com (target T9), not submitted\n"; out != want {
 		t.Fatalf("totp = %q, want %q", out, want)
 	}
 	if h.browser.opened != "T9" || strings.Contains(strings.Join(h.browser.sent, ""), `"submit",`) {
 		t.Fatalf("opened %q, calls %v", h.browser.opened, h.browser.sent)
+	}
+
+	// Each flag overrides the default; a repeated field counts once.
+	both := `["username","password"]`
+	for args, tc := range map[string]struct {
+		filled    string
+		submitted bool
+	}{
+		"--only password,username --only password --submit": {both, true},
+		"--only password": {`["password"]`, false},
+		"--no-submit":     {both, false},
+		"--submit=false":  {both, false},
+	} {
+		h.browser.sent = nil
+		out, _ := h.run(t, ExitOK, append([]string{"--json", "fill", "site"}, strings.Fields(args)...)...)
+		if !strings.Contains(out, `"filled":`+tc.filled+`,"submitted":`+strconv.FormatBool(tc.submitted)) ||
+			strings.Contains(strings.Join(h.browser.sent, ""), `"submit",`) != tc.submitted {
+			t.Fatalf("%s = %q, calls %v", args, out, h.browser.sent)
+		}
 	}
 }
 
@@ -371,11 +402,14 @@ func TestBindingPrecedence(t *testing.T) {
 		{name: "user info", envEndpoint: "http://ann:" + testPassword + "@127.0.0.1:9222"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, command := range []string{"login", "totp"} {
+			for _, only := range []string{"", "totp"} {
 				t.Setenv("ACRED_CDP_ENDPOINT", tc.envEndpoint)
 				t.Setenv("ACRED_USER_DATA_DIR", tc.envDir)
 				h.bound = nil
-				args := append([]string{"fill", command, "site", "--no-submit"}, tc.args...)
+				args := append([]string{"fill", "site", "--no-submit"}, tc.args...)
+				if only != "" {
+					args = append(args, "--only", only)
+				}
 				if tc.want == "" {
 					h.run(t, ExitUsage, args...)
 					if len(h.bound) != 0 {
@@ -383,15 +417,15 @@ func TestBindingPrecedence(t *testing.T) {
 					}
 					continue
 				}
-				// The account has no TOTP, so fill totp fails once the browser is open,
-				// without taking a period from the queue.
+				// The account has no TOTP, so filling it fails once the browser is
+				// open, without taking a period from the queue.
 				code := ExitOK
-				if command == "totp" {
+				if only != "" {
 					code = ExitError
 				}
 				h.run(t, code, args...)
 				if len(h.bound) != 1 || h.bound[0].String() != tc.want {
-					t.Fatalf("%s: bound %v, want %s", command, h.bound, tc.want)
+					t.Fatalf("%v: bound %v, want %s", args, h.bound, tc.want)
 				}
 			}
 		})
@@ -402,13 +436,13 @@ func TestFillRefusals(t *testing.T) {
 	h := newHarness(t)
 	h.add(t, "site", "https://example.com", "")
 
-	out, _ := h.run(t, ExitError, "--json", "fill", "totp", "site")
-	if !strings.Contains(out, `"code":"no_totp"`) {
+	out, _ := h.run(t, ExitError, "--json", "fill", "site", "--only", "totp")
+	if !strings.Contains(out, `"code":"no_value"`) || !strings.Contains(out, `"field":"totp"`) {
 		t.Fatalf("totp = %q", out)
 	}
 
 	h.browser.pages = append(h.browser.pages, fill.Page{ID: "P2", URL: "https://example.com/"})
-	out, _ = h.run(t, ExitError, "--json", "fill", "login", "site")
+	out, _ = h.run(t, ExitError, "--json", "fill", "site")
 	var env errorEnvelope
 	if err := json.Unmarshal([]byte(out), &env); err != nil {
 		t.Fatal(err)
@@ -416,12 +450,25 @@ func TestFillRefusals(t *testing.T) {
 	if candidates, _ := env.Error.Details["candidates"].([]any); env.Error.Code != "ambiguous_tab" || len(candidates) != 2 {
 		t.Fatalf("login = %q", out)
 	}
-	out, errOut := h.run(t, ExitError, "fill", "login", "site")
+	out, errOut := h.run(t, ExitError, "fill", "site")
 	if out != "" || !strings.Contains(errOut, "(ambiguous_tab)") ||
 		!strings.Contains(errOut, `{"id":"P2","url":"https://example.com/"}`) {
 		t.Fatalf("human: stdout=%q stderr=%q", out, errOut)
 	}
 
+	out, errOut = h.run(t, ExitError, "fill")
+	if out != "" || !strings.Contains(errOut, "(ambiguous_account)") ||
+		!strings.Contains(errOut, `{"alias":"site","id":"P2","url":"https://example.com/"}`) {
+		t.Fatalf("human: stdout=%q stderr=%q", out, errOut)
+	}
+
+	// A wrong alias is reported as such with no browser.
+	h.deps.OpenBrowser = func(context.Context, cdp.Binding) (Browser, error) { return nil, errors.New("not running") }
+	out, _ = h.run(t, ExitError, "--json", "fill", "nobody")
+	if !strings.Contains(out, `"code":"unknown_account"`) {
+		t.Fatalf("wrong alias = %q", out)
+	}
+
 	h.deps.OpenStore = func() (vault.Store, error) { return nil, errors.New("locked") }
-	h.run(t, ExitError, "fill", "login", "site")
+	h.run(t, ExitError, "fill", "site")
 }

@@ -129,6 +129,18 @@ func (fx *fixture) reserved(t *testing.T) bool {
 	return len(entries) > 0
 }
 
+func override(submit bool) *bool { return &submit }
+
+// signIn is a fill without Only.
+func (fx *fixture) signIn(ctx context.Context, alias string, submit bool) (Result, error) {
+	return fx.filler.Fill(ctx, Options{Alias: alias, Submit: override(submit)})
+}
+
+// code fills the code alone.
+func (fx *fixture) code(ctx context.Context, alias string, submit bool) (Result, error) {
+	return fx.filler.Fill(ctx, Options{Alias: alias, Only: []string{"totp"}, Submit: override(submit)})
+}
+
 func wantError(t *testing.T, err error, code string) *acrederr.Error {
 	t.Helper()
 	e, ok := errors.AsType[*acrederr.Error](err)
@@ -178,7 +190,7 @@ func TestRefusalsSpendNothing(t *testing.T) {
 		{code: acrederr.Navigated, name: "at origin", setup: func(b *fakeBrowser) { b.steps["origin"] = step{err: ErrGone} }},
 		{code: acrederr.Navigated, name: "at detect", setup: func(b *fakeBrowser) { b.steps["detect"] = step{err: ErrGone} }},
 		{code: acrederr.PageUnresponsive, setup: func(b *fakeBrowser) { b.steps["detect"] = step{hang: true} }},
-		{code: acrederr.NoTOTP, alias: "plain"},
+		{code: acrederr.NoValue, alias: "plain"},
 	}
 	for _, tc := range tests {
 		t.Run(strings.TrimSpace(tc.code+" "+tc.name), func(t *testing.T) {
@@ -190,7 +202,7 @@ func TestRefusalsSpendNothing(t *testing.T) {
 			if alias == "" {
 				alias = "site"
 			}
-			_, err := fx.filler.TOTP(t.Context(), alias, Options{TargetID: tc.target, Submit: true})
+			_, err := fx.filler.Fill(t.Context(), Options{Alias: alias, Only: []string{"totp"}, TargetID: tc.target, Submit: override(true)})
 			e := wantError(t, err, tc.code)
 			if tc.candidates != nil {
 				if got := e.Details["candidates"].([]Page); !slices.Equal(got, tc.candidates) {
@@ -207,7 +219,7 @@ func TestRefusalsSpendNothing(t *testing.T) {
 func TestTOTP(t *testing.T) {
 	fx := newFixture(t)
 	fx.browser.steps["detect"] = step{reply: scriptReply{Filled: []string{"totp"}}}
-	result, err := fx.filler.TOTP(t.Context(), "site", Options{Submit: true})
+	result, err := fx.code(t.Context(), "site", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +231,7 @@ func TestTOTP(t *testing.T) {
 	fx.filler.Queue.Now = func() time.Time { return time.Unix(3_000_030, 0) }
 	fx.browser.steps["check"] = step{reply: scriptReply{Code: acrederr.NoField}}
 	reads := fx.store.n
-	_, err = fx.filler.TOTP(t.Context(), "site", Options{Submit: true})
+	_, err = fx.code(t.Context(), "site", true)
 	wantError(t, err, acrederr.NoField)
 	if fx.store.n != reads {
 		t.Error("secret read although the fields changed")
@@ -228,7 +240,7 @@ func TestTOTP(t *testing.T) {
 	for err == nil || acrederr.IsCode(err, acrederr.NoField) {
 		_, err = fx.filler.Queue.Reserve("site", 30*time.Second)
 	}
-	_, err = fx.filler.TOTP(t.Context(), "site", Options{Submit: true})
+	_, err = fx.code(t.Context(), "site", true)
 	wantError(t, err, acrederr.TOTPBusy)
 }
 
@@ -270,12 +282,12 @@ func TestAfterDetection(t *testing.T) {
 			for op, s := range tc.steps {
 				fx.browser.steps[op] = s
 			}
-			result, err := fx.filler.Login(t.Context(), "site", Options{Submit: !tc.noSubmit})
+			result, err := fx.signIn(t.Context(), "site", !tc.noSubmit)
 			if tc.code == "" {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if result.Submitted != tc.submitted || result.Origin != "https://example.com" || result.TargetID != "P1" {
+				if result.Submitted != tc.submitted || result.Origin != "https://example.com" || result.Target != "P1" || result.Alias != "site" {
 					t.Errorf("result = %+v", result)
 				}
 			} else {
@@ -302,7 +314,7 @@ func TestScriptErrorClears(t *testing.T) {
 			fx := newFixture(t)
 			thrown := errors.New("page script: TypeError")
 			fx.browser.steps[op] = step{err: thrown}
-			if _, err := fx.filler.Login(t.Context(), "site", Options{Submit: true}); !errors.Is(err, thrown) {
+			if _, err := fx.signIn(t.Context(), "site", true); !errors.Is(err, thrown) {
 				t.Fatalf("error = %v", err)
 			}
 			if got := fx.browser.ops[len(fx.browser.ops)-1]; got != "clear" {
@@ -319,7 +331,7 @@ func TestCancelClears(t *testing.T) {
 	fx.browser.steps["left"] = step{}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	if _, err := fx.filler.Login(ctx, "site", Options{Submit: true}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := fx.signIn(ctx, "site", true); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("error = %v", err)
 	}
 	if got := fx.browser.ops[len(fx.browser.ops)-1]; got != "clear" {

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -20,12 +19,14 @@ import (
 type accountView struct {
 	Alias      string   `json:"alias"`
 	Origins    []string `json:"origins"`
-	HasTOTP    bool     `json:"has_totp"`
+	Fields     []string `json:"fields"` // names of the values it has
 	CreatedVia string   `json:"created_via"`
 }
 
 func viewOf(s vault.AccountSummary) accountView {
-	return accountView{Alias: s.Alias, Origins: s.Origins, HasTOTP: s.HasTOTP, CreatedVia: s.CreatedVia}
+	// An account saved by an earlier build names none, and lists as [].
+	fields := append([]string{}, s.Fields...)
+	return accountView{Alias: s.Alias, Origins: s.Origins, Fields: fields, CreatedVia: s.CreatedVia}
 }
 
 func accountCommand(deps Dependencies, out io.Writer) *urfave.Command {
@@ -37,7 +38,14 @@ func accountCommand(deps Dependencies, out io.Writer) *urfave.Command {
 				Name:      "add",
 				Usage:     "Add or replace an account at the terminal, which prompts for what no command prints",
 				ArgsUsage: "<alias>",
-				Description: `For subdomains that cannot be listed ahead of time, start an https host with "*.":
+				Description: `An empty answer leaves the value out; an account needs at least one value or
+command.
+
+   acred account add github --origin https://github.com
+   acred account add stripe --origin https://dashboard.stripe.com \
+     --password-command 'bw get password stripe'
+
+For subdomains that cannot be listed ahead of time, start an https host with "*.":
 
    acred account add staging --origin 'https://*.preview.example.com'
 
@@ -140,19 +148,13 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	}
 
 	if account.UsernameCommand == "" {
-		if account.Username, err = deps.Prompter.Line(ctx, "Username: "); err != nil {
+		if account.Username, err = deps.Prompter.Line(ctx, "Username (empty to skip): "); err != nil {
 			return err
-		}
-		if account.Username == "" {
-			return errors.New("username is empty")
 		}
 	}
 	if account.PasswordCommand == "" {
-		if account.Password, err = deps.Prompter.Secret(ctx, "Password: "); err != nil {
+		if account.Password, err = deps.Prompter.Secret(ctx, "Password (empty to skip): "); err != nil {
 			return err
-		}
-		if account.Password == "" {
-			return errors.New("password is empty")
 		}
 	}
 	if account.TOTPCommand == "" {
@@ -180,11 +182,8 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	if cmd.Bool("json") {
 		return writeJSON(out, viewOf(saved))
 	}
-	totpNote := ""
-	if saved.HasTOTP {
-		totpNote = " with TOTP"
-	}
-	_, err = fmt.Fprintf(out, "Saved account %q for %s%s\n", alias, strings.Join(saved.Origins, ", "), totpNote)
+	_, err = fmt.Fprintf(out, "Saved account %q for %s with %s\n",
+		alias, strings.Join(saved.Origins, ", "), strings.Join(saved.Fields, ", "))
 	return err
 }
 
@@ -246,9 +245,9 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 		return writeJSON(out, map[string][]accountView{"accounts": views})
 	}
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ALIAS\tORIGINS\tHAS_TOTP\tCREATED_VIA")
+	fmt.Fprintln(w, "ALIAS\tORIGINS\tFIELDS\tCREATED_VIA")
 	for _, v := range views {
-		fmt.Fprintf(w, "%s\t%s\t%t\t%s\n", v.Alias, strings.Join(v.Origins, ","), v.HasTOTP, v.CreatedVia)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", v.Alias, strings.Join(v.Origins, ","), strings.Join(v.Fields, ","), v.CreatedVia)
 	}
 	return w.Flush()
 }

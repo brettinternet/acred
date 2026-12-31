@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"path"
 	"slices"
@@ -58,67 +57,27 @@ type saveInput struct {
 	Alias     string   `json:"alias" jsonschema:"account alias"`
 	Origins   []string `json:"origins" jsonschema:"origins the account may be filled on, such as http://localhost:3000"`
 	AllowHTTP bool     `json:"allow_http,omitempty" jsonschema:"permit an http origin that is not loopback"`
-	Username  string   `json:"username"`
-	Password  string   `json:"password"`
+	Username  string   `json:"username,omitempty"`
+	Password  string   `json:"password,omitempty"`
 	TOTP      string   `json:"totp,omitempty" jsonschema:"otpauth:// URI or base32 secret"`
 }
 
-// addSaveTool registers save_account. Its arguments hold secrets and the SDK's
-// schema errors quote the values they reject, so it is a raw handler that
-// validates for itself and never reports a value it rejected there.
+// addSaveTool registers save_account.
 func addSaveTool(server *mcp.Server, deps Dependencies, policy savePolicy) {
-	input, err := jsonschema.For[saveInput](nil)
-	if err != nil {
-		panic(err) // saveInput is fixed at build time
-	}
+	input := schemaFor[saveInput]()
 	origins := input.Properties["origins"]
 	origins.Type, origins.Types, origins.MinItems = "array", nil, jsonschema.Ptr(1)
-	resolved, err := input.Resolve(nil)
-	if err != nil {
-		panic(err)
-	}
-	output, err := jsonschema.For[accountView](nil)
-	if err != nil {
-		panic(err)
-	}
 
-	server.AddTool(&mcp.Tool{
+	addTool(server, &mcp.Tool{
 		Name: "save_account",
 		Description: "Create or replace a whole saved account, for credentials you already hold. " +
+			"It needs at least one of username, password, and totp. " +
 			"The server's policy limits which origins and aliases may be saved.",
-		InputSchema:  input,
-		OutputSchema: output,
-	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		var view accountView
-		in, err := decodeSaveInput(resolved, req.Params.Arguments)
-		if err == nil {
-			view, err = saveAccount(ctx, deps, policy, in)
-		}
-		res := &mcp.CallToolResult{}
-		if err != nil {
-			res.SetError(err)
-			return res, nil
-		}
-		data, err := json.Marshal(view)
-		if err != nil {
-			return nil, fmt.Errorf("encode account: %w", err)
-		}
-		res.Content = []mcp.Content{&mcp.TextContent{Text: string(data)}}
-		res.StructuredContent = json.RawMessage(data)
-		return res, nil
-	})
-}
-
-// decodeSaveInput checks the arguments against the tool's schema. Its error
-// never holds any part of them.
-func decodeSaveInput(schema *jsonschema.Resolved, args json.RawMessage) (saveInput, error) {
-	var in saveInput
-	var value map[string]any
-	if json.Unmarshal(args, &value) != nil || schema.Validate(value) != nil || json.Unmarshal(args, &in) != nil {
-		return saveInput{}, &usageError{msg: "invalid arguments: save_account takes alias, origins (at least one), " +
-			"username, and password, and optionally allow_http and totp, each of the type in its schema"}
-	}
-	return in, nil
+		InputSchema: input,
+	}, "alias, origins (at least one), and optionally allow_http, username, password, and totp",
+		func(ctx context.Context, in saveInput) (accountView, error) {
+			return saveAccount(ctx, deps, policy, in)
+		})
 }
 
 // saveAccount writes the account if the policy allows all of it. No error holds

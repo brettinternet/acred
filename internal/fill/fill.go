@@ -40,39 +40,49 @@ type Filler struct {
 	SubmitWait time.Duration
 }
 
-// Options selects the tab and whether to submit.
+// Options says what to fill, where, and whether to submit.
 type Options struct {
-	TargetID string // empty selects the one tab on an allowed origin
-	Submit   bool
+	// Alias names the account. Empty takes the one pair of open tab and saved
+	// account whose origins allow it.
+	Alias string
+	// Only names the fields to fill, as ParseOnly returns them. Empty signs in:
+	// it fills whichever sign-in fields the page shows.
+	Only     []string
+	TargetID string // empty selects the tab
+	Submit   *bool  // nil submits a sign-in and not a fill of Only
 }
 
 // Result reports what a fill did. It never holds a secret.
 type Result struct {
-	TargetID  string   `json:"target_id"`
+	Alias     string   `json:"alias"`
+	Target    string   `json:"target"`
 	Origin    string   `json:"origin"`
-	Filled    []string `json:"filled"` // "username", "password", or "totp"
+	Filled    []string `json:"filled"` // field names
 	Submitted bool     `json:"submitted"`
 }
 
-// Login fills the username and password, or the username alone on the first
-// step of an identifier-first sign-in.
-func (f *Filler) Login(ctx context.Context, alias string, opts Options) (Result, error) {
-	return f.fill(ctx, alias, "login", opts)
-}
-
-// TOTP fills the account's current verification code, waiting for its turn.
-func (f *Filler) TOTP(ctx context.Context, alias string, opts Options) (Result, error) {
-	return f.fill(ctx, alias, "totp", opts)
+// ParseOnly checks the names of the fields to fill, and returns each once in
+// the order they are filled. Its error never quotes a name, which may be a
+// secret typed by mistake.
+func ParseOnly(names []string) ([]string, error) {
+	known := vault.FieldNames()
+	for _, name := range names {
+		if !slices.Contains(known, name) {
+			return nil, fmt.Errorf("unknown field name; the fields are %s", strings.Join(known, ", "))
+		}
+	}
+	return slices.DeleteFunc(known, func(f string) bool { return !slices.Contains(names, f) }), nil
 }
 
 // scriptArgs is the page script's second argument.
 type scriptArgs struct {
-	Kind     string `json:"kind"`
-	Digits   int    `json:"digits"`
-	Submit   bool   `json:"submit"`
-	Username string `json:"username,omitempty"`
-	Password string `json:"password,omitempty"`
-	Code     string `json:"code,omitempty"`
+	Only     []string `json:"only,omitempty"`
+	Have     []string `json:"have,omitempty"` // the fields the account has values for
+	Digits   int      `json:"digits"`
+	Submit   bool     `json:"submit"`
+	Username string   `json:"username,omitempty"`
+	Password string   `json:"password,omitempty"`
+	Code     string   `json:"code,omitempty"`
 }
 
 // scriptReply is what the page script returns. A Code is a refusal.
@@ -144,33 +154,70 @@ func (s *session) fail(ctx context.Context, err error) error {
 	return err
 }
 
-func (f *Filler) fill(ctx context.Context, alias, kind string, opts Options) (result Result, err error) {
-	account, err := f.Accounts.Lookup(ctx, alias)
-	if err != nil {
-		return Result{}, err
-	}
-
+// Fill fills an account's values into one tab and, unless told not to, submits.
+func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err error) {
 	s := &session{timeout: f.CallTimeout}
 	if s.timeout <= 0 {
 		s.timeout = defaultCallTimeout
 	}
-	targetID, err := f.selectTab(ctx, s, account, opts.TargetID)
-	if err != nil {
-		return Result{}, err
+	submit := len(opts.Only) == 0
+	if opts.Submit != nil {
+		submit = *opts.Submit
 	}
+
+	var account vault.AccountSummary
+	targetID := opts.TargetID
+	switch {
+	case opts.Alias != "":
+		if account, err = f.Accounts.Lookup(ctx, opts.Alias); err != nil {
+			return Result{}, err
+		}
+		if targetID, err = f.selectTab(ctx, s, account, targetID); err != nil {
+			return Result{}, err
+		}
+	case targetID == "":
+		pages, err := f.pages(ctx, s)
+		if err != nil {
+			return Result{}, err
+		}
+		found, err := f.pairs(ctx, pages)
+		if err != nil {
+			return Result{}, err
+		}
+		if len(found) != 1 {
+			return Result{}, noOnePair(found, pages)
+		}
+		account, targetID = found[0].account, found[0].ID
+	}
+
 	if s.realm, err = f.open(ctx, s, targetID); err != nil {
 		return Result{}, err
 	}
 	defer s.realm.Close()
 
-	args := scriptArgs{Kind: kind, Digits: account.TOTPDigits, Submit: opts.Submit}
-	if args.Digits == 0 {
-		args.Digits = totp.DefaultDigits
-	}
-	reply, err := s.call(ctx, "origin", args)
+	reply, err := s.call(ctx, "origin", scriptArgs{})
 	if err != nil {
 		return Result{}, err
 	}
+	// With a target and no alias, only the page can say which accounts fit: a
+	// tab target is not among the pages.
+	if account.Alias == "" {
+		found, err := f.pairs(ctx, []Page{{ID: targetID, URL: reply.Origin}})
+		if err != nil {
+			return Result{}, err
+		}
+		if len(found) != 1 {
+			var open []Page
+			if len(found) == 0 {
+				if open, err = f.pages(ctx, s); err != nil {
+					return Result{}, err
+				}
+			}
+			return Result{}, noOnePair(found, open)
+		}
+		account = found[0].account
+	}
+	alias := account.Alias
 	if !account.Matches(reply.Origin) {
 		return Result{}, &acrederr.Error{
 			Code:    acrederr.OriginNotAllowed,
@@ -178,22 +225,65 @@ func (f *Filler) fill(ctx context.Context, alias, kind string, opts Options) (re
 			Details: map[string]any{"origin": reply.Origin, "allowed": account.Origins},
 		}
 	}
-	result = Result{TargetID: targetID, Origin: reply.Origin}
+	if err := account.CheckFillable(); err != nil {
+		return Result{}, err
+	}
+	if err := checkValues(account, opts.Only); err != nil {
+		return Result{}, err
+	}
+	result = Result{Alias: alias, Target: targetID, Origin: reply.Origin}
 
 	// Every refusal the page can cause comes before a TOTP step is reserved or
 	// the secret is read.
+	args := scriptArgs{Only: opts.Only, Have: account.Fields, Digits: account.TOTPDigits, Submit: submit}
+	if args.Digits == 0 {
+		args.Digits = totp.DefaultDigits
+	}
 	if reply, err = s.call(ctx, "detect", args); err != nil {
 		return Result{}, err
 	}
 	result.Filled = reply.Filled
+	// A sign-in page may show a field the account has no value for.
+	if err := checkValues(account, result.Filled); err != nil {
+		return Result{}, err
+	}
+	filling := func(field string) bool { return slices.Contains(result.Filled, field) }
+
+	var secret *vault.Account
+	// Only the commands of the fields being filled run.
+	value := func(field, stored, command string) (string, error) {
+		switch {
+		case !filling(field):
+			return "", nil
+		case command == "":
+			return stored, nil
+		}
+		return vault.RunCommand(ctx, field, command)
+	}
+	reveal := func() error {
+		account, err := f.Accounts.Reveal(ctx, account)
+		if err != nil {
+			return err
+		}
+		secret = &account
+		if args.Username, err = value(vault.FieldUsername, secret.Username, secret.UsernameCommand); err != nil {
+			return err
+		}
+		args.Password, err = value(vault.FieldPassword, secret.Password, secret.PasswordCommand)
+		return err
+	}
 
 	var reservation *totp.Reservation
-	if kind == "totp" {
-		if !account.HasTOTP {
-			return Result{}, &acrederr.Error{
-				Code:    acrederr.NoTOTP,
-				Message: fmt.Sprintf("account %q has no TOTP", alias),
-				Details: map[string]any{"alias": alias},
+	if filling(vault.FieldTOTP) {
+		// With other fields, their commands run first, so that one that fails
+		// spends no code.
+		if len(result.Filled) > 1 {
+			if err := reveal(); err != nil {
+				return Result{}, err
+			}
+			// Nor does a page that left while they ran.
+			if _, err := s.call(ctx, "check", args); err != nil {
+				return Result{}, err
 			}
 		}
 		if reservation, err = f.Queue.Reserve(alias, account.TOTPPeriod); err != nil {
@@ -206,20 +296,13 @@ func (f *Filler) fill(ctx context.Context, alias, kind string, opts Options) (re
 			return Result{}, err
 		}
 	}
-
-	secret, err := f.Accounts.Reveal(ctx, account)
-	if err != nil {
-		return Result{}, err
-	}
-	// Only the commands of the fields being filled run.
-	value := func(field, stored, command string) (string, error) {
-		if command == "" {
-			return stored, nil
+	if secret == nil {
+		if err := reveal(); err != nil {
+			return Result{}, err
 		}
-		return vault.RunCommand(ctx, field, command)
 	}
 	switch {
-	case kind != "totp":
+	case reservation == nil:
 	case secret.TOTPCommand != "":
 		// The command prints the current code; the reserved step has begun.
 		if args.Code, err = vault.RunCommand(ctx, "totp", secret.TOTPCommand); err != nil {
@@ -233,16 +316,6 @@ func (f *Filler) fill(ctx context.Context, alias, kind string, opts Options) (re
 	default:
 		args.Code = secret.TOTP.CodeAt(reservation.Step)
 	}
-	if slices.Contains(result.Filled, "username") {
-		if args.Username, err = value("username", secret.Username, secret.UsernameCommand); err != nil {
-			return Result{}, err
-		}
-	}
-	if slices.Contains(result.Filled, "password") {
-		if args.Password, err = value("password", secret.Password, secret.PasswordCommand); err != nil {
-			return Result{}, err
-		}
-	}
 	hasSecret := args.Code != "" || args.Password != ""
 
 	// A fill that was to submit and failed, by a script error or a caller giving
@@ -250,7 +323,7 @@ func (f *Filler) fill(ctx context.Context, alias, kind string, opts Options) (re
 	// cleared it in the page or found a page that cannot be reached.
 	s.inPage = hasSecret
 	defer func() {
-		if _, refused := errors.AsType[*acrederr.Error](err); err != nil && !refused && opts.Submit && s.inPage {
+		if _, refused := errors.AsType[*acrederr.Error](err); err != nil && !refused && submit && s.inPage {
 			_, _ = s.call(context.WithoutCancel(ctx), "clear", scriptArgs{})
 		}
 	}()
@@ -261,7 +334,7 @@ func (f *Filler) fill(ctx context.Context, alias, kind string, opts Options) (re
 	}
 	s.submitted = reply.Submitted
 	result.Submitted = reply.Submitted
-	if !opts.Submit {
+	if !submit {
 		return result, nil
 	}
 
@@ -317,6 +390,66 @@ func (f *Filler) awaitSubmit(ctx context.Context, s *session) error {
 			return ctx.Err()
 		case <-time.After(pollInterval):
 		}
+	}
+}
+
+// checkValues refuses a field the account has no value for.
+func checkValues(account vault.AccountSummary, fields []string) error {
+	for _, field := range fields {
+		if !slices.Contains(account.Fields, field) {
+			return &acrederr.Error{
+				Code:    acrederr.NoValue,
+				Message: fmt.Sprintf("account %q has no %s", account.Alias, field),
+				Details: map[string]any{"alias": account.Alias, "field": field},
+			}
+		}
+	}
+	return nil
+}
+
+// pair is a tab and a saved account whose origins allow it.
+type pair struct {
+	Alias   string `json:"alias"`
+	ID      string `json:"id"`
+	URL     string `json:"url"`
+	account vault.AccountSummary
+}
+
+// pairs matches every tab with every saved account, reading metadata alone.
+func (f *Filler) pairs(ctx context.Context, tabs []Page) ([]pair, error) {
+	accounts, err := f.Accounts.List(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	var pairs []pair
+	for _, p := range tabs {
+		o, err := origin.Normalize(p.URL)
+		if err != nil {
+			continue
+		}
+		for _, account := range accounts {
+			if account.Matches(o) {
+				pairs = append(pairs, pair{Alias: account.Alias, ID: p.ID, URL: redactURL(p.URL), account: account})
+			}
+		}
+	}
+	return pairs, nil
+}
+
+// noOnePair refuses a fill without an alias: for no pair it lists the open
+// tabs, and for several it lists the pairs.
+func noOnePair(pairs []pair, open []Page) error {
+	if len(pairs) == 0 {
+		return &acrederr.Error{
+			Code:    acrederr.NoMatchingAccount,
+			Message: "no saved account may be filled on the tab",
+			Details: map[string]any{"candidates": candidates(open)},
+		}
+	}
+	return &acrederr.Error{
+		Code:    acrederr.AmbiguousAccount,
+		Message: "more than one pair of tab and account matches; pass an alias, a target ID, or both",
+		Details: map[string]any{"candidates": pairs},
 	}
 }
 
