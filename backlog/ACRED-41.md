@@ -1,7 +1,7 @@
 ---
 id: ACRED-41
 title: Write the extension in TypeScript, built with Bun
-status: todo
+status: in-progress
 type: feature
 priority: high
 labels: [extension]
@@ -13,7 +13,7 @@ files:
   - Taskfile.dist.yaml
   - docs/development.md
 created: 2026-12-31T16:32:52Z
-updated: 2026-12-31T18:57:09Z
+updated: 2026-12-31T21:49:08Z
 ---
 
 Write the extension in strict TypeScript, bundled with Bun, and fix the weak spots that typing its messages exposes. What a person sees does not change.
@@ -45,16 +45,26 @@ Styles and wording, changes to the native host protocol or the page script's beh
 
 ## Acceptance criteria
 
-- [ ] task extension:build bundles the TypeScript sources with Bun, unminified, into bin/extension, and the result loads unpacked
-- [ ] task check fails on a type error in the extension or in internal/fill/page.js, and CI runs it
-- [ ] page.js in bin/extension is byte for byte internal/fill/page.js
-- [ ] After an unexpected failure in a fill, save, or removal, the open page shows an error and the next fill works without restarting the worker
-- [ ] An open popup shows a fill, save, or removal as it runs and ends without polling, and only pages of the extension can open the port that carries it
-- [ ] The browser tests, including those of the extension in Chromium, pass against the built extension without using names inside the bundle
-- [ ] docs/development.md describes the extension sources, build, and type check
+- [x] task extension:build bundles the TypeScript sources with Bun, unminified, into bin/extension, and the result loads unpacked
+  Evidence: ran c7c8d4067afb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec task go bun -- sh -c 'task extension:build && go test -tags browser -count=1 -run TestExtensionWithoutCDP ./internal/e2e/' # the built output is loaded unpacked in Chromium by these tests; output is unminified
+- [x] task check fails on a type error in the extension or in internal/fill/page.js, and CI runs it
+  Evidence: ran c7c8d4067afb: mise exec task -- task check # ran by hand: a type error added to extension/origins.ts made task check fail (TS2322), one added to internal/fill/page.js made extension:check fail (TS2322), both reverted; ci.yaml runs task ci, which runs check
+- [x] page.js in bin/extension is byte for byte internal/fill/page.js
+  Evidence: ran c7c8d4067afb: mise exec task -- sh -c 'task extension:build && cmp bin/extension/page.js internal/fill/page.js'
+- [x] After an unexpected failure in a fill, save, or removal, the open page shows an error and the next fill works without restarting the worker
+  Evidence: ran c7c8d4067afb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^TestUnexpectedFailure$' -v ./internal/e2e/
+- [x] An open popup shows a fill, save, or removal as it runs and ends without polling, and only pages of the extension can open the port that carries it
+  Evidence: ran c7c8d4067afb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^(TestPersonFillsFromThePopup|TestPersonChangesAccounts|TestChangeOutlivesItsPopup|TestContentScriptAsksNothing)$' -v ./internal/e2e/ # popup.ts has no polling; the worker accepts the progress port only from its own pages (content script refused)
+- [x] The browser tests, including those of the extension in Chromium, pass against the built extension without using names inside the bundle
+  Evidence: ran c7c8d4067afb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec task -- task test:browser
+- [x] docs/development.md describes the extension sources, build, and type check
+  Evidence: ran c7c8d4067afb: rg -n '^## Extension|build-extension.sh|extension:check' docs/development.md # docs/development.md has an Extension section: sources, build script, type check
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran c7c8d4067afb: mise exec task -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: claimed c7c8d4067afb: no test deleted or skipped; tests that called bundle globals now use the extension's messages, its pages, and a native port of the worker's own, with the same assertions; TestWorkerChangesNothingUnconfirmed checks the second save against both the extension and the host
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed c7c8d4067afb: docs/design.md and docs/development.md describe the TypeScript build and the progress port as implemented; README and command help unchanged and still accurate
