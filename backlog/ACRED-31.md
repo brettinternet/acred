@@ -1,7 +1,7 @@
 ---
 id: ACRED-31
 title: Add a YAML user configuration file with a published schema
-status: todo
+status: done
 type: feature
 priority: medium
 labels: [config, cli, security]
@@ -16,7 +16,7 @@ files:
   - docs/design.md
   - schema/
 created: 2026-12-31T00:04:09Z
-updated: 2026-12-31T00:14:42Z
+updated: 2026-12-31T02:59:24Z
 ---
 
 Add one optional user configuration file, in YAML, for preferences: which store, which browser, and what each client may do. Publish its definition in the repository as a JSON Schema.
@@ -50,15 +50,24 @@ A command that edits the file, any account data in it, and submitting the schema
 
 ## Acceptance criteria
 
-- [ ] acred reads config.yaml from the XDG configuration directory or ACRED_CONFIG, and a missing file is not an error
-- [ ] The browser binding resolves flag, then variable, then file, then default, and two options at one level is a usage error
-- [ ] An unknown or repeated key, a value of the wrong type or outside its set, or an unreadable file is a usage error naming the file and key in every command, and never falls back to a default
-- [ ] acred doctor reports the file it read and the source of each setting in effect
-- [ ] schema/config.schema.json describes every key acred reads with its type, values, and default, and a test fails when the schema and the settings differ
-- [ ] The README shows the schema line for editors and its public URL
+- [x] acred reads config.yaml from the XDG configuration directory or ACRED_CONFIG, and a missing file is not an error
+  Evidence: ran 90f9a39ef8a0: env ACRED_CONFIG=/var/folders/jp/1mwx72h172955139pth4h8800000gn/T/acred31-verify/absent.yaml mise exec -- go test -count=1 ./internal/cli -run '^TestConfigLocation$'
+- [x] The browser binding resolves flag, then variable, then file, then default, and two options at one level is a usage error
+  Evidence: ran 90f9a39ef8a0: env ACRED_CONFIG=/var/folders/jp/1mwx72h172955139pth4h8800000gn/T/acred31-verify/absent.yaml mise exec -- go test -count=1 ./internal/cli -run '^TestBindingPrecedence$'
+- [x] An unknown or repeated key, a value of the wrong type or outside its set, or an unreadable file is a usage error naming the file and key in every command, and never falls back to a default
+  Evidence: ran 90f9a39ef8a0: env ACRED_CONFIG=/var/folders/jp/1mwx72h172955139pth4h8800000gn/T/acred31-verify/absent.yaml mise exec -- go test -count=1 ./internal/cli -run '^(TestConfigRefused|TestConfigUnreadable|TestConfigBrokenStillHelps|TestDoctorConfig)$'
+- [x] acred doctor reports the file it read and the source of each setting in effect
+  Evidence: ran 90f9a39ef8a0: env ACRED_CONFIG=/var/folders/jp/1mwx72h172955139pth4h8800000gn/T/acred31-verify/absent.yaml mise exec -- go test -count=1 ./internal/cli -run '^(TestDoctorConfig|TestDoctorReport)$'
+- [x] schema/config.schema.json describes every key acred reads with its type, values, and default, and a test fails when the schema and the settings differ
+  Evidence: ran 90f9a39ef8a0: env ACRED_CONFIG=/var/folders/jp/1mwx72h172955139pth4h8800000gn/T/acred31-verify/absent.yaml mise exec -- go test -count=1 ./internal/cli -run '^(TestConfigSchema|TestConfigSamples)$'
+- [x] The README shows the schema line for editors and its public URL
+  Evidence: ran 90f9a39ef8a0: grep -qF 'yaml-language-server: $schema=https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json' README.md
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 90f9a39ef8a0: env ACRED_CONFIG=/var/folders/jp/1mwx72h172955139pth4h8800000gn/T/acred31-verify/absent.yaml mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: claimed 8595c206ad05: git diff 9d74254..d6293c8: no test removed or skipped. doctor_test.go helper now expects three checks (config first, ok) instead of two and returns the same store and browser checks; TestBindingPrecedence gained file cases. [Confirmed by the independent verifier at 90f9a39; landed as 90f9a39ef8a019d4bc5b2009b0dae31b6dd26672, the verified commit itself.]
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 8595c206ad05: README, docs/design.md (new Configuration section; Planned: configuration keeps only the ACRED-32/34/36 keys; Doctor) and the doctor usage line describe only what config.go reads. [Confirmed by the independent verifier at 90f9a39; landed as 90f9a39ef8a019d4bc5b2009b0dae31b6dd26672, the verified commit itself.]
