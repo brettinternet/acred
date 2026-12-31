@@ -53,7 +53,8 @@ func ParseAccountOrigin(raw string, allowHTTP bool) (Rule, error) {
 
 // ValidateNew refuses a rule that may not be saved, though a stored account may
 // still hold it: a wildcard directly under a public suffix, whose subdomains
-// belong to strangers. It is not part of parsing, because the suffix list grows
+// belong to strangers, or one whose every subdomain is a public suffix, which
+// could never match. It is not part of parsing, because the suffix list grows
 // between releases and must not make a stored account unreadable.
 func (r Rule) ValidateNew() error {
 	if !r.anySub || isLocalhostName(r.host) {
@@ -61,6 +62,11 @@ func (r Rule) ValidateNew() error {
 	}
 	if suffix, _ := publicsuffix.PublicSuffix(r.host); suffix == r.host {
 		return fmt.Errorf("origin %q: %s is a public suffix, so anyone may register a name under it", r, r.host)
+	}
+	// A list entry such as *.compute.amazonaws.com shows in any one child.
+	child := "acred-probe." + r.host
+	if suffix, _ := publicsuffix.PublicSuffix(child); suffix == child {
+		return fmt.Errorf("origin %q: every name under %s is a public suffix, so it would match nothing", r, r.host)
 	}
 	return nil
 }

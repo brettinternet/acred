@@ -1,0 +1,78 @@
+package cli
+
+import (
+	"errors"
+	"strings"
+	"unicode"
+
+	"github.com/brettinternet/acred/internal/origin"
+)
+
+// Refusals of a typed site. None repeats it, since it may be a secret typed in
+// the wrong place; the errors of internal/origin quote their input.
+var (
+	errSite = errors.New("not a site: give a host such as github.com or localhost:3000, a page URL, " +
+		`or an origin such as https://*.preview.example.com (a "*" port only on this machine)`)
+	errSiteUserInfo = errors.New(`a site cannot hold user info, the part before "@"`)
+	errSiteASCII    = errors.New("write the host in its xn-- (punycode) form")
+	errSiteHTTP     = errors.New("http on a host that is not this machine needs --allow-http")
+	errSiteSuffix   = errors.New("that wildcard is at a public suffix, so it would cover strangers' names or nothing; name a narrower host")
+)
+
+// siteOrigin turns a site as a person types it into the origin to save: a bare
+// host, a page URL, or an origin or pattern. A bare host gets https, or http if
+// internal/origin allows that without --allow-http, which it does only for this
+// machine. Otherwise it needs a dot or a port, so that a stray word is not taken
+// for a host. The result has passed the same checks as any saved origin.
+func siteOrigin(input string, allowHTTP bool) (string, error) {
+	scheme, rest := "", strings.TrimSpace(input)
+	// A "://" further along belongs to a path or query.
+	if before, after, ok := strings.Cut(rest, "://"); ok && !strings.ContainsAny(before, "/?#") {
+		scheme, rest = before, after
+	}
+	host := rest
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		host = rest[:i]
+	}
+	switch {
+	case strings.Contains(host, "@"):
+		return "", errSiteUserInfo
+	case strings.ContainsFunc(host, func(c rune) bool { return c > unicode.MaxASCII }):
+		return "", errSiteASCII
+	}
+
+	var rule origin.Rule
+	var err error
+	if scheme != "" {
+		if rule, err = origin.ParseAccountOrigin(scheme+"://"+host, allowHTTP); err != nil {
+			if _, err := origin.ParseAccountOrigin(scheme+"://"+host, true); err == nil {
+				return "", errSiteHTTP
+			}
+			return "", errSite
+		}
+	} else if rule, err = origin.ParseAccountOrigin("http://"+host, false); err != nil {
+		if !strings.ContainsAny(host, ".:") {
+			return "", errSite
+		}
+		if rule, err = origin.ParseAccountOrigin("https://"+host, false); err != nil {
+			return "", errSite
+		}
+	}
+	if rule.ValidateNew() != nil {
+		return "", errSiteSuffix
+	}
+	return rule.String(), nil
+}
+
+// suggestedAlias names an account after an origin's host, without a leading
+// "www.", and with its port if it has one: github.com, localhost-3000.
+func suggestedAlias(o string) string {
+	_, host, _ := strings.Cut(o, "://")
+	host = strings.TrimPrefix(strings.TrimPrefix(host, "*."), "www.")
+	host = strings.TrimSuffix(host, ":*")
+	// A colon inside an IPv6 host's brackets is not a port's.
+	if i := strings.LastIndexByte(host, ':'); i > strings.LastIndexByte(host, ']') {
+		host = host[:i] + "-" + host[i+1:]
+	}
+	return host
+}

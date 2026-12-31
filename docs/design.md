@@ -172,12 +172,18 @@ An origin is an exact serialized origin such as `https://github.com`: a scheme, 
 
 An `https` origin on any other host may also begin with a `*.` label, such as `https://*.preview.example.com`, for subdomains that cannot be listed ahead of time. It matches one or more labels under the host, never the host itself or another port, and IP addresses take none. Use the narrowest wildcard that works, because any subdomain it covers, including an abandoned one, can receive the password. Shared domains are excluded using the public suffix list, private section included:
 
-- Saving refuses a wildcard whose host is itself a public suffix, such as `*.com`, `*.co.uk`, `*.github.io`, or `*.vercel.app`.
+- Saving refuses a wildcard whose host is itself a public suffix, such as `*.com`, `*.co.uk`, `*.github.io`, or `*.vercel.app`, and one whose every name below is a public suffix, such as `*.compute.amazonaws.com`, which could never match.
 - Matching also requires the page's host to have the same registrable domain as the wildcard's host, so `*.amazonaws.com` never matches `evil.s3.amazonaws.com`. Reading a stored account does not repeat the save check: an account whose host has since joined the list still lists, and matches nothing.
 
 Origins otherwise stay exact. Matching by path is not offered because a path is no boundary between pages of one origin, nor by regular expression because a small mistake can match an attacker's domain.
 
 An account may have several origins, but it changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP seed in particular, cannot be pointed at a new origin without supplying it again.
+
+`account add` asks for what the command line leaves out: the site, the alias, and the values that have no command. The alias it suggests, which Enter accepts, is the site's host without a leading `www.`, followed by `-` and the port if there is one, such as `localhost-3000`; if an account already has that name, a number is added. An answer that cannot be accepted, including a mistyped TOTP secret or three empty values, is explained and asked for again, and earlier answers are kept. Ctrl-C saves nothing.
+
+A site, typed at the prompt or given with `--origin`, need not be an exact origin. A page URL is reduced to its origin. A host without a scheme gets `https`, or `http` on the loopback hosts above, whatever `--allow-http` says. Other than a loopback host, it needs a dot or a port, so that a stray word, perhaps a password, is not saved as a host. The result then passes the same check as any origin, and `account add` prints the origins it saved. No refusal of a typed site or alias repeats it. All this applies only to the command line and the terminal: `save_account` and `--allow-save` take exact origins and patterns, since the policy is checked against them.
+
+`account rm` asks before it deletes. `--yes` skips the question and is required without a terminal or with `--json`, where leaving it out is a usage error. An unknown alias is reported first.
 
 `account add` with an existing alias replaces the account, after confirmation; declining exits with status 1 and changes nothing. It needs a terminal, where secrets are entered at a prompt without echo, and is a usage error (status 2) without one, even when every field is a command and nothing is left to prompt for. TOTP accepts an `otpauth://` URI or a bare base32 secret.
 
@@ -219,11 +225,11 @@ Commands are registered only at the terminal; an account saved any other way can
 
 ```
 acred doctor
-acred account add <alias> --origin <origin>... [--allow-http]
+acred account add [<alias>] [--origin <site>]... [--allow-http]
         [--field <name>=<value>]... [--secret-field <name>]...
         [--username-command <cmd>] [--password-command <cmd>] [--totp-command <cmd>]
-acred account list [--url <url>]
-acred account rm <alias>
+acred account list|ls [--url <url>]
+acred account rm|remove <alias> [--yes]
 acred fill [<alias>] [--only <field>[,<field>...]] [--target <id>] [--submit | --no-submit]
 acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-overwrite]
 ```
@@ -460,8 +466,6 @@ Not verified: a notarized release build, including Gatekeeper's check of a downl
 Not implemented yet.
 
 Registering a development user will name its field: `acred fill dev-user --only username,new-password` writes the account's password into the new password input and its confirmation, which signing in never does. acred will be able to generate that password when the account is saved, so an agent can register a user without the password passing through the model (ACRED-26). An agent saving an account still needs `--allow-save`.
-
-At the terminal, `account add` will also ask for what is left out (ACRED-27). It will accept a bare host or a pasted page URL as the site, reduce it to an origin, suggest an alias from the host, and always show the exact origin it saved. Origins given over MCP stay exact, since a policy is checked against them.
 
 ## Planned: stores, transports, and clients
 

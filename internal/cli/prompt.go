@@ -18,6 +18,8 @@ type Prompter interface {
 	Line(ctx context.Context, prompt string) (string, error)
 	// Secret reads one line without echo.
 	Secret(ctx context.Context, prompt string) (string, error)
+	// Say prints one line, such as why an answer was not accepted.
+	Say(message string)
 	// Close gives the terminal back. It is safe to call without a prior prompt.
 	Close() error
 }
@@ -71,6 +73,15 @@ func (t *terminal) Secret(ctx context.Context, prompt string) (string, error) {
 	return t.read(ctx, func(lines *term.Terminal) (string, error) {
 		return lines.ReadPassword(prompt)
 	})
+}
+
+func (t *terminal) Say(message string) {
+	if t.state == nil {
+		fmt.Fprintln(t.errOut, message)
+		return
+	}
+	// The line editor ends lines as a raw terminal needs.
+	_, _ = fmt.Fprintln(t.lines, message)
 }
 
 func (t *terminal) Close() error {

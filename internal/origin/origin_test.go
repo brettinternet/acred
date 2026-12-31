@@ -245,17 +245,18 @@ func TestValidateNew(t *testing.T) {
 	t.Parallel()
 
 	for raw, refused := range map[string]bool{
-		"https://*.com":                 true,
-		"https://*.co.uk":               true,
-		"https://*.github.io":           true,
-		"https://*.vercel.app":          true,
-		"https://*.s3.amazonaws.com":    true,
-		"https://*.amazonaws.com":       false, // the match check covers what is under it
-		"https://*.myapp.vercel.app":    false,
-		"https://*.preview.example.com": false,
-		"https://github.io":             false,
-		"http://*.localhost:*":          false,
-		"https://*.myapp.localhost":     false,
+		"https://*.com":                   true,
+		"https://*.co.uk":                 true,
+		"https://*.github.io":             true,
+		"https://*.vercel.app":            true,
+		"https://*.s3.amazonaws.com":      true,
+		"https://*.compute.amazonaws.com": true,  // every name under it is a suffix
+		"https://*.amazonaws.com":         false, // the match check covers what is under it
+		"https://*.myapp.vercel.app":      false,
+		"https://*.preview.example.com":   false,
+		"https://github.io":               false,
+		"http://*.localhost:*":            false,
+		"https://*.myapp.localhost":       false,
 	} {
 		r, err := ParseAccountOrigin(raw, false)
 		if err != nil {

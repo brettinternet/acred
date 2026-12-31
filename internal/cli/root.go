@@ -70,9 +70,16 @@ func NewRootCommand(build BuildInfo, deps Dependencies, out, errOut io.Writer) *
 	versionText := formatVersion(build)
 
 	root := &urfave.Command{
-		Name:                  "acred",
-		Usage:                 "Fill saved credentials and TOTP codes in Chrome over CDP",
-		Version:               versionText,
+		Name:    "acred",
+		Usage:   "Fill saved credentials and TOTP codes in Chrome over CDP",
+		Version: versionText,
+		Description: `acred keeps sign-in details for websites and types them into a browser for you
+or for a coding agent, without showing the agent the password. The browser must
+be a Chromium-based one started for debugging.
+
+   acred account add    save the sign-in details for a site
+   acred fill           sign in on the page that is open
+   acred mcp            let an agent do the same`,
 		Writer:                out,
 		ErrWriter:             errOut,
 		EnableShellCompletion: true,
@@ -99,7 +106,7 @@ func NewRootCommand(build BuildInfo, deps Dependencies, out, errOut io.Writer) *
 					return err
 				},
 			},
-			accountCommand(deps, out),
+			accountCommand(deps, out, errOut),
 			fillCommand(deps, out),
 			mcpCommand(build, deps, errOut),
 			doctorCommand(deps, out),
