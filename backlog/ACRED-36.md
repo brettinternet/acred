@@ -1,7 +1,7 @@
 ---
 id: ACRED-36
 title: Save and remove accounts from the extension behind a confirmation outside the browser
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [extension, security, config, needs-human]
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/design.md
 created: 2026-12-31T00:04:09Z
-updated: 2026-12-31T08:24:57Z
+updated: 2026-12-31T09:17:34Z
 ---
 
 Let a person create, replace, and remove accounts from the extension without ever being able to read one back, with each change confirmed outside the browser unless they turn that off.
@@ -49,25 +49,25 @@ Reading or revealing a secret, editing part of an account, importing from anothe
 ## Acceptance criteria
 
 - [x] The extension creates, replaces, and removes whole accounts, takes no commands, and records created_via as extension
-  Evidence: ran dfe15978b18b: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonChangesAccounts|TestFormNeverSubmitsNatively' ./internal/e2e
+  Evidence: ran ede0db77ddbc: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonChangesAccounts|TestFormNeverSubmitsNatively' ./internal/e2e
 - [x] No message from the host carries a stored secret except a fill argument, and no operation reads one
-  Evidence: ran dfe15978b18b: go test -count=1 -run 'TestExtension(Save|Account)' ./internal/cli
+  Evidence: ran ede0db77ddbc: go test -count=1 -run 'TestExtension(Save|Account)' ./internal/cli
 - [x] Under the default, a change is applied only after approval outside the browser that shows the operation, alias, origins, and whether it replaces, and a save driven through the worker over CDP is not applied without it
-  Evidence: ran dfe15978b18b: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonChangesAccounts|TestWorkerChangesNothingUnconfirmed' ./internal/e2e
+  Evidence: ran ede0db77ddbc: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonChangesAccounts|TestWorkerChangesNothingUnconfirmed' ./internal/e2e
 - [x] extension.save set to allow applies changes without asking, deny refuses them, and confirm with no confirmer on the platform refuses
-  Evidence: ran dfe15978b18b: go test -count=1 -run 'TestExtensionSaveSettings|TestExtensionSaveWithoutConfirmer|TestLateApproval' ./internal/cli
+  Evidence: ran ede0db77ddbc: go test -count=1 -run 'TestExtensionSaveSettings|TestExtensionSaveWithoutConfirmer|TestLateApproval' ./internal/cli
 - [x] The confirmation is verified by hand on macOS with Touch ID and the password, and on GNOME or recorded as refusing there
-  Evidence: claimed dfe15978b18b: The user ran bin/handcheck bin/acred (signed bundle, macOS 27.2) on 2026-12-31: approved with Touch ID, approved with the login password, two cancels refused, the unanswered one closed after two minutes. The system log shows the same answers. The user confirmed that each dialog named acred and showed the operation, alias, and every origin, the long one whole. Linux refuses under confirm, recorded in docs/design.md.
+  Evidence: claimed ede0db77ddbc: The user ran bin/handcheck bin/acred (signed bundle, macOS 27.2) on 2026-12-31: approved with Touch ID, approved with the login password, two cancels refused, the unanswered one closed after two minutes. The system log shows the same answers. The user confirmed that each dialog named acred and showed the operation, alias, and every origin, the long one whole. internal/confirm is unchanged since. Linux refuses under confirm, recorded in docs/design.md.
 - [x] A rejected or failed change repeats no username, password, or seed
-  Evidence: ran dfe15978b18b: go test -count=1 -run 'TestExtensionSaveRefusesArguments|TestExtensionSaveNotConfirmed|TestExtensionSaveSettings' ./internal/cli
+  Evidence: ran ede0db77ddbc: go test -count=1 -run 'TestExtensionSaveRefusesArguments|TestExtensionSaveNotConfirmed|TestExtensionSaveSettings' ./internal/cli
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran dfe15978b18b: task ci
+  Evidence: ran ede0db77ddbc: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed 8e4e2c5a74e6: git diff main -- "*_test.go": none deleted or skipped; operations_test uses the deny grant, vault_test adapts to the SaveIf signature, extension_test expects the new doctor text
+  Evidence: claimed 43eb3479b54d: git diff main -- "*_test.go": none deleted or skipped; operations_test uses the deny grant, vault_test adapts to the SaveIf signature, extension_test expects the new doctor text [Confirmed by the independent verifier at dd0a3b2; landed as ede0db77ddbc2ca82ec04b3c0754d442ba63eac8, the verifier's findings fixed and read by the supervisor; two races in the tests fixed and shown gone in 1120 loaded runs; the check by hand recorded.]
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 8e4e2c5a74e6: design.md re-read over the diff; planned sections removed; limits of the confirmation and unverified macOS dialog stated
+  Evidence: claimed 43eb3479b54d: design.md re-read over the diff; planned sections removed; limits of the confirmation and unverified macOS dialog stated [Confirmed by the independent verifier at dd0a3b2; landed as ede0db77ddbc2ca82ec04b3c0754d442ba63eac8, the verifier's findings fixed and read by the supervisor; two races in the tests fixed and shown gone in 1120 loaded runs; the check by hand recorded.]
 - [x] Human: on the Mac, in /Users/brett/dev/me/acred/.worktrees/acred-36-extension-save (or main after merge) run: task cli:build && go run -tags handcheck ./internal/confirm/handcheck bin/acred . Step 1 approve with Touch ID; step 2 click Use Password and type the login password; steps 3 and 4 Cancel; step 5 wait two minutes. Pass: approved, approved, refused x3; each dialog names acred and shows operation, alias, every origin; step 4 ends with https://the-end.example uncut; step 5 dialog closes by itself. Then record the result under Verified in docs/design.md and check acceptance criterion 5.
-  Evidence: claimed dfe15978b18b: The user ran bin/handcheck bin/acred (signed bundle, macOS 27.2) on 2026-12-31: approved with Touch ID, approved with the login password, two cancels refused, the unanswered one closed after two minutes. The system log shows the same answers. The user confirmed that each dialog named acred and showed the operation, alias, and every origin, the long one whole. Linux refuses under confirm, recorded in docs/design.md.
+  Evidence: claimed ede0db77ddbc: The user ran bin/handcheck bin/acred (signed bundle, macOS 27.2) on 2026-12-31: approved with Touch ID, approved with the login password, two cancels refused, the unanswered one closed after two minutes. The system log shows the same answers. The user confirmed that each dialog named acred and showed the operation, alias, and every origin, the long one whole. internal/confirm is unchanged since. Linux refuses under confirm, recorded in docs/design.md.
