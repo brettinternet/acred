@@ -56,8 +56,10 @@ async function list(): Promise<void> {
       fill.append(named, element("small", totp ? "TOTP" : ""));
       fill.onclick = async () => {
         say("");
-        await send({ op: "fill", alias });
-        await follow({ op: "fill", alias });
+        const { error } = await send({ op: "fill", alias });
+        // With no answer, what runs would not tell whether this fill did.
+        if (error) await showFailure({ alias, ...error });
+        else await follow({ op: "fill", alias });
       };
       const more = element("button", "⋯", { ariaLabel: `Change ${alias}`, title: "Change" });
       more.onclick = () => edit(account);

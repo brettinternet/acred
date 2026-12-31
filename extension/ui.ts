@@ -9,16 +9,20 @@ export const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
 // Asks the worker, which answers every request unless it stops meanwhile.
 export async function send<R extends Request>(request: R): Promise<Replies[R["op"]]> {
   try {
-    return await chrome.runtime.sendMessage(request);
-  } catch {
-    const message = "the extension stopped before it answered";
+    // A worker that stops while it has the request answers with nothing.
+    const answer = await chrome.runtime.sendMessage(request);
+    if (answer) return answer;
+  } catch {} // and one that stops before the request reaches it, with this
+  const message = "the extension stopped before it answered";
+  if (request.op === "state" || request.op === "rename") {
     const stopped: Status = { name: "", connected: false, error: message, missing: false };
-    const failed =
-      request.op === "state" || request.op === "rename"
-        ? stopped
-        : { error: { code: "browser_unavailable", message } };
-    return failed as Replies[R["op"]];
+    return stopped as Replies[R["op"]];
   }
+  // It may have asked acred before it stopped.
+  const changes = request.op === "save" || request.op === "remove";
+  const left = changes ? "; the change may not have been made" : "";
+  const error = { code: "browser_unavailable", message: message + left };
+  return { error } as Replies[R["op"]];
 }
 
 export const element = <Tag extends keyof HTMLElementTagNameMap>(

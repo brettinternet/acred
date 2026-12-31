@@ -130,6 +130,7 @@ export async function fill(alias: string, atOnce: boolean): Promise<void> {
   let error: WireError | undefined;
   let done = false;
   let choose = false;
+  let left = "nothing was filled"; // what an unexpected failure leaves behind
   try {
     changed();
     const tab = await activeTab();
@@ -142,6 +143,7 @@ export async function fill(alias: string, atOnce: boolean): Promise<void> {
     } else {
       running.tab = String(tab!.id);
       await badge("");
+      left = "values may still be in the page";
       const answered = await ask("fill", { tab: running.tab, alias });
       error = answered.error;
       choose =
@@ -150,7 +152,7 @@ export async function fill(alias: string, atOnce: boolean): Promise<void> {
       done = !!answered.result?.submitted;
     }
   } catch {
-    error = unavailable("the extension failed; values may still be in the page").error;
+    error = unavailable(`the extension failed; ${left}`).error;
   }
   filling = undefined;
   if (choose) {
