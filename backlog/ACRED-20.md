@@ -10,7 +10,7 @@ blocked_by: [ACRED-25]
 refs: [docs/design.md]
 files: [internal/vault/, internal/fill/, internal/cli/, docs/design.md]
 created: 2026-12-30T19:58:59Z
-updated: 2026-12-31T04:04:54Z
+updated: 2026-12-31T04:27:23Z
 ---
 
 Let an account hold any number of named fields beyond username, password, and TOTP, the way a password manager does, and fill them with `acred fill` (ACRED-25).
@@ -45,7 +45,7 @@ Selects, checkboxes, commands as the source of a named field, and changing one f
 ## Acceptance criteria
 
 - [x] acred account add stores --field name=value and the names of --secret-field in metadata and secret field values in the secret; listings show plain values and only the names of secret fields
-  Evidence: ran fba4e98b000f: mise exec go -- go test -count=1 -run NamedField ./internal/vault ./internal/cli
+  Evidence: ran 3a87ab0e5905: mise exec go -- go test -count=1 -run NamedField ./internal/vault ./internal/cli
 - [x] Signing in fills inputs that exactly match a field name before choosing the username field, acred fill --only <name> fills them on any form, and both report which fields were filled
   Evidence: ran fba4e98b000f: mise exec go -- go test -tags browser -count=1 -run TestPageScript ./internal/fill/
 - [x] When signing in, unmatched fields are skipped and a page with only named fields can be filled; several matches return ambiguous_field

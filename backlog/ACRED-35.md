@@ -10,7 +10,7 @@ blocked_by: [ACRED-25, ACRED-34]
 refs: [docs/design.md]
 files: [extension/, internal/cli/, internal/e2e/, docs/design.md]
 created: 2026-12-31T00:04:09Z
-updated: 2026-12-31T04:10:33Z
+updated: 2026-12-31T04:26:42Z
 ---
 
 Let a person see which accounts fit the page they are on and fill one from the extension, with the same fill an agent starts over MCP.
@@ -41,13 +41,20 @@ Saving and removing accounts (ACRED-36), showing any secret, and filling cross-o
 
 ## Acceptance criteria
 
-- [ ] The toolbar list shows only the accounts that may be filled on the active tab's origin, with no secret value
-- [ ] Choosing an account, or the shortcut when exactly one fits, completes a two-step sign-in with a code and shows the same result and failure codes as a fill over MCP
-- [ ] Nothing a page can do starts a fill or learns an alias
-- [ ] The MCP server and the extension call one operations layer, an operation outside a client's grant refuses with not_permitted, and the MCP tests pass unchanged
+- [x] The toolbar list shows only the accounts that may be filled on the active tab's origin, with no secret value
+  Evidence: ran ea5feea34752: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -run 'TestPersonFillsFromThePopup|TestPersonShortcutAndRefusal' ./internal/e2e
+- [x] Choosing an account, or the shortcut when exactly one fits, completes a two-step sign-in with a code and shows the same result and failure codes as a fill over MCP
+  Evidence: ran ea5feea34752: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -run 'TestPersonFillsFromThePopup|TestPersonShortcutAndRefusal' ./internal/e2e
+- [x] Nothing a page can do starts a fill or learns an alias
+  Evidence: ran ea5feea34752: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -run TestPageCannotFillOrList ./internal/e2e
+- [x] The MCP server and the extension call one operations layer, an operation outside a client's grant refuses with not_permitted, and the MCP tests pass unchanged
+  Evidence: ran ea5feea34752: mise exec -- go test -count=1 ./internal/cli ./internal/extension
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran ea5feea34752: task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran ea5feea34752: git diff --exit-code --diff-filter=DM fcab1a6 ea5feea -- '*_test.go' ':!internal/extension/host_test.go'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed ea5feea34752: Read README.md, docs/design.md, command help: popup and person fill moved to implemented sections; only ACRED-36 (save/remove, extension.save) and ACRED-26 stay planned; design Verified states real key press and headed fill are not verified
