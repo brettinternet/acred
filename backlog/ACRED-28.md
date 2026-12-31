@@ -1,7 +1,7 @@
 ---
 id: ACRED-28
 title: Test the compiled Linux program with a real keyring in CI
-status: in-progress
+status: done
 type: test
 priority: medium
 labels: [tooling, keychain, mcp, cli]
@@ -14,7 +14,7 @@ files:
   - .github/workflows/ci.yaml
   - docs/development.md
 created: 2026-12-30T22:52:47Z
-updated: 2026-12-31T03:34:10Z
+updated: 2026-12-31T03:42:51Z
 ---
 
 Run the compiled `acred` with a real secret store on Linux, in CI.
@@ -37,19 +37,19 @@ KWallet, macOS (ACRED-13), and release archives (ACRED-17).
 ## Acceptance criteria
 
 - [x] The compiled program adds, lists, fills, and removes an account through the CLI with a throwaway gnome-keyring
-  Evidence: ran 96c46ce1c651: mise exec task -- task test:compiled
+  Evidence: ran 36bdfebd37da: mise exec task -- task test:compiled
 - [x] The compiled acred mcp saves an account and completes a two-step sign-in over real stdio
-  Evidence: ran 96c46ce1c651: mise exec task -- task test:compiled
+  Evidence: ran 36bdfebd37da: mise exec task -- task test:compiled
 - [x] Output of both contains no password, seed, or code, and the server's stdout carries only the protocol
-  Evidence: ran 96c46ce1c651: mise exec task -- task test:compiled
+  Evidence: ran 36bdfebd37da: mise exec task -- task test:compiled
 - [x] The test runs in the Linux CI job and through one documented task
-  Evidence: ran 96c46ce1c651: sh -c 'grep -q "task test:compiled" .github/workflows/ci.yaml && grep -q "task test:compiled" docs/development.md && mise exec task -- task test:compiled'
+  Evidence: ran 36bdfebd37da: sh -c 'grep -q "task test:compiled" .github/workflows/ci.yaml && grep -q "task test:compiled" docs/development.md && mise exec task -- task test:compiled'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 96c46ce1c651: env MISE_TRUSTED_CONFIG_PATHS=/tmp/acred28-ci mise exec task -- task -d /tmp/acred28-ci ci # Run in a single-branch clone of HEAD in /tmp: in the shared repository betterleaks git also scans ACRED-34 branch commit 18299d2 (extension public key)
+  Evidence: ran 36bdfebd37da: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 96c46ce1c651: git diff --exit-code --diff-filter=DM main...HEAD -- '*_test.go'
+  Evidence: ran 36bdfebd37da: git diff --exit-code --diff-filter=DM main...HEAD -- '*_test.go'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 96c46ce1c651: mise exec task -- task check:format # Read the diff: docs/development.md documents task test:compiled and that no fill runs at a terminal in it; docs/design.md Verification records what it checks; no command help changed
+  Evidence: ran 36bdfebd37da: mise exec task -- task check:format # Read the diff: docs/development.md documents task test:compiled and that no fill runs at a terminal in it; docs/design.md Verification records what it checks; no command help changed
