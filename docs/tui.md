@@ -83,10 +83,26 @@ There is no passphrase, and no SSH server in acred.
 
 `y` opens a menu of the values the account has. `u`, `p`, and `t` choose the username, password, and one-time code at once; named fields, secret or not, are chosen with `j`, `k`, and `enter`.
 
+- Passwords and secret named fields can be copied only where [the person has allowed it](#allowing-secrets). Usernames, named fields that are not secret, and one-time codes can always be copied.
 - What is copied is what a fill would enter. A value that comes from a [command](design.md#other-credential-managers) runs it.
 - `t` copies a code and never the seed, of which nothing leaves acred. It takes a period from the [TOTP queue](design.md#totp-queue), so that an agent signing in at the same moment gets another code, and so may wait for the next one. The code has at least 10 seconds left. Copying again while it is valid copies the same code.
-- A copied secret is cleared after 45 seconds, and when the TUI quits. The status line counts down. A username, and a named field that is not secret, stays.
+- A copied password, secret named field, or code is cleared after 45 seconds, and when the TUI quits. The status line counts down. A username, and a named field that is not secret, stays.
 - The value never appears in the TUI, an error, or a log.
+
+### Allowing secrets
+
+`tui.copy-secrets` is `deny`, the default, or `allow`. It resolves as [other settings](design.md#configuration) do:
+
+| Level    | Setting                                                |
+| -------- | ------------------------------------------------------ |
+| Flag     | `acred tui --copy-secrets allow`                       |
+| Variable | `ACRED_COPY_SECRETS=allow`                             |
+| File     | `tui:` with `copy-secrets: allow` in the configuration |
+
+- It covers passwords and secret named fields, whether they are stored or come from a command. A code is not covered: it works once and expires, and the seed cannot be copied at all. Nor is a username, which every fill leaves in view on the page.
+- Under `deny` the menu still lists these values, marked `off`, and choosing one copies nothing and says `Copying secrets is off · set tui.copy-secrets to allow`. The secret is not read and no command runs.
+- The setting is read when the TUI starts. Any other value is a usage error, which does not repeat it.
+- It is a default against accidents and habit, not a boundary: whoever can run acred can also pass the flag. See [Changes to the contract](#changes-to-the-contract).
 
 ### Where it goes
 
@@ -147,9 +163,10 @@ The checks of [`acred doctor`](design.md#doctor), with the same messages, codes,
 
 To be made in `design.md` as each part is built:
 
-- **Clients.** A new operation, `reveal`, returns one value of one account. Only the terminal's grant has it, and only the TUI calls it. No command prints a stored secret, and the MCP server and the extension stay without it.
-- **Trust boundaries.** Until now nothing handed a stored secret back except into a page on an allowed origin. A process that can run acred at a pseudo-terminal, such as an agent with a shell, can now work the TUI and read what it copies. Such an agent could already fill into a browser of its own making and read the page, so this makes an existing way shorter rather than opening the first. What contains an agent is still what it may run: give it the MCP server and no shell.
+- **Clients.** A new operation, `reveal`, returns one value of one account. Only the terminal's grant has it, and only the TUI calls it. A password or secret named field takes a second grant, which `tui.copy-secrets` gives, and is `not_permitted` without it. No command prints a stored secret, and the MCP server and the extension stay without it.
+- **Trust boundaries.** Until now nothing handed a stored secret back except into a page on an allowed origin. A process that can run acred at a pseudo-terminal, such as an agent with a shell, can now work the TUI and read what it copies: usernames and codes, and passwords too, since it can also set `tui.copy-secrets` for itself. The default keeps a password from being copied by someone who never asked for that, and does not hold against such an agent. It could already fill into a browser of its own making and read the page, so this makes an existing way shorter rather than opening the first. What contains an agent is still what it may run: give it the MCP server and no shell.
 - **Interface.** `acred` without arguments at a terminal opens the TUI.
+- **Configuration.** A new key, `tui.copy-secrets`, with a flag and a variable, in the published schema too.
 - **Deferred.** Showing a stored secret on the screen stays deferred.
 
 ## Checked
