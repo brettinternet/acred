@@ -67,6 +67,10 @@ handling, parsing, state transitions, CLI contracts, and regressions). Prefer pu
 tests over heavy mocking, isolate tests from real user config/keychain/browser state, and never
 weaken or skip a test to pass CI.
 
+No test may raise an authentication dialog: the browser tests run `internal/chrometest/testhost`,
+whose confirmer the test answers. The real dialog is checked by hand, on macOS, with
+`task cli:build && go run -tags handcheck ./internal/confirm/handcheck bin/acred`.
+
 The page script (`internal/fill/page.js`) only runs in a browser. Its tests and the end-to-end tests
 in `internal/e2e` carry the `browser` build tag, so `task test` and `task ci` leave them out;
 `task test:browser` runs them, locally and in `ci.yaml`, and fails when it finds no browser. It uses
