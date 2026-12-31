@@ -79,7 +79,7 @@ func addSaveTool(server *mcp.Server, deps Dependencies, policy savePolicy) {
 		Name: "save_account",
 		Description: "Create or replace a whole saved account, for credentials you already hold. " +
 			"It needs at least one of username, password or generate_password, totp, fields, and secret_fields. " +
-			"To register a user, save with generate_password, then call fill with new-password. " +
+			"To register a user, save with generate_password, then call fill with new-password in only. " +
 			"The server's policy limits which origins and aliases may be saved.",
 		InputSchema: input,
 	}, "alias, origins (at least one), and optionally allow_http, username, password, generate_password, totp, "+

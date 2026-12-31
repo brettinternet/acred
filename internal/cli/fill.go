@@ -57,10 +57,10 @@ func fillCommand(deps Dependencies, out io.Writer) *urfave.Command {
 		ArgsUsage: "[alias]",
 		Description: `Without --only, a fill signs in: it fills the sign-in fields the page shows
 (username, password, verification code, and the account's named fields) and
-submits. With --only it fills exactly the named fields and does not submit, so
+submits. With --only it fills exactly the fields listed and does not submit, so
 their values stay in the page. --submit and --no-submit override either default.
-Without an alias, exactly one open tab must be on an origin of exactly one saved
-account.
+Without an alias, exactly one open tab (or the --target one) must be on an
+origin of exactly one saved account.
 
 To register, list new-password: it writes the account's password into the new
 password field and its confirmation, which signing in never does.

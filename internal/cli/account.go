@@ -49,8 +49,8 @@ alias), with the addresses (origins) it may be filled on.
 				ArgsUsage: "[alias]",
 				Description: `Run it in a terminal. It asks for the site and alias you leave out, then for the
 username, password, and TOTP secret (the key behind one-time codes). Press Enter
-to skip any of those three; an account needs at least one. The password and TOTP
-secret are not shown as you type.
+to skip any of those three; an account needs one of them, or a field (below).
+The password and TOTP secret are not shown as you type.
 
 A site can be a host (github.com, localhost:3000), a page address copied from the
 browser, or an origin. A single word needs a port unless it names this machine. A

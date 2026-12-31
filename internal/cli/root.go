@@ -71,17 +71,19 @@ func NewRootCommand(build BuildInfo, deps Dependencies, out, errOut io.Writer) *
 
 	root := &urfave.Command{
 		Name:    "acred",
-		Usage:   "Fill saved credentials and TOTP codes in Chrome over CDP",
+		Usage:   "Fill saved credentials and TOTP codes in Chrome",
 		Version: versionText,
 		Description: `acred keeps sign-in details for websites and types them into a browser for you
 or for a coding agent, without showing the agent the password. The browser must
-be a Chromium-based one started for debugging.
+be a Chromium-based one, started for debugging or with the acred extension.
 
    acred account add    save the sign-in details for a site
    acred fill           sign in on the page that is open
    acred mcp            let an agent do the same
 
-Defaults can be set in ~/.config/acred/config.yaml.`,
+Defaults can be set in ~/.config/acred/config.yaml, or the file $ACRED_CONFIG
+names. The file store (--store file) needs a key file, named by
+$ACRED_STORE_KEY_FILE; $ACRED_STORE_PATH moves its directory.`,
 		Writer:                out,
 		ErrWriter:             errOut,
 		EnableShellCompletion: true,
