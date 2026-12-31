@@ -168,6 +168,16 @@ var pages = map[string]string{
 	"marked-username": `<form method="post" action="/done"><input name="mfa-username" autocomplete="username">
 		<input name="pw" type="password"><button>Sign in</button></form>`,
 
+	"invite-boxes": `<form method="post" action="/done">` + creds +
+		`<fieldset><legend>Invite code</legend>` + strings.Repeat(`<input maxlength="1" name="b">`, 6) +
+		`</fieldset><button>Sign in</button></form>`,
+
+	"plain-boxes": `<form method="post" action="/done">` + creds +
+		strings.Repeat(`<input maxlength="1" name="b">`, 6) + `<button>Sign in</button></form>`,
+
+	"handle-and-invite": `<form method="post" action="/done"><input name="handle"><input name="invite_code">
+		<button>Next</button></form>`,
+
 	"masked-code": `<form method="post" action="/done"><input name="loginOTP" type="password"><button>Verify</button></form>`,
 
 	"rootpassword": `<form method="post" action="/done"><input name="email" type="email">
@@ -266,6 +276,11 @@ func TestPageScript(t *testing.T) {
 		{page: "new-password", code: acrederr.NoField, values: []string{"", "", ""}},
 		{page: "new-password", name: "named", only: []string{"password"}, submit: &yes,
 			filled: []string{"password"}, post: form("email", "", "pw", password, "next", "")},
+		{page: "invite-boxes", filled: both, post: url.Values{
+			"email": {username}, "pw": {password}, "b": {"", "", "", "", "", ""}}},
+		{page: "plain-boxes", filled: all, post: url.Values{
+			"email": {username}, "pw": {password}, "b": strings.Split(code, "")}},
+		{page: "handle-and-invite", code: acrederr.NoField, values: []string{"", ""}},
 		{page: "masked-code", filled: totpOnly, post: form("loginOTP", code)},
 		{page: "rootpassword", filled: both, post: form("email", username, "rootpassword", password)},
 		{page: "signup-confirm", code: acrederr.NoField, values: []string{"", "", ""}},

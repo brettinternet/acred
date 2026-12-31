@@ -69,6 +69,23 @@ function acred(op, arg) {
     return text.split(/[^a-z0-9]+/i).some((word) => /^(t?otp|2fa|mfa)$/i.test(word));
   }
 
+  const ownText = (el) => `${el.name} ${el.id} ${label(el)} ${el.placeholder}`;
+
+  function groupText(el) {
+    const group = el.closest('fieldset, [role="group"]');
+    if (!group) return "";
+    return `${group.querySelector(":scope > legend")?.textContent ?? ""} ${label(group)}`;
+  }
+
+  const otherCodes = /zip|postal|promo|coupon|discount|country|referr|gift/i;
+
+  // Whether, when signing in, el or its group says it takes some other code.
+  function otherCode(el) {
+    const text = `${ownText(el)} ${groupText(el)}`;
+    const other = /invit|company/i.test(text) || otherCodes.test(text);
+    return other && !/otp|2fa|mfa/i.test(text);
+  }
+
   // The verification code inputs: `fields` is the one field or row to fill,
   // empty for none and null for more than one, and `all` is every match. Unless
   // broad, a field that only mentions a code or token does not count.
@@ -81,10 +98,8 @@ function acred(op, arg) {
         if (!typed || single(el) || markedUsername(el)) return false;
         const max = el.maxLength;
         if (max >= 0 && (max < digits || max > 10)) return false;
-        const text = `${el.name} ${el.id} ${label(el)} ${el.placeholder}`;
-        return (
-          names.test(text) && !/zip|postal|promo|coupon|discount|country|referr|gift/i.test(text)
-        );
+        const text = ownText(el);
+        return names.test(text) && !(arg.only ? otherCodes.test(text) : otherCode(el));
       });
     }
     if (found.length > 0) return { all: found, fields: found.length === 1 ? found : null };
@@ -96,7 +111,13 @@ function acred(op, arg) {
       const owner = el.form || el.getRootNode();
       rows.set(owner, [...(rows.get(owner) || []), el]);
     }
-    const fits = [...rows.values()].filter((row) => row.length === digits);
+    const fits = [...rows.values()].filter(
+      (row) =>
+        row.length === digits &&
+        (arg.only ||
+          row.some((el) => autocomplete(el).includes("one-time-code")) ||
+          !row.some(otherCode)),
+    );
     return { all: fits.flat(), fields: fits.length > 1 ? null : (fits[0] ?? []) };
   }
 
