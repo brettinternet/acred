@@ -1,7 +1,7 @@
 ---
 id: ACRED-41
 title: Write the extension in TypeScript, built with Bun
-status: in-progress
+status: done
 type: feature
 priority: high
 labels: [extension]
@@ -13,7 +13,7 @@ files:
   - Taskfile.dist.yaml
   - docs/development.md
 created: 2026-12-31T16:32:52Z
-updated: 2026-12-31T21:49:08Z
+updated: 2026-12-31T22:16:56Z
 ---
 
 Write the extension in strict TypeScript, bundled with Bun, and fix the weak spots that typing its messages exposes. What a person sees does not change.
@@ -46,25 +46,25 @@ Styles and wording, changes to the native host protocol or the page script's beh
 ## Acceptance criteria
 
 - [x] task extension:build bundles the TypeScript sources with Bun, unminified, into bin/extension, and the result loads unpacked
-  Evidence: ran c7c8d4067afb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec task go bun -- sh -c 'task extension:build && go test -tags browser -count=1 -run TestExtensionWithoutCDP ./internal/e2e/' # the built output is loaded unpacked in Chromium by these tests; output is unminified
+  Evidence: ran c8f24ad0a99f: mise exec task go bun -- sh -c 'set -e; task extension:build; fresh=$(mktemp -d); sh scripts/build-extension.sh "$fresh"; diff -r bin/extension "$fresh"; grep -q "// extension/host.ts" bin/extension/worker.js; set -e; log=$(mktemp); go test -tags browser -count=1 -v -run "^TestExtensionWithoutCDP$" ./internal/e2e/ >"$log" 2>&1 || { cat "$log"; exit 1; }; grep -q -- "^--- PASS: TestExtensionWithoutCDP " "$log"; ! grep -- "--- SKIP" "$log"; grep -E -- "--- (PASS|FAIL)|^ok" "$log"'
 - [x] task check fails on a type error in the extension or in internal/fill/page.js, and CI runs it
-  Evidence: ran c7c8d4067afb: mise exec task -- task check # ran by hand: a type error added to extension/origins.ts made task check fail (TS2322), one added to internal/fill/page.js made extension:check fail (TS2322), both reverted; ci.yaml runs task ci, which runs check
+  Evidence: ran c8f24ad0a99f: mise exec task go bun -- sh -c 'set -eu; d=$(mktemp -d); d=$(realpath "$d"); git clone -q . "$d/c"; export MISE_TRUSTED_CONFIG_PATHS="$d"; check() { task -d "$d/c" check >"$d/out" 2>&1; }; check || { cat "$d/out"; exit 1; }; echo "clean clone: task check passes"; reject() { printf "%s\n" "" "$3" >>"$d/c/$1"; if check; then echo "not rejected: $1"; exit 1; fi; grep "error.*$2" "$d/out" || { cat "$d/out"; exit 1; }; git -C "$d/c" checkout -q "$1"; }; reject extension/origins.ts TS2322 '\''export const probe: number = "x";'\''; reject extension/popup.ts TS7006 '\''export const loose = (x) => x;'\''; reject internal/fill/page.js TS2322 '\''/** @type {number} */ const probe = "x";'\''; grep -n "run: task ci" .github/workflows/ci.yaml; sed -n '\''/^  ci:/,/^  [a-z]*:$/p'\'' Taskfile.dist.yaml | grep '\''task: check$'\'''
 - [x] page.js in bin/extension is byte for byte internal/fill/page.js
-  Evidence: ran c7c8d4067afb: mise exec task -- sh -c 'task extension:build && cmp bin/extension/page.js internal/fill/page.js'
+  Evidence: ran c8f24ad0a99f: mise exec task go bun -- sh -c 'set -e; task extension:build; cmp bin/extension/page.js internal/fill/page.js'
 - [x] After an unexpected failure in a fill, save, or removal, the open page shows an error and the next fill works without restarting the worker
-  Evidence: ran c7c8d4067afb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^TestUnexpectedFailure$' -v ./internal/e2e/
+  Evidence: ran c8f24ad0a99f: mise exec task go bun -- sh -c 'set -e; log=$(mktemp); go test -tags browser -count=1 -v -run "^TestUnexpectedFailure$" ./internal/e2e/ >"$log" 2>&1 || { cat "$log"; exit 1; }; grep -q -- "^--- PASS: TestUnexpectedFailure " "$log"; ! grep -- "--- SKIP" "$log"; grep -E -- "--- (PASS|FAIL)|^ok" "$log"'
 - [x] An open popup shows a fill, save, or removal as it runs and ends without polling, and only pages of the extension can open the port that carries it
-  Evidence: ran c7c8d4067afb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^(TestPersonFillsFromThePopup|TestPersonChangesAccounts|TestChangeOutlivesItsPopup|TestContentScriptAsksNothing)$' -v ./internal/e2e/ # popup.ts has no polling; the worker accepts the progress port only from its own pages (content script refused)
+  Evidence: ran c8f24ad0a99f: mise exec task go bun -- sh -c 'set -e; log=$(mktemp); go test -tags browser -count=1 -v -run "^(TestPersonFillsFromThePopup|TestPersonChangesAccounts|TestChangeOutlivesItsPopup|TestContentScriptAsksNothing)$" ./internal/e2e/ >"$log" 2>&1 || { cat "$log"; exit 1; }; grep -q -- "^--- PASS: TestPersonFillsFromThePopup " "$log"; grep -q -- "^--- PASS: TestPersonChangesAccounts " "$log"; grep -q -- "^--- PASS: TestChangeOutlivesItsPopup " "$log"; grep -q -- "^--- PASS: TestContentScriptAsksNothing " "$log"; ! grep -- "--- SKIP" "$log"; ! grep -nE '\''setTimeout|setInterval'\'' extension/popup.ts extension/form.ts extension/options.ts; grep -E -- "--- (PASS|FAIL)|^ok" "$log"'
 - [x] The browser tests, including those of the extension in Chromium, pass against the built extension without using names inside the bundle
-  Evidence: ran c7c8d4067afb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec task -- task test:browser
+  Evidence: ran c8f24ad0a99f: mise exec task go bun -- sh -c 'set -e; task test:browser; log=$(mktemp); go test -tags browser -count=1 -v ./internal/fill/ ./internal/e2e/ >"$log" 2>&1 || { cat "$log"; exit 1; }; echo "skipped:"; grep -- "--- SKIP" "$log" || echo none; for name in TestExtensionWithoutCDP TestPersonFillsFromThePopup TestUnexpectedFailure; do grep -q -- "^--- PASS: $name " "$log"; done'
 - [x] docs/development.md describes the extension sources, build, and type check
-  Evidence: ran c7c8d4067afb: rg -n '^## Extension|build-extension.sh|extension:check' docs/development.md # docs/development.md has an Extension section: sources, build script, type check
+  Evidence: ran c8f24ad0a99f: sh -c 'set -e; for word in '\''^## Extension'\'' '\''scripts/build-extension.sh'\'' '\''task extension:check'\'' '\''strict TypeScript'\'' '\''messages.ts'\'' '\''worker.ts'\'' '\''host.ts'\'' '\''realms.ts'\'' '\''person.ts'\'' '\''origins.ts'\''; do grep -q -- "$word" docs/development.md; done'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran c7c8d4067afb: mise exec task -- task ci
+  Evidence: ran c8f24ad0a99f: mise exec task -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed c7c8d4067afb: no test deleted or skipped; tests that called bundle globals now use the extension's messages, its pages, and a native port of the worker's own, with the same assertions; TestWorkerChangesNothingUnconfirmed checks the second save against both the extension and the host
+  Evidence: claimed c8f24ad0a99f: Verify: PASS @ 47f94cb by an independent verifier, by reading; rebased since over a backlog-only commit, and every recorded command re-run
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed c7c8d4067afb: docs/design.md and docs/development.md describe the TypeScript build and the progress port as implemented; README and command help unchanged and still accurate
+  Evidence: claimed c8f24ad0a99f: Verify: PASS @ 47f94cb by an independent verifier, by reading; rebased since over a backlog-only commit, and every recorded command re-run
