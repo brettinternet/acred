@@ -36,8 +36,8 @@ The heading is the tab's host, with `http://` in front when the page is not HTTP
 - `↑` and `↓` move between accounts, `Enter` fills, `Tab` reaches the rest.
 - The account that `Enter` fills is on a gray background with `↵` at its end. The focus ring waits for the first key: the browser would otherwise draw one as the popup opens, for a person who has only clicked. An input always has it, to show where typing goes.
 - While a fill runs, its row says "Filling…" and the others are disabled.
-- On success the popup closes, which gives the keyboard back to the page, and the toolbar button shows `✓` for a few seconds.
-- If the page has no form, or its button stays disabled, the fields are filled and the person presses the button. That counts as success.
+- On success the popup closes, which gives the keyboard back to the page. If the form was submitted, the toolbar button shows `✓` for a few seconds.
+- Where acred [cannot safely submit](design.md#filling-as-a-person), as on a sign-up page or a form that asks for more, it fills what it can, and the next empty input of the page has the focus, so the person types on and presses the button. That counts as success, without the `✓`.
 - On failure the message is between the list and the footer, followed by its code in the quiet color.
 - If the accounts cannot be listed, the reason and "Retry" take their place.
 - With no accounts, "Add account" is the main button and has the focus. On a page that is not a website, the popup says "No site to fill" and offers only Settings.

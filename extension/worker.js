@@ -343,11 +343,12 @@ function badge(text) {
   return chrome.action.setBadgeText({ text });
 }
 
-// Marks how a fill, a save, or a removal ended. A success is marked for a moment
-// and a failure, which holds no secret, until a page has shown it.
-function ended(alias, error) {
+// Marks how a fill, a save, or a removal ended. A change that was made and a
+// form that was submitted are marked for a moment, a fill left to the person to
+// send is not, and a failure, which holds no secret, is until a page shows it.
+function ended(alias, error, done = true) {
   failure = error && { alias, code: error.code, message: error.message };
-  return badge(error ? "!" : "✓");
+  return badge(error ? "!" : done ? "✓" : "");
 }
 
 // Saves or removes an account. It goes on if the page that asked closes, as a
@@ -398,7 +399,7 @@ async function fill(alias, atOnce) {
     await popup();
     return;
   }
-  await ended(result?.alias ?? alias, error);
+  await ended(result?.alias ?? alias, error, result?.submitted);
 }
 
 // Fails when there is no window to open it in.

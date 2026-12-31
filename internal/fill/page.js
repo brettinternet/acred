@@ -145,7 +145,15 @@ function acred(op, arg) {
   // A page that shows the password as typed has it in a text input.
   const asksForNew = (el) =>
     (el.type === "password" || el.type === "text") && autocomplete(el).includes("new-password");
-  const newOnly = (found) => refuse("no_field", "the page asks for a new password", found);
+  // The refusal of a new password, with the fields to fill instead, if any can
+  // be told: acred does that for a person, and an agent reads it in retry.
+  function newOnly(found, only) {
+    const why = "the page asks for a new password";
+    if (!only?.length) return refuse("no_field", why, found);
+    const what = only.includes("new-password") ? "to register" : "to fill the rest";
+    const message = `${why}; ${what}, fill only ${only.join(",")}, with submit off`;
+    return { ...refuse("no_field", message, found), retry: { only, submit: false } };
+  }
 
   // Whether a name, ID, label, or placeholder of el says it repeats a password:
   // a word for repeating beside one for a password, or by itself.
@@ -173,6 +181,12 @@ function acred(op, arg) {
     });
   }
 
+  // Whether el says it repeats a password, in words or as password2 or
+  // user[password2] does.
+  const confirmation = (el) =>
+    repeatsPassword(el) ||
+    [el.name, el.id].some((text) => /(pass(word|wd)?|pwd|pw)[_-]?2\]?$/i.test(text));
+
   // The inputs a new password goes into: the one or two marked for it, else the
   // one or two password inputs of a form that are not marked for the current
   // one, the second being the confirmation.
@@ -182,7 +196,7 @@ function acred(op, arg) {
         el.type === "password" && !isCode(el) && !autocomplete(el).includes("current-password"),
     );
     const marked = inputs.filter((el) => asksForNew(el) && !isCode(el));
-    const found = marked.length ? marked : open;
+    let found = marked.length ? marked : open;
     const what = "new password";
     if (!found.length) return none(what);
     const form = found[0].form;
@@ -190,7 +204,15 @@ function acred(op, arg) {
     // Beside one marked input, another may be its confirmation or the current
     // password: there is no telling which.
     const unmarked = open.filter((el) => el.form === form && !found.includes(el));
-    if (marked.length === 1 && unmarked.length) return several(what, [...marked, ...unmarked]);
+    // For a person, the second of the two that says it repeats a password is
+    // the confirmation of the first.
+    if (marked.length === 1 && unmarked.length) {
+      const pair = [...marked, ...unmarked].sort((a, b) => inputs.indexOf(a) - inputs.indexOf(b));
+      if (!arg.person || pair.length !== 2 || !confirmation(pair[1])) {
+        return several(what, [...marked, ...unmarked]);
+      }
+      found = pair;
+    }
     // With an input of the form that cannot be filled yet, those that can may be
     // half a pair, or the current password alone.
     const held = every.filter(
@@ -322,6 +344,22 @@ function acred(op, arg) {
     const created = free.filter((el) => asksForNew(el) && !isCode(el));
     const asksNew = passwords.length === 0 && created.length > 0;
     const users = free.filter(isUser);
+    // When a form, or the page, sets or changes a password, a person's fill
+    // takes the username only into the one input a person can see that the site
+    // marks for it.
+    const ownUsername = (form) => {
+      const marked = free.filter(
+        (el) =>
+          (form === undefined || el.form === form) &&
+          autocomplete(el).includes("username") &&
+          seen(el),
+      );
+      return marked.length === 1 ? marked[0] : undefined;
+    };
+    const registers = () =>
+      have("username") && ownUsername(created[0].form)
+        ? ["username", "new-password"]
+        : ["new-password"];
     const password = passwords.length === 1 ? passwords[0] : undefined;
     let fresh;
     if (arg.only?.includes("new-password")) {
@@ -344,11 +382,13 @@ function acred(op, arg) {
           )
       : [];
     // A registration may ask for a full name between the username and password.
-    const username = anchor
+    let username = anchor
       ? (fresh && before.findLast(isUsername)) || before.at(-1)
       : users.length === 1
         ? users[0]
         : undefined;
+    // What a person's fill lists is for a form that sets a password.
+    if (arg.person && arg.only) username = ownUsername(anchor?.form);
     const severalUsers = !anchor && users.length > 1;
     const what = "TOTP code";
 
@@ -356,7 +396,7 @@ function acred(op, arg) {
       const wanted = (name) => arg.only.includes(name);
       if (wanted("password") && !password) {
         if (passwords.length > 1) return several("password", passwords);
-        return asksNew ? newOnly(created) : none("password");
+        return asksNew ? newOnly(created, registers()) : none("password");
       }
       if (wanted("username") && !username) {
         return severalUsers ? several("username", users) : none("username");
@@ -384,7 +424,7 @@ function acred(op, arg) {
     }
 
     // Signing in never fills a new password, nor submits a sign-up form.
-    if (asksNew) return newOnly(created);
+    if (asksNew) return newOnly(created, registers());
     if (passwords.length > 1) return several("password", passwords);
     // Beside a sign-in field, an invite or company code is not a verification code.
     const code = wordedCode ? findCode(free, arg.digits, true) : unmistakable;
@@ -475,6 +515,9 @@ function acred(op, arg) {
       otp: filled.includes("totp") ? otp : undefined,
       named,
       filled: [...filled, ...named.map((n) => n.field.name)],
+      // What to say if the form turns out to ask for a new password.
+      marked: Boolean(ownUsername(password?.form)),
+      register: created.length ? registers() : undefined,
     };
   }
 
@@ -499,16 +542,6 @@ function acred(op, arg) {
       );
     }
     const secret = got.named.filter((n) => n.field.secret);
-    // A secret shown as typed would be in every snapshot of the page, so it
-    // goes into such an input only for a submit to take it away.
-    const exposed = secret.map((n) => n.el).filter((el) => el.type !== "password");
-    if (!arg.submit && exposed.length) {
-      return refuse(
-        "no_field",
-        "a secret field's input shows what is typed, so it is filled only with submit on",
-        exposed,
-      );
-    }
     got.secrets = [...got.passwords, ...secret.map((n) => n.el), ...got.otp];
     const plain = got.named.filter((n) => !n.field.secret).map((n) => n.el);
     const all = [got.username, ...plain, ...got.secrets].filter(Boolean);
@@ -521,8 +554,24 @@ function acred(op, arg) {
     const created = every.filter(
       (el) => asksForNew(el) && forms.has(el.form) && (el.form || shown(el)),
     );
-    if (!arg.only && created.length) return newOnly(created);
-    if (arg.submit && (!got.form || all.some((el) => el.form !== got.form))) {
+    if (!arg.only && created.length) return newOnly(created, instead(got, created));
+    // A person finishes a form that asks for more than is filled, and sends it.
+    got.more =
+      arg.person &&
+      arg.submit &&
+      every.some((el) => forms.has(el.form) && !all.includes(el) && blank(el));
+    const submit = arg.submit && !got.more;
+    // A secret shown as typed would be in every snapshot of the page, so it
+    // goes into such an input only for a submit to take it away.
+    const exposed = secret.map((n) => n.el).filter((el) => el.type !== "password");
+    if (!submit && exposed.length) {
+      return refuse(
+        "no_field",
+        "a secret field's input shows what is typed, so it is filled only with submit on",
+        exposed,
+      );
+    }
+    if (submit && (!got.form || all.some((el) => el.form !== got.form))) {
       return refuse(
         "no_submit_control",
         "the fields are not in one form, so there is no submit control; retry with submit off",
@@ -530,6 +579,106 @@ function acred(op, arg) {
       );
     }
     return got;
+  }
+
+  // What to fill instead of signing in to a form that asks for a new password,
+  // or nothing if that cannot be told.
+  function instead(got, created) {
+    const [password] = got.passwords;
+    if (password && !autocomplete(password).includes("current-password")) {
+      // Beside a single new password input, an unmarked one may be its pair and
+      // not the current password.
+      const [first] = created;
+      const after = first.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING;
+      if (created.length === 1 && confirmation(after ? password : first)) {
+        // Only a person's fill takes the two as a new password and its
+        // confirmation.
+        return arg.person ? got.register : undefined;
+      }
+      if (repeatsPassword(password) || (created.length === 1 && after)) return;
+    }
+    return got.filled.filter((name) => name !== "username" || got.marked);
+  }
+
+  // Whether a person can see el and reach it, as they cannot an input that a
+  // site hides to catch robots.
+  function seen(el) {
+    if (!usable(el) || el.tabIndex < 0) return false;
+    if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+    const boxOf = (node) => Element.prototype.getBoundingClientRect.call(node);
+    const box = boxOf(el);
+    // Padding and borders give an input of no size a box, so its content counts.
+    const { paddingLeft, paddingRight, paddingTop, paddingBottom } = getComputedStyle(el);
+    if (el.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) <= 1) return false;
+    if (el.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom) <= 1) return false;
+    if (box.right + scrollX <= 0 || box.bottom + scrollY <= 0) return false;
+    const parentOf = getter(Node, "parentElement");
+    // Where a person can bring el: its box, or that of a scroller around it.
+    const reach = { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+    // Absolute and fixed boxes are not clipped by all that is around them.
+    let position = "static";
+    for (let node = el; node; node = parentOf.call(node) ?? rootOf(node).host) {
+      if (Element.prototype.getAttribute.call(node, "aria-hidden") === "true") return false;
+      if (node === document.body || node === document.documentElement) continue;
+      const style = getComputedStyle(node);
+      const clippedAway =
+        /^(inset\((50|100)%|circle\(0(px|%)?[ )]|polygon\((0(px|%)? 0(px|%)?(, |\)))+)/;
+      if (clippedAway.test(style.clipPath)) return false;
+      const taken = style.position === "absolute" || style.position === "fixed";
+      const moved = taken || (style.position === "relative" && parseFloat(style.left) > 0);
+      if (moved && box.left >= document.documentElement.clientWidth) return false;
+      if (taken) {
+        const sides = style.clip.match(/-?[\d.]+|auto/g) ?? [];
+        const [top, right, bottom, left] = sides.map(Number.parseFloat);
+        if (right - left <= 1 || bottom - top <= 1) return false;
+      }
+      const holds =
+        position === "static" || (position === "absolute" && style.position !== "static");
+      if (node !== el && holds) {
+        const outer = boxOf(node);
+        for (const [overflow, start, end] of [
+          [style.overflowX, "left", "right"],
+          [style.overflowY, "top", "bottom"],
+        ]) {
+          if (overflow === "visible") continue;
+          // What a person can scroll to is not clipped away.
+          if (/^(auto|scroll)$/.test(overflow) && outer[end] - outer[start] > 1) {
+            reach[start] = outer[start];
+            reach[end] = outer[end];
+          } else if (Math.min(reach[end], outer[end]) - Math.max(reach[start], outer[start]) <= 1) {
+            return false;
+          }
+        }
+        position = "static";
+      }
+      if (style.position === "absolute" || style.position === "fixed") position = style.position;
+    }
+    return true;
+  }
+
+  // An empty text input or code that a person is left to fill. A search box is
+  // not one.
+  const blank = (el) =>
+    textTypes.includes(el.type) &&
+    el.type !== "search" &&
+    !markedSearch(el) &&
+    !/(?<![a-z])search/i.test(ownText(el).replace(/([a-z])([A-Z])/g, "$1 $2")) &&
+    value.get.call(el) === "" &&
+    seen(el);
+
+  // After a fill that was not submitted: the cursor goes on the first empty
+  // input of the form, or on the last one filled if none is empty.
+  function focus() {
+    const { form, all } = realm.chosen;
+    const inputs = allInputs();
+    const next =
+      inputs.find((el) => el.form === form && blank(el)) ??
+      inputs.findLast((el) => all.includes(el));
+    if (next) {
+      next.scrollIntoView({ block: "center", inline: "nearest" });
+      next.focus();
+    }
+    return {};
   }
 
   // Whether an input of this type would keep the value, as a number input does
@@ -876,7 +1025,7 @@ function acred(op, arg) {
       const got = detect();
       if (got.code) return got;
       realm.chosen = got;
-      return { filled: got.filled };
+      return { filled: got.filled, more: got.more };
     }
     case "check": {
       const got = recheck();
@@ -886,6 +1035,8 @@ function acred(op, arg) {
       return fill();
     case "submit":
       return submit();
+    case "focus":
+      return focus();
     case "left":
       // Without a secret there is nothing to wait for unless the submit looks
       // blocked.

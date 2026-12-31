@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"slices"
 
+	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
@@ -13,7 +15,10 @@ import (
 // nothing.
 type grant struct {
 	list, fill, remove bool
-	save               savePolicy
+	// person says that the client is a person, who sees the page, and not an
+	// agent: the popup and the shortcut are, and acred fill is not.
+	person bool
+	save   savePolicy
 	// approve, if set, is asked before an account is saved or removed, and the
 	// change is made only if the account is then as approve was told.
 	approve func(context.Context, confirm.Change) error
@@ -87,7 +92,28 @@ func (o operations) fill(
 	defer browser.Close()
 
 	filler := &fill.Filler{Browser: browser, Accounts: accounts, Queue: o.deps.Queue}
-	return filler.Fill(ctx, opts)
+	opts.Person = o.grant.person
+	result, err := filler.Fill(ctx, opts)
+	if again, ok := retryFor(opts, err); ok && o.grant.person {
+		return filler.Fill(ctx, again)
+	}
+	return result, err
+}
+
+// retryFor is the fill to try once for a person after a refusal that an agent
+// would answer by calling again, and false for any other error.
+func retryFor(opts fill.Options, err error) (fill.Options, bool) {
+	refused, ok := errors.AsType[*acrederr.Error](err)
+	if !ok {
+		return opts, false
+	}
+	if retry, ok := refused.Details["retry"].(*fill.Retry); ok {
+		opts.Only, opts.Submit = retry.Only, &retry.Submit
+		return opts, true
+	}
+	// The person can press what acred cannot choose.
+	opts.Submit = new(bool)
+	return opts, refused.Code == acrederr.NoSubmitControl
 }
 
 // save creates or replaces a whole account, if the grant allows its alias, all
