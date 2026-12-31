@@ -17,7 +17,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T17:33:18Z
-updated: 2026-12-31T17:33:18Z
+updated: 2026-12-31T17:45:23Z
 ---
 
 Open a stored account in the popup, see what it holds, and change only what needs changing.
@@ -35,6 +35,7 @@ Go code as of `61269fc`. The extension's is described before ACRED-41.
 - Whether a value comes from a command is in the secret and not in the metadata, so `view` reads the whole item.
 - `confirm.Change` holds the operation, alias, origins, and whether it replaces, and `Text` makes the line. `operations.save` compares the account again after the approval with `unchanged`.
 - `savePolicy` and `operations.save` are shared with MCP, which must not be able to keep a value.
+- ACRED-45 and ACRED-46 give the terminal UI the same `view` and the same edit. Whichever is done first builds them in `internal/cli/operations.go` and `vault.Service`, with nothing in them of one client.
 - The password input that looks filled in was tried in Chromium. `keep` holds through focus, arrows, and select-all, and any edit starts from empty:
 
 ```js

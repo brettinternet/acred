@@ -5,9 +5,9 @@ status: todo
 type: feature
 priority: medium
 labels: [extension, release]
-blocked_by: [ACRED-40, ACRED-41]
+blocked_by: [ACRED-40, ACRED-41, ACRED-47]
 created: 2026-12-31T16:07:54Z
-updated: 2026-12-31T16:32:55Z
+updated: 2026-12-31T17:45:20Z
 ---
 
 Make everything about the extension ready for a store listing, short of uploading it.
@@ -25,7 +25,7 @@ The extension can only be installed from a checkout with `task extension:build`,
 - Settle a compatibility rule for the page script and the protocol, and record it in `docs/design.md`. One candidate is that acred accepts the digests of a short, explicit list of released page scripts whose operations it still speaks. Cover both an older extension with a newer acred and a newer extension with an older acred, which cannot know a later digest. Do not simply drop the digest check.
 - Add a task target that builds the store zip, with the manifest version taken from the release version. Unpacked builds keep working.
 - Check whether the store accepts a manifest with `key`, and leave it out of the zip if not. The pinned ID itself is settled in the publishing task.
-- Draft the listing: description, screenshots of the interface from ACRED-40, a single-purpose statement, a justification for each of `activeTab`, `nativeMessaging`, `scripting`, `storage`, and the optional host permissions, data-use answers, and a privacy policy that can be linked publicly. State that the extension needs acred installed.
+- Draft the listing: description, screenshots of the interface with the accounts of ACRED-47, a single-purpose statement, a justification for each of `activeTab`, `nativeMessaging`, `scripting`, `storage`, and the optional host permissions, data-use answers, and a privacy policy that can be linked publicly. The answers must cover what ACRED-47 sends to the browser: a username when an account is opened, and a stored secret when the person shows it. State that the extension needs acred installed.
 - Keep the docs saying unpacked until a listing is live.
 
 ### Out of scope

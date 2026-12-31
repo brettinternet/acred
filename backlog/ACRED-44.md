@@ -10,7 +10,7 @@ blocked_by: [ACRED-43]
 refs: [docs/tui.md]
 files: [internal/tui/, internal/cli/tui.go, docs/design.md]
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T16:47:20Z
+updated: 2026-12-31T17:45:37Z
 ---
 
 Sign in from the terminal UI: `enter` fills the selected account, and `F` fills with options.
@@ -42,7 +42,7 @@ client.running.Wait()
 
 ### Borrow
 - The spinner and its tick, which runs only while something is active: noon `internal/tui/tui.go` 219-300 (`animateMsg`, `startAnimation`, `hasActivity`) and `view.go` 17 and 1155.
-- The menu of tabs, which copying uses too: the row window and selection of `launcherLayout` in backlog `internal/tui/overlay.go` 63-95, drawn with this package's spans. Draw it in place of the lines of detail, or over the bottom of the list. No centered panel is needed.
+- The menu of tabs: the row window and selection of `launcherLayout` in backlog `internal/tui/overlay.go` 63-95, drawn with this package's spans. Draw it in place of the lines of detail, or over the bottom of the list. No centered panel is needed.
 - The question in the status row: noon `internal/tui/tui.go` 321-331 and `view.go` 1007-1053.
 
 ### Requirements

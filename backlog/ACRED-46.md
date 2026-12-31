@@ -1,33 +1,44 @@
 ---
 id: ACRED-46
-title: Add, replace, and delete accounts in the terminal UI
+title: Add, edit, and delete accounts in the terminal UI
 status: todo
 type: feature
 priority: medium
 labels: [cli, security]
 parent: ACRED-42
-blocked_by: [ACRED-44]
+blocked_by: [ACRED-45]
 refs: [docs/tui.md]
 files:
   - internal/tui/
   - internal/cli/tui.go
   - internal/cli/account.go
   - internal/cli/site.go
+  - internal/cli/operations.go
+  - internal/vault/
 created: 2026-12-31T16:47:20Z
-updated: 2026-12-31T16:47:20Z
+updated: 2026-12-31T17:45:23Z
 ---
 
-Add, replace, and delete accounts in the terminal UI.
+Add, edit, and delete accounts in the terminal UI.
 
 ### Intent
-`acred account add` asks one question after another, and a mistake noticed late means starting again. A form shows everything at once. Design: `docs/tui.md`, section Changing accounts. The parent item holds the shared decisions and where the sibling projects are.
+`acred account add` asks one question after another, and a mistake noticed late means starting again. To change a password it asks for everything else again too. A form shows everything at once, and an edit keeps what is not touched. Design: `docs/tui.md`, section Changing accounts. The parent item holds the shared decisions and where the sibling projects are.
 
 ### Found so far
 - The rules exist in `internal/cli`, and the form must use them and not repeat them: `siteOrigin` and its refusals and `suggestedAlias` (`site.go`), `parseSeed`, `aliasRules`, and the numbering in `askAlias` (`account.go`), and `vault.CheckFieldNames`, `vault.CheckFields`, `vault.ValidateNewAlias`, and `vault.GeneratePassword`. `internal/tui` cannot import `internal/cli`, so they reach it through the adapter's interface. Split the choice of a free alias out of `askAlias`.
 - `errSiteHTTP` is the refusal that makes "allow http" appear. `errSiteHTTP` and `errSiteSeveral` name a flag of the command line; the form needs words of its own for these two.
 - `accounts.CheckKey()` runs before the form opens, as in `addAccount`, so that nobody types into a form that cannot be saved.
 - Saving goes through `operations.save` with `CreatedVia: vault.CreatedViaCLI`, which is what permits commands.
-- The refusal of a change to an account that changed meanwhile exists: with `grant.approve` set, `save` and `remove` ask, and then `unchanged` compares under the save lock. The TUI's grant is `terminalGrant` with an `approve` that waits for the answer in the interface:
+
+### Editing
+ACRED-49 designs the same edit for the extension: a save of the whole account that names the version it replaces and the values to keep. Whichever is done first builds it in `operations` and `vault.Service`, and the other uses it.
+
+- The form opens on the answer of `view`, and never gets a stored secret. It sends every value it holds, `replaces`, which is the `saved_at` that `view` gave, and `keep`, the names of the values marked `saved`. What is neither given nor kept is removed.
+- `Service.SaveIf` gives its check a summary only. An edit must read the whole stored account, merge, and write under one lock, or a save in between is lost.
+- An account that was saved again since `view` is refused, whether that happened before the save was sent or while a question was open.
+- A save without `replaces` refuses an alias that is taken. `acred account add` keeps replacing after its question.
+- Here an edited account becomes `cli`, whatever it was. In the extension it does not.
+- A new site with a kept value is refused by the operation unless the grant's `approve` accepts it. The TUI's `approve` asks in the status row and waits. With nothing kept, or no new site, it answers yes without asking, since the form has shown the change:
 
 ```go
 // question is sent to the program, which shows it and answers once.
@@ -51,39 +62,41 @@ approve := func(ctx context.Context, change confirm.Change) error {
 }
 ```
 
-  A save that replaces nothing (`change.Replaces` is false) needs no question. `change` holds the canonical origins, which are what to show. Do not use `change.Text()`: its limits are those of the macOS dialog.
-- One gap: `approve` sees the account as it is when the save is sent, not as it was when the replace form opened. Compare the summary the form opened with, and refuse if it differs.
+  `change` holds the canonical origins, which are what to show. Do not use `change.Text()`: its limits are those of the macOS dialog.
 - An account this build cannot read fails the whole listing (`Service.List`), so it cannot be selected here. `acred account rm` stays the way to delete it.
 
 ### Borrow
-- `lineInput`, which the first item copied from backlog, for every field. Give it a masked view: eight bullets when it holds anything, whatever the length, with the cursor after them.
+- `lineInput`, which the first item copied from backlog, for every field. Give it a masked view: eight bullets when it holds anything, whatever the length, with the cursor after them. A saved secret has the same eight and an empty input behind them: the first key that changes text starts from empty, and moving the cursor does not. `lineInput` uses `ctrl+a`, `b`, `d`, `e`, `f`, `h`, `k`, `u`, and `w`, so `ctrl+o`, `r`, `s`, `t`, and `x` are free.
 - The list of fields with one cursor over them: `captureState` and `captureField` in backlog `internal/tui/create.go` 18-49. Take the shape, not the file, which is mostly about sources.
 - Pasting: noon `internal/tui/tui.go` 259-264 keeps the first line of a `tea.PasteMsg`. An `otpauth://` URI and a password are pasted, so refuse a paste of several lines with a message instead of cutting it without saying so.
 - The question names what will change and the change is checked again when it is applied: worklease `internal/claimsui/claims_view.go` 100-126, as an idea.
 
 ### Requirements
-- As `docs/tui.md` says.
-- While a form is open, letters are text. Only `ctrl+c` quits, and it asks first if anything was typed, as `esc` does.
-- Named fields can be added, removed, and marked secret. Their values are masked when secret.
+- As `docs/tui.md` says. `e` works from the list and from the account.
+- While a form is open, letters are text. Only `ctrl+c` quits, and it asks first if anything was changed, as `esc` does.
+- A new named field starts as secret. Its value is masked while it is.
 - After a save or a removal the store is read again, and a new account is selected.
 - The form drops its values when it is saved or discarded, and keeps them when the save fails.
-- No refusal, message, or view holds a secret, or repeats a site, alias, or name that was refused.
+- No refusal or message holds a secret, or repeats a site, alias, or name that was refused. A view holds a typed secret only after `ctrl+o`, and never a saved one.
 
 ### Tests
 - After typing and pasting a password, a TOTP secret, and a secret named field, no view holds any of them or shows their length, through a failed save and a successful one.
-- A replacement and a removal are refused when the account was replaced after it was shown.
-- Replacing an account and leaving TOTP empty removes its TOTP, and the form says so before.
+- Changing only the password keeps the TOTP secret, both kinds of named field, a command, and an `http` site.
+- A secret that is cleared is removed, and is kept after `ctrl+r`.
+- Adding a site with a kept secret asks, and changes nothing when declined. The operation refuses it for a grant without `approve`.
+- An edit and a removal are refused when the account was saved again after it was shown.
 
 ### Out of scope
-Changing one value and keeping the others, revealing what was typed, several accounts at once, importing.
+Renaming an account or a field, editing at the command line, several accounts at once, importing.
 
 ## Acceptance criteria
 
 - [ ] An account with typed values, a generated password, commands, and named fields can be saved, and is the same as one saved by acred account add
 - [ ] A refused site, alias, name, or value is explained at its field without being repeated, and the rest of what was typed is kept
-- [ ] Replacing prefills only what is not secret, and says before saving what will be removed
-- [ ] A replacement or removal is refused if the account is no longer the one that was shown
-- [ ] No view holds a typed secret or shows its length, whether it was typed or pasted and whether the save succeeds or fails
+- [ ] Editing opens filled in, keeps every value that is not touched, including secrets and commands, and says of each value whether it stays, changes, or is removed
+- [ ] An edit or removal is refused if the account is no longer the one that was shown, and adding under an alias that is taken is refused
+- [ ] No view holds a typed secret or shows its length unless ctrl+o was pressed, whether it was typed or pasted and whether the save succeeds or fails, and none holds a saved one
+- [ ] Adding a site while keeping a stored secret asks first and names the site, and no other edit asks
 
 ## Definition of done
 

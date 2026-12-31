@@ -18,7 +18,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T17:33:18Z
-updated: 2026-12-31T17:33:18Z
+updated: 2026-12-31T17:45:23Z
 ---
 
 Show and copy the password, the one-time code, and the secret named fields of an account in the popup, approved outside the browser each time by default.
@@ -28,7 +28,7 @@ People expect to get at their own password, to type it into another device or a 
 
 ### Found so far
 Go code as of `61269fc`. The extension's is described before ACRED-41.
-- ACRED-45 designs the same operation for the terminal UI: `operations.reveal(ctx, alias, field)`, a grant for secrets apart from the rest, the reserved TOTP code with 10 seconds left, and `internal/clipboard` with the concealed macOS pasteboard and the clear that spares a later copy. Its text has the code. Whichever is done first builds these, and the other uses them.
+- ACRED-45 designs the same operation for the terminal UI: `operations.reveal(ctx, alias, field)`, a grant that carries `confirm`, `allow`, or `deny`, the approval of showing and copying, the reserved TOTP code with 10 seconds left, and `internal/clipboard` with the concealed macOS pasteboard and the clear that spares a later copy. Its text has the code. Whichever is done first builds these, and the other uses them.
 - `d.approve` in `internal/cli/person.go` asks one question at a time, for two minutes, and reads the setting again after the answer. It takes a `confirm.Change`, whose `Text` knows `save` and `remove`.
 - `saveSetting` and `saveKey` are the pattern for the setting: `internal/cli/config.go`, `schema/config.schema.json`, which a test compares with it, and the line of `acred doctor` in `internal/cli/extension.go`.
 - The host ends when the browser closes its connection, which is when a copied secret must be cleared if its time has not come.
