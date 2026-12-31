@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/design.md
 created: 2026-12-31T00:04:09Z
-updated: 2026-12-31T05:23:52Z
+updated: 2026-12-31T05:32:26Z
 ---
 
 Let a person create, replace, and remove accounts from the extension without ever being able to read one back, with each change confirmed outside the browser unless they turn that off.
