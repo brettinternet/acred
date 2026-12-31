@@ -508,23 +508,24 @@ Each account records the client that saved it. `--allow-overwrite` is what lets 
 
 ## Planned: configuration
 
-Not implemented yet (ACRED-31). One optional file holds preferences: `$XDG_CONFIG_HOME/acred/config.toml`, by default `~/.config/acred/config.toml` on macOS and Linux, or the file named by `ACRED_CONFIG`.
+Not implemented yet (ACRED-31). One optional file holds preferences: `$XDG_CONFIG_HOME/acred/config.yaml`, by default `~/.config/acred/config.yaml` on macOS and Linux, or the file named by `ACRED_CONFIG`.
 
-```toml
-[store]
-type = "file"                    # keychain, secret-service, or file
-path = "/var/lib/agent/vault"    # file store only
-key-file = "/run/secrets/acred"  # file store only
-
-[browser]                        # at most one key
-extension = "chromium"           # or user-data-dir, or cdp-endpoint
-
-[extension]
-save = "confirm"                 # confirm, allow, or deny
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json
+store:
+    type: file # keychain, secret-service, or file
+    path: /var/lib/agent/vault # file store only
+    key-file: /run/secrets/acred # file store only
+browser: # at most one key
+    extension: chromium # or user-data-dir, or cdp-endpoint
+extension:
+    save: confirm # confirm, allow, or deny
 ```
 
+The repository publishes the file's definition as a JSON Schema, `schema/config.schema.json`, which names every key, its values, and its default. The first line of the example points an editor at it for completion and validation. A test fails when the schema and the settings acred reads differ, so a key cannot be added to one and not the other.
+
 - Every setting resolves the same way: a flag, then a variable, then the file, then the default. The keys carry the names of the flags.
-- The file is read strictly. An unknown key, a value outside its set, or a file that cannot be read is a usage error naming the file and the key. A setting that fails to parse never silently becomes its default.
+- The file is read strictly. An unknown key, a key given twice, a value outside its set, or a file that cannot be read is a usage error naming the file and the key. A value of the wrong type is refused and never converted. A setting that fails to parse never silently becomes its default.
 - Accounts are not in it. Nothing in the file adds an origin or names a secret, so the store remains the only place an account's policy lives.
 - There is no file per workspace. A repository chooses its browser through the arguments of the MCP server it configures, or the environment, as it does now, and so cannot change a user's store or what a client may do.
 - `doctor` prints the settings in effect and where each came from.
@@ -537,7 +538,7 @@ Not implemented yet (ACRED-30). acred depends on a store and a browser that it d
 
 ```
 $ acred doctor
-ok    config   ~/.config/acred/config.toml
+ok    config   ~/.config/acred/config.yaml
 ok    store    keychain (default)
 fail  browser  .acred/profile (default): no browser was started with this profile  [browser_unavailable]
       fix: start the browser with --user-data-dir=.acred/profile --remote-debugging-port=0
