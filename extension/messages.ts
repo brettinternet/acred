@@ -16,6 +16,8 @@ export interface Account {
   username: string;
   password: string;
   totp: string;
+  fields: Record<string, string>; // further fields, by name
+  secret_fields: Record<string, string>;
 }
 
 // What the host lists of an account.

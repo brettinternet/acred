@@ -52,8 +52,31 @@
             >Sites <textarea name="origins" required rows="1" spellcheck="false"></textarea>
           </label>
           <label>Username <input name="username" autocomplete="off" spellcheck="false" /></label>
-          <label>Password <input name="password" type="password" autocomplete="off" /></label>
+          <div class="shows">
+            <span
+              ><label id="password-label" for="password">Password</label
+              ><button
+                type="button"
+                id="password-show"
+                class="show quiet"
+                aria-labelledby="password-show password-label"
+                hidden
+              >
+                Show
+              </button></span
+            >
+            <input
+              id="password"
+              class="value"
+              name="password"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
           <label>TOTP secret <input name="totp" type="password" autocomplete="off" /></label>
+          <div id="fields"></div>
+          <button id="more" type="button">Add field</button>
           <button id="submit" class="main"></button>
           <button id="remove" type="button" class="bad"></button>
         </fieldset>
@@ -61,5 +84,17 @@
     </main>
     <p role="status"></p>
   </div>
+  <template id="field">
+    <div class="added shows">
+      <!-- In the order Tab takes; style.css places them in two lines. -->
+      <label>Field</label>
+      <label>Value</label>
+      <input class="name" autocomplete="off" spellcheck="false" />
+      <input class="value" type="password" autocomplete="off" spellcheck="false" />
+      <button type="button" class="show quiet" hidden>Show</button>
+      <label class="check"><input type="checkbox" class="secret" checked /> Secret</label>
+      <button type="button" class="drop quiet" aria-label="Remove field">✕</button>
+    </div>
+  </template>
   <script src="popup.js"></script>
 </html>

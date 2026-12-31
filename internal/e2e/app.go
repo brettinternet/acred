@@ -103,11 +103,18 @@ const changeForm = `<h1>Change your password</h1><form method="post" action="/ch
 // password.
 const AccountID = "123456789012"
 
+// PIN is what /login/pin asks for on top of those.
+const PIN = "804627915"
+
 var pages = map[string]string{
 	// The extra input comes first, so it would pass for the username.
 	"/login/account": `<h1>Sign in to an account</h1><form method="post" action="/login/account">
 <label>Account ID <input name="account"></label><label>User name <input name="username"></label>` +
 		passwordInput + `<button>Sign in</button></form>`,
+
+	"/login/pin": `<h1>Sign in with a PIN</h1><form method="post" action="/login/pin">
+<label>Account ID <input name="account"></label><label>User name <input name="username"></label>` +
+		passwordInput + `<label>PIN <input name="pin" type="password"></label><button>Sign in</button></form>`,
 
 	"/register": `<h1>Create an account</h1><form method="post" action="/register">` + userInput + newPasswordInput +
 		`<button>Register</button></form>`,
@@ -213,6 +220,15 @@ func (a *App) Approved() http.Handler {
 		a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: ok})
 		if !ok {
 			write(w, http.StatusUnauthorized, "<h1>Wrong account, username, or password</h1>")
+			return
+		}
+		write(w, http.StatusOK, "<h1>Welcome to the account</h1>")
+	})
+	mux.HandleFunc("POST /login/pin", func(w http.ResponseWriter, r *http.Request) {
+		ok := r.PostFormValue("account") == AccountID && r.PostFormValue("pin") == PIN && a.passwordOK(r)
+		a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: ok})
+		if !ok {
+			write(w, http.StatusUnauthorized, "<h1>Wrong account, PIN, username, or password</h1>")
 			return
 		}
 		write(w, http.StatusOK, "<h1>Welcome to the account</h1>")

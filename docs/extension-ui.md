@@ -59,7 +59,8 @@ When the browser finds no native host, the popup shows only how to install acred
 - **Replace** is what `⋯` opens. acred reads no secret back and changes an account only as a whole, so the form does not claim to edit: its title and button say "Replace", the sites are filled in, and the rest is empty. It carries the one piece of helper text in the design, "Enter everything again. What is left empty is removed.", since an account would otherwise lose its TOTP secret silently.
 - **Remove account** is on the same form. The first press changes it to "Remove _name_?", and the second removes. Moving the focus away resets it.
 - **Open in window** opens the same form in a small window, about as wide as the popup, which stays open while the person copies from elsewhere. With the browser fullscreen on macOS it opens as a fullscreen window of its own. Only the site and the name go with it, never what was typed, so it sits at the top, to be used before typing.
-- There is no button to reveal a typed password. A page snapshot taken by an agent shows a password input as bullets, and a revealed one in plaintext.
+- **Add field** adds a row for a [further field](design.md#further-fields) with a name, a value, "Secret", and `✕`, and puts the focus on the name. "Secret" starts checked, since a field that is not secret is in what agents can list, and the value is masked while it is. An empty row is ignored, and one with only a name or only a value is refused with the reason.
+- **Show**, beside the label of a password or a secret field, shows what was typed, and "Hide" masks it. It is there only while something is typed, and a sent or closed form is masked again. A page snapshot taken by an agent shows a masked input as bullets, and a shown one in plaintext.
 
 A popup closes when it loses the focus, as it may to the system's confirmation. The worker therefore owns a save or a removal, as it already owns a fill:
 
@@ -69,7 +70,7 @@ A popup closes when it loses the focus, as it may to the system's confirmation. 
 | succeeds   | the popup returns to the list, and a window closes            | `✓` on the toolbar button for a few seconds             |
 | fails      | the message is below the form                                 | `!` on the toolbar button, and the message at next open |
 
-A form that failed has lost its username, password, and TOTP secret, because they are emptied when they are sent.
+A save that fails leaves the form as it was, with the focus on the button that sent it, so a declined confirmation is saved again without typing. While the person is asked, the inputs are disabled and keep their values. They are emptied when the save succeeds and when the form is left.
 
 ### Settings
 

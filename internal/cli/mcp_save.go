@@ -180,26 +180,11 @@ func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in s
 	if in.Generate && in.Password != "" {
 		return none, &usageError{msg: "give password or generate_password, not both"}
 	}
-	// Names are trimmed as --field's are. Two that then agree are refused.
-	var names []string
-	trimmed := func(fields map[string]string) map[string]string {
-		out := map[string]string{}
-		for name, value := range fields {
-			name = strings.TrimSpace(name)
-			names = append(names, name)
-			out[name] = value
-		}
-		return out
-	}
 	account := vault.Account{
 		Alias: in.Alias, Origins: in.Origins, Username: in.Username, Password: in.Password,
-		Values: trimmed(in.Fields), SecretValues: trimmed(in.SecretFields),
 		CreatedVia: vault.CreatedViaMCP,
 	}
-	if err := vault.CheckFieldNames(names); err != nil {
-		return none, &usageError{msg: "fields and secret_fields: " + err.Error()}
-	}
-	if err := vault.CheckFields(account.Values, account.SecretValues); err != nil {
+	if err := addFields(&account, in.Fields, in.SecretFields); err != nil {
 		return none, &usageError{msg: "fields and secret_fields: " + err.Error()}
 	}
 	if account.TOTP, err = parseSeed(in.TOTP); err != nil {
@@ -211,6 +196,27 @@ func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in s
 		}
 	}
 	return operations{deps, mcpGrant(policy)}.save(ctx, account, in.AllowHTTP)
+}
+
+// addFields gives an account that a client sent its further fields, their names
+// trimmed as --field's are, so that two that then agree are refused. Its error
+// repeats neither names nor values.
+func addFields(account *vault.Account, values, secrets map[string]string) error {
+	var names []string
+	trimmed := func(fields map[string]string) map[string]string {
+		out := map[string]string{}
+		for name, value := range fields {
+			name = strings.TrimSpace(name)
+			names = append(names, name)
+			out[name] = value
+		}
+		return out
+	}
+	account.Values, account.SecretValues = trimmed(values), trimmed(secrets)
+	if err := vault.CheckFieldNames(names); err != nil {
+		return err
+	}
+	return vault.CheckFields(account.Values, account.SecretValues)
 }
 
 // The refusals of a new account that came from a client, which repeat nothing

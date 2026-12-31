@@ -13,9 +13,7 @@
 | `⋯` opens "Replace", with everything but the sites empty       | `⋯` opens the account, and "Edit" opens it filled in      |
 | Changing the password means entering the TOTP secret again too | What is not touched stays                                 |
 | A stored value cannot be seen or copied                        | "Show" and "Copy", approved outside the browser each time |
-| Fields are added only at the terminal                          | "Add field", on a new account and an existing one         |
 | Replacing drops fields and commands without naming them        | They are listed, and stay                                 |
-| A save that is refused empties what was typed                  | What was typed stays, as long as the form is open         |
 | Adding a name that is taken replaces that account              | It is refused, since "Edit" is how an account is changed  |
 | Only the accounts of the site in the tab are listed            | The others are below them, and can be searched            |
 
@@ -49,14 +47,13 @@ While the person is asked, the view says "Waiting for approval…" and its butto
 One form for both, with a "Save" button.
 
 - **A saved secret looks filled in**, as eight bullets that are not its value. Leaving it alone keeps it. The first key replaces the whole of it. Clearing it removes it, and the empty input then says "Removed when saved", with "Restore" beside its label. Without that, a mistyped password that was cleared again would be removed without a word.
-- **Show**, beside the label of a password or a secret field, shows what was typed. It is there only once something was, because a saved value is shown in the account's view.
-- **Add field** adds a row with a name, a value, and "Secret", and puts the focus on the name. "Secret" starts checked: a field that is not secret is in what [agents can list](design.md#further-fields), so that is a choice and not a default. An empty row is ignored.
+- A saved value has no "Show" in the form, because it is shown in the account's view. ["Show" and "Add field"](extension-ui.md#add-replace-and-remove) are built.
 - `✕` removes a field. An existing one keeps its name and whether it is secret; to change either, remove it and add another.
 - **Name** can be changed, which renames the account. **Agents** is whether agents may use it: "Can use it", "Ask me", or "Never", which are stored as `allow`, `confirm`, and `deny`. Each site has a choice: "Only this host", "Whole website", or "Whole website, agents too". The picture was drawn before these.
 - A value from a command is a disabled input that says "From a command". It stays, and is changed at the terminal.
 - **Remove account** is at the end of the edit form, pressed twice as today.
 - **Open in window** takes only the account's name, or for a new one its name and sites. The window asks acred for the rest.
-- A save that fails leaves the form as it was. One that succeeds returns to the account, and a new one to the list.
+- A save of an edit that succeeds returns to the account.
 
 ### Another site
 
@@ -110,15 +107,15 @@ A popup closes when it loses the focus. It stays open behind the system's dialog
 
 ## Messages
 
-The native host answers three more operations of the extension's own pages, and `save` takes more. The socket for local processes gets none of it.
+The native host answers three more operations of the extension's own pages, and `save` takes `replaces` and `keep`. The socket for local processes gets none of it.
 
-| Operation | Takes                                                                      | Answers                                                                                              |
-| --------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `list`    | as today                                                                   | as today, and `others`, the `alias` and `origins` of each account that does not fit the page         |
-| `view`    | `alias`                                                                    | `alias`, `origins`, `saved_at`, `fields`, and `may`, the ones of `show` and `copy` that are possible |
-| `show`    | `alias`, `field`, `saved_at`                                               | `value`, and `expires_at` for a code                                                                 |
-| `copy`    | `alias`, `field`, `saved_at`                                               | `copied`, the name of the field                                                                      |
-| `save`    | as today, and `fields`, `secret_fields`, `replaces` and `keep` for an edit | as today                                                                                             |
+| Operation | Takes                                           | Answers                                                                                              |
+| --------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `list`    | as today                                        | as today, and `others`, the `alias` and `origins` of each account that does not fit the page         |
+| `view`    | `alias`                                         | `alias`, `origins`, `saved_at`, `fields`, and `may`, the ones of `show` and `copy` that are possible |
+| `show`    | `alias`, `field`, `saved_at`                    | `value`, and `expires_at` for a code                                                                 |
+| `copy`    | `alias`, `field`, `saved_at`                    | `copied`, the name of the field                                                                      |
+| `save`    | as today, and `replaces` and `keep` for an edit | as today                                                                                             |
 
 ```json
 {
