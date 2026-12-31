@@ -8,24 +8,55 @@ on the sites each account allows. There is no cloud service or vault to unlock.
 
 ![Two fills sign in with a password and a code, and a third refuses a look-alike site](docs/demo.gif)
 
+## How it works
+
+The agent and acred connect to the same browser. acred passes secrets from the store to the page, not to
+the agent:
+
+```mermaid
+flowchart LR
+    agent["Coding agent"] -->|"open, click, read"| tool["Browser tool<br/>(MCP)"]
+    agent -->|"fill"| acred
+    you["You"] -->|"account add, fill"| acred
+    tool --> chrome["Chrome"]
+    acred ==>|"password, code"| chrome
+    acred <-->|"secrets"| store[("Keychain, keyring,<br/>or encrypted files")]
+```
+
+A sign-in takes one `fill` per step:
+
+```mermaid
+sequenceDiagram
+    participant G as Agent
+    participant C as Chrome
+    participant A as acred
+    participant S as Secret store
+    G->>C: open github.com/login
+    loop each step: password, then code
+        G->>A: fill
+        A->>C: check the site, find the fields
+        Note over C,A: wrong site: refuse, read no secret
+        A->>S: read the secret
+        A->>C: fill and submit
+        A-->>G: what was filled, not the values
+    end
+    G->>C: continue, signed in
+```
+
 ## Install
 
 macOS or Linux, arm64 or amd64:
 
 ```sh
-# From source, with mise → bin/acred; put it on your PATH
-git clone https://github.com/brettinternet/acred && cd acred
-mise trust && mise exec -- task init && mise exec -- task cli:build
-
-# After the first release
 brew install brettinternet/tap/acred
+# or
 mise use -g github:brettinternet/acred@latest
 ```
 
-On macOS accounts go in the Data Protection keychain, which opens only to a
-[signed build](docs/development.md#setup); a build from source without the signing identity needs the
-[file store](#machines-without-a-keyring). On Linux, acred needs a Secret Service keyring such as GNOME
-Keyring, or the file store.
+On Linux, acred needs a Secret Service keyring such as GNOME Keyring, or the
+[file store](#machines-without-a-keyring). To build from source, see
+[development](docs/development.md#setup); on macOS an unsigned build cannot open the keychain and needs
+the file store.
 
 ## Quickstart
 
@@ -155,14 +186,14 @@ See [registration](docs/design.md#registration).
 
 ## Fill your everyday browser
 
-A browser with no debugging port takes the [acred extension](docs/design.md#browser-extension). From a
-checkout, build it and load `bin/extension` unpacked. Its button lists the accounts for the page and
+A browser with no debugging port takes the [acred extension](docs/design.md#browser-extension). Releases
+do not include it: build it from a checkout and load `bin/extension` unpacked. Its button lists the accounts for the page and
 fills the one you choose (`Alt+Shift+F` fills the only one). For `acred` and agents to fill there
 too, allow the site in the popup. It also adds and removes accounts, which you confirm with Touch ID
 or your password (by default, and macOS only; see [`extension.save`](docs/design.md#changing-accounts)):
 
 ```sh
-mise exec -- task extension:build && acred extension install    # no release archive has the extension
+mise exec -- task extension:build && acred extension install
 acred fill --extension chrome
 ```
 
