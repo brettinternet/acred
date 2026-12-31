@@ -264,6 +264,9 @@ type scriptArgs struct {
 	Username string        `json:"username,omitempty"`
 	Password string        `json:"password,omitempty"`
 	Code     string        `json:"code,omitempty"`
+	// Unanswered tells "clear" that a call ran out, not that the fill failed or
+	// was given up: a page that has submitted is then left to send its values.
+	Unanswered bool `json:"unanswered,omitempty"`
 }
 
 // scriptReply is what the page script returns. A Code is a refusal.
@@ -606,11 +609,14 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 
 	// A fill that did not end, by a refusal, a script error, a deadline, or a
 	// caller giving up, must not leave the secret behind, whether or not it was
-	// to submit. The page script clears only what this fill wrote.
+	// to submit. The page script clears only what this fill wrote. A page that
+	// stops answering once the form was submitted is left alone, since it may
+	// still be sending the values.
 	s.inPage = hasSecret
 	defer func() {
-		if err != nil && s.inPage {
-			_, _ = s.call(context.WithoutCancel(ctx), "clear", scriptArgs{})
+		unanswered := acrederr.IsCode(err, acrederr.PageUnresponsive)
+		if err != nil && s.inPage && !(unanswered && s.submitted) {
+			_, _ = s.call(context.WithoutCancel(ctx), "clear", scriptArgs{Unanswered: unanswered})
 		}
 	}()
 

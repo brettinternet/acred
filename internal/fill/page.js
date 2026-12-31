@@ -885,15 +885,23 @@ function acred(op, arg) {
   // Empties the inputs this fill put a secret in, and those holding a copy. A
   // chosen input it has not reached may hold what the person typed.
   function clear() {
-    const { wrote = [], code, before } = realm.chosen;
+    const { wrote = new Set(), code, before, otp } = realm.chosen;
     // A click that is still to come would send the form without the values.
     realm.chosen.emptied = true;
     // A page may copy a code, or replace its input.
     const codes = code
       ? allInputs().filter((el) => value.get.call(el) === code && before.get(el) !== code)
       : [];
+    // A page may render new boxes for a split code, which keep its digits.
+    const boxes =
+      code && otp.length > 1 && otp.some((el) => wrote.has(el) && !el.isConnected)
+        ? allInputs().filter((el) => {
+            const v = value.get.call(el);
+            return !before.has(el) && v.length === 1 && code.includes(v);
+          })
+        : [];
     // An input the page took out may be put back, so it is emptied too.
-    for (const el of new Set([...wrote, ...holding(), ...codes])) {
+    for (const el of new Set([...wrote, ...holding(), ...codes, ...boxes])) {
       if (value.get.call(el) !== "") set(el, "");
     }
     return {};
@@ -1109,6 +1117,7 @@ function acred(op, arg) {
       // blocked.
       return { left: left(sent()) || (!realm.chosen.secrets.length && !blocked()) };
     case "clear":
-      return giveUpWaiting();
+      // A submit seen by a page that stopped answering may still be on its way.
+      return arg.unanswered && realm.chosen.submitted ? {} : giveUpWaiting();
   }
 }

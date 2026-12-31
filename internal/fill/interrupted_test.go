@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,6 +38,42 @@ const copiedCode = `<!doctype html><form><input name="otp" autocomplete="one-tim
   request.open("GET", "/block", false);
   request.send();
 }, {once: true});</script>`
+
+// splitCode renders new boxes that keep the digits as the last one is written,
+// then holds the page's thread.
+var splitCode = `<!doctype html><form>` + strings.Repeat(otpBox, 6) + `</form>
+<script>document.querySelector("input:last-child").addEventListener("input", () => {
+  for (const box of document.querySelectorAll("input")) {
+    const fresh = box.cloneNode();
+    fresh.value = box.value;
+    box.replaceWith(fresh);
+  }
+  const request = new XMLHttpRequest();
+  request.open("GET", "/block", false);
+  request.send();
+}, {once: true});</script>`
+
+// sendsLater takes over the submit, holds the page's thread, and only then reads
+// the form and sends it.
+const sendsLater = `<!doctype html><form method="post" action="/done">` + creds + `<button>Sign in</button></form>
+<script>document.querySelector("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const request = new XMLHttpRequest();
+  request.open("GET", "/block", false);
+  request.send();
+  setTimeout(() => fetch("/done", {method: "POST", body: new URLSearchParams(new FormData(e.target))}), 100);
+});</script>`
+
+// sendsOnClick does the same from the button's click, so there is no submit
+// event.
+var sendsOnClick = strings.NewReplacer(
+	`("form").addEventListener("submit"`, `("button").addEventListener("click"`,
+	"e.target", "e.target.form",
+).Replace(sendsLater)
+
+// sendsItself also submits by itself as the password is written.
+const sendsItself = sendsLater + `<script>document.querySelector("[name=pw]").addEventListener("input", () =>
+  document.querySelector("form").requestSubmit(), {once: true});</script>`
 
 // plainLogin does not hold the page's thread by itself.
 const plainLogin = `<!doctype html><form method="post" action="/done">` + creds + `<button>Sign in</button></form>`
@@ -97,7 +134,7 @@ func TestInterruptedFillClears(t *testing.T) {
 
 func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transport) {
 	var blocked atomic.Pointer[func()] // runs while the page waits
-	var posted atomic.Bool
+	var posted atomic.Pointer[string]  // the password sent
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/block":
@@ -107,7 +144,8 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 			// Past the call deadline of the case that times out.
 			time.Sleep(1500 * time.Millisecond)
 		case "/done":
-			posted.Store(true)
+			sent := r.PostFormValue("pw")
+			posted.Store(&sent)
 		default:
 			w.Header().Set("Content-Type", "text/html")
 			page := blockingLogin
@@ -116,6 +154,14 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 				page = copiedCode
 			case "/plain":
 				page = plainLogin
+			case "/split":
+				page = splitCode
+			case "/later":
+				page = sendsLater
+			case "/click":
+				page = sendsOnClick
+			case "/itself":
+				page = sendsItself
 			}
 			_, _ = w.Write([]byte(page))
 		}
@@ -137,6 +183,7 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 	browser := start(t)
 
 	cleared := fmt.Sprintf(`[%q,""]`, username)
+	kept := fmt.Sprintf(`[%q,%q]`, username, password)
 	tests := []struct {
 		name    string
 		submit  bool
@@ -145,17 +192,22 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 		values  string
 		path    string
 		only    []string
+		sends   bool // the page still sends the password
 	}{
 		{name: "cancelled", values: cleared},
 		{name: "cancelled with submit", submit: true, values: cleared},
 		{name: "timed out", timeout: true, values: cleared},
 		{name: "cancelled before writing", typed: true, values: `["","typed by hand"]`},
 		{name: "timed out before the submit", path: "/plain", submit: true, timeout: true, values: cleared},
+		{name: "split code in new boxes", path: "/split", only: []string{"totp"}, values: `["","","","","",""]`},
+		{name: "page sends after it was blocked", path: "/later", submit: true, timeout: true, sends: true, values: kept},
+		{name: "page sends from a click, with no submit event", path: "/click", submit: true, timeout: true, sends: true, values: kept},
+		{name: "page submits itself and is blocked", path: "/itself", submit: true, timeout: true, sends: true, values: kept},
 		{name: "copied code", path: "/code", only: []string{"totp"}, values: `["",""]`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			posted.Store(false)
+			posted.Store(nil)
 			id, page := browser.Open(t, server.URL+tc.path)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -191,8 +243,19 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 			if got := browser.Eval(t, id, chrometest.Values); got != tc.values {
 				t.Errorf("values = %s, want %s", got, tc.values)
 			}
-			if posted.Load() {
-				t.Error("the form was sent")
+			if !tc.sends {
+				if posted.Load() != nil {
+					t.Error("the form was sent")
+				}
+				return
+			}
+			for deadline := time.Now().Add(10 * time.Second); posted.Load() == nil; time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the form was not sent")
+				}
+			}
+			if got := *posted.Load(); got != password {
+				t.Errorf("sent password %q", got)
 			}
 		})
 	}
