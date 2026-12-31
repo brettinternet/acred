@@ -180,8 +180,11 @@ func TestAgentsConfirm(t *testing.T) {
 		}
 		h.deps.Queue.CacheDir = t.TempDir()
 		connect := func(context.Context) (Browser, error) { return h.browser, nil }
-		if _, err := (operations{h.deps, tuiGrant}).fill(t.Context(), connect, fill.Options{Alias: "work"}); err != nil {
-			t.Errorf("a person's fill under %s = %v", agents, err)
+		// The terminal UI, and the popup and shortcut.
+		for _, person := range []grant{tuiGrant, h.deps.extensionGrant(saveConfirm)} {
+			if _, err := (operations{h.deps, person}).fill(t.Context(), connect, fill.Options{Alias: "work"}); err != nil {
+				t.Errorf("a person's fill under %s = %v", agents, err)
+			}
 		}
 	}
 	if len(unasked.asked) != 0 {
