@@ -41,9 +41,9 @@ tasks:
       - mise exec go -- go mod verify
       # Build tags hide each platform's files from the other, so check both on any host.
       - for: [darwin, linux]
-        cmd: GOOS={{.ITEM}} CGO_ENABLED=0 mise exec go -- go vet -tags browser ./...
+        cmd: GOOS={{.ITEM}} CGO_ENABLED=0 mise exec go -- go vet -tags browser,compiled ./...
       - for: [darwin, linux]
-        cmd: GOOS={{.ITEM}} CGO_ENABLED=0 mise exec staticcheck -- staticcheck -tags browser ./...
+        cmd: GOOS={{.ITEM}} CGO_ENABLED=0 mise exec staticcheck -- staticcheck -tags browser,compiled ./...
 
   fix:
     desc: Format Go files
@@ -64,3 +64,16 @@ tasks:
     cmds:
       - mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp
       - mise exec go bun -- go test -tags browser -count=1 ./internal/fill/ ./internal/e2e/
+
+  test:compiled:
+    desc: Run the compiled Linux program against a throwaway gnome-keyring (through Docker off Linux)
+    cmds:
+      - cmd: sh scripts/test-linux-keyring.sh compiled
+        platforms: [darwin]
+      # Not `task:`, which ignores platforms.
+      - cmd: mise exec task -- task cli:build
+        platforms: [linux]
+      - cmd: mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp
+        platforms: [linux]
+      - cmd: mise exec go bun -- go test -tags browser,compiled -run '^TestCompiledProgram$' -count=1 -v ./internal/e2e/
+        platforms: [linux]

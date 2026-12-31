@@ -77,6 +77,11 @@ tasks:
     cmd:
       task: cli:test:browser
 
+  test:compiled:
+    desc: Run the compiled Linux program against a throwaway gnome-keyring (through Docker off Linux)
+    cmd:
+      task: cli:test:compiled
+
   race:
     desc: Run Go tests with the race detector
     cmd:
