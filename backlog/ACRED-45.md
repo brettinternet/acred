@@ -18,7 +18,7 @@ files:
   - internal/cli/config.go
   - schema/config.schema.json
 created: 2026-12-31T16:47:20Z
-updated: 2026-12-31T16:58:51Z
+updated: 2026-12-31T17:33:27Z
 ---
 
 Copy a value of an account from the terminal UI to the clipboard of the computer the person sits at, over SSH and in tmux too. Usernames, named fields that are not secret, and one-time codes can be copied by default. Passwords and secret named fields only once the person sets `tui.copy-secrets` to `allow`.
@@ -128,3 +128,7 @@ Showing a value, copying a TOTP seed, a CLI command that prints or copies, `wl-c
 - [ ] task ci passes on the final commit
 - [ ] No test was deleted, skipped, or weakened
 - [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+
+## Notes
+
+ACRED-50 gives the extension its own way to show and copy stored values, under extension.reveal (docs/extension-accounts.md). It uses the same reveal operation, code reservation, and macOS pasteboard as this item: whichever is done first builds them, and the other uses them. If ACRED-50 is done first, the criterion and test here that the extension is refused hold for the MCP server only.

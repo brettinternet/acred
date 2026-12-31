@@ -1,0 +1,92 @@
+---
+id: ACRED-49
+title: View and edit an account in the extension
+status: todo
+type: feature
+priority: medium
+labels: [extension, security]
+parent: ACRED-47
+blocked_by: [ACRED-48]
+refs: [docs/extension-accounts.md]
+files:
+  - extension/
+  - internal/cli/
+  - internal/vault/
+  - internal/confirm/
+  - internal/extension/
+  - internal/e2e/
+  - docs/
+created: 2026-12-31T17:33:18Z
+updated: 2026-12-31T17:33:18Z
+---
+
+Open a stored account in the popup, see what it holds, and change only what needs changing.
+
+### Intent
+Replacing an account whole is the one thing in the extension that no password manager does. It costs the most when a password expires, which is the usual reason to open an account. Design: `docs/extension-accounts.md`, sections The account, Edit and add, What the person approves, and Messages. The parent item holds the shared decisions.
+
+### Found so far
+Go code as of `61269fc`. The extension's is described before ACRED-41.
+- A replacement loses data today: `saveFromExtension` builds an account from what was sent, so named fields, secret or not, and commands are dropped, and the form does not mention them.
+- Adding an account under a name that is taken replaces that account. Under `extension.save: allow` nothing says so.
+- `Service.SaveIf` in `internal/vault/service.go` gives its check a summary only. An edit must read the whole stored account, merge, and write under one lock, or a save in between is lost.
+- `Service.Reveal` reads a whole account and refuses if it was replaced since the summary was read.
+- `Account.Validate` refuses commands unless `created_via` is `cli`, and refuses `http` origins without `allowHTTP`.
+- Whether a value comes from a command is in the secret and not in the metadata, so `view` reads the whole item.
+- `confirm.Change` holds the operation, alias, origins, and whether it replaces, and `Text` makes the line. `operations.save` compares the account again after the approval with `unchanged`.
+- `savePolicy` and `operations.save` are shared with MCP, which must not be able to keep a value.
+- The password input that looks filled in was tried in Chromium. `keep` holds through focus, arrows, and select-all, and any edit starts from empty:
+
+```js
+input.value = "••••••••"; // not its value, which the page never has
+let saved = true;
+input.addEventListener("beforeinput", () => {
+  if (!saved) return;
+  saved = false;
+  input.value = "";
+});
+// saved: keep. Otherwise empty: removed. Otherwise: the new value.
+```
+
+  Undo does not bring the bullets back, so an input that was emptied needs "Restore".
+
+### Requirements
+- `⋯` opens the account. The view, the edit form, and the messages are as the document says, except "Show" and "Copy" beside secrets, which come with the next child. The username and the fields that are not secret can be copied here, by the page itself.
+- `view` returns the username and the named fields that are not secret, and of a secret only that it is there. It runs no command. `list` stays as it is, and so do MCP's `list_accounts` and `save_account`.
+- `save` takes `replaces` and `keep`. The host merges after the approval and under the save lock, and only if the account is the one that was viewed. What is neither given nor kept is removed. A kept name the account does not have is refused.
+- The bullets are never sent as a value.
+- Without `replaces`, a name that is taken is refused.
+- Keeping any value while adding a site takes the approval even under `extension.save: allow`, and the line names the new sites. Compare the canonical origins as strings, so a wider or narrower pattern is new. With no way to ask, it is refused with what to do instead. `deny` still refuses everything.
+- The approval names each value that changes and each that is removed, comparing with what is stored, and never a value. The names of named fields are escaped as the alias is.
+- `created_via` stays `cli` for an account made there, and any other becomes `extension`.
+- An `http` origin that is stored can stay, and none can be added.
+- "Open in window" passes the account's name only, and the window asks for the rest.
+- "Remove account" moves to the end of the edit form and works as today.
+- The help text "Enter everything again. What is left empty is removed." goes.
+
+### Tests
+- Changing only the password keeps the TOTP secret, both kinds of named field, a command, and an `http` site, and the account still signs in.
+- An edit is refused when the account was saved again after it was viewed, both before and during the approval.
+- Adding a site with kept secrets under `allow` asks, and changes nothing when declined or when there is no way to ask. Giving every secret again does not ask.
+- An MCP save that names `keep` or `replaces` is refused.
+- No answer of `view` or `save`, nothing the worker keeps, and no address holds a stored secret.
+- In the browser: a saved secret that is left alone stays, one that is typed over is replaced, and one that is cleared is removed and can be restored before saving.
+
+### Out of scope
+Showing and copying secrets, renaming an account or a field, setting a command, editing over MCP or at the command line, and the form of the terminal UI (ACRED-46).
+
+## Acceptance criteria
+
+- [ ] Opening an account shows its username, its named fields that are not secret, and its sites, and of each secret only that it is there or comes from a command
+- [ ] Changing one value keeps every other one, including the TOTP secret, secret named fields, commands, and http sites allowed at the terminal, without any being sent to the browser
+- [ ] A saved secret that is left alone is kept, one typed over is replaced, and one that is cleared is marked as removed and can be restored before saving
+- [ ] Adding a site while keeping a stored secret takes an approval outside the browser that names the site, under confirm and allow alike, and is refused where acred cannot ask
+- [ ] The approval of an edit names every value that changes or is removed, and no value
+- [ ] An edit is refused if the account changed since it was opened, and adding an account under a name that is taken is refused
+- [ ] MCP cannot keep a stored value or replace an account that was edited in the extension without --allow-overwrite
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
