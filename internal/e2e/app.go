@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"html"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -161,7 +162,15 @@ func (a *App) Approved() http.Handler {
 			write(w, http.StatusOK, body)
 		})
 	}
-	mux.Handle("GET /{$}", http.RedirectHandler("/login", http.StatusSeeOther))
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		paths := append(slices.Collect(maps.Keys(pages)), "/redirect", "/trap/combined", "/trap/totp")
+		slices.Sort(paths)
+		body := "<h1>acred test app</h1><ul>"
+		for _, path := range paths {
+			body += `<li><a href="` + path + `">` + path + "</a></li>"
+		}
+		write(w, http.StatusOK, body+"</ul>")
+	})
 	mux.HandleFunc("GET /password", func(w http.ResponseWriter, r *http.Request) {
 		write(w, http.StatusOK, `<h1>Enter your password</h1><form method="post" action="/login">
 <input type="hidden" name="username" value="`+html.EscapeString(r.URL.Query().Get("username"))+`">`+

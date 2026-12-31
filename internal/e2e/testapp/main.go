@@ -46,10 +46,14 @@ unapproved origin  %s
 username           %s
 password           %s
 TOTP secret        %s
+account ID         %s (/login/account)
 
-Pages: /login /identifier /shadow /buttonless /spa /formless /totp /totp/multi
-/redirect, and /trap/totp[?to=reload], which leaves when /trap/spring is requested.
-`, approvedURL, unapprovedURL, username, password, seed)
+The approved origin lists its pages. Those under /trap leave, or with ?to=reload
+reload, when /trap/spring is requested.
+
+To try the extension, load bin/extension unpacked and point your browsers at this
+build with: bin/acred extension install
+`, approvedURL, unapprovedURL, username, password, seed, e2e.AccountID)
 
 	failed := make(chan error)
 	go func() { failed <- http.Serve(approved, app.Approved()) }()

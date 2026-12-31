@@ -88,6 +88,13 @@ tasks:
       - mkdir -p bin/extension
       - cp extension/manifest.json extension/*.js extension/*.html internal/fill/page.js bin/extension/
 
+  extension:dev:
+    desc: Build acred and the extension, then serve the sign-in test application
+    cmds:
+      - task: cli:build
+      - task: extension:build
+      - mise exec go -- go run ./internal/e2e/testapp
+
   race:
     desc: Run Go tests with the race detector
     cmd:

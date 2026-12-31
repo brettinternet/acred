@@ -40,6 +40,7 @@ which on macOS reports `store_unavailable` when it opens the store.
 | `task docs:demo`                | Record `docs/demo.gif` (requires ttyd and Chrome or Chromium)                     |
 | `task test:compiled`            | Run the compiled Linux program with a throwaway keyring (Docker on macOS)         |
 | `task extension:build`          | Assemble the browser extension in `bin/extension`, to load unpacked               |
+| `task extension:dev`            | Build acred and the extension, then serve the sign-in test application            |
 | `task smoke`                    | Exercise `bin/acred` in an isolated temp directory                                |
 | `task security`                 | Betterleaks over Git history and `govulncheck ./...`                              |
 | `task ci`                       | Full gate: security, check, race, smoke                                           |
@@ -91,11 +92,15 @@ extension, because a headless browser cannot make the click that grants a site.
 The end-to-end tests run the CLI and `acred mcp` in process with an in-memory store, while Chrome
 DevTools MCP and Playwright MCP drive the headless browser with temporary profiles. Both are pinned in
 `internal/e2e/testdata/mcp`, which the task installs with Bun. The application they sign in to also
-runs on its own, on two loopback ports, and prints its fake account:
+runs on its own, on two loopback ports, and prints its fake account. To try the extension on it by hand:
 
 ```sh
-mise exec -- go run ./internal/e2e/testapp
+mise exec -- task extension:dev
 ```
+
+Load `bin/extension` unpacked, or reload it after a rebuild, and run `bin/acred extension install` once.
+That points your browsers at this build until another acred runs `extension install`. An account you
+save goes to your configured store.
 
 ### The compiled program on Linux
 
