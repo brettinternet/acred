@@ -6,6 +6,7 @@ package fill_test
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -423,6 +424,21 @@ var pages = map[string]string{
 	"code-marked": `<form method="post" action="/done"><input name="pin" autocomplete="one-time-code">
 		<button>Verify</button></form>`,
 
+	// Claiming the email must not make the token a verification code.
+	"email-and-token": `<form method="post" action="/done"><input name="email" type="email">
+		<input name="api_token"><button>Save</button></form>`,
+
+	// Neither control is a search, and the second only shows a value.
+	"key-settings": `<form method="post" action="/done"><label>API key <input type="password"></label>
+		<label>Webhook <textarea>whsec_live_1</textarea></label><input name="elasticsearch_url">
+		<button>Save</button></form>`,
+
+	"key-readonly": `<form method="post" action="/done"><input name="workspace" readonly value="w">
+		<label>API key <input type="password"></label><button>Save</button></form>`,
+
+	"number-and-code": `<form method="post" action="/done"><input name="account" type="number">` + creds +
+		`<input name="otp" autocomplete="one-time-code"><button>Sign in</button></form>`,
+
 	"register-company": register + `<input name="company">` + newPassword + newAgain + `<button>Sign up</button></form>`,
 }
 
@@ -525,6 +541,8 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 		"plain-pw": {Username: username, Password: password, Values: map[string]string{"pw": "plain"}},
 		"coded":    {TOTP: &config, Values: map[string]string{"code": "X1", "pin": "99"}},
 		"uncoded":  {Values: map[string]string{"code": "X1"}},
+		"mailed":   {TOTP: &config, Values: map[string]string{"email": username}},
+		"worded":   {Username: username, Password: password, TOTP: &config, Values: map[string]string{"account": "A1"}},
 		"double":   {Values: map[string]string{"acct": "1", "account id": "2"}},
 	} {
 		a.Alias, a.Origins, a.CreatedVia = alias, []string{server.URL}, vault.CreatedViaCLI
@@ -693,6 +711,12 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 			post: form("acct", "123456789012", "username", username, "pw", password)},
 		{page: "three-fields", name: "two names, one input", alias: "double", code: acrederr.AmbiguousField,
 			values: []string{"", "", ""}},
+		{page: "email-and-token", alias: "mailed", code: acrederr.NoField, values: []string{"", ""}},
+		{page: "three-fields", name: "listed without it", alias: "aws", only: both, filled: both,
+			values: []string{"", username, password}},
+		{page: "key-settings", alias: "keys", code: acrederr.NoField, values: []string{"", ""}},
+		{page: "key-readonly", alias: "keys", code: acrederr.NoField, values: []string{"w", ""}},
+		{page: "number-and-code", alias: "worded", code: acrederr.NoField, values: []string{"", "", "", ""}},
 		{page: "login", name: "unmatched named field", alias: "aws", filled: both, post: signin},
 		{page: "account-step", alias: "field", filled: []string{"account"}, post: form("account", "123456789012")},
 		{page: "account-twice", alias: "field", code: acrederr.AmbiguousField, values: []string{"", ""}},
@@ -792,6 +816,10 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 				// A refusal does not claim to have cleared what the page put back.
 				if back := slices.Contains(tc.values, password); back != strings.Contains(e.Message, "put the new password back") {
 					t.Errorf("message = %q, password left = %v", e.Message, back)
+				}
+				// A label never carries what a text area holds.
+				if details := fmt.Sprint(e.Details); strings.Contains(details, "whsec") {
+					t.Errorf("details = %s", details)
 				}
 				if tc.code == acrederr.PageUnresponsive && e.Details["submitted"] != tc.submitted {
 					t.Errorf("details = %v, want submitted %v", e.Details, tc.submitted)

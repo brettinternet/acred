@@ -138,12 +138,13 @@ func resolveOnly(account vault.AccountSummary, only []string) ([]string, error) 
 	return resolved, nil
 }
 
-// scriptFields returns the named fields to look for: those in only, or to sign
-// in, all of them. Their values are added once the secret is read.
-func scriptFields(account vault.AccountSummary, only []string) []scriptField {
+// scriptFields returns the account's named fields to look for: all of them,
+// since one that is not listed still keeps its input from the username and
+// password. Their values are added once the secret is read.
+func scriptFields(account vault.AccountSummary) []scriptField {
 	var fields []scriptField
 	for _, name := range account.Fields {
-		if slices.Contains(OnlyNames(), name) || len(only) > 0 && !slices.Contains(only, name) {
+		if slices.Contains(OnlyNames(), name) {
 			continue
 		}
 		fields = append(fields, scriptField{Name: name, Secret: slices.Contains(account.SecretFields, name)})
@@ -327,7 +328,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	// Every refusal the page can cause comes before a TOTP step is reserved or
 	// the secret is read.
 	args := scriptArgs{
-		Only: opts.Only, Have: account.Fields, Named: scriptFields(account, opts.Only),
+		Only: opts.Only, Have: account.Fields, Named: scriptFields(account),
 		Digits: account.TOTPDigits, Submit: submit,
 	}
 	if args.Digits == 0 {

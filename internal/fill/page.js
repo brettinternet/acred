@@ -30,11 +30,18 @@ function acred(op, arg) {
 
   const autocomplete = (el) => (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
 
+  // A node's text without what a text area or select inside it holds.
+  function words(node) {
+    if (node.nodeType === Node.TEXT_NODE) return node.data;
+    if (node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) return "";
+    return node.nodeType === Node.ELEMENT_NODE ? [...node.childNodes].map(words).join("") : "";
+  }
+
   function label(el) {
     const ids = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
     return [
-      ...[...(el.labels || [])].map((l) => l.textContent),
-      ...ids.map((id) => el.getRootNode().getElementById(id)?.textContent),
+      ...[...(el.labels || [])].map(words),
+      ...ids.map((id) => el.getRootNode().getElementById(id)).map((l) => l && words(l)),
       el.getAttribute("aria-label"),
     ]
       .filter(Boolean)
@@ -235,15 +242,20 @@ function acred(op, arg) {
       el.id,
       el.getAttribute("aria-label"),
       el.placeholder,
-      ...[...(el.labels || [])].map((l) => l.textContent),
-      ids.map((id) => el.getRootNode().getElementById(id)?.textContent).join(" "),
+      ...[...(el.labels || [])].map(words),
+      ids
+        .map((id) => el.getRootNode().getElementById(id))
+        .map((l) => (l ? words(l) : ""))
+        .join(" "),
     ].map(norm);
   }
 
-  const searches = (el) =>
+  // Marked as a search, and worded as one, which "Elasticsearch URL" also is.
+  const markedSearch = (el) =>
     el.type === "search" ||
-    /search/i.test(`${ownText(el)} ${el.getAttribute("role")}`) ||
+    el.getAttribute("role") === "searchbox" ||
     Element.prototype.closest.call(el, 'search, [role="search"]') !== null;
+  const searches = (el) => markedSearch(el) || /search/i.test(ownText(el));
 
   const textTypes = ["text", "email", "tel", "number", "url", "search", "password"];
 
@@ -283,20 +295,23 @@ function acred(op, arg) {
     const have = (name) => arg.have.includes(name);
     const isPassword = (el) => el.type === "password" && !isCode(el) && !isNew(el);
     const isUser = (el) => !isCode(el) && isUsername(el);
-    // What signing in would take as the code on its wording alone stays the
-    // code's, whatever a named field is called.
-    const reserved =
-      !arg.only &&
-      have("totp") &&
-      !unmistakable.all.length &&
-      !inputs.some((el) => isPassword(el) || isUser(el))
-        ? findCode(inputs, arg.digits, true).all
-        : [];
-    // Named matches are claimed first, and the rest is detected among the
-    // inputs they leave.
+    // Whether the page is one where a field that only says code or token is it.
+    const wordedCode =
+      !unmistakable.all.length && !inputs.some((el) => isPassword(el) || isUser(el));
+    // What would be taken as the code on its wording alone stays the code's,
+    // whatever a named field is called, unless --only lists that field.
+    const codes = (arg.only ? arg.only.includes("totp") : have("totp") && wordedCode)
+      ? findCode(inputs, arg.digits, true).all
+      : [];
+    // Named matches are claimed first, listed or not, and the rest is detected
+    // among the inputs they leave.
+    const listed = (field) => !arg.only || arg.only.includes(field.name);
     const matched = (arg.named ?? []).map((field) => ({
       field,
-      found: inputs.filter((el) => !isCode(el) && !reserved.includes(el) && takes(field, el)),
+      found: inputs.filter(
+        (el) =>
+          !isCode(el) && !(codes.includes(el) && !(arg.only && listed(field))) && takes(field, el),
+      ),
     }));
     const claimed = new Set(matched.flatMap((m) => m.found));
     const free = inputs.filter((el) => !claimed.has(el));
@@ -343,10 +358,11 @@ function acred(op, arg) {
       if (wanted("username") && !username) {
         return severalUsers ? several("username", users) : none("username");
       }
-      for (const { field, found } of matched) {
+      const asked = matched.filter((m) => listed(m.field));
+      for (const { field, found } of asked) {
         if (!found.length) return none(field.name);
       }
-      const assigned = assign(matched, () => true);
+      const assigned = assign(asked, () => true);
       if (assigned.code) return assigned;
       const got = {
         named: assigned.named,
@@ -368,8 +384,7 @@ function acred(op, arg) {
     if (asksNew) return newOnly(created);
     if (passwords.length > 1) return several("password", passwords);
     // Beside a sign-in field, an invite or company code is not a verification code.
-    const broad = !unmistakable.all.length && !passwords.length && !users.length;
-    const code = broad ? findCode(free, arg.digits, true) : unmistakable;
+    const code = wordedCode ? findCode(free, arg.digits, true) : unmistakable;
     if (severalUsers && (have("username") || !code.all.length)) return several("username", users);
     if (!code.fields && (have("totp") || (!password && !username))) return several(what, code.all);
     let otp = code.fields?.length ? code.fields : undefined;
@@ -423,22 +438,25 @@ function acred(op, arg) {
         named.map((n) => n.el),
       );
     }
-    const shown = [username && "username", password && "password", otp && "totp"].filter(Boolean);
-    if (!shown.length && !named.length) return none("password, username, or verification code");
+    const present = [username && "username", password && "password", otp && "totp"].filter(Boolean);
+    if (!present.length && !named.length) return none("password, username, or verification code");
     // A field without a value is left out if another can be filled. A password
     // never is: submitting without it would not sign in.
-    const held = shown.filter((name) => name === "password" || have(name));
-    const filled = held.length || named.length ? held : shown;
+    const held = present.filter((name) => name === "password" || have(name));
+    const filled = held.length || named.length ? held : present;
     // With named fields alone, their form must show nothing else: a settings
     // page has inputs that happen to match, and submitting it would save it.
     if (!filled.length) {
       const chosen = named.map((n) => n.el);
-      const others = [...inputs, ...boxes].filter(
+      const others = [...every, ...boxes].filter(
         (el) =>
           el.form === chosen[0].form &&
           !chosen.includes(el) &&
-          !["checkbox", "radio", "button", "submit", "reset", "image"].includes(el.type) &&
-          !searches(el),
+          !["hidden", "checkbox", "radio", "button", "submit", "reset", "image"].includes(
+            el.type,
+          ) &&
+          shown(el) &&
+          !markedSearch(el),
       );
       if (others.length) {
         return refuse(
@@ -465,7 +483,7 @@ function acred(op, arg) {
     const boxes = controls.filter(
       (el) => el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement,
     );
-    const got = choose(every.filter(usable), every, boxes.filter(usable));
+    const got = choose(every.filter(usable), every, boxes);
     if (got.code) return got;
     got.otp ??= [];
     const secret = got.named.filter((n) => n.field.secret);
@@ -502,13 +520,28 @@ function acred(op, arg) {
     return got;
   }
 
+  // Whether an input of this type would keep the value, as a number input does
+  // not keep a word.
+  function holds({ type }, v) {
+    const probe = document.createElement("input");
+    probe.type = type;
+    value.set.call(probe, v);
+    return value.get.call(probe) === v;
+  }
+
   // Detects again and requires the elements chosen earlier.
   function recheck() {
     const got = detect();
     if (got.code) return got;
-    return same(got)
-      ? {}
-      : refuse("no_field", "the fields changed after they were detected; retry");
+    if (!same(got)) return refuse("no_field", "the fields changed after they were detected; retry");
+    // Values come with the calls made once the secret is read.
+    const unfit = got.named.filter((n) => n.field.value && !holds(n, n.field.value));
+    if (!unfit.length) return {};
+    return refuse(
+      "no_field",
+      "an input cannot hold its named field's value",
+      unfit.map((n) => n.el),
+    );
   }
 
   function same(got) {
@@ -520,7 +553,10 @@ function acred(op, arg) {
       got.secrets.length === chosen.secrets.length &&
       got.secrets.every((el, i) => el === chosen.secrets[i]) &&
       got.named.length === chosen.named.length &&
-      got.named.every((n, i) => n.el === chosen.named[i].el && n.type === chosen.named[i].type)
+      got.named.every((n, i) => {
+        const before = chosen.named[i];
+        return n.el === before.el && n.type === before.type && n.field.name === before.field.name;
+      })
     );
   }
 
@@ -632,21 +668,6 @@ function acred(op, arg) {
     if (long) return long;
     if (created) chosen.written = arg.password;
     const values = new Map((arg.named ?? []).map((f) => [f.name, f.value]));
-    // Such as a word in a number input, which would keep none of it.
-    const holds = ({ field, type }) => {
-      const probe = document.createElement("input");
-      probe.type = type;
-      value.set.call(probe, values.get(field.name));
-      return value.get.call(probe) === values.get(field.name);
-    };
-    const unfit = chosen.named.filter((n) => !holds(n));
-    if (unfit.length) {
-      return refuse(
-        "no_field",
-        "an input cannot hold its named field's value",
-        unfit.map((n) => n.el),
-      );
-    }
     // A handler for an earlier field may have changed a later one, so each
     // named field's type is checked again as it is set.
     const setNamed = (secret) =>
