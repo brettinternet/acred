@@ -422,6 +422,7 @@ func TestExtensionSaveRefusesArguments(t *testing.T) {
 		with(map[string]any{"origins": []string{"https://" + fakeUser + ":" + fakePassword + "@bank.example"}}),
 		with(map[string]any{"origins": []string{"http://bank.example"}}),
 		with(map[string]any{"origins": []string{}}),
+		with(map[string]any{"origins": []string{"https://*.co.uk"}}),
 		with(map[string]any{"password": 5, "username": fakeUser}),
 		[]any{fakePassword},
 		fakePassword,

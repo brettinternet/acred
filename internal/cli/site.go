@@ -11,9 +11,9 @@ import (
 // Refusals of a typed site. None repeats it, since it may be a secret typed in
 // the wrong place; the errors of internal/origin quote their input.
 var (
-	errSite = errors.New("not a site: give a host such as github.com or localhost:3000, a page URL, " +
-		`or an origin such as https://*.preview.example.com (a "*" port only on this machine)`)
-	errSiteSeveral  = errors.New("give one site at a time; for an account with several, repeat --origin")
+	errSite = errors.New("not a site: give a host such as github.com or localhost:3000, the address of a page, " +
+		`or a pattern such as https://*.preview.example.com (a "*" port only on this machine)`)
+	errSiteSeveral  = errors.New("give one site at a time; for an account with several, repeat --site")
 	errSiteUserInfo = errors.New(`a site cannot hold user info, the part before "@"`)
 	errSiteASCII    = errors.New("write the host in its xn-- (punycode) form")
 	errSiteHTTP     = errors.New("http on a host that is not this machine needs --allow-http")

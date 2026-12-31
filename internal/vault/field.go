@@ -40,7 +40,7 @@ func ValidFieldName(name string) bool {
 // error never quotes a name, which may be a secret typed by mistake.
 func CheckFieldNames(names []string) error {
 	if len(names) > maxNamedFields {
-		return fmt.Errorf("an account has at most %d named fields", maxNamedFields)
+		return fmt.Errorf("an account has at most %d further fields", maxNamedFields)
 	}
 	for i, name := range names {
 		if !ValidFieldName(name) {

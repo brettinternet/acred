@@ -7,7 +7,7 @@
 [![CI](https://github.com/brettinternet/acred/actions/workflows/ci.yaml/badge.svg)](https://github.com/brettinternet/acred/actions/workflows/ci.yaml)
 
 `acred` signs coding agents in to websites without handing them the password. It fills saved
-usernames, passwords, and one-time codes in Chrome from your operating system's secret store, and only
+usernames, passwords, and TOTP codes in Chrome from your operating system's secret store, and only
 on the sites each account allows. There is no cloud service or vault to unlock.
 
 ![Two fills sign in with a password and a code, and a third refuses a look-alike site](docs/demo.gif)
@@ -69,7 +69,7 @@ Save an account. The password and TOTP secret are not echoed:
 ```console
 $ acred account add
 Site: github.com
-Alias [github.com]: github
+Name [github.com]: github
 Username (empty to skip): ann@example.com
 Password (empty to skip):
 TOTP secret or otpauth URI (empty to skip):
@@ -91,7 +91,7 @@ acred fill github                             # the same, naming the account
 acred fill github --only password --submit    # confirm the password
 acred doctor                                  # what is wrong with the store or browser, and the fix
 acred account list                            # saved accounts, without their secrets
-acred account rm github                       # delete one, after asking
+acred account rm github                       # remove one, after asking
 ```
 
 `--help` on any command lists the rest.
@@ -199,7 +199,7 @@ Secrets saved this way pass through the model, except a password made with `gene
 Save an account with a generated password, which is never shown, and fill the sign-up form:
 
 ```sh
-acred account add dev-user --origin 'http://localhost:*' --generate-password
+acred account add dev-user --site 'http://localhost:*' --generate-password
 acred fill dev-user --only username,new-password --submit
 ```
 
@@ -223,10 +223,10 @@ acred fill --extension chrome
 Name each one as the page names its input; `--field` values show in listings, and `--secret-field` asks for the value without showing it:
 
 ```sh
-acred account add aws --origin signin.aws.amazon.com --field account=123456789012 --secret-field pin
+acred account add aws --site signin.aws.amazon.com --field account=123456789012 --secret-field pin
 ```
 
-See [named fields](docs/design.md#named-fields).
+See [further fields](docs/design.md#further-fields).
 
 ## Use your password manager
 
@@ -234,7 +234,7 @@ Any field can be a command that runs when it is filled. The value stays in your 
 before, and acred holds only the sites and the commands:
 
 ```sh
-acred account add github --origin github.com \
+acred account add github --site github.com \
   --username-command 'op read op://dev/github/username' \
   --password-command 'op read op://dev/github/password' \
   --totp-command 'op read "op://dev/github/one-time password?attribute=otp"'
@@ -259,7 +259,7 @@ a CI or container secret. See [file store](docs/design.md#file-store).
 
 ## Choose the sites
 
-| `--origin`                        | Fills on                                          |
+| `--site`                          | Fills on                                          |
 | --------------------------------- | ------------------------------------------------- |
 | `github.com`                      | `https://github.com` only, not its subdomains     |
 | `localhost:3000`                  | `http://localhost:3000`                           |

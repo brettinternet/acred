@@ -127,7 +127,7 @@ func TestFileStoreCommands(t *testing.T) {
 
 	// Refused before anything is typed.
 	h.prompt.answers = nil
-	_, errOut := h.run(t, ExitError, "account", "add", "site", "--origin", "https://example.com")
+	_, errOut := h.run(t, ExitError, "account", "add", "site", "--site", "https://example.com")
 	if !strings.Contains(errOut, "no key file") || !strings.Contains(errOut, "("+acrederr.StoreUnavailable+")") {
 		t.Fatalf("add without a key: %q", errOut)
 	}

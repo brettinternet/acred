@@ -372,7 +372,7 @@ func TestCompiledProgram(t *testing.T) {
 	answered([]string{none}, c.run(t, "account", "list"))
 	answered(saved, c.atTerminal(t, []struct{ prompt, answer string }{
 		{"Username", username}, {"Password", password}, {"TOTP secret", seedURI},
-	}, "account", "add", alias, "--origin", e.approved))
+	}, "account", "add", alias, "--site", e.approved))
 	answered(saved, c.run(t, "account", "list"))
 	signIn(func(want ...string) {
 		t.Helper()
@@ -457,7 +457,7 @@ func TestCompiledProgramFileStore(t *testing.T) {
 	}
 	add := func(prompts []struct{ prompt, answer string }, saved ...string) {
 		t.Helper()
-		answered(c.atTerminal(t, prompts, "account", "add", alias, "--origin", e.approved), saved...)
+		answered(c.atTerminal(t, prompts, "account", "add", alias, "--site", e.approved), saved...)
 	}
 	type prompt = struct{ prompt, answer string }
 	answered(c.run(t, "account", "list"), `"accounts":[]`)

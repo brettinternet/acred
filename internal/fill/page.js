@@ -280,7 +280,7 @@ function acred(op, arg) {
       if (here.length > 1) return several(field.name, here);
       if (!here.length) continue;
       if (named.some((n) => n.el === here[0])) {
-        return refuse("ambiguous_field", "an input matches more than one named field", here);
+        return refuse("ambiguous_field", "an input matches more than one further field", here);
       }
       named.push({ field, el: here[0], type: here[0].type });
     }
@@ -350,7 +350,7 @@ function acred(op, arg) {
         ? users[0]
         : undefined;
     const severalUsers = !anchor && users.length > 1;
-    const what = "verification code";
+    const what = "TOTP code";
 
     if (arg.only) {
       const wanted = (name) => arg.only.includes(name);
@@ -403,7 +403,7 @@ function acred(op, arg) {
     ) {
       return refuse(
         "ambiguous_field",
-        "the field may take a username or a verification code; name the field to fill",
+        "the field may take a username or a TOTP code; name the field to fill",
         [username],
       );
     }
@@ -417,7 +417,7 @@ function acred(op, arg) {
       if (codes.length) {
         return refuse(
           "ambiguous_field",
-          "the username and verification code fields are in different forms; name the field to fill",
+          "the username and TOTP code fields are in different forms; name the field to fill",
           [username, ...codes],
         );
       }
@@ -430,19 +430,19 @@ function acred(op, arg) {
     if (!password && !otp && username && !named.length && claimed.size) {
       return refuse(
         "ambiguous_field",
-        "the username and named fields are in different forms; name the field to fill",
+        "the username and further fields are in different forms; name the field to fill",
         [username, ...claimed],
       );
     }
     if (!anchored && new Set(named.map((n) => n.el.form)).size > 1) {
       return refuse(
         "ambiguous_field",
-        "the named fields are in different forms; name the fields to fill",
+        "the further fields are in different forms; name the fields to fill",
         named.map((n) => n.el),
       );
     }
     const present = [username && "username", password && "password", otp && "totp"].filter(Boolean);
-    if (!present.length && !named.length) return none("password, username, or verification code");
+    if (!present.length && !named.length) return none("password, username, or TOTP code");
     // A field without a value is left out if another can be filled. A password
     // never is: submitting without it would not sign in.
     const held = present.filter((name) => name === "password" || have(name));
@@ -464,7 +464,7 @@ function acred(op, arg) {
       if (others.length) {
         return refuse(
           "no_field",
-          "the form shows more than named fields, so it is not signed in to; name the fields to fill",
+          "the form shows more than further fields, so it is not signed in to; name the fields to fill",
           others,
         );
       }
@@ -494,7 +494,7 @@ function acred(op, arg) {
     if (unfit.length) {
       return refuse(
         "no_field",
-        "an input cannot hold its named field's value",
+        "an input cannot hold its further field's value",
         unfit.map((n) => n.el),
       );
     }
@@ -716,7 +716,7 @@ function acred(op, arg) {
     const moved = () => {
       clear();
       return settle().then(() =>
-        refuse("no_field", `a named field changed while filling; ${cleared()}; retry`),
+        refuse("no_field", `a further field changed while filling; ${cleared()}; retry`),
       );
     };
     if (chosen.form) listen(chosen.form, "submit", () => (chosen.submitted = true), true);
@@ -773,7 +773,7 @@ function acred(op, arg) {
       await settle();
       return refuse(
         "no_field",
-        `the page changed a named field as it was filled; ${cleared()}`,
+        `the page changed a further field as it was filled; ${cleared()}`,
         gone.map((n) => n.el),
       );
     };

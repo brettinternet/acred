@@ -13,8 +13,8 @@
 | `⋯` opens "Replace", with everything but the sites empty       | `⋯` opens the account, and "Edit" opens it filled in      |
 | Changing the password means entering the TOTP secret again too | What is not touched stays                                 |
 | A stored value cannot be seen or copied                        | "Show" and "Copy", approved outside the browser each time |
-| Named fields are added only at the terminal                    | "Add field", on a new account and an existing one         |
-| Replacing drops named fields and commands without naming them  | They are listed, and stay                                 |
+| Fields are added only at the terminal                          | "Add field", on a new account and an existing one         |
+| Replacing drops fields and commands without naming them        | They are listed, and stay                                 |
 | A save that is refused empties what was typed                  | What was typed stays, as long as the form is open         |
 | Adding a name that is taken replaces that account              | It is refused, since "Edit" is how an account is changed  |
 | Only the accounts of the site in the tab are listed            | The others are below them, and can be searched            |
@@ -34,11 +34,11 @@
 
 `⋯` opens it in place of the list. A click on the row still fills, so the usual case is as short as before.
 
-- The order is username, password, TOTP code, named fields, sites. What the account does not have is left out.
-- The username and the named fields that are not secret are in view. A secret is eight bullets whatever its length, and a code six.
+- The order is username, password, TOTP code, further fields, sites. What the account does not have is left out.
+- The username and the further fields that are not secret are in view. A secret is eight bullets whatever its length, and a code six.
 - **Copy** changes to "Copied" for two seconds.
 - **Show** changes to "Hide". A shown value hides again after 45 seconds, when the person leaves the view, and when the popup closes. It is in `ui-monospace`, which tells `l` from `1`.
-- **TOTP** shows and copies the current code, with the seconds it has left. The secret behind it never leaves acred.
+- **TOTP** shows and copies the current code, with the seconds it has left. The TOTP secret never leaves acred.
 - A value that comes from a [command](design.md#other-credential-managers) says "From a command" in place of its value. "Show" and "Copy" run the command, and opening the account does not.
 - The focus starts on the first "Copy", and `Tab` reaches the rest in order. Each button is named for its field, such as "Copy password".
 
@@ -50,8 +50,8 @@ One form for both, with a "Save" button.
 
 - **A saved secret looks filled in**, as eight bullets that are not its value. Leaving it alone keeps it. The first key replaces the whole of it. Clearing it removes it, and the empty input then says "Removed when saved", with "Restore" beside its label. Without that, a mistyped password that was cleared again would be removed without a word.
 - **Show**, beside the label of a password or a secret field, shows what was typed. It is there only once something was, because a saved value is shown in the account's view.
-- **Add field** adds a row with a name, a value, and "Secret", and puts the focus on the name. "Secret" starts checked: a field that is not secret is in what [agents can list](design.md#named-fields), so that is a choice and not a default. An empty row is ignored.
-- `✕` removes a named field. An existing one keeps its name and whether it is secret; to change either, remove it and add another.
+- **Add field** adds a row with a name, a value, and "Secret", and puts the focus on the name. "Secret" starts checked: a field that is not secret is in what [agents can list](design.md#further-fields), so that is a choice and not a default. An empty row is ignored.
+- `✕` removes a field. An existing one keeps its name and whether it is secret; to change either, remove it and add another.
 - **Name** can be changed, which renames the account. **Agents** is whether agents may use it: "Can use it", "Ask me", or "Never", which are stored as `allow`, `confirm`, and `deny`. Each site has a choice: "Only this host", "Whole website", or "Whole website, agents too". The picture was drawn before these.
 - A value from a command is a disabled input that says "From a command". It stays, and is changed at the terminal.
 - **Remove account** is at the end of the edit form, pressed twice as today.
@@ -75,7 +75,7 @@ One line, as [today](design.md#the-confirmation), made by the host from what it 
 | One more site  | `let the account "work" also be filled on https://gist.github.com, and change its password` |
 | Show, or copy  | `show the password of the account "work"`, `copy a TOTP code of the account "work"`         |
 
-The names of named fields are quoted and escaped as the alias is. A line too long to show is refused, as today, with the advice to change less at once.
+Field names are quoted and escaped as the account's name is. A line too long to show is refused, as today, with the advice to change less at once.
 
 ## Settings
 
@@ -86,7 +86,7 @@ extension:
     fill: allow # new: allow or confirm
 ```
 
-- `reveal` covers showing and copying a password, a TOTP code, and a secret named field. A username and a field that is not secret need no approval.
+- `reveal` covers showing and copying a password, a TOTP code, and a secret field. A username and a field that is not secret need no approval.
 - `confirm`, the default, asks each time, as the fingerprint does in other password managers. `allow` does not ask. `deny` leaves out "Show" and "Copy" beside secrets.
 - `fill` is about the fills that a person starts in the browser. `allow`, the default, does not ask, since filling is what acred is opened for. `confirm` asks once for each sign-in, before anything is read. A fill that follows a save which the person approved in the same action, as when a password is generated or changed, is not asked about again. It is for a computer that others can sit down at, and is no lock: `acred fill` in a terminal does not ask.
 - Editing needs no setting of its own. It can do no more than `save` already allows, but for adding a site, which always asks.

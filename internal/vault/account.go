@@ -167,17 +167,17 @@ type totpSecret struct {
 // characters, or path separators, so stores may use it as a name or path element.
 func ValidateAlias(alias string) error {
 	if alias == "" {
-		return errors.New("alias is empty")
+		return errors.New("name is empty")
 	}
 	if !utf8.ValidString(alias) {
-		return errors.New("alias is not valid UTF-8")
+		return errors.New("name is not valid UTF-8")
 	}
 	if alias == "." || alias == ".." {
-		return fmt.Errorf("alias %q is reserved", alias)
+		return fmt.Errorf("name %q is reserved", alias)
 	}
 	for _, c := range alias {
 		if unicode.IsSpace(c) || unicode.IsControl(c) || c == '/' || c == '\\' {
-			return fmt.Errorf("alias %q: whitespace, control characters, and path separators are not allowed", alias)
+			return fmt.Errorf("name %q: whitespace, control characters, and path separators are not allowed", alias)
 		}
 	}
 	return nil
@@ -192,7 +192,7 @@ func ValidateNewAlias(alias string) error {
 		return err
 	}
 	if strings.ContainsFunc(alias, func(c rune) bool { return unicode.Is(unicode.Cf, c) }) {
-		return fmt.Errorf("alias %q: invisible format characters are not allowed", alias)
+		return fmt.Errorf("name %q: invisible format characters are not allowed", alias)
 	}
 	return nil
 }
@@ -204,7 +204,7 @@ func createdVia(via string) bool {
 // parseOrigins parses, canonicalizes, and deduplicates origins in order.
 func parseOrigins(raw []string, allowHTTP bool) ([]string, []origin.Rule, error) {
 	if len(raw) == 0 {
-		return nil, nil, errors.New("an account needs at least one origin")
+		return nil, nil, errors.New("an account needs at least one site")
 	}
 	var origins []string
 	var rules []origin.Rule
@@ -245,13 +245,13 @@ func (a Account) Validate(allowHTTP bool) (Account, error) {
 		}
 	}
 	if len(a.fields()) == 0 {
-		return Account{}, errors.New("an account needs a username, password, TOTP secret, or named field, or a command for one")
+		return Account{}, errors.New("an account needs a username, password, TOTP secret, or further field, or a command for one")
 	}
 	if err := CheckFields(a.Values, a.SecretValues); err != nil {
 		return Account{}, err
 	}
 	if a.TOTP != nil && a.TOTPCommand != "" {
-		return Account{}, errors.New("TOTP has both a seed and a command")
+		return Account{}, errors.New("TOTP has both a secret and a command")
 	}
 	if a.CreatedVia != CreatedViaCLI && a.UsernameCommand+a.PasswordCommand+a.TOTPCommand != "" {
 		return Account{}, errors.New("commands are registered only at the terminal")

@@ -104,7 +104,7 @@ func ParseOnly(names []string) ([]string, error) {
 		case slices.Contains(known, name):
 			listed[name] = true
 		case !vault.ValidFieldName(name):
-			return nil, fmt.Errorf("unknown field name; the fields are %s, and an account's named fields", strings.Join(known, ", "))
+			return nil, fmt.Errorf("unknown field name; the fields are %s, and an account's further fields", strings.Join(known, ", "))
 		case !slices.ContainsFunc(named, func(n string) bool { return strings.EqualFold(n, name) }):
 			named = append(named, name)
 		}
@@ -555,7 +555,7 @@ func noOnePair(pairs []pair, open []Page) error {
 	}
 	return &acrederr.Error{
 		Code:    acrederr.AmbiguousAccount,
-		Message: "more than one pair of tab and account matches; pass an alias, a target ID, or both",
+		Message: "more than one pair of tab and account matches; pass an account name, a target ID, or both",
 		Details: map[string]any{"candidates": pairs},
 	}
 }
@@ -583,11 +583,11 @@ func (f *Filler) selectTab(ctx context.Context, s *session, account vault.Accoun
 		if err := f.permitted(ctx, s, account.Origins); err != nil {
 			return "", err
 		}
-		return "", noMatchingTab(fmt.Sprintf("no tab is on an origin of account %q", account.Alias), pages)
+		return "", noMatchingTab(fmt.Sprintf("no tab is on a site of account %q", account.Alias), pages)
 	}
 	return "", &acrederr.Error{
 		Code:    acrederr.AmbiguousTab,
-		Message: fmt.Sprintf("%d tabs are on an origin of account %q; pass a target ID", len(matches), account.Alias),
+		Message: fmt.Sprintf("%d tabs are on a site of account %q; pass a target ID", len(matches), account.Alias),
 		Details: map[string]any{"candidates": candidates(matches)},
 	}
 }
