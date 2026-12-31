@@ -19,6 +19,9 @@ type grant struct {
 	// agent: the popup and the shortcut are, and acred fill is not.
 	person bool
 	save   savePolicy
+	// dropPasskey permits a save or removal that loses an account's passkey.
+	// Only the terminal sets it, for a person who was told or passed --yes.
+	dropPasskey bool
 	// approve, if set, is asked before an account is saved or removed, and the
 	// change is made only if the account is then as approve was told.
 	approve func(context.Context, confirm.Change) error
@@ -85,6 +88,13 @@ func (o operations) fill(
 			return fill.Result{}, err
 		}
 	}
+	if slices.Contains(opts.Only, fill.FieldNewPasskey) {
+		// A registration changes an account, so it takes what a save does.
+		if !o.grant.save.permitted() {
+			return fill.Result{}, refuse("save")
+		}
+		opts.Authorize = o.grant.save.mayChange
+	}
 	browser, err := connect(ctx)
 	if err != nil {
 		return fill.Result{}, err
@@ -141,7 +151,17 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 	if err != nil {
 		return none, err
 	}
-	check := policy.mayReplace()
+	mayReplace := policy.mayReplace()
+	check := func(old *vault.AccountSummary) error {
+		if old != nil && old.Passkey != nil && !o.grant.dropPasskey {
+			return notPermitted("the account has a passkey, which saving it again would lose; "+
+				"replace it at the terminal with acred account add", map[string]any{"alias": old.Alias})
+		}
+		if mayReplace != nil {
+			return mayReplace(old)
+		}
+		return nil
+	}
 	if o.grant.approve != nil {
 		// What is asked about is what is written.
 		if account, err = account.Validate(allowHTTP); err != nil {
@@ -149,6 +169,10 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 		}
 		asked, err := accounts.Current(ctx, account.Alias)
 		if err != nil {
+			return none, err
+		}
+		// Refused before the person is asked about it.
+		if err := check(asked); err != nil {
 			return none, err
 		}
 		change := confirm.Change{Operation: confirm.Save, Alias: account.Alias, Origins: account.Origins, Replaces: asked != nil}
@@ -173,11 +197,25 @@ func (o operations) remove(ctx context.Context, alias string) error {
 	if err != nil {
 		return err
 	}
-	if o.grant.approve == nil {
+	if o.grant.dropPasskey && o.grant.approve == nil {
 		return accounts.Delete(ctx, alias)
+	}
+	keeps := func(old vault.AccountSummary) error {
+		if old.Passkey != nil && !o.grant.dropPasskey {
+			return notPermitted("the account has a passkey, which removing it would lose; "+
+				"remove it at the terminal with acred account rm", map[string]any{"alias": old.Alias})
+		}
+		return nil
+	}
+	if o.grant.approve == nil {
+		return accounts.DeleteIf(ctx, alias, keeps)
 	}
 	asked, err := accounts.Lookup(ctx, alias)
 	if err != nil {
+		return err
+	}
+	// Refused before the person is asked about it.
+	if err := keeps(asked); err != nil {
 		return err
 	}
 	change := confirm.Change{Operation: confirm.Remove, Alias: asked.Alias, Origins: asked.Origins}

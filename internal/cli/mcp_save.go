@@ -55,6 +55,27 @@ func (p savePolicy) mayUseOrigins(rules []origin.Rule) error {
 	return nil
 }
 
+// mayChange is the check of an account that is changed in part, as by a new
+// passkey: what a save of it would have to pass.
+func (p savePolicy) mayChange(account vault.AccountSummary) error {
+	if err := p.mayUseAlias(account.Alias); err != nil {
+		return err
+	}
+	if !p.unrestricted {
+		rules, _, err := parseAccountOrigins(account.Origins, true)
+		if err != nil {
+			return err
+		}
+		if err := p.mayUseOrigins(rules); err != nil {
+			return err
+		}
+	}
+	if check := p.mayReplace(); check != nil {
+		return check(&account)
+	}
+	return nil
+}
+
 // mayReplace is the check of an account a save would replace, or nil if any may
 // be replaced.
 func (p savePolicy) mayReplace() func(*vault.AccountSummary) error {
@@ -72,9 +93,9 @@ func (p savePolicy) mayReplace() func(*vault.AccountSummary) error {
 
 func savePolicyFlags() []urfave.Flag {
 	return []urfave.Flag{
-		&urfave.StringSliceFlag{Name: "allow-save", Usage: `add the save_account tool, for accounts whose every origin matches a pattern (repeatable; "*" matches all)`},
-		&urfave.StringSliceFlag{Name: "allow-save-alias", Usage: "let save_account use only aliases that match a glob (repeatable)"},
-		&urfave.BoolFlag{Name: "allow-overwrite", Usage: "let save_account replace accounts not saved over MCP"},
+		&urfave.StringSliceFlag{Name: "allow-save", Usage: `add the save_account tool, and let fill add passkeys, for accounts whose every origin matches a pattern (repeatable; "*" matches all)`},
+		&urfave.StringSliceFlag{Name: "allow-save-alias", Usage: "let save_account and new-passkey use only aliases that match a glob (repeatable)"},
+		&urfave.BoolFlag{Name: "allow-overwrite", Usage: "let save_account and new-passkey change accounts not saved over MCP"},
 	}
 }
 

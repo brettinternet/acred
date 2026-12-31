@@ -37,6 +37,8 @@ var (
 var (
 	_ fill.Browser = (*Client)(nil)
 	_ fill.Realm   = (*realm)(nil)
+
+	_ fill.MainWorld = (*realm)(nil)
 )
 
 // Client is a CDP connection to one browser. It implements fill.Browser.
@@ -502,6 +504,34 @@ type callArgument struct {
 func (r *realm) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
 	return r.Run(ctx, fill.Script, op, arg)
 }
+
+// Main returns a realm for the passkey script in the page's own world: the
+// main frame's default execution context, held by its global object.
+func (r *realm) Main(ctx context.Context) (fill.Realm, error) {
+	var eval evalResult
+	err := r.c.send(ctx, r.session, "Runtime.evaluate", map[string]any{
+		"expression": "globalThis", "returnByValue": false,
+	}, &eval)
+	if err != nil {
+		return nil, r.c.realmErr(err)
+	}
+	if err := eval.exception(); err != nil {
+		return nil, err
+	}
+	if eval.Result.ObjectID == "" {
+		return nil, errors.New("the page has no global object")
+	}
+	return &mainRealm{realm{c: r.c, session: r.session, object: eval.Result.ObjectID}}, nil
+}
+
+// mainRealm shares the session of the realm it came from, which closes it.
+type mainRealm struct{ world realm }
+
+func (m *mainRealm) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
+	return m.world.Run(ctx, fill.PasskeyScript, op, arg)
+}
+
+func (m *mainRealm) Close() error { return nil }
 
 // Run runs function with this bound to the realm's global object and returns
 // its JSON result, awaiting a returned promise. Tests use it to read a page.

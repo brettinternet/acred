@@ -77,7 +77,7 @@ type listAccountsResult struct {
 
 type fillInput struct {
 	Alias  string   `json:"alias,omitempty" jsonschema:"account alias, from list_accounts"`
-	Only   []string `json:"only,omitempty" jsonschema:"fill exactly these fields: username, password, new-password, totp, or named fields of the account"`
+	Only   []string `json:"only,omitempty" jsonschema:"fill exactly these fields: username, password, new-password, totp, new-passkey (alone), or named fields of the account"`
 	Target string   `json:"target,omitempty" jsonschema:"page or tab target ID; needed only when more than one tab could be filled"`
 	Submit *bool    `json:"submit,omitempty" jsonschema:"submit the form; defaults to true without only and false with it"`
 }
@@ -91,7 +91,8 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 	ops := operations{deps, mcpGrant(policy)}
 	addTool(server, &mcp.Tool{
 		Name: "list_accounts",
-		Description: "List saved accounts, the origins each may be filled on, and the fields each can fill. " +
+		Description: "List saved accounts, the origins each may be filled on, and the fields each can fill; " +
+			"passkey says it holds one, which cannot be used to sign in yet. " +
 			"Never returns secrets.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, "optionally url", func(ctx context.Context, in listAccountsInput) (listAccountsResult, error) {
@@ -108,7 +109,12 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 			"To register, list new-password, with username if the form asks: it writes the account's password " +
 			"into the new password field and its confirmation, which signing in never does. " +
 			"Without alias, proceed only if exactly one open tab (or the target) is on an origin of exactly one " +
-			"saved account. A code fill may wait up to 40 seconds for a code no other sign-in is using.",
+			"saved account. A code fill may wait up to 40 seconds for a code no other sign-in is using. " +
+			"To add a passkey that acred keeps, list new-passkey alone, press the site's button for adding one, " +
+			"and call again; the first call reports passkey.status waiting. The server must be allowed to save " +
+			"the account (--allow-save), and never replaces a passkey. The site is told that a user was present, " +
+			"and verified where it requires that, on consent given beforehand. Signing in with a passkey is not " +
+			"implemented.",
 	}, "optionally alias, only, target, and submit", func(ctx context.Context, in fillInput) (fill.Result, error) {
 		only, err := fill.ParseOnly(in.Only)
 		if err != nil {

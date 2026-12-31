@@ -145,7 +145,7 @@ The native host answers three more operations of the extension's own pages, and 
 
 To be made in `design.md` as each part is built:
 
-- **An account changes only as a whole**, and a stored secret cannot be pointed at a new origin without supplying it again. The second part becomes: without supplying it again, or approving that origin outside the browser. MCP and `account add` keep the rule as it is, and the [terminal UI](tui.md#changing-accounts) asks in the terminal.
+- **An account changes only as a whole**, apart from [adding a passkey](design.md#registering), and a stored secret cannot be pointed at a new origin without supplying it again. The second part becomes: without supplying it again, or approving that origin outside the browser. MCP and `account add` keep the rule as it is, and the [terminal UI](tui.md#changing-accounts) asks in the terminal.
 - **`view` sends the username of the account that was asked for**, whatever its sites. `list` goes on sending usernames only for the site in the tab.
 - **No grant reads a secret back.** The extension's does, as `extension.reveal` says. MCP's does not.
 - **Trust boundaries.** An agent that debugs a browser with the extension can call all of this from the worker. It can read the username and plain fields of any account whose name it knows, and `list` gives the names and sites of all. Under `confirm` it can raise a question, and read the value if the person approves it. Under `allow` it can read every stored secret except TOTP secrets. It can already fill an account and read the page, so `allow` makes an existing way shorter; the default is what a person with an agent in the same browser should keep.
