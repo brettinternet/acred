@@ -27,6 +27,17 @@ func (s noSecrets) Get(context.Context, string) ([]byte, []byte, error) {
 	return nil, nil, errors.New("no secret may be read")
 }
 
+// slowStore holds up each read of an account's metadata.
+type slowStore struct {
+	*vault.MemoryStore
+	delay time.Duration
+}
+
+func (s *slowStore) Metadata(ctx context.Context, alias string) ([]byte, error) {
+	time.Sleep(s.delay)
+	return s.MemoryStore.Metadata(ctx, alias)
+}
+
 // answers is a confirmer that records what it is asked.
 type answers struct {
 	asked  []confirm.Change
@@ -310,10 +321,17 @@ func TestAfterTheApproval(t *testing.T) {
 		t.Errorf("replaced although it changed: %+v, %v", summary, err)
 	}
 
-	confirmer.during = nil
 	set(vault.AgentsConfirm)
 	defer func(d time.Duration) { agentDeadline = d }(agentDeadline)
 	agentDeadline = 500 * time.Millisecond
+	// The account is read again after the approval, and that read is too slow.
+	slow := &slowStore{MemoryStore: h.store}
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return slow, nil }
+	confirmer.during = func() { slow.delay = 600 * time.Millisecond }
+	if err := fillOf(); !acrederr.IsCode(err, acrederr.OutOfTime) {
+		t.Errorf("a slow read after the approval = %v", err)
+	}
+	confirmer.during, slow.delay = nil, 0
 	start := time.Now()
 	if err := fillOf(); !acrederr.IsCode(err, acrederr.OutOfTime) {
 		t.Errorf("a command past the deadline = %v", err)

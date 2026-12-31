@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/vault"
@@ -149,6 +150,22 @@ func TestRegisterPasskey(t *testing.T) {
 	}
 	if got := account(); got.Agents != vault.AgentsConfirm || string(got.Passkey.CredentialID) == string(a.Passkey.CredentialID) {
 		t.Fatalf("agents = %q, or the passkey was not replaced", got.Agents)
+	}
+
+	// Once the time is up, the page is sent nothing and its request waits.
+	page.sent = nil
+	_, err = fx.filler.Fill(t.Context(), Options{
+		Alias: "site", Only: []string{FieldNewPasskey}, Deadline: time.Now().Add(100 * time.Millisecond),
+		Authorize: func(vault.AccountSummary) error { return nil },
+		Approve:   func(context.Context, vault.AccountSummary, string) error { return nil },
+		Replace: func(ctx context.Context, _ vault.AccountSummary) error {
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	})
+	wantError(t, err, acrederr.OutOfTime)
+	if len(page.sent) != 1 {
+		t.Errorf("the page was sent %v, want only the wait", page.sent)
 	}
 
 	// The old passkey comes back even if the setting was changed while the page

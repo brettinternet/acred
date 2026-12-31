@@ -197,6 +197,11 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	}
 	// Fails the page's calls, so that they do not hang and the next is new.
 	refuse := func(name string, err error) (Result, error) {
+		// Once the time is up or the caller is gone, the page is sent nothing and
+		// its request is left waiting.
+		if ctx.Err() != nil || acrederr.IsCode(err, acrederr.OutOfTime) {
+			return none, err
+		}
 		for _, r := range waiting.Requests {
 			_, _ = run("refuse", passkeyArgs{ID: r.ID, Name: name})
 		}
@@ -262,7 +267,7 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	if old != nil {
 		if err := opts.Replace(prep, account); err != nil {
 			if late() {
-				return refuse("NotAllowedError", outOfTime(account))
+				return refuse("NotAllowedError", OutOfTime(account))
 			}
 			if errors.Is(err, ErrNotReplaced) {
 				return refuse("NotAllowedError", err)
@@ -278,6 +283,9 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	// The question above may have outlasted the request.
 	gone := passkeyRefused("the page stopped waiting for the passkey, so none was saved; " +
 		"run the command again and press the site's button")
+	if late() {
+		return none, OutOfTime(account)
+	}
 	pending, err := run("pending", passkeyArgs{ID: request.ID})
 	if err != nil {
 		return none, err
@@ -286,14 +294,14 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 		return none, gone
 	}
 	if late() {
-		return refuse("NotAllowedError", outOfTime(account))
+		return refuse("NotAllowedError", OutOfTime(account))
 	}
 	saved, previous, err := f.Accounts.SetPasskey(prep, account, &vault.Passkey{
 		RPID: rpID, CredentialID: made.CredentialID, Algorithm: algorithm, UserHandle: user, PrivateKey: made.PrivateKey,
 	})
 	if err != nil {
 		if late() {
-			return refuse("NotAllowedError", outOfTime(account))
+			return refuse("NotAllowedError", OutOfTime(account))
 		}
 		return none, err
 	}

@@ -24,12 +24,14 @@ const (
 // secretReads counts reads of an account's secret.
 type secretReads struct {
 	vault.MemoryStore
-	n int
+	n     int
+	delay time.Duration // holds up each read, whatever its context says
 }
 
 func (s *secretReads) Get(ctx context.Context, alias string) ([]byte, []byte, error) {
 	s.n++
-	return s.MemoryStore.Get(ctx, alias)
+	time.Sleep(s.delay)
+	return s.MemoryStore.Get(context.WithoutCancel(ctx), alias)
 }
 
 // step is the fake realm's answer to one operation.
@@ -396,6 +398,21 @@ func TestAfterTheApproval(t *testing.T) {
 	// The last look at the page answers too late.
 	fx.filler.Browser = lateBrowser{fx.browser, "check", 40 * time.Millisecond}
 	refused(acrederr.OutOfTime, options("plain", 20*time.Millisecond))
+
+	// The secret is read too late: the page is sent nothing more, so a fill that
+	// submits does not clear what it never wrote.
+	fx.store.delay = 300 * time.Millisecond
+	for alias, filled := range map[string][]string{"plain": {"password"}, "site": {"password", "totp"}} {
+		fx.filler.Browser = fx.browser
+		fx.browser.steps["detect"] = step{reply: scriptReply{Filled: filled}}
+		_, err := fx.filler.Fill(t.Context(), options(alias, 200*time.Millisecond))
+		wantError(t, err, acrederr.OutOfTime)
+		if want := []string{"origin", "detect", "check"}; !slices.Equal(fx.browser.ops, want) {
+			t.Errorf("%s: the page was sent %v, want %v", alias, fx.browser.ops, want)
+		}
+		fx.browser.ops = nil
+	}
+	fx.store.delay = 0
 
 	// A code whose turn comes after the call ends is not waited for.
 	fx.filler.Browser = fx.browser

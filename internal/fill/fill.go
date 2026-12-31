@@ -113,8 +113,8 @@ func beforeWriting(ctx context.Context, asked bool, opts Options) (context.Conte
 	return context.WithDeadline(ctx, opts.Deadline)
 }
 
-// outOfTime refuses a fill that did not get to write within its call.
-func outOfTime(account vault.AccountSummary) error {
+// OutOfTime refuses a fill that did not get to write within its call.
+func OutOfTime(account vault.AccountSummary) error {
 	return &acrederr.Error{
 		Code: acrederr.OutOfTime,
 		Message: fmt.Sprintf("the person approved the use of account %q, but the time of this call was used up "+
@@ -461,12 +461,19 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	// Whatever failed once the time was up, the time is why.
 	defer func() {
 		if err != nil && !writing && call.Err() == nil && errors.Is(prepared.Err(), context.DeadlineExceeded) {
-			result, err = Result{}, outOfTime(account)
+			result, err = Result{}, OutOfTime(account)
 		}
 	}()
+	check := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := s.call(ctx, "check", args)
+		return err
+	}
 	if asked {
 		// The page may have left while the person was asked.
-		if _, err := s.call(ctx, "check", args); err != nil {
+		if err := check(); err != nil {
 			return Result{}, err
 		}
 	}
@@ -513,7 +520,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 				return Result{}, err
 			}
 			// Nor does a page that left while they ran.
-			if _, err := s.call(ctx, "check", args); err != nil {
+			if err := check(); err != nil {
 				return Result{}, err
 			}
 		}
@@ -525,14 +532,14 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		if reservation, err = f.Queue.ReserveWithin(alias, account.TOTPPeriod, within); err != nil {
 			// A turn that the answer left no time for.
 			if within < totp.MaxWait && acrederr.IsCode(err, acrederr.TOTPBusy) {
-				err = outOfTime(account)
+				err = OutOfTime(account)
 			}
 			return Result{}, err
 		}
 		if err := reservation.Wait(ctx); err != nil {
 			return Result{}, err
 		}
-		if _, err := s.call(ctx, "check", args); err != nil {
+		if err := check(); err != nil {
 			return Result{}, err
 		}
 	}
@@ -551,6 +558,12 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	default:
 		args.Code = secret.TOTP.CodeAt(reservation.Step)
 	}
+	// Nothing is sent to the page once the time is up or the caller is gone, so
+	// this comes before the defer that clears it. What began in time may finish,
+	// since a half-filled page helps nobody.
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	hasSecret := args.Code != "" || args.Password != "" ||
 		slices.ContainsFunc(args.Named, func(f scriptField) bool { return f.Secret && f.Value != "" })
 
@@ -564,11 +577,6 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		}
 	}()
 
-	// Nothing is written once the time is up. What began in time may finish, since
-	// a half-filled page helps nobody.
-	if err := ctx.Err(); err != nil {
-		return Result{}, err
-	}
 	ctx, writing = call, true
 	reply, err = s.call(ctx, "fill", args)
 	if err != nil {

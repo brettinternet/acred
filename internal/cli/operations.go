@@ -115,6 +115,10 @@ func (o operations) fill(
 		}
 		now, err := accounts.Current(ctx, account.Alias)
 		if err != nil {
+			// The person approved, and this read outlasted the call.
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return fill.OutOfTime(account)
+			}
 			return err
 		}
 		return unchanged(&account, now)
