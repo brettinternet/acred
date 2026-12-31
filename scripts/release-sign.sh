@@ -39,10 +39,11 @@ password=$(openssl rand -hex 24)
 security create-keychain -p "$password" "$keychain"
 security set-keychain-settings -lut 21600 "$keychain"
 security unlock-keychain -p "$password" "$keychain"
+# Apple's intermediate, which a runner may lack and the .p12 may not carry. It
+# goes first: importing it after a .p12 that does carry it fails.
+security import packaging/macos/DeveloperIDCA.cer -k "$keychain"
 security import "$work/certificate.p12" -k "$keychain" -f pkcs12 -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign ||
   fail 'cannot import DEVELOPER_ID_P12_BASE64 with DEVELOPER_ID_P12_PASSWORD'
-# Apple's intermediate, which a runner may lack and the .p12 may not carry.
-security import packaging/macos/DeveloperIDCA.cer -k "$keychain"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
 
 # codesign finds identities only in keychains on the search list.
