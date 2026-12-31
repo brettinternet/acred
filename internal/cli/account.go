@@ -227,8 +227,10 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	}
 	defer deps.Prompter.Close()
 
+	// Whether the person agreed to lose a passkey.
+	var dropPasskey bool
 	if hasAlias {
-		if err := confirmReplace(ctx, deps.Prompter, accounts, alias); err != nil {
+		if dropPasskey, err = confirmReplace(ctx, deps.Prompter, accounts, alias); err != nil {
 			return err
 		}
 	}
@@ -243,7 +245,7 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		if alias, err = askAlias(ctx, deps.Prompter, accounts, origins[0]); err != nil {
 			return err
 		}
-		if err := confirmReplace(ctx, deps.Prompter, accounts, alias); err != nil {
+		if dropPasskey, err = confirmReplace(ctx, deps.Prompter, accounts, alias); err != nil {
 			return err
 		}
 	}
@@ -262,7 +264,9 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		return fmt.Errorf("restore terminal: %w", err)
 	}
 	// The view has the canonical origins.
-	saved, err := operations{deps, terminalGrant}.save(ctx, account, allowHTTP)
+	granted := terminalGrant
+	granted.dropPasskey = dropPasskey
+	saved, err := operations{deps, granted}.save(ctx, account, allowHTTP)
 	if err != nil {
 		return err
 	}
@@ -323,19 +327,26 @@ func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, s
 	}
 }
 
-// confirmReplace asks before an existing account is replaced.
-func confirmReplace(ctx context.Context, prompter Prompter, accounts *vault.Service, alias string) error {
-	switch _, err := accounts.Lookup(ctx, alias); {
+// confirmReplace asks before an existing account is replaced, and says whether
+// the person agreed to lose its passkey.
+func confirmReplace(ctx context.Context, prompter Prompter, accounts *vault.Service, alias string) (bool, error) {
+	old, err := accounts.Lookup(ctx, alias)
+	switch {
 	case acrederr.IsCode(err, acrederr.UnknownAccount):
-		return nil
+		return false, nil
 	case err != nil:
-		return err
+		return false, err
 	}
-	yes, err := askYesNo(ctx, prompter, fmt.Sprintf("Account %q exists. Replace it? [y/N] ", alias))
+	question := fmt.Sprintf("Account %q exists. Replace it? [y/N] ", alias)
+	if old.Passkey != nil {
+		question = fmt.Sprintf("Account %q exists and has a passkey for %s, which is lost. Replace it? [y/N] ",
+			alias, old.Passkey.RPID)
+	}
+	yes, err := askYesNo(ctx, prompter, question)
 	if err == nil && !yes {
 		err = fmt.Errorf("account %q was not changed", alias)
 	}
-	return err
+	return yes && old.Passkey != nil, err
 }
 
 // askYesNo asks a question whose default answer is no.
@@ -493,7 +504,7 @@ func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 		return err
 	}
 	// An account this build cannot read has no coded error, and may still be removed.
-	_, err = accounts.Lookup(ctx, alias)
+	old, err := accounts.Lookup(ctx, alias)
 	if acrederr.IsCode(err, acrederr.UnknownAccount) {
 		return unknownAlias()
 	}
@@ -505,7 +516,11 @@ func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 			return &usageError{msg: "account rm needs --yes without a terminal or with --json"}
 		}
 		defer deps.Prompter.Close()
-		yes, err := askYesNo(ctx, deps.Prompter, fmt.Sprintf("Remove account %q? [y/N] ", alias))
+		question := fmt.Sprintf("Remove account %q? [y/N] ", alias)
+		if old.Passkey != nil {
+			question = fmt.Sprintf("Remove account %q and its passkey for %s? [y/N] ", alias, old.Passkey.RPID)
+		}
+		yes, err := askYesNo(ctx, deps.Prompter, question)
 		if err != nil {
 			return err
 		}
@@ -517,7 +532,9 @@ func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 			return fmt.Errorf("restore terminal: %w", err)
 		}
 	}
-	if err := (operations{deps, terminalGrant}).remove(ctx, alias); err != nil {
+	granted := terminalGrant
+	granted.dropPasskey = true
+	if err := (operations{deps, granted}).remove(ctx, alias); err != nil {
 		return err
 	}
 	if cmd.Bool("json") {

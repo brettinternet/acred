@@ -20,13 +20,13 @@ const (
 )
 
 // ValidFieldName reports whether name may name a field beside the username,
-// password, and TOTP: trimmed, with no comma (which separates names in --only),
+// password, TOTP, and passkey: trimmed, with no comma (which separates names in --only),
 // "=" (which ends a name in --field), or control or invisible characters.
 func ValidFieldName(name string) bool {
 	if name == "" || len(name) > maxFieldName || !utf8.ValidString(name) || name != strings.TrimSpace(name) {
 		return false
 	}
-	for _, reserved := range []string{FieldUsername, FieldPassword, "new-password", FieldTOTP} {
+	for _, reserved := range []string{FieldUsername, FieldPassword, "new-password", FieldTOTP, FieldPasskey, "new-passkey"} {
 		if strings.EqualFold(name, reserved) {
 			return false
 		}
@@ -44,7 +44,7 @@ func CheckFieldNames(names []string) error {
 	}
 	for i, name := range names {
 		if !ValidFieldName(name) {
-			return fmt.Errorf("a field name is 1 to %d bytes, not username, password, new-password, or totp, "+
+			return fmt.Errorf("a field name is 1 to %d bytes, not username, password, new-password, totp, passkey, or new-passkey, "+
 				`and holds no comma, "=", or control or invisible characters`, maxFieldName)
 		}
 		if slices.ContainsFunc(names[:i], func(other string) bool { return strings.EqualFold(name, other) }) {

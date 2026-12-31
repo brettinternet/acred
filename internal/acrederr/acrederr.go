@@ -24,6 +24,7 @@ const (
 	StoreDenied        = "store_denied"
 	SourceFailed       = "source_failed"
 	NotPermitted       = "not_permitted"
+	PasskeyRefused     = "passkey_refused"
 )
 
 // Error is a failure with a stable code and the facts needed to recover.

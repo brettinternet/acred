@@ -1,0 +1,117 @@
+package fill
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+// pageWorld is a page that asks for a passkey, and records all it is sent.
+type pageWorld struct {
+	*fakeBrowser
+	rp   string
+	gone bool // it stops waiting before it is answered
+	odd  bool // its reply to the answer says nothing
+	sent []string
+}
+
+func (p *pageWorld) Open(context.Context, string) (Realm, error) { return p, nil }
+
+func (p *pageWorld) Main(context.Context) (Realm, error) { return mainPage{p}, nil }
+
+type mainPage struct{ p *pageWorld }
+
+func (m mainPage) Close() error { return nil }
+
+func (m mainPage) Call(_ context.Context, op string, arg any) (json.RawMessage, error) {
+	data, err := json.Marshal(arg)
+	if err != nil {
+		return nil, err
+	}
+	m.p.sent = append(m.p.sent, string(data))
+	gone := op == "answer" && m.p.gone
+	reply := passkeyReply{Gone: &gone}
+	if op == "answer" && m.p.odd {
+		reply.Gone = nil
+	}
+	if op == "wait" {
+		reply.Requests = []passkeyRequest{{ID: 1, RP: m.p.rp, Challenge: "Y2hhbGxlbmdl", User: "dXNlcg"}}
+	}
+	return json.Marshal(reply)
+}
+
+func TestRegisterPasskey(t *testing.T) {
+	fx := newFixture(t)
+	page := &pageWorld{fakeBrowser: fx.browser}
+	fx.filler.Browser = page
+	register := func() (Result, error) {
+		return fx.filler.Fill(t.Context(), Options{
+			Alias: "site", Only: []string{FieldNewPasskey},
+			Authorize: func(vault.AccountSummary) error { return nil },
+		})
+	}
+	account := func() vault.Account {
+		t.Helper()
+		summary, err := fx.filler.Accounts.Lookup(t.Context(), "site")
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := fx.filler.Accounts.Reveal(t.Context(), summary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+
+	page.rp = "other.com"
+	_, err := register()
+	wantError(t, err, acrederr.PasskeyRefused)
+	if account().Passkey != nil {
+		t.Fatal("saved a passkey for another relying party")
+	}
+
+	// A key the site never received must not stay, or take the place of one.
+	page.rp, page.gone = "", true
+	_, err = register()
+	wantError(t, err, acrederr.PasskeyRefused)
+	if account().Passkey != nil {
+		t.Fatal("kept a passkey the page did not take")
+	}
+
+	page.gone = false
+	result, err := register()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := account()
+	if a.Passkey == nil || a.Password != testPassword || a.TOTP == nil || a.Username != "ann" {
+		t.Fatalf("account = %v", a)
+	}
+	output, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := base64.RawURLEncoding.EncodeToString(a.Passkey.PrivateKey)
+	for _, text := range append(page.sent, string(output)) {
+		if strings.Contains(text, key[:40]) || strings.Contains(text, testPassword) || strings.Contains(text, testSeed) {
+			t.Fatalf("a secret left acred: %s", text)
+		}
+	}
+
+	// A reply that confirms nothing is not a yes.
+	page.odd = true
+	_, err = fx.filler.Fill(t.Context(), Options{
+		Alias: "site", Only: []string{FieldNewPasskey},
+		Authorize: func(vault.AccountSummary) error { return nil },
+		Replace:   func(context.Context, vault.AccountSummary) error { return nil },
+	})
+	wantError(t, err, acrederr.PasskeyRefused)
+	if string(account().Passkey.CredentialID) != string(a.Passkey.CredentialID) {
+		t.Fatal("dropped the old passkey for one the page did not confirm")
+	}
+}

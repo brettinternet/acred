@@ -371,6 +371,35 @@ func TestAccountRemove(t *testing.T) {
 	h.run(t, ExitOK, "account", "rm", "site", "--yes")
 }
 
+// The terminal may lose a passkey, but only once the person was told of it.
+func TestPasskeyIsNamedBeforeItIsLost(t *testing.T) {
+	h := newHarness(t)
+	h.add(t, "site", "example.com", "")
+	accounts := &vault.Service{Store: h.store}
+	summary, err := accounts.Lookup(t.Context(), "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = accounts.SetPasskey(t.Context(), summary, &vault.Passkey{
+		RPID: "example.com", CredentialID: []byte{1}, Algorithm: -48, UserHandle: []byte{2}, PrivateKey: []byte{3},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"account", "add", "site", "--site", "example.com"}, {"account", "rm", "site"}} {
+		h.prompt.prompts, h.prompt.answers = nil, []string{"n"}
+		h.run(t, ExitError, args...)
+		if len(h.prompt.prompts) != 1 || !strings.Contains(h.prompt.prompts[0], "passkey for example.com") {
+			t.Fatalf("%v asked %q", args, h.prompt.prompts)
+		}
+	}
+	h.prompt.answers = []string{"y", "ann", testPassword, ""}
+	h.run(t, ExitOK, "account", "add", "site", "--site", "example.com")
+	if summary, err = accounts.Lookup(t.Context(), "site"); err != nil || summary.Passkey != nil {
+		t.Fatalf("summary = %+v, %v", summary, err)
+	}
+}
+
 // putRecorder keeps the last secret written, and may then fail the write.
 type putRecorder struct {
 	*vault.MemoryStore

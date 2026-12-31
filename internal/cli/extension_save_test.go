@@ -302,6 +302,34 @@ func TestExtensionSaveSettings(t *testing.T) {
 	}
 }
 
+// A passkey cannot be made again from what a client holds, so only the terminal
+// may lose one.
+func TestNoClientDropsAPasskey(t *testing.T) {
+	h := startBrowserHost(t, "allow", false)
+	h.keep("new", "kept-password")
+	accounts := &vault.Service{Store: h.store}
+	summary, err := accounts.Lookup(t.Context(), "new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = accounts.SetPasskey(t.Context(), summary, &vault.Passkey{
+		RPID: "bank.example", CredentialID: []byte{1}, Algorithm: -48, UserHandle: []byte{2}, PrivateKey: []byte{3},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.wants(h.send("save", extensionArgs("new")), acrederr.NotPermitted)
+	h.wants(h.send("remove", map[string]any{"alias": "new"}), acrederr.NotPermitted)
+	deps := Dependencies{OpenStore: func(vault.Options) (vault.Store, error) { return h.store, nil }}
+	s := serveMCP(t, deps, "--allow-save", "*", "--allow-overwrite")
+	if e := s.fail(t, "save_account", saveArgs("new", "https://bank.example")); e.Code != acrederr.NotPermitted {
+		t.Fatalf("save_account = %+v", e)
+	}
+	if a := h.account("new"); a == nil || a.Passkey == nil || a.Password != "kept-password" {
+		t.Fatalf("account = %v", a)
+	}
+}
+
 func TestExtensionSaveNotConfirmed(t *testing.T) {
 	h := startBrowserHost(t, "", true)
 	h.keep("old", "kept-password")

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,12 +72,21 @@ site of exactly one saved account.
 To register, list new-password: it writes the account's password into the new
 password field and its confirmation, which signing in never does.
 
+To add a passkey that acred keeps, sign in yourself, then list new-passkey
+alone, press the site's button for adding a passkey, and run the same command
+again. acred makes the private key, saves it in the account, and answers the
+page. It tells the site that a user was present, and verified where the site
+requires it, although nobody is there at that moment: adding the passkey is
+your consent. It asks before it replaces one. Signing in with a passkey is not
+implemented.
+
    acred fill                                    any step of a sign-in
    acred fill github                             the same, naming the account
    acred fill github --only password --submit    confirm the password
    acred fill github --only username,password    fill two fields of a larger form
    acred fill aws --only account                 fill a further field
    acred fill dev-user --only username,new-password --submit    register
+   acred fill github --only new-passkey          add a passkey; run it twice
 
 Defaults for the browser and the secret store can be set in the configuration
 file, ~/.config/acred/config.yaml.`,
@@ -85,6 +95,7 @@ file, ~/.config/acred/config.yaml.`,
 			&urfave.StringFlag{Name: "target", Usage: "page or tab target ID (default: the one tab on an allowed site)"},
 			&urfave.BoolFlag{Name: "submit", Usage: "submit the form, as a fill without --only does"},
 			&urfave.BoolFlag{Name: "no-submit", Usage: "fill without submitting; the values stay in the page"},
+			&urfave.BoolFlag{Name: "yes", Usage: "with new-passkey, replace the account's passkey without asking"},
 		),
 		Action: func(ctx context.Context, cmd *urfave.Command) error {
 			return runFill(ctx, cmd, deps, out)
@@ -108,7 +119,12 @@ func fillOptions(cmd *urfave.Command) (fill.Options, error) {
 	if opts.Only, err = fill.ParseOnly(cmd.StringSlice("only")); err != nil {
 		return opts, &usageError{msg: "--only: " + err.Error()}
 	}
+	newPasskey := slices.Contains(opts.Only, fill.FieldNewPasskey)
 	switch {
+	case cmd.IsSet("yes") && !newPasskey:
+		return opts, &usageError{msg: "--yes goes with --only new-passkey"}
+	case newPasskey && (cmd.IsSet("submit") || cmd.IsSet("no-submit")):
+		return opts, &usageError{msg: "a new passkey has no form to submit; drop --submit and --no-submit"}
 	case cmd.IsSet("submit") && cmd.IsSet("no-submit"):
 		return opts, &usageError{msg: "give --submit or --no-submit, not both"}
 	case cmd.IsSet("submit"):
@@ -136,6 +152,9 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 	if deps, err = deps.selectStore(ctx, cmd); err != nil {
 		return err
 	}
+	opts.Replace = func(ctx context.Context, account vault.AccountSummary) error {
+		return confirmNewPasskey(ctx, cmd, deps.Prompter, account)
+	}
 	result, err := operations{deps, terminalGrant}.fill(ctx, deps.bound(binding), opts)
 	if err != nil {
 		return err
@@ -143,12 +162,57 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 	if cmd.Bool("json") {
 		return writeJSON(out, result)
 	}
+	if result.Passkey != nil {
+		return writePasskey(out, result)
+	}
 	submitted := "submitted"
 	if !result.Submitted {
 		submitted = "not submitted"
 	}
 	_, err = fmt.Fprintf(out, "Filled %s of account %q on %s (target %s), %s\n",
 		strings.Join(result.Filled, ", "), result.Alias, result.Origin, result.Target, submitted)
+	return err
+}
+
+// confirmNewPasskey asks before the account's passkey is replaced.
+func confirmNewPasskey(ctx context.Context, cmd *urfave.Command, prompter Prompter, account vault.AccountSummary) error {
+	if cmd.Bool("yes") {
+		return nil
+	}
+	if cmd.Bool("json") || !prompter.Terminal() {
+		return &usageError{msg: "the account has a passkey; replacing it needs --yes without a terminal or with --json. " +
+			"The page is still waiting"}
+	}
+	defer prompter.Close()
+	yes, err := askYesNo(ctx, prompter, fmt.Sprintf("Replace the passkey of account %q for %s? [y/N] ",
+		account.Alias, account.Passkey.RPID))
+	if err != nil {
+		return err
+	}
+	if !yes {
+		return fill.ErrNotReplaced
+	}
+	// The terminal is restored before anything is written to it.
+	return prompter.Close()
+}
+
+func writePasskey(out io.Writer, result fill.Result) error {
+	k := result.Passkey
+	if k.Status == fill.PasskeyWaiting {
+		_, err := fmt.Fprintf(out, "Waiting for %s (target %s) to ask for a passkey; nothing was filled. "+
+			"Press the site's button, then run the same command again\n", result.Origin, result.Target)
+		return err
+	}
+	verb := "Added a passkey to"
+	if k.Status == fill.PasskeyReplaced {
+		verb = "Replaced the passkey of"
+	}
+	kind := ""
+	if *k.Classical {
+		kind = " (classical, breakable by a large quantum computer)"
+	}
+	_, err := fmt.Fprintf(out, "%s account %q for %s on %s (target %s), with %s%s\n",
+		verb, result.Alias, k.RPID, result.Origin, result.Target, k.Algorithm, kind)
 	return err
 }
 

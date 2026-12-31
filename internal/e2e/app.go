@@ -34,6 +34,9 @@ type App struct {
 	used    map[int64]bool // TOTP steps already accepted
 	trapped []chan struct{}
 	users   map[string]string // the password of each registered username
+
+	challenges map[string]passkeyOptions // by the challenge issued
+	passkeys   []Passkey
 }
 
 // Post is one form submission the application received.
@@ -143,6 +146,8 @@ document.getElementById("go").addEventListener("click", async () => {
 
 	"/totp": codeForm,
 
+	"/passkey": passkeyPage,
+
 	// Asks for the password and the code at once.
 	"/combined": combinedForm,
 
@@ -200,6 +205,8 @@ func (a *App) Approved() http.Handler {
 		}
 		write(w, http.StatusOK, "<h1>Password changed</h1>")
 	})
+	mux.HandleFunc("GET /passkey/options", a.getPasskeyOptions)
+	mux.HandleFunc("POST /passkey/register", a.postPasskey)
 	mux.HandleFunc("POST /login", a.postPassword)
 	mux.HandleFunc("POST /login/account", func(w http.ResponseWriter, r *http.Request) {
 		ok := r.PostFormValue("account") == AccountID && a.passwordOK(r)

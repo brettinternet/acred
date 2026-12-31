@@ -127,7 +127,7 @@ Page scripts cannot see or tamper with the realm, but they do see the resulting 
 
 ## Field detection
 
-acred fills only the main frame, including open shadow roots, and considers only visible, enabled inputs. The fields are `username`, `password`, and `totp`, the code, an account's [further fields](#further-fields), which are claimed before the others are looked for, and, only when listed, [`new-password`](#registration).
+acred fills only the main frame, including open shadow roots, and considers only visible, enabled inputs. The fields are `username`, `password`, and `totp`, the code, an account's [further fields](#further-fields), which are claimed before the others are looked for, and, only when listed, [`new-password`](#registration). `new-passkey`, which is in no input, [registers a passkey](#registering) instead.
 
 The password field is the one `input[type=password]` that is not `autocomplete="new-password"` and is not a code. A password input is a code, and never receives the password, if it is marked `autocomplete="one-time-code"`, or if it is not marked `current-password` and its name, ID, label, or placeholder says `otp`, `totp`, `2fa`, or `mfa` as a word of its own, camel case, `_`, and `-` separating words, so a `rootpassword` input is still a password. The username field is the text or email field that precedes the password in the same form, if one is visible. But it is the input marked `autocomplete="username"`, for every client, when the password is in a `form` element, exactly one input of that form that a person [can see](#filling-as-a-person), of any type, is so marked, and that one is a text, email, or tel input, neither a code nor a further field's, before the password with no password input between them. With no password field the username field is a single username candidate: an email field, or a text field whose autocomplete, name, or label marks it as a username; a lone search box is not one. Passwords are only ever written to password inputs; secret further fields follow [their own rule](#what-a-further-field-may-take).
 
@@ -186,6 +186,8 @@ Each account is one item in the secret store, so policy and secret cannot drift 
 - Its metadata holds what acred needs before it may fill, and what a list shows: the origins, the names of the fields it can fill, the username or that a command prints it, the TOTP digits and period, where the account was created, when it was saved, and any further fields that are not secret. It is kept in the item's attributes.
 - Its secret holds the password, the TOTP secret, the values of secret further fields, and the [commands](#other-credential-managers), that of the username included.
 
+An account can also hold a [passkey](#passkeys), whose private key and user ID are in the secret, and whose relying party ID, credential ID, and algorithm are metadata; a list shows it as the field `passkey`.
+
 An account needs at least one of a username, a password, a TOTP secret, and a [further field](#further-fields), so it can hold, say, only a password. An account saved before metadata named its fields is listed with none, and is refused by a fill until it is added again.
 
 A fill looks the item up directly by name and reads only the metadata until the page has passed every check. Listing accounts never reads a secret. When acred does read the secret, it reads the metadata again with it and stops if the account was replaced in the meantime, so a new secret is never filled under old origins.
@@ -208,7 +210,7 @@ An `https` origin on any other host may also begin with a `*.` label, such as `h
 
 Origins otherwise stay exact. Matching by path is not offered because a path is no boundary between pages of one origin, nor by regular expression because a small mistake can match an attacker's domain.
 
-An account may have several origins, but it changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP secret in particular, cannot be pointed at a new origin without supplying it again.
+An account may have several origins, but apart from [adding a passkey](#registering) it changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP secret in particular, cannot be pointed at a new origin without supplying it again.
 
 `account add` asks for what the command line leaves out: the site, the name, and the values that have no command. The name it suggests, which Enter accepts, is the site's host without a leading `www.`, followed by `-` and the port if there is one, such as `localhost-3000`; if an account already has that name, a number is added. An answer that cannot be accepted, including a mistyped TOTP secret or no value at all, is explained and asked for again, and earlier answers are kept. Secret further fields are asked for after the TOTP secret, and a value given with `--field` counts as one. Ctrl-C saves nothing.
 
@@ -231,7 +233,7 @@ Some forms ask for more than a username and password, such as an account ID, a c
 - `--field account=123456789012` stores a value that is not secret. It is metadata, so account listings show it, to agents as well.
 - `--secret-field pin` prompts for the value without echo and treats it like a password: it is kept in the secret, read after the page has passed its checks, never returned, and cleared if it stays in the page after a submit. Only its name is metadata, because fields are located before the secret is read. An empty answer leaves the field out.
 
-A name is 1 to 64 bytes, trimmed, and may not be `username`, `password`, `new-password`, or `totp`, or hold a comma (which separates names in `--only`), `=` (which ends a name in `--field`), or a control or invisible format character. No two fields of an account have the same name, ignoring case. An account holds at most 16. A value has no control characters and is at most 512 bytes, or 4096 for a secret one, which keeps the metadata small enough for an item's attributes. No refusal repeats a name or value, either of which may be a secret typed in the wrong place.
+A name is 1 to 64 bytes, trimmed, and may not be `username`, `password`, `new-password`, `totp`, `passkey`, or `new-passkey`, or hold a comma (which separates names in `--only`), `=` (which ends a name in `--field`), or a control or invisible format character. No two fields of an account have the same name, ignoring case. An account holds at most 16. A value has no control characters and is at most 512 bytes, or 4096 for a secret one, which keeps the metadata small enough for an item's attributes. No refusal repeats a name or value, either of which may be a secret typed in the wrong place.
 
 A further field matches an input whose `name`, `id`, `aria-label`, placeholder, or label text, including `aria-labelledby`, equals the field's name, trimmed, with runs of space as one, and ignoring case. It never matches by similarity, and an input that matches by two of these is one match. A field that matches several inputs, and an input that matches several fields, is `ambiguous_field`.
 
@@ -295,7 +297,7 @@ acred account check [<name>]
 acred account rm|remove <name> [--yes]
 acred example-site [--port <n>] [--lookalike-port <n>]
 acred extension install|uninstall [--browser <name>]
-acred fill [<name>] [--only <field>[,<field>...]] [--target <id>] [--submit | --no-submit]
+acred fill [<name>] [--only <field>[,<field>...]] [--target <id>] [--submit | --no-submit] [--yes]
 acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-overwrite]
 ```
 
@@ -313,13 +315,13 @@ acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-ov
 
 `example-site` is for the [examples](../examples/README.md), and serves what they sign in to: the sign-in, code, and sign-up pages of the [end-to-end test](#end-to-end-tests) application, and its look-alike origin, without the pages that try to misdirect a fill. It listens on `127.0.0.1` only, prints the site as `http://localhost:8765`, which `http://localhost:*` matches, and the look-alike as `http://127.0.0.1:8766`, which it does not, and prints the fake account, the same each time. It opens no store and reads no configuration. With `--json` it prints `{"url", "lookalike_url", "username", "password", "totp_secret"}`; port 0 takes a free port. SIGINT or SIGTERM stops it.
 
-The MCP server exposes `fill` and `list_accounts` (`alias`, `origins`, the names of the fields the account can fill, the values of further fields that are not secret, and where the account was created). `list_accounts` takes an optional `url` and then returns only the accounts that may be filled on that page, so the agent does not have to interpret origin patterns. Every input of `fill` is optional: `alias`, `only`, a list of field names, `target` ID, and `submit`. An empty `only` is the same as none. `fill` returns the same object as the CLI; `list_accounts` returns `{"accounts":[…]}`. A failed call is a tool error whose text is the same `{"error":…}` document that the CLI prints with `--json`, described below. The store is opened and the browser connected on each call, so the server starts without either and follows a browser that restarts.
+The MCP server exposes `fill` and `list_accounts` (`alias`, `origins`, the names of the fields the account can fill, with `passkey` for one that holds a [passkey](#passkeys), the values of further fields that are not secret, and where the account was created). `list_accounts` takes an optional `url` and then returns only the accounts that may be filled on that page, so the agent does not have to interpret origin patterns. Every input of `fill` is optional: `alias`, `only`, a list of field names, `target` ID, and `submit`. An empty `only` is the same as none. `fill` returns the same object as the CLI; `list_accounts` returns `{"accounts":[…]}`. A failed call is a tool error whose text is the same `{"error":…}` document that the CLI prints with `--json`, described below. The store is opened and the browser connected on each call, so the server starts without either and follows a browser that restarts.
 
-Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `submit_blocked`, `navigated`, `page_unresponsive`, `unknown_account`, `no_matching_account`, `ambiguous_account`, `no_value` (with `details.field`), `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`. A refusal that found inputs describes them in `details.found`, and the refusal of a new password may hold [`details.retry`](#detection), the `only` and `submit` of a fill that would work. With `--json`, the CLI prints a failure as `{"error":{"code":…,"message":…,"details":{…}}}`, omitting `details` when there are none, and exits with status 1. A usage error has code `usage` and status 2. Any other failure that is not a usage error, such as a declined confirmation, has the generic code `error` and status 1. Without `--json`, the failure goes to stderr as its message followed by its code and details; a usage error or generic failure prints only the message. `mcp` keeps stdout for the protocol, so its own failures go to stderr in this form even with `--json`.
+Failures carry a stable code and the facts needed to recover: `browser_unavailable`, `no_matching_tab`, `ambiguous_tab`, `origin_not_allowed`, `no_field`, `ambiguous_field`, `no_submit_control`, `submit_blocked`, `navigated`, `page_unresponsive`, `unknown_account`, `no_matching_account`, `ambiguous_account`, `no_value` (with `details.field`), `totp_busy`, `store_unavailable`, `store_denied`, `source_failed`, `not_permitted`, `passkey_refused`. A refusal that found inputs describes them in `details.found`, and the refusal of a new password may hold [`details.retry`](#detection), the `only` and `submit` of a fill that would work. With `--json`, the CLI prints a failure as `{"error":{"code":…,"message":…,"details":{…}}}`, omitting `details` when there are none, and exits with status 1. A usage error has code `usage` and status 2. Any other failure that is not a usage error, such as a declined confirmation, has the generic code `error` and status 1. Without `--json`, the failure goes to stderr as its message followed by its code and details; a usage error or generic failure prints only the message. `mcp` keeps stdout for the protocol, so its own failures go to stderr in this form even with `--json`.
 
 A wrong name is `unknown_account` even when no browser is running.
 
-On success, `--json` prints `{"alias", "origins", "fields", "values", "created_via"}` for `account add`, where `values`, the further fields that are not secret, is left out when there are none, `{"accounts":[…]}` of the same objects for `account list`, `{"checks":[{"alias", "field", "status"}]}` for `account check` (with no error document after it when a command failed), `{"removed":<alias>}` for `account rm`, `{"installed":[…]}` for `extension install`, `{"removed":[…], "kept":[…]}` for `extension uninstall`, and `{"alias", "target", "origin", "filled", "submitted"}` for a fill.
+On success, `--json` prints `{"alias", "origins", "fields", "values", "created_via"}` for `account add`, where `values`, the further fields that are not secret, is left out when there are none, `{"accounts":[…]}` of the same objects for `account list`, `{"checks":[{"alias", "field", "status"}]}` for `account check` (with no error document after it when a command failed), `{"removed":<alias>}` for `account rm`, `{"installed":[…]}` for `extension install`, `{"removed":[…], "kept":[…]}` for `extension uninstall`, and `{"alias", "target", "origin", "filled", "submitted"}` for a fill, with `passkey` for [`new-passkey`](#registering).
 
 ### Terminal UI
 
@@ -333,13 +335,15 @@ By default the MCP server cannot create or change accounts. The user grants that
 
 - `--allow-save <pattern>` adds the `save_account` tool, which creates or replaces a whole account from its arguments, provided every origin of the account matches a pattern. Patterns use the origin syntax with the wildcards allowed on any host, and `*` alone matches everything. A pattern must cover everything an origin can match, so `http://localhost:3000` does not admit `http://localhost:*`; a pattern without a port covers only the default port. `--allow-save 'http://localhost:*'` confines the agent to accounts for local applications.
 - `--allow-save-alias <glob>` further requires the name to match one of the globs, for example `dev-*`, with the syntax of Go's `path.Match`.
-- `--allow-overwrite` lets `save_account` replace accounts entered at the terminal or [in the extension](#changing-accounts). Without it, the tool can create new names and replace accounts that were themselves saved over MCP. Each account records where it was created.
+- `--allow-overwrite` lets `save_account` replace, and [`new-passkey`](#registering) change, accounts entered at the terminal or [in the extension](#changing-accounts). Without it, the tool can create new names and replace accounts that were themselves saved over MCP. Each account records where it was created.
 
 An invalid pattern or glob is a usage error at startup. The tool takes `alias`, `origins`, and at least one of `username`, `password`, `totp`, `fields`, and `secret_fields`, and optionally `allow_http`; it takes no commands. `fields` and `secret_fields` are objects of names to string values, under the [rules for further fields](#further-fields). An argument object with a key given twice is refused, as are two names that differ only in case or surrounding space. `generate_password: true` stores a [generated password](#accounts-and-secrets) in place of `password`; giving both is a usage error. It returns `{"alias", "origins", "fields", "values", "created_via"}` as `account add` does, and a refusal by policy is `not_permitted`. Its errors never repeat passwords, usernames, TOTP secrets, or field names and values; a policy refusal names the origin or name it refused. acred therefore validates the arguments of every tool itself instead of leaving that to the SDK, whose schema errors quote what they reject. For the same reason a JSON-RPC protocol error, and the error that stops the server on unreadable input, carry fixed text in place of the SDK's, which can quote the whole request. Each `--allow-save` and `--allow-save-alias` is one pattern or glob; a comma does not separate two.
 
 The check of the account being replaced and the write happen under a lock that every save and removal takes, `account add` and `account rm` included: a file lock in the [cache directory](#cache-directory), since no secret store offers a conditional write. It orders the acred processes of one user that share that directory. A save waits 10 seconds for the lock and then fails with `store_unavailable`, to be retried; the holder may be waiting at a keyring prompt. The lock does not cover a process given another `HOME`, `cache-dir`, or, on Linux, `XDG_CACHE_HOME`, or anything else that writes to the store.
 
 A sandbox that should allow everything says so explicitly: `--allow-save '*' --allow-overwrite`.
+
+`save_account` cannot make a passkey, and refuses to replace an account that has one. [`fill`](#registering) with `new-passkey` adds one under the same flags.
 
 `save_account` is for credentials the agent already holds, such as a seeded development login, and for registering a user with a generated password, which never reaches the model. The secrets it is given pass through the model and the harness logs, which is the one exception to the rule under trust boundaries. The origin scope matters beyond tidiness: an agent steered by a malicious page could otherwise save an attacker's credentials for a real site, and a later sign-in would land in the attacker's account.
 
@@ -408,7 +412,7 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 - Treat agents with a shell or browser debugging access as trusted. With debugging access they can inspect populated fields and use authenticated sessions, and where the acred extension is, operate its pages and ask its host, from its worker, to list and fill, and to [save and remove](#changing-accounts), which by default takes a confirmation they cannot give. That confirmation is only as firm as the [configuration file](#changing-accounts). The origin check guards against phishing, redirects, and mistakes; it does not contain an agent that has a shell. Prefer dedicated, least-privileged test accounts.
 - Keep secrets out of the model's view by default. A fill returns only after the password or code has left the page, so a snapshot taken afterward does not contain it. What remains: the username stays visible, login request bodies are readable through network inspection, and a page, or a script an agent put there before the fill, can copy a value elsewhere. With submit off the values stay in the page, where Playwright MCP snapshots show a password in plaintext and Chrome DevTools MCP shows one bullet per character.
 - Any local process can attach to a debugging port. The dedicated profile limits exposure to the sessions signed in there.
-- acred never emits a TOTP secret, only codes.
+- acred never emits a TOTP secret, only codes, and never a passkey's private key.
 - A secret passes through the native host and the extension's worker on its way to the page, and from the extension's form to the host in a save. Neither logs it or keeps it outside the store, an error never repeats a username, password, or TOTP secret, and the host sends a stored secret nowhere but into a realm whose origin acred checked.
 - A debugger in the browser can also read what a person types into the extension's form. It can change what was typed before it is sent: the confirmation covers the operation, name, and origins, never the username, password, or TOTP secret. Where an agent is attached, save at the terminal.
 - Any process of the same user can connect to the extension's socket and have the page script find, fill, and submit sign-in fields in tabs on granted sites, with values of its own. That is less than a debugging port gives, but an everyday profile had neither before.
@@ -461,7 +465,7 @@ type Realm interface {
 }
 ```
 
-All page logic is one script, [`internal/fill/page.js`](../internal/fill/page.js), which is part of the contract: CDP can be sent its source, but a content script may not evaluate a string, so the extension ships the same file. A fill refuses with `browser_unavailable`, naming both digests and the fix, when a transport's digest is not that of the script acred was built with. Element references stay on the object the script is called on, so only JSON crosses the transport, including the secret as an argument. A transport therefore needs three things: list pages, open a realm that page scripts cannot reach and that dies with its document, and run an operation in it. WebDriver BiDi's sandboxed realms have that shape.
+All page logic of a fill is one script, [`internal/fill/page.js`](../internal/fill/page.js), which is part of the contract: CDP can be sent its source, but a content script may not evaluate a string, so the extension ships the same file. A fill refuses with `browser_unavailable`, naming both digests and the fix, when a transport's digest is not that of the script acred was built with. Element references stay on the object the script is called on, so only JSON crosses the transport, including the secret as an argument. A transport therefore needs three things: list pages, open a realm that page scripts cannot reach and that dies with its document, and run an operation in it. WebDriver BiDi's sandboxed realms have that shape. A [passkey](#registering) also needs the page's own world, which only the CDP realm offers.
 
 | Name        | Reaches                                                  | Page IDs       | Bound by                            |
 | ----------- | -------------------------------------------------------- | -------------- | ----------------------------------- |
@@ -530,11 +534,11 @@ Nothing a page does can list, fill, or change an account. The content script tak
 
 Editing part of an account, further fields, and showing and copying stored values in the popup are proposed in [extension-accounts.md](extension-accounts.md) and not implemented.
 
-The popup adds an account, or replaces or removes one that it lists, with a form of its own, never markup placed in a site. A new account is offered the origin of the tab the popup was opened on, and the form shows each site as the origin that will be saved. A popup closes when it loses focus, as it may to a confirmation, so the worker carries a change on without it and marks how it ended as it does for a [fill](#filling-as-a-person). A person who has to leave to copy something can open the form in a window of its own, whose address holds the name and the sites and nothing else that was typed. An account changes only as a whole, so nothing here can aim a stored secret at another origin, and nothing reads one back.
+The popup adds an account, or replaces or removes one that it lists, with a form of its own, never markup placed in a site. A new account is offered the origin of the tab the popup was opened on, and the form shows each site as the origin that will be saved. A popup closes when it loses focus, as it may to a confirmation, so the worker carries a change on without it and marks how it ended as it does for a [fill](#filling-as-a-person). A person who has to leave to copy something can open the form in a window of its own, whose address holds the name and the sites and nothing else that was typed. A save here replaces the account whole, and is refused for one with a [passkey](#passkeys), so nothing here can aim a stored secret at another origin, and nothing reads one back.
 
 - A save takes a name, origins, and at least one of a username, a password, and a TOTP secret or `otpauth://` URI. It creates the account or replaces it whole. It takes no commands, no [further fields](#further-fields), and no `--allow-http`: a request that names anything else is refused, not ignored. The refusals repeat no username, password, or TOTP secret. `created_via` is `extension`.
 - Saving asks for no site access. The person's own fill needs none, and giving it to agents is a decision of its own.
-- A removal takes the name, and a second press of its button. The popup lists only the accounts of the site in the tab, so one that fits no page the person can open is removed at the terminal.
+- A removal takes the name, and a second press of its button. It is refused for an account with a [passkey](#passkeys). The popup lists only the accounts of the site in the tab, so one that fits no page the person can open is removed at the terminal.
 - The form empties the username, password, and TOTP inputs as soon as it has sent them and when the person goes back to the list, and keeps them nowhere. No form of the extension's pages can be submitted by the browser itself, which would put what was typed in the URL: each has `method="dialog"`, which outside a dialog goes nowhere, since the content security policy's `form-action` does not stop a submit to the extension's own pages.
 
 What a write path can do is remove an account, or save an attacker's credentials for a real site. An agent with a debugger in the same browser can operate the page and call the host from the worker. The person therefore chooses what a change takes, with `extension.save` in the [configuration file](#configuration). The host reads it for each request.
@@ -566,41 +570,61 @@ On Linux, and elsewhere, `confirm` refuses. A desktop notification with Allow an
 
 ## Passkeys
 
-**Proposed, and not implemented.** An account would hold a passkey of its own, and acred would sign the site's challenge itself. The private key would be made by acred, kept in the store, and never enter the browser. No operation returns it.
+An account can hold a passkey of its own. acred makes the private key, keeps it in the store, and never sends it to the browser; no operation returns it. **Registering one is implemented, over CDP. Signing in with it is proposed, and not implemented**, and neither works [through the extension](#browser-extension).
 
-### Signing in
-
-A site asks for a passkey by calling `navigator.credentials.get()`, usually when a button is pressed. acred has to be in the page before that call, and runs no daemon, so a sign-in takes two calls, as a sign-in with a code does:
-
-1. `acred fill <name> --only passkey`, or `only: ["passkey"]` over MCP. acred checks the tab as for any fill, replaces `get()` for passkey requests in the current document, and reports that it is waiting and that nothing was filled. `passkey` becomes a reserved field name.
-2. The agent presses the site's passkey button. The page's call stays pending.
-3. The same command again. acred reads the request, checks it, signs, and hands the assertion to the page's call. The result names the algorithm. With no request waiting it reports that again, and two waiting requests are refused.
-
-Before it signs, acred requires all of:
-
-- the document's origin, read in the isolated world as for every fill, to match the account;
-- the requested relying party ID to be the passkey's, and to be that origin's host or a parent of it that is not a public suffix. The browser no longer checks this, so acred must;
-- the request's list of allowed credentials, if it has one, to hold the passkey's.
-
-acred takes hold of the page's world first, then reads the origin, and reads the request and answers only through that hold, so a navigation in between stops it. The extension names the document, not only the tab. acred writes the origin it checked into the signed data, never one the page reports.
-
-The answer says a user was present, which every site requires, and, only if the site requires it, verified. Neither is true, and WebAuthn allows neither claim without the act. The consent is given beforehand, by adding the passkey or by permitting the agent to save one, but the site is told more than a password tells it. The signature counter is always 0, which means there is none, as with synced passkeys, so agents that sign in at once have nothing to keep in step.
-
-The replacement runs in the page's own world, since the page has to call it. `page.js` cannot do this from the isolated world, so it is a second script, and the [transport](#transport) needs a way to reach that world. Over CDP it is evaluated. acred puts the browser's function back once it has answered, or when the page aborts the request or its timeout passes, and the page's call then fails as a declined one does. Until then the person's own passkeys do not work in that document. The extension would ship it as a file and inject it with `scripting.executeScript` in the `MAIN` world, which needs no new permission.
-
-Not covered: a relying party ID on another of the site's domains (related origins), which the rule above refuses; a page that asks as it loads, before acred is there; one that offers a passkey only in a field's autofill menu (conditional mediation); code that kept its own reference to `get()` beforehand; and a site that requires attestation.
+A passkey is for a secure context on a host name: an `https` page, or a `localhost` name over `http`. acred refuses any other page before it goes into it, such as an `--allow-http` site or an IP address, `127.0.0.1` included, with `passkey_refused`.
 
 ### Registering
 
-acred does not take over a passkey that is already in a phone, a security key, or a password manager. A person signs in once by their own means and adds one for acred, with the same two calls around `navigator.credentials.create()`: acred replaces it, the person or agent presses the site's button, and the second call checks the origin and relying party, makes the key, saves it in the account, and answers the page, with no attestation. It refuses if the site's list of excluded credentials holds the account's passkey, and asks before replacing one. Saving is permitted as for any change to an account. This is the one change that keeps the rest of an account, and none of its sites changes. No other save drops a passkey without saying so.
+acred does not take over a passkey that is already in a phone, a security key, or a password manager. A person signs in once by their own means and adds one for acred, in two calls, since the site asks for it by calling `navigator.credentials.create()` when a button is pressed and acred runs no daemon:
+
+1. `acred fill <name> --only new-passkey`, or `only: ["new-passkey"]` over MCP. acred checks the tab as for any fill, replaces `create()` for passkey requests in the current document, and reports `passkey.status` `waiting`: nothing was filled. The name is optional, as for any fill. `new-passkey` is listed alone, without `--submit`.
+2. The person or agent presses the site's button. The page's call stays pending.
+3. The same command again. acred reads the request, checks it, makes the key, saves it in the account, and answers the page, with no attestation. The result has `filled: ["new-passkey"]` and `passkey`, with `status` `added` or `replaced`, `rp_id`, `algorithm`, and `classical`. With no request waiting it reports `waiting` again.
+
+Before it saves or answers anything, acred requires all of:
+
+- the document's origin, read in the isolated world as for every fill, to match the account;
+- the requested relying party ID, which is that origin's host when the request leaves it out, to be that host or a parent of it that one party registered, so never a parent that is a public suffix. A host that is itself one, such as `github.io`, may be its own, as in a browser. The browser no longer checks this, so acred must;
+- one waiting request. Two are both refused;
+- a user ID of 1 to 64 bytes, an algorithm acred has, and no demand for a security key (`authenticatorAttachment: "cross-platform"`);
+- the site's list of excluded credentials not to hold the account's passkey.
+
+A request that fails one of these fails in the page too, as a browser's refusal does, and `create()` is put back. acred writes the origin it checked into the signed data, never one the page reports. It takes hold of the page's world between two readings of the origin, and reads the request and answers only through that hold, so a navigation in between stops it.
+
+The site is told that a user was present, which every site requires, and, only if the site requires it, verified. Nobody is there at that moment, and WebAuthn allows neither claim without the act. The consent is given beforehand, by adding the passkey or by permitting the agent to save one, but the site is told more than a password tells it. The signature counter is always 0, which means there is none, as with synced passkeys, so agents that sign in at once have nothing to keep in step. The passkey is marked as not eligible for backup, and a sign-in has to say the same. The page is told it is a discoverable credential of an authenticator on this device (`platform`, transport `internal`).
+
+Saving is permitted as for any change to an account: the terminal may, and the MCP server needs `--allow-save` patterns that cover the account's sites, a matching `--allow-save-alias` if any is given, and `--allow-overwrite` for an account not saved over MCP. This is the one change that keeps the rest of an account. An account has one passkey, so a second registration replaces it. acred asks at the terminal before it does; `--yes` skips the question and is required without a terminal or with `--json`. The MCP server cannot ask, so it refuses with `not_permitted`, and the page's request waits for the terminal. A site that lists the passkey as excluded is refused before anything is asked.
+
+No other save drops a passkey without saying so: `account add` and `account rm` name it in their question, and [`save_account`](#account-changes-over-mcp) and the extension refuse to replace an account that has one; the extension refuses to remove it too.
+
+The replacement of `create()` runs in the page's own world, since the page has to call it. `page.js` cannot do this from the isolated world, so it is a second script, [`passkey.js`](../internal/fill/passkey.js), and over CDP it is evaluated there. acred puts the browser's function back once it has answered, or when the page aborts the request or its `timeout` passes, and in any case 5 minutes after the first call, whether or not the page ever asked. A call still waiting then fails as a declined one does. After an abort it stays for the rest of the page's turn, so that a site which aborts its earlier request just before the next one, as a second press does, is still held. Until then the person cannot add a passkey of their own in that document. A request for conditional mediation, which registers without the person asking, is left to the browser.
+
+The page gets objects of the browser's `PublicKeyCredential` and `AuthenticatorAttestationResponse` types. Their inherited getters and methods throw `TypeError` on an object the browser did not make, so acred defines every one, `toJSON()` and `getClientExtensionResults()` included. The only extension it answers is `credProps`.
+
+The key is saved before the page is answered. An answer that acred cannot confirm is treated one way, whatever the reason: the page stopped waiting, navigated, or closed, the call timed out or was cancelled, the connection was lost, or the reply made no sense. If the account had a passkey, acred puts it back. Registering another takes nothing away at the site, so the old one still works; the error says that it was kept, and that the site may now list a second one, which can be removed there. If putting it back fails, the error says that the old passkey is lost and how to add one again. If the account had none, the new one is kept, since the site may have it, and the error says to check on the site. Only when the page says that it had stopped waiting, so that nothing was given to it, is that first one taken out. All of this holds while acred runs: one that is killed in that moment keeps the new key, and a previous passkey is lost. A site that rejects a registration after receiving it leaves acred holding a key the site does not know, and after a replacement the old one is gone: add it again.
+
+Not covered: a page that asks as it loads, before acred is there; code that kept its own reference to `create()` beforehand; a site that shows its button only where the browser reports an authenticator of its own (`isUserVerifyingPlatformAuthenticatorAvailable()`); a relying party ID on another of the site's domains (related origins); and a site that requires attestation.
+
+### Signing in
+
+**Proposed, and not implemented.** A site asks for a passkey by calling `navigator.credentials.get()`, and a sign-in takes two calls in the same way:
+
+1. `acred fill <name> --only passkey`, or `only: ["passkey"]` over MCP. acred checks the tab as for any fill, replaces `get()` for passkey requests in the current document, and reports that it is waiting and that nothing was filled. `passkey` is already a reserved field name.
+2. The agent presses the site's passkey button. The page's call stays pending.
+3. The same command again. acred reads the request, checks it, signs, and hands the assertion to the page's call. The result names the algorithm.
+
+Before it signs, acred requires what it requires to [register](#registering) of the origin and the relying party ID, that the ID be the passkey's, and the request's list of allowed credentials, if it has one, to hold the passkey's. It claims a present and verified user as above. It would put `get()` back once it has answered, or when the page aborts the request or its timeout passes. The extension would ship the script as a file and inject it with `scripting.executeScript` in the `MAIN` world, which needs no new permission.
+
+Not covered either: a page that offers a passkey only in a field's autofill menu (conditional mediation).
 
 ### What another CDP client can read
 
-Not the key: it is never in the browser. A client attached to the tab, or any script of the page, can read the site's challenge and acred's answer, which works once, for that challenge and origin. While a request is waiting it can also put a challenge of its own in its place, and so obtain one signature for each call that acred answers, to start one session elsewhere. While registering it can put its own public key in place of acred's, since nothing attests to it, and so keep a passkey of its own at the site; acred's then fails at the next sign-in. A client attached to the tab already uses the sessions of that browser ([trust boundaries](#trust-boundaries)), and a password it captured would work again and again.
+Not the key: it is never in the browser. A client attached to the tab, or any script of the page, can read the site's challenge and acred's answer, which works once, for that challenge and origin. Once signing in is built, while a request is waiting it could also put a challenge of its own in its place, and so obtain one signature for each call that acred answers, to start one session elsewhere. While registering it can put its own public key in place of acred's, since nothing attests to it, and so keep a passkey of its own at the site; acred's then fails at the next sign-in. A client attached to the tab already uses the sessions of that browser ([trust boundaries](#trust-boundaries)), and a password it captured would work again and again.
 
 ### Algorithms
 
-The site lists the algorithms it accepts, in its order of preference. WebAuthn Level 3 asks sites to offer `-8` (EdDSA), `-7` (ES256), and `-257` (RS256), and a browser assumes ES256 and RS256 when a site names none. All three are classical, and breakable by a large quantum computer. acred would take ML-DSA (`-50`, `-49`, `-48`; RFC 9964, FIPS 204, in Go's `crypto/mldsa`) whenever the site offers it, which Chrome 159's virtual authenticator already does, departing from the site's order only for that, and otherwise the site's first of EdDSA, ES256, and RS256. Registering and every sign-in name the algorithm, and say when it is classical.
+The site lists the algorithms it accepts, in its order of preference. WebAuthn Level 3 asks sites to offer `-8` (EdDSA), `-7` (ES256), and `-257` (RS256), and a browser assumes ES256 and RS256 when a site names none. All three are classical, and breakable by a large quantum computer. acred takes ML-DSA (`-48`, `-49`, `-50`; RFC 9964, FIPS 204, in Go's `crypto/mldsa`) whenever the site offers it, which Chrome 159's virtual authenticator already does, departing from the site's order only for that: the site's first ML-DSA, and otherwise its first of EdDSA, ES256, and RS256. A registration names the algorithm and says when it is classical, and a sign-in would too.
 
 ### Not chosen
 
@@ -702,12 +726,13 @@ This has consequences:
 
 ## Cryptography
 
-acred performs no asymmetric cryptography of its own. On macOS, secrets at rest are in the Data Protection keychain, which Apple documents as AES-256-GCM with keys protected by the Secure Enclave. The login keychain was rejected because third-party analyses describe it as 3DES-CBC under a PBKDF2-SHA1 key.
+acred's own asymmetric cryptography is the [passkeys](#passkeys) it makes: ML-DSA where the site offers it, and otherwise the classical algorithm the site requires, which acred names as such. On macOS, secrets at rest are in the Data Protection keychain, which Apple documents as AES-256-GCM with keys protected by the Secure Enclave. The login keychain was rejected because third-party analyses describe it as 3DES-CBC under a PBKDF2-SHA1 key.
 
 The [file store](#file-store) seals secrets with AES-256-GCM under a 256-bit random key and uses no asymmetric operation.
 
 These classical constraints are imposed from outside and accepted:
 
+- Sites choose a passkey's [algorithm](#algorithms), and most offer only classical ones.
 - TOTP is HMAC-SHA1 with most issuers (RFC 6238). acred honors SHA-256 and SHA-512 when the `otpauth://` URI asks for them.
 - Access to the macOS keychain rests on Apple's code signing and notarization, which use classical public-key signatures.
 - The extension's ID is derived from an RSA public key, which the browser requires. It identifies the extension and protects nothing here; no private key is kept.
@@ -727,6 +752,7 @@ internal/origin    account origin parsing and matching
 internal/vault     accounts and the stores that keep them; secret commands
 internal/fill      tab selection, origin match, page script, fill and submit; defines Browser and Realm
 internal/cdp       browser resolution and the CDP implementation of Browser
+internal/passkey   making a passkey: keys, algorithms, and what answers a registration
 internal/extension the extension implementation of Browser: native host, socket, host manifests
 extension/         the Chromium extension in TypeScript, to which the build adds the page script
 internal/totp      code generation and the queue
@@ -833,7 +859,9 @@ Checked by hand on the published v0.1.0 for Apple silicon: the signature, the st
 
 Not verified: opening a release that a browser downloaded; the keychain with the screen locked, after a restart, or over SSH with nobody logged in at the desktop; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
 
-Checked for [passkeys](#passkeys), none of which is implemented, against headless Google Chrome 159.0.8154.113 on macOS 27.2.1 (arm64), with two CDP connections and a throwaway profile:
+Checked with `task test:browser`, in ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 (arm64), headless: acred [registers](#registering) a passkey with the test application at a `localhost` name in ML-DSA-44, -65, and -87, EdDSA, ES256, and RS256, and the application verifies each registration's client data, attestation object, and public key. No third party's site was tried.
+
+Checked before registering was built, for [passkeys](#passkeys), against headless Google Chrome 159.0.8154.113 on macOS 27.2.1 (arm64), with two CDP connections and a throwaway profile:
 
 - A virtual authenticator belongs to the tab's frame tree. It serves that tab and its frames, also after a cross-site navigation, but not another tab or a popup. A tab takes one internal authenticator. It is gone when the session that added it detaches or its connection closes, when another session disables the domain, and when any other session on the tab detaches, even one that never used the domain.
 - A second session on the tab, given the authenticator's ID, reads the private key with `getCredentials`. It was sent no `credentialAdded` or `credentialAsserted` event, and `getCredentials` with that ID fails from another tab. A trace recorded while a credential was added held neither key nor ID.
@@ -853,4 +881,4 @@ Checked for [trust boundaries](#between-the-agent-and-the-browser) against headl
 
 ## Deferred
 
-Capturing a TOTP secret while enrolling, changing the password of an existing account, forms inside cross-origin iframes or closed shadow roots, [passkeys](#passkeys), Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, the extension for Firefox and Safari, its publication in browser stores, a client that shows stored secrets, a confirmation on Linux, and stores that run as separate programs.
+Capturing a TOTP secret while enrolling, changing the password of an existing account, forms inside cross-origin iframes or closed shadow roots, [signing in with a passkey](#signing-in), passkeys through the extension, Chrome's approval-based debugging of the everyday profile, finding an ephemeral browser by process ancestry, shorthand for popular credential managers, the extension for Firefox and Safari, its publication in browser stores, a client that shows stored secrets, a confirmation on Linux, and stores that run as separate programs.

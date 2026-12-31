@@ -36,13 +36,16 @@ const (
 	FieldUsername = "username"
 	FieldPassword = "password" // gitleaks:allow (a field name)
 	FieldTOTP     = "totp"
+	// FieldPasskey is the passkey acred made for the account. Only
+	// Service.SetPasskey adds one.
+	FieldPasskey = "passkey"
 )
 
-// FieldNames lists every field name.
+// FieldNames lists the names of the values an account can fill.
 func FieldNames() []string { return []string{FieldUsername, FieldPassword, FieldTOTP} }
 
 // Account is a whole account, with at least one value. It never prints its password, TOTP seed, commands,
-// or secret fields.
+// secret fields, or passkey.
 //
 // Each of the username, password, and TOTP may instead be a shell command that
 // prints it at fill time (see RunCommand). A field has a value or a command.
@@ -52,6 +55,7 @@ type Account struct {
 	Username string
 	Password string
 	TOTP     *totp.Config // nil when the account has no TOTP seed
+	Passkey  *Passkey     // nil when the account has none
 
 	// Named fields, by name: see ValidFieldName.
 	Values       map[string]string // not secret; kept in the metadata
@@ -83,6 +87,9 @@ func (a Account) fields() []string {
 	if a.TOTP != nil || a.TOTPCommand != "" {
 		fields = append(fields, FieldTOTP)
 	}
+	if a.Passkey != nil {
+		fields = append(fields, FieldPasskey)
+	}
 	return append(fields, namedFields(a.Values, slices.Collect(maps.Keys(a.SecretValues)))...)
 }
 
@@ -109,6 +116,7 @@ type AccountSummary struct {
 	SecretFields []string
 	TOTPDigits   int           // 0 without TOTP
 	TOTPPeriod   time.Duration // 0 without TOTP
+	Passkey      *PasskeyInfo  // nil without a passkey
 	CreatedVia   string
 	SavedAt      time.Time
 
@@ -147,6 +155,7 @@ type metadata struct {
 	Values       map[string]string `json:"values,omitempty"`
 	SecretFields []string          `json:"secret_fields,omitempty"`
 	TOTP         *totpMetadata     `json:"totp,omitempty"`
+	Passkey      *PasskeyInfo      `json:"passkey,omitempty"`
 	CreatedVia   string            `json:"created_via"`
 	SavedAt      string            `json:"saved_at"`
 }
@@ -166,6 +175,8 @@ type secret struct {
 	UsernameCommand string      `json:"username_command,omitempty"`
 	PasswordCommand string      `json:"password_command,omitempty"`
 	TOTPCommand     string      `json:"totp_command,omitempty"`
+
+	Passkey *passkeySecret `json:"passkey,omitempty"`
 
 	SecretValues map[string]string `json:"secret_values,omitempty"`
 }
@@ -317,6 +328,10 @@ func (a Account) encode() (meta, sec []byte, err error) {
 	if a.TOTPCommand != "" {
 		m.TOTP = &totpMetadata{Digits: totp.DefaultDigits, PeriodSeconds: int64(totp.DefaultPeriod / time.Second)}
 	}
+	if k := a.Passkey; k != nil {
+		m.Passkey = &PasskeyInfo{RPID: k.RPID, CredentialID: k.CredentialID, Algorithm: k.Algorithm}
+		s.Passkey = &passkeySecret{UserHandle: k.UserHandle, PrivateKey: k.PrivateKey}
+	}
 	if meta, err = json.Marshal(m); err != nil {
 		return nil, nil, fmt.Errorf("encode metadata of %q: %w", a.Alias, err)
 	}
@@ -341,6 +356,10 @@ func decodeStrict(b []byte, v any) error {
 	return nil
 }
 
+// errPasskeyFieldName is an account with a further field whose name now belongs
+// to passkeys.
+var errPasskeyFieldName = errors.New("a further field is named passkey or new-passkey, which are now reserved")
+
 // decodeSummary reads an item's metadata. Stored origins were checked against
 // --allow-http when saved, so they are read back with http allowed.
 func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
@@ -363,18 +382,30 @@ func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 		return fail(errors.New("saved_at is not an RFC 3339 time"))
 	}
 	for _, f := range m.Fields {
-		if !slices.Contains(FieldNames(), f) {
+		if !slices.Contains(FieldNames(), f) && f != FieldPasskey {
 			return fail(errors.New("unknown field name"))
 		}
 	}
 	named := namedFields(m.Values, m.SecretFields)
+	for _, name := range named {
+		if strings.EqualFold(name, FieldPasskey) || strings.EqualFold(name, "new-passkey") {
+			return fail(fmt.Errorf("%w: remove it with acred account rm %s, then add it again with acred account add "+
+				"and another name for that field", errPasskeyFieldName, ShellQuote(alias)))
+		}
+	}
 	if err := CheckFieldNames(named); err != nil {
 		return fail(err)
 	}
 	s := AccountSummary{
 		Alias: alias, Origins: origins, Fields: append(m.Fields, named...), Values: m.Values, SecretFields: m.SecretFields,
-		Username: m.Username, UsernameFromCommand: m.UsernameFromCommand,
+		Username: m.Username, UsernameFromCommand: m.UsernameFromCommand, Passkey: m.Passkey,
 		CreatedVia: m.CreatedVia, SavedAt: savedAt, rules: rules,
+	}
+	if k := m.Passkey; k != nil && (k.RPID == "" || len(k.CredentialID) == 0 || k.Algorithm == 0) {
+		return fail(errors.New("the passkey is incomplete"))
+	}
+	if (m.Passkey != nil) != slices.Contains(m.Fields, FieldPasskey) {
+		return fail(errors.New("the passkey and the field names disagree"))
 	}
 	if m.TOTP != nil {
 		if m.TOTP.Digits < 6 || m.TOTP.Digits > 8 || m.TOTP.PeriodSeconds < 1 || m.TOTP.PeriodSeconds > 1<<31-1 {
@@ -435,6 +466,15 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 			return Account{}, AccountSummary{}, fmt.Errorf("account %q: %w", alias, err)
 		}
 		a.TOTP = &c
+	}
+	if (s.Passkey != nil) != (sum.Passkey != nil) {
+		return disagree()
+	}
+	if k := s.Passkey; k != nil {
+		a.Passkey = &Passkey{
+			RPID: sum.Passkey.RPID, CredentialID: sum.Passkey.CredentialID, Algorithm: sum.Passkey.Algorithm,
+			UserHandle: k.UserHandle, PrivateKey: k.PrivateKey,
+		}
 	}
 	if !slices.Equal(a.fields(), sum.Fields) {
 		return disagree()

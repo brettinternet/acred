@@ -212,6 +212,20 @@ acred fill dev-user --only username,new-password --submit
 
 See [registration](docs/design.md#registration).
 
+## Add a passkey
+
+Sign in yourself, then run this, press the site's button for adding a passkey, and run it again:
+
+```sh
+acred fill github --only new-passkey
+```
+
+acred makes the private key and keeps it; the browser never has it. It tells the site that a user was
+present, and verified where the site requires it, though nobody is there at that moment: adding the
+passkey is your consent. It uses ML-DSA where the site offers it; other algorithms are classical, and
+the result says so. **Signing in with the passkey is not implemented yet.** See
+[passkeys](docs/design.md#passkeys).
+
 ## Fill your everyday browser
 
 A browser with no debugging port takes the [acred extension](docs/design.md#browser-extension). Releases

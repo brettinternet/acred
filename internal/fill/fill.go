@@ -50,6 +50,13 @@ type Options struct {
 	// asks for more than is filled is not submitted, and after a fill that was
 	// not submitted the cursor goes on what is left.
 	Person bool
+
+	// Authorize refuses a client that may not save the account. Nil refuses
+	// every FieldNewPasskey.
+	Authorize func(vault.AccountSummary) error
+	// Replace asks before the account's passkey is replaced. Nil is a client
+	// that cannot ask, which may not replace one.
+	Replace func(context.Context, vault.AccountSummary) error
 }
 
 // Retry is what to fill instead of a sign-in on a page that asks for a new
@@ -66,6 +73,8 @@ type Result struct {
 	Origin    string   `json:"origin"`
 	Filled    []string `json:"filled"` // field names
 	Submitted bool     `json:"submitted"`
+	// Passkey is set by a fill of FieldNewPasskey alone.
+	Passkey *PasskeyResult `json:"passkey,omitempty"`
 }
 
 // checkScript refuses a browser that runs another page script than the one
@@ -90,7 +99,7 @@ const FieldNewPassword = "new-password" // gitleaks:allow (a field name)
 // OnlyNames lists the names that may be listed to be filled, in the order they
 // are filled.
 func OnlyNames() []string {
-	return []string{vault.FieldUsername, vault.FieldPassword, FieldNewPassword, vault.FieldTOTP}
+	return []string{vault.FieldUsername, vault.FieldPassword, FieldNewPassword, vault.FieldTOTP, FieldNewPasskey}
 }
 
 // valueOf returns the name of the account's value that field is filled with.
@@ -122,6 +131,9 @@ func ParseOnly(names []string) ([]string, error) {
 	}
 	if listed[vault.FieldPassword] && listed[FieldNewPassword] {
 		return nil, fmt.Errorf("%s and %s are the same stored value; name one", vault.FieldPassword, FieldNewPassword)
+	}
+	if listed[FieldNewPasskey] && len(listed)+len(named) > 1 {
+		return nil, fmt.Errorf("list %s alone", FieldNewPasskey)
 	}
 	only := slices.DeleteFunc(known, func(f string) bool { return !listed[f] })
 	return append(only, named...), nil
@@ -156,7 +168,8 @@ func resolveOnly(account vault.AccountSummary, only []string) ([]string, error) 
 func scriptFields(account vault.AccountSummary) []scriptField {
 	var fields []scriptField
 	for _, name := range account.Fields {
-		if slices.Contains(OnlyNames(), name) {
+		// A passkey is in no input.
+		if slices.Contains(OnlyNames(), name) || name == vault.FieldPasskey {
 			continue
 		}
 		fields = append(fields, scriptField{
@@ -336,6 +349,9 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}
 	if err := account.CheckFillable(); err != nil {
 		return Result{}, err
+	}
+	if slices.Equal(opts.Only, []string{FieldNewPasskey}) {
+		return f.register(ctx, s, account, Result{Alias: alias, Target: targetID, Origin: reply.Origin}, opts)
 	}
 	if opts.Only, err = resolveOnly(account, opts.Only); err != nil {
 		return Result{}, err
