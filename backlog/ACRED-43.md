@@ -1,7 +1,7 @@
 ---
 id: ACRED-43
 title: Show accounts, open tabs, and status in a terminal UI
-status: todo
+status: done
 type: feature
 priority: high
 labels: [cli]
@@ -17,7 +17,7 @@ files:
   - internal/cli/operations.go
   - go.mod
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T18:57:09Z
+updated: 2026-12-31T21:16:01Z
 ---
 
 Open a terminal UI that shows the accounts, which of them fit an open tab, and what `doctor` finds. Nothing is changed or filled yet.
@@ -99,17 +99,28 @@ Filling, copying, changing accounts, mouse support.
 
 ## Acceptance criteria
 
-- [ ] acred with no arguments opens the TUI when stdin and stdout are terminals and prints help otherwise, and acred tui takes --store and the browser binding flags; both follow the configuration file
-- [ ] The list shows each account with its username, sites, fields, and the number of open tabs it fits, over CDP and through the extension
-- [ ] With a store call that does not return, moving, help, and quitting still work, and the store is read only at the start, on r, and after a change
-- [ ] Status shows the checks of acred doctor with their codes and fixes, and opens first when the store fails
-- [ ] With TEA_TRACE set, the TUI writes no such file
-- [ ] Text of an account that holds escape sequences or invisible format characters is drawn escaped
-- [ ] Every row fits at 80x24 and 40x12, with NO_COLOR too
-- [ ] Opening the TUI and reading tabs writes nothing in the working directory
+- [x] acred with no arguments opens the TUI when stdin and stdout are terminals and prints help otherwise, and acred tui takes --store and the browser binding flags; both follow the configuration file
+  Evidence: ran 95f1cd75e87c: mise exec go -- go test -count=1 -run '^TestTUIStarts$' ./internal/cli/
+- [x] The list shows each account with its username, sites, fields, and the number of open tabs it fits, over CDP and through the extension
+  Evidence: ran 95f1cd75e87c: sh -c 'mise exec go -- go test -count=1 -run '\''^TestListCountsTheTabsAnAccountFits$'\'' ./internal/tui/ && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -run '\''^TestTUIShowsOpenTabs$'\'' ./internal/e2e/'
+- [x] With a store call that does not return, moving, help, and quitting still work, and the store is read only at the start, on r, and after a change
+  Evidence: ran 95f1cd75e87c: mise exec go -- go test -count=1 -run '^(TestStoreThatDoesNotReturn|TestStoreIsReadOnlyAtTheStartAndOnR)$' ./internal/tui/
+- [x] Status shows the checks of acred doctor with their codes and fixes, and opens first when the store fails
+  Evidence: ran 95f1cd75e87c: mise exec go -- go test -count=1 -run '^TestStatusOpensWhenTheStoreFailsAtTheStart$' ./internal/tui/
+- [x] With TEA_TRACE set, the TUI writes no such file
+  Evidence: ran 95f1cd75e87c: mise exec go -- go test -count=1 -run '^TestRunWritesNoTrace$' ./internal/tui/
+- [x] Text of an account that holds escape sequences or invisible format characters is drawn escaped
+  Evidence: ran 95f1cd75e87c: mise exec go -- go test -count=1 -run '^TestHiddenCharactersAreEscaped$' ./internal/tui/
+- [x] Every row fits at 80x24 and 40x12, with NO_COLOR too
+  Evidence: ran 95f1cd75e87c: mise exec go -- go test -count=1 -run '^TestEveryRowFits$' ./internal/tui/
+- [x] Opening the TUI and reading tabs writes nothing in the working directory
+  Evidence: ran 95f1cd75e87c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -run '^TestTUIShowsOpenTabs$' ./internal/e2e/
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 95f1cd75e87c: mise exec task -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 95f1cd75e87c: sh -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $base HEAD)" && ! git diff $base HEAD -- "*_test.go" | grep -E "^-[^-]|^[+].*[.]Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 95f1cd75e87c: Independent verifier read them at 3a92da2 and passed: help lists only built keys, docs/tui.md marks the rest as proposed. The rebase to 95f1cd7 left the patch identical (git range-diff).
