@@ -6,7 +6,7 @@ type: feature
 priority: medium
 labels: [cli, security]
 parent: ACRED-42
-blocked_by: [ACRED-45]
+blocked_by: [ACRED-45, ACRED-54, ACRED-56, ACRED-62]
 refs: [docs/tui.md]
 files:
   - internal/tui/
@@ -16,7 +16,7 @@ files:
   - internal/cli/operations.go
   - internal/vault/
 created: 2026-12-31T16:47:20Z
-updated: 2026-12-31T17:45:23Z
+updated: 2026-12-31T18:05:41Z
 ---
 
 Add, edit, and delete accounts in the terminal UI.
@@ -72,6 +72,8 @@ approve := func(ctx context.Context, change confirm.Change) error {
 - The question names what will change and the change is checked again when it is applied: worklease `internal/claimsui/claims_view.go` 100-126, as an idea.
 
 ### Requirements
+- The form has the account's name, its setting for agents, and for each site the choice between the whole website and only this host. ACRED-54, ACRED-53, and ACRED-56 built what is under them. A changed name is a rename and then the save, under one approval or question.
+- Changing only these keeps every secret. Letting agents do more is approved as ACRED-53 says.
 - As `docs/tui.md` says. `e` works from the list and from the account.
 - While a form is open, letters are text. Only `ctrl+c` quits, and it asks first if anything was changed, as `esc` does.
 - A new named field starts as secret. Its value is masked while it is.
@@ -87,7 +89,7 @@ approve := func(ctx context.Context, change confirm.Change) error {
 - An edit and a removal are refused when the account was saved again after it was shown.
 
 ### Out of scope
-Renaming an account or a field, editing at the command line, several accounts at once, importing.
+Renaming a field, editing secrets at the command line, several accounts at once, importing.
 
 ## Acceptance criteria
 
@@ -97,6 +99,7 @@ Renaming an account or a field, editing at the command line, several accounts at
 - [ ] An edit or removal is refused if the account is no longer the one that was shown, and adding under an alias that is taken is refused
 - [ ] No view holds a typed secret or shows its length unless ctrl+o was pressed, whether it was typed or pasted and whether the save succeeds or fails, and none holds a saved one
 - [ ] Adding a site while keeping a stored secret asks first and names the site, and no other edit asks
+- [ ] The name, the setting for agents, and whether a site is the whole website or only this host can be changed in the form without entering a secret
 
 ## Definition of done
 

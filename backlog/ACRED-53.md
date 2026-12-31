@@ -1,0 +1,72 @@
+---
+id: ACRED-53
+title: Choose which accounts agents can use
+status: todo
+type: feature
+priority: high
+labels: [security, mcp, cli, extension]
+parent: ACRED-51
+blocked_by: [ACRED-52]
+files:
+  - internal/vault/
+  - internal/cli/
+  - internal/fill/
+  - internal/confirm/
+  - docs/
+created: 2026-12-31T18:05:39Z
+updated: 2026-12-31T18:05:40Z
+---
+
+Give each account a setting for agents: `allow`, `ask`, or `never`.
+
+### Intent
+The MCP server can list and fill every saved account. That was fine while acred held only accounts made for agents. As it becomes a password manager, people will save a bank login too, and nothing keeps an agent from using it, by mistake or because a page told it to.
+
+### Decided
+- **`allow`** is the default and what happens today. acred exists so that agents can sign in, and an unattended run must not start asking.
+- **`ask`** takes an approval for each sign-in, with Touch ID or the login password. The line names the account and the page: `let an agent sign in to https://github.com with the account "work"`.
+- **`never`** leaves the account out of everything an agent is given.
+- It is an agent's fill that is governed: the MCP server and `acred fill`. The popup and the terminal UI are not affected.
+- `acred account list` and the other `account` commands manage accounts, so they show every account and its setting.
+
+### Found so far
+- `grant` in `internal/cli/operations.go` says what a client may do. `mcpGrant` and `terminalGrant` are the two that fill for an agent; the terminal UI needs one of its own.
+- `Filler.pairs` in `internal/fill/fill.go` matches tabs with every account when no alias is given. An account that is `never` must be left out there, or it makes the account that the agent may use ambiguous.
+- The question belongs inside `Filler.Fill`: after the origin and the fields were checked, and before a TOTP step is reserved or the secret is read. A hook in `fill.Options` keeps `internal/fill` free of `internal/confirm`.
+- `Dependencies.approve` in `internal/cli/person.go` asks one question at a time and waits two minutes. MCP clients built on the TypeScript SDK give up after 60 seconds, and the question is then withdrawn. For an agent, wait 45 seconds.
+- `Service.SaveIf` writes a whole account. Changing the setting alone must read the item, change its metadata, and write it back under one lock.
+
+### Requirements
+- `acred account add --agents ask`, and `acred account edit <name> --agents never`. The second asks for no secret.
+- `list_accounts` gives `"agents": "ask"` for such an account, so that an agent can say that it is waiting. An account that is `never` is not listed and is in no candidates.
+- A fill that names a `never` account is refused with `not_permitted`, and the message says that the person has turned it off for agents. A declined or unanswered question is `not_permitted` too, and says which.
+- Without a way to ask, as on Linux and over SSH, `ask` is refused, and the message says that the person can sign in from the popup or the terminal UI.
+- Going from `never` to `ask` or `allow`, or from `ask` to `allow`, takes the approval that the parent item describes. The other direction takes none.
+- `save_account` cannot set it, and cannot replace an account that is not `allow`, whatever `--allow-overwrite` says. Replacing an account with `account add` keeps the setting unless `--agents` is given.
+- An unknown stored value counts as `never`.
+- One approval covers one sign-in, including the further pages of it once a fill follows them (ACRED-55).
+
+### Tests
+- For `never`: it is not listed, it is in no candidates, naming it is refused, and it does not make another account ambiguous.
+- For `ask`: when declined, unanswered, or impossible, no secret is read, no command runs, and no TOTP step is reserved.
+- A fill by a person is not asked about under either.
+- Loosening the setting without an approval changes nothing, and an MCP save cannot loosen it.
+
+### Out of scope
+The choice in the two forms, which ACRED-46 and ACRED-49 include; a default in the configuration file; a setting per agent or per site; approvals that last.
+
+## Acceptance criteria
+
+- [ ] An account can be set to allow, ask, or never for agents, when it is added and later, without entering a secret again
+- [ ] An agent is not told about an account that is never, and is refused if it names it, over MCP and with acred fill
+- [ ] Under ask, each agent sign-in is approved outside the browser, naming the account and the page, and without the approval no secret is read, no command runs, and no code is reserved
+- [ ] The popup and the shortcut fill all three without asking
+- [ ] Letting agents do more takes an approval, and save_account can neither set nor weaken the setting
+- [ ] docs/design.md says what the setting does not stop: an agent with a shell, or one that debugs the browser
+- [ ] Human: on a Mac, with acred mcp configured in an agent, set an account to ask and have the agent sign in. The dialog must name the account and the page. Approve once and decline once
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

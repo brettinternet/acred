@@ -1,0 +1,69 @@
+---
+id: ACRED-59
+title: Sign up and change passwords from the extension
+status: todo
+type: feature
+priority: medium
+labels: [extension, security]
+parent: ACRED-51
+blocked_by: [ACRED-49, ACRED-57]
+files:
+  - extension/
+  - internal/fill/
+  - internal/cli/
+  - internal/vault/
+  - internal/e2e/
+  - docs/
+created: 2026-12-31T18:05:39Z
+updated: 2026-12-31T18:05:39Z
+---
+
+Generate a password in the popup, and fill it into a form that sets or changes one.
+
+### Intent
+Signing up and changing a password are when people most want a password manager. acred can do the first at the command line, with `--generate-password` and `--only username,new-password`. In the popup neither is possible, and a page that asks for a new password is a plain refusal.
+
+### Decided
+- **Save first, then fill**, as `docs/design.md` has it under Registration. If the site refuses, the account is there to try again with, and the previous password is kept.
+- The host makes the password. It does not go through the popup.
+- acred fills and the person submits. Such forms have terms, choices, and captchas.
+
+### Found so far
+- `new-password` in `internal/fill` finds and fills the inputs that set a password, with many checks. Signing in refuses such a form with `no_field`.
+- `password` and `new-password` cannot be listed together, because both are the stored value. For a change they are two values: the newest previous password and the stored one. Add this as one operation of a person's fill, not as a combination of `--only`.
+- `vault.GeneratePassword` makes 24 characters. A fill refuses if an input's `maxlength` is shorter, and names the limit. The page can be read before the password is made, so the length can fit from the start.
+- `save_account` takes `generate_password`. Use the same name in the extension's `save`.
+- The access to the tab from the click lasts while the tab stays on the site, so the save and the fill can share it.
+
+### Requirements
+- **New account:** the form has "Generate" beside the password. The input then says "Generated when saved", and typing replaces it. If the page has a form that sets a password, saving also fills the username and the new password there, and does not submit.
+- **Change:** the account's view has "Change password". One approval covers the save. Then acred fills the old password into the input for the current one, if there is one, and the new one into the others.
+- When a sign-in meets a form that sets a password, the message offers these in place of only refusing.
+- If the page limits the length to between 12 and 23, the password has that length. Under 12 it is refused, with the limit.
+- When the fill fails after the save, the message says that the new password is saved, and offers to fill again and to put the old one back.
+- An input that is not clearly the current or the new password is not filled, by the rules that exist.
+- `docs/design.md` no longer lists changing a password as deferred, and says that agents cannot do it.
+
+### Tests
+- A sign-up form with a confirmation, and a change form with current, new, and confirmation, in both orders of saving and failing.
+- A change form with three unmarked inputs is refused, and the old password is in none of them.
+- A form with `maxlength="16"` gets 16 characters of all four kinds, and the stored password is the same.
+- No message to the popup or the worker holds a generated password.
+
+### Out of scope
+Submitting, finding a site's page for changing a password, choosing the length or characters, the terminal UI, and changes by agents.
+
+## Acceptance criteria
+
+- [ ] In the popup a person can save a new account with a generated password and have it filled into the sign-up form
+- [ ] Change password saves a generated password and fills the old and new ones into the site's form, without submitting
+- [ ] A form that is unclear, or too short for a safe password, is refused before anything is saved
+- [ ] If the fill fails, the person is told that the new password is saved, and can fill again or put the old one back
+- [ ] A generated password never enters the popup or the worker unless the person shows it
+- [ ] Human: in Chrome on macOS, sign up on a test site and then change the password there, both from the popup
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

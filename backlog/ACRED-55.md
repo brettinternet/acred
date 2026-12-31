@@ -1,0 +1,77 @@
+---
+id: ACRED-55
+title: Follow a sign-in through all its pages
+status: todo
+type: feature
+priority: medium
+labels: [cli, mcp, extension, totp, security]
+parent: ACRED-51
+files:
+  - internal/fill/
+  - internal/cli/
+  - internal/extension/
+  - extension/
+  - internal/e2e/
+  - docs/
+created: 2026-12-31T18:05:39Z
+updated: 2026-12-31T18:05:40Z
+---
+
+One click, key press, or call signs in all the way, when a site asks for the username, the password, and the code on pages of their own.
+
+### Intent
+Such a sign-in takes three fills now. A person clicks, waits, and opens the popup again. An agent makes three calls and takes a snapshot between each. acred already knows what each page asks for, so it can go on by itself.
+
+### Decided
+- A sign-in follows by default, in every client. A fill with `--only` or `--no-submit` is one step, as today, so there is no new option.
+- **A password or a code is given at most once.** If a page asks for one again, it was probably refused, and trying again can lock the account. acred stops there and says so.
+- A submitted step is never turned into a failure by what comes after it. The result says how far it got and why it ended.
+
+### Found so far
+- `Filler.Fill` in `internal/fill/fill.go` does one step: it opens a realm, checks the origin, detects, reserves a code, reads the secret, fills, submits, and waits for the secret to leave. The further steps are the same again on the same target with the alias fixed.
+- A new document closes the realm (`ErrGone`), which is how a step ends well. A page that swaps its fields by script stays in the same document, so look again there too.
+- `docs/design.md`, under what was verified, says that the tab target survives a navigation to another origin.
+- The popup's access comes from `activeTab`, which Chrome takes back when the tab goes to another origin. A sign-in that moves from `github.com` to `login.example.com` cannot go on without another click, unless the site was granted.
+- The worker lets one person's fill use the tab "while that fill runs", so the whole sign-in has to be one fill to it.
+- MCP clients built on the TypeScript SDK give up after 60 seconds, and a code can take 40 to come.
+
+### How it goes on
+1. After a submit, stop at once if the account has nothing left to give: username, password, and code were all given or are not there.
+2. Otherwise wait for the page to load, and look for a next step for up to 5 seconds after that.
+3. A next step asks for something that was not given yet. A username may be filled again beside a password. A page that asks again for a password or a code ends it, whatever else it asks for.
+4. Check the origin again, against the same account. Nothing is remembered from the last page.
+5. Stop after 50 seconds in all. A code whose turn comes later than that is not reserved.
+
+### Requirements
+- The result names every field that was filled, how many steps there were, and `ended`: `done`, `asked_again`, `other_site`, `unclear` when acred would have to choose between fields, `no_access`, or `out_of_time`. `submitted` keeps its meaning.
+- The description of the MCP tool says that one call signs in through all pages, what each `ended` means, and when to call again. Keep it short, since every agent reads it.
+- In the popup, `asked_again` is shown as a failure: "The site asked for the password again." `no_access` says "Continue on login.example.com", and the next click goes on. `done` is `✓`.
+- The CLI prints the same in a line.
+- `esc`, closing the connection, and a cancelled call clear a secret that is in the page at any step.
+- An approval for an agent (ACRED-53) covers the whole sign-in.
+- No later step starts while a page that was submitted is still showing the same fields.
+
+### Tests
+With the application of the end-to-end tests, over CDP and the extension:
+- Username, password, and code on three pages, by navigation and by script in one document, take one call.
+- A wrong password is submitted once.
+- A redirect to a site that is not the account's gets nothing, and the result says so.
+- A page after the sign-in with a search box and a newsletter form is left alone.
+
+### Out of scope
+Pressing anything else, such as "Stay signed in?" or a choice of second factor, and captchas.
+
+## Acceptance criteria
+
+- [ ] A sign-in that asks for the username, password, and code on separate pages takes one click in the popup, one acred fill, and one call over MCP
+- [ ] A password or a code is submitted at most once, and a site that asks again ends the sign-in with asked_again
+- [ ] Each step checks the page's origin again before the secret is read, and a page of another site gets nothing
+- [ ] The result says which fields were filled and why the sign-in ended, and a page that comes after a submitted step never makes it a failure
+- [ ] An account without TOTP takes no longer to sign in than before once its password was submitted
+- [ ] A call over MCP ends within 60 seconds
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

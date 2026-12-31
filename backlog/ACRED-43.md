@@ -6,6 +6,7 @@ type: feature
 priority: medium
 labels: [cli]
 parent: ACRED-42
+blocked_by: [ACRED-52]
 refs: [docs/tui.md]
 files:
   - internal/tui/
@@ -16,7 +17,7 @@ files:
   - internal/cli/operations.go
   - go.mod
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T16:47:19Z
+updated: 2026-12-31T18:05:40Z
 ---
 
 Open a terminal UI that shows the accounts, which of them fit an open tab, and what `doctor` finds. Nothing is changed or filled yet.
@@ -27,7 +28,7 @@ This is the base the other parts build on: the program, its adapter to acred's o
 ### Found so far
 - `withConfig` in `internal/cli/config.go` wraps the actions of subcommands only. The root action does not load the configuration file, so bare `acred` must, or it would ignore `store` and `browser` settings. Help, `--version`, and completion must go on without reading it.
 - The root action is set in `handleUsage` in `internal/cli/root.go`, which prints help. The browser starts acred with a `chrome-extension://` argument, which `hostArgs` handles before any of this.
-- `operations.list` returns `accountView`, which lacks `SavedAt` and `Matches`. Split it so that the adapter gets the `[]vault.AccountSummary` that it is made from, under the same grant check.
+- `operations.list` returns `accountView`, which lacks `Username`, `SavedAt`, and `Matches`. Split it so that the adapter gets the `[]vault.AccountSummary` that it is made from, under the same grant check.
 - `runDoctor` in `internal/cli/doctor.go` gathers its checks and prints them in one function. Split out the gathering. The TUI needs `name`, `status`, `code`, `message`, and `fix`.
 - For tabs use `deps.ProbeBrowser` as `checkBrowser` does, with its 5-second `connectTimeout`: `OpenBrowser` writes `.acred/.gitignore`, and a poll must write nothing. Take the browser's name through `productShape`, since the text comes from whatever listens there.
 - An account fits a tab when `origin.Normalize(page.URL)` succeeds and `summary.Matches` takes the result, as in `selectTab` in `internal/fill/fill.go`. Pass URLs through `fill.RedactURL` in the adapter, so that a full URL never reaches the TUI.
@@ -38,7 +39,7 @@ This is the base the other parts build on: the program, its adapter to acred's o
 | What | Where | Change |
 | --- | --- | --- |
 | `style`, `span`, `clipSpans`, `fitSpans`, `justify`, `truncateLeft`, palettes, `newTheme`, `mix`, `displayText` | `style.go` 14-272 | Leave out the log functions below. `displayText` must also escape Unicode category Cf, which noon does not: an account stored by an earlier build may have such an alias |
-| `column`, `newTable`, `header`, `row`, `tableRows`, `emptyRow` | `view.go` 327-447 | A ranked column gives up room first: rank FIELDS above SITE |
+| `column`, `newTable`, `header`, `row`, `tableRows`, `emptyRow` | `view.go` 327-447 | A ranked column gives up room first: rank FIELDS above SITE, and SITE above USERNAME |
 | `listLayout`, `frame` | `view.go` 120-170 | Hides the detail and gap rows in short windows |
 | `helpColumns`, `helpRows`, `helpBody` | `view.go` 877-1003 | Keys of `docs/tui.md`, only those that work |
 | `statusRow`, `messageSpans`, `positionItems` | `view.go` 1005-1129 | |
@@ -98,7 +99,7 @@ Filling, copying, changing accounts, mouse support.
 ## Acceptance criteria
 
 - [ ] acred with no arguments opens the TUI when stdin and stdout are terminals and prints help otherwise, and acred tui takes --store and the browser binding flags; both follow the configuration file
-- [ ] The list shows each account with its sites, fields, and the number of open tabs it fits, over CDP and through the extension
+- [ ] The list shows each account with its username, sites, fields, and the number of open tabs it fits, over CDP and through the extension
 - [ ] With a store call that does not return, moving, help, and quitting still work, and the store is read only at the start, on r, and after a change
 - [ ] Status shows the checks of acred doctor with their codes and fixes, and opens first when the store fails
 - [ ] With TEA_TRACE set, the TUI writes no such file
