@@ -160,8 +160,8 @@ Its only other tool by default is `list_accounts`, and nothing reads a secret ba
 }
 ```
 
-An agent that can debug the browser can still read what is on the page, so prefer dedicated test
-accounts. See [trust boundaries](docs/design.md#trust-boundaries).
+An agent that can run script in the page or has a shell can still get the password, so prefer dedicated
+test accounts. See [trust boundaries](docs/design.md#trust-boundaries).
 
 For Playwright MCP, use this server in place of `chrome-devtools`:
 

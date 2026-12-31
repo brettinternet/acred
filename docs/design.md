@@ -385,8 +385,8 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 
 - Fill only in the one resolved browser. Require an origin match and refuse to fill if the target tab, the fields, or the submit control are ambiguous.
 - Return status and actionable errors only. Keep passwords, TOTP secrets, and codes out of arguments, logs, and tool responses.
-- Treat agents with browser debugging access as trusted. They can inspect populated fields and use authenticated sessions, and where the acred extension is, operate its pages and ask its host, from its worker, to list and fill, and to [save and remove](#changing-accounts), which by default takes a confirmation they cannot give. That confirmation is only as firm as the [configuration file](#changing-accounts). The origin check guards against phishing, redirects, and mistakes; it does not contain an agent that has a shell and a debugger. Prefer dedicated, least-privileged test accounts.
-- Keep secrets out of the model's view by default. A fill returns only after the password or code has left the page, so a snapshot taken afterward does not contain it. What remains: the username stays visible, login request bodies are readable through network inspection, and a page can copy a value elsewhere. With submit off the values stay in the page, where Playwright MCP snapshots show a password in plaintext and Chrome DevTools MCP shows one bullet per character.
+- Treat agents with a shell or browser debugging access as trusted. With debugging access they can inspect populated fields and use authenticated sessions, and where the acred extension is, operate its pages and ask its host, from its worker, to list and fill, and to [save and remove](#changing-accounts), which by default takes a confirmation they cannot give. That confirmation is only as firm as the [configuration file](#changing-accounts). The origin check guards against phishing, redirects, and mistakes; it does not contain an agent that has a shell. Prefer dedicated, least-privileged test accounts.
+- Keep secrets out of the model's view by default. A fill returns only after the password or code has left the page, so a snapshot taken afterward does not contain it. What remains: the username stays visible, login request bodies are readable through network inspection, and a page, or a script an agent put there before the fill, can copy a value elsewhere. With submit off the values stay in the page, where Playwright MCP snapshots show a password in plaintext and Chrome DevTools MCP shows one bullet per character.
 - Any local process can attach to a debugging port. The dedicated profile limits exposure to the sessions signed in there.
 - acred never emits a TOTP secret, only codes.
 - A secret passes through the native host and the extension's worker on its way to the page, and from the extension's form to the host in a save. Neither logs it or keeps it outside the store, an error never repeats a username, password, or TOTP secret, and the host sends a stored secret nowhere but into a realm whose origin acred checked.
@@ -394,6 +394,17 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 - Any process of the same user can connect to the extension's socket and have the page script find, fill, and submit sign-in fields in tabs on granted sites, with values of its own. That is less than a debugging port gives, but an everyday profile had neither before.
 - A process of the same user can also take an instance's name, with a socket of its own, and be handed what acred fills there, as it can with a CDP endpoint.
 - An everyday profile holds a person's real sessions, and fills there land among them. Dedicated, least-privileged accounts matter more there, not less.
+
+### Between the agent and the browser
+
+acred does not stand between an agent and the browser, as a filtering CDP endpoint would. Give agents only accounts you would give them outright.
+
+- A shell is enough to get a password, without access to your browser. An agent can start a browser of its own, serve a made-up page as the account's site, and have acred fill it there, since the origin check believes the browser acred is pointed at. A browser tool that runs code on the machine, such as Playwright MCP's `browser_run_code_unsafe`, is a shell.
+- Holding the agent's commands during a fill and hiding the request body would not contain it: a listener added to the page beforehand keeps what is typed.
+- A filter cannot refuse script. Browser tools use it to navigate, snapshot, type, and click, and an agent's own script arrives by the same CDP methods.
+- A debugging pipe would close the port, but only if acred started the browser, and none of the above changes.
+
+Containment would take acred becoming the agent's only browser tool, with no script of the agent's in the page, over a browser it starts and verifies, with that rule and the accounts where the agent cannot reach them, which of the stores only the macOS keychain does. That is a different product. A filter would add a process to every agent's path, one that breaks as CDP and browser tools change, and still not make a real account safe to give.
 
 ## Clients
 
@@ -805,6 +816,14 @@ Checked for [passkeys](#passkeys), none of which is implemented, against headles
 - With `get()` replaced in the page, an ES256 assertion made outside the browser reaches the page as `PublicKeyCredential` and `AuthenticatorAssertionResponse` instances, and its signature verifies. A reference to `get()` taken earlier still reaches the browser.
 
 And in ungoogled Chromium 159.0.8154.107 with a throwaway extension: `chrome.debugger` adds a credential and reads its key; a `webAuthenticationProxy` receives a page's request with its origin; and a `MAIN` world script injected with `scripting.executeScript` replaces `get()`. From Chromium's source, not tried with a real authenticator: a tab with a virtual one discovers no other.
+
+Checked for [trust boundaries](#between-the-agent-and-the-browser) against headless Google Chrome 159.0.8154.113 on macOS 27.2.1, with acred built at 044431b using the file store and made-up accounts, chrome-devtools-mcp 1.17.0, and Playwright MCP 0.0.88:
+
+- A CDP client answered `https://bank.example` itself with a made-up form (`Fetch.fulfillRequest`, with no server, DNS, or certificate) in a browser of its own, ran `acred fill` with `--cdp-endpoint` and `--no-submit`, and read the password from the field.
+- A listener added before a fill saved the password to `localStorage`, where it was read after the fill returned. `Network.requestWillBeSent` showed the whole body of a login request.
+- Through a relay, both browser tools sent `Runtime.evaluate`, `Runtime.callFunctionOn`, and `Page.addScriptToEvaluateOnNewDocument` to navigate, snapshot, type, and click.
+- Playwright MCP listed `browser_run_code_unsafe` by default, and from its `page` object it ran `id -un` as the user in the tool's Node process. Chrome DevTools MCP was not tried for the same.
+- Chrome started with `--remote-debugging-pipe` answered on the pipe, wrote no `DevToolsActivePort`, and listened on no TCP socket.
 
 ## Deferred
 
