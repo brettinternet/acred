@@ -259,11 +259,13 @@ acred account add github --site https://github.com \
 
 `account add` prompts only for the fields that have no command, so literal values and commands can be mixed, and an empty answer leaves a field out. The command strings are kept in the item's secret.
 
-A command runs through `sh -c` only after the page has passed every check, and only for a field being filled: the username step of an identifier-first sign-in does not run the password command. Its stdin is empty, it cannot prompt at the terminal, its stderr is discarded, and it has 10 seconds and 64 KiB of output, past either of which acred kills it and its child processes. It is killed the same way when acred is stopped by SIGINT, SIGTERM, or SIGHUP, as when the terminal closes; an acred started with SIGHUP ignored, as under `nohup`, keeps ignoring it. The value is what it prints, less one trailing newline, so a command whose output has further lines must select the right one, for example `pass show site | head -n 1`.
+A fill runs a command through `sh -c` only after the page has passed every check, and only for a field being filled: the username step of an identifier-first sign-in does not run the password command. Its stdin is empty, it cannot prompt at the terminal, its stderr is discarded, and it has 10 seconds and 64 KiB of output, past either of which acred kills it and its child processes. It is killed the same way when acred is stopped by SIGINT, SIGTERM, or SIGHUP, as when the terminal closes; an acred started with SIGHUP ignored, as under `nohup`, keeps ignoring it. The value is what it prints, less one trailing newline, so a command whose output has further lines must select the right one, for example `pass show site | head -n 1`.
 
 A TOTP command prints a current code, which is what these tools offer, so the TOTP secret stays in the manager. The account is taken to use 6-digit codes and a 30-second period, and the value must be exactly 6 digits, with no other spaces or lines. The queue still applies, and the command runs once the reserved period begins. The origins always stay in acred; it does not adopt a manager's own URL matching.
 
 Two consequences follow. The manager's unlock model applies, so the "no separate unlock" property holds only for the built-in store: Bitwarden, for instance, needs `BW_SESSION` in acred's environment. And whatever acred can run, an agent with a shell in the same environment can run too, with access to the whole vault, so point acred at a vault or service account that holds only what agents may use. A command that fails, cannot start, times out, prints nothing or too much, or, for TOTP, prints anything but a code is `source_failed`, reported without its output.
+
+`acred account check [<name>]` tries commands without a browser, so that a mistyped reference, a locked manager, or a missing session shows before a fill. It runs each command of the named account, or of every account, as a fill would, and prints for each `ok` or the `status` that the fill's `source_failed` would report. It never prints a value or anything a command printed, and so not the command's own error. A TOTP command passes only with a code of 6 digits; no step of the queue is reserved. Which values come from commands is recorded only in the secret, so the check reads the secret of each account it looks at, and stops at one it cannot read. It exits with status 1 if a command failed. It needs a terminal, and is a usage error without one. It is not an MCP tool, and `doctor` still reads no secret.
 
 Commands are registered only at the terminal; an account saved any other way cannot hold one. Nothing received over MCP is ever executed.
 
@@ -275,6 +277,7 @@ acred account add [<name>] [--site <site>]... [--allow-http] [--generate-passwor
         [--field <name>=<value>]... [--secret-field <name>]...
         [--username-command <cmd>] [--password-command <cmd>] [--totp-command <cmd>]
 acred account list|ls [--url <url>]
+acred account check [<name>]
 acred account rm|remove <name> [--yes]
 acred extension install|uninstall [--browser <name>]
 acred fill [<name>] [--only <field>[,<field>...]] [--target <id>] [--submit | --no-submit]
@@ -299,7 +302,7 @@ Failures carry a stable code and the facts needed to recover: `browser_unavailab
 
 A wrong name is `unknown_account` even when no browser is running.
 
-On success, `--json` prints `{"alias", "origins", "fields", "values", "created_via"}` for `account add`, where `values`, the further fields that are not secret, is left out when there are none, `{"accounts":[…]}` of the same objects for `account list`, `{"removed":<alias>}` for `account rm`, `{"installed":[…]}` for `extension install`, `{"removed":[…], "kept":[…]}` for `extension uninstall`, and `{"alias", "target", "origin", "filled", "submitted"}` for a fill.
+On success, `--json` prints `{"alias", "origins", "fields", "values", "created_via"}` for `account add`, where `values`, the further fields that are not secret, is left out when there are none, `{"accounts":[…]}` of the same objects for `account list`, `{"checks":[{"alias", "field", "status"}]}` for `account check` (with no error document after it when a command failed), `{"removed":<alias>}` for `account rm`, `{"installed":[…]}` for `extension install`, `{"removed":[…], "kept":[…]}` for `extension uninstall`, and `{"alias", "target", "origin", "filled", "submitted"}` for a fill.
 
 ### Account changes over MCP
 
@@ -368,7 +371,7 @@ The repository publishes the file's definition as a JSON Schema, [`schema/config
 - The file is read strictly. An unknown key, a key given twice, a value of the wrong type, alias, merge key, or second document is refused, and so is a file that cannot be read, is not a regular file, is larger than 64 KiB, or that its group or others may write to, since whoever writes it chooses the browser that receives passwords. Each is a usage error naming the file and, where there is one, the key and line, but no value, which may be a secret put in the wrong place. A value is never converted: `user-data-dir: 9222` is refused. Words such as `yes` and `on` are strings, as in YAML 1.2.
 - An empty file, or one with only comments, sets nothing. So does a missing file, including one that `ACRED_CONFIG` names, which `doctor` warns about. A link to a missing file is an error.
 - An empty `ACRED_CONFIG` counts as unset. A relative `XDG_CONFIG_HOME` is ignored, as the XDG specification says, and so is a relative `HOME`, so the default never depends on the working directory.
-- `account add`, `list`, and `rm`, `fill`, `mcp`, `doctor`, and `extension install` and `uninstall` load it first, `mcp` at startup only, and the extension's [native host](#browser-extension) reads it for each request of its pages. `--help`, `--version`, `version`, and shell completion do not read it, so they work while it is being repaired.
+- `account add`, `list`, `check`, and `rm`, `fill`, `mcp`, `doctor`, and `extension install` and `uninstall` load it first, `mcp` at startup only, and the extension's [native host](#browser-extension) reads it for each request of its pages. `--help`, `--version`, `version`, and shell completion do not read it, so they work while it is being repaired.
 - Accounts are not in it. Nothing in the file adds an origin or names a secret, so the store remains the only place an account's policy lives.
 - There is no file per workspace. A repository chooses its browser through the arguments of the MCP server it configures, or the environment, and so cannot change a user's file.
 

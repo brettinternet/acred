@@ -238,6 +238,7 @@ acred account add github --site github.com \
   --username-command 'op read op://dev/github/username' \
   --password-command 'op read op://dev/github/password' \
   --totp-command 'op read "op://dev/github/one-time password?attribute=otp"'
+acred account check github   # did each command give a value? none is shown
 ```
 
 An agent with a shell can run `op` too, so give it a vault or service account that holds only what
