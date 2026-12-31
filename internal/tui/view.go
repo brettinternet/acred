@@ -327,8 +327,13 @@ func (m *model) listBody() []string {
 	if !a.SavedAt.IsZero() {
 		saved += " · " + a.SavedAt.Local().Format("Jan 2 15:04")
 	}
+	// The fields are named here as well, as their column goes in a narrow window.
+	about := []span{{" ", style{}}}
+	if fields := fieldNames(a); fields != "" {
+		about = append(about, span{fields, t.muted}, span{" · ", t.faint})
+	}
 	return append(rows, "", fitSpans(who, m.width, style{}),
-		fitSpans([]span{{" " + saved, t.faint}}, m.width, style{}))
+		fitSpans(append(about, span{saved, t.faint}), m.width, style{}))
 }
 
 // pageRows is the lines of the status or help screen that are in view.
