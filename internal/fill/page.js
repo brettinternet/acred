@@ -142,11 +142,15 @@ function acred(op, arg) {
   function repeatsPassword(el) {
     const again = /^(confirm(ation)?|repeat|retype|reenter|again|verify)$/i;
     const secret = /^(password|passwd|passphrase|passcode|pwd|pw|pass)$/i;
+    // A name or ID may run them together, such as confirmNewPassword or re_password.
+    const run =
+      /(conf(irm)?|repeat|retype|reenter|verify)(new)?(pass|pwd|pw)|(pass(word|wd)?|pwd|pw)(conf|repeat|again)|^re(new)?(pass|pwd|pw)/;
+    if ([el.name, el.id].some((text) => run.test(text.toLowerCase().replace(/[^a-z]/g, "")))) {
+      return true;
+    }
     return [el.name, el.id, label(el), el.placeholder].some((text) => {
       const words = text
         .replace(/([a-z])([A-Z])/g, "$1 $2")
-        .replace(/(pass(word|wd)?|pwd|pw)(?=confirm|repeat|again)/gi, "$& ")
-        .replace(/(confirm|repeat|retype|reenter|verify)(?=pass|pwd|pw)/gi, "$& ")
         .split(/[^a-z0-9]+/i)
         .filter(Boolean)
         .join(" ")
@@ -422,7 +426,11 @@ function acred(op, arg) {
     }
     // A retry fills them all only if the page keeps them once emptied.
     const again = detect();
-    const retry = !again.code && !same(again) ? "; retry to fill them all" : "";
+    const more =
+      !again.code &&
+      !same(again) &&
+      realm.chosen.passwords.every((el) => again.passwords.includes(el));
+    const retry = more ? "; retry to fill them all" : "";
     return refuse(
       "no_field",
       `the page changed the password fields as the new password was written; ${cleared()}${retry}`,
@@ -565,7 +573,7 @@ function acred(op, arg) {
     const { form } = realm.chosen;
     const giveUp = async (why) => {
       clear();
-      await settle();
+      if (realm.chosen.written !== undefined) await settle();
       return refuse("no_submit_control", `${why}; ${cleared()}`);
     };
     const deadline = performance.now() + 1000;

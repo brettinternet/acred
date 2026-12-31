@@ -340,6 +340,22 @@ var pages = map[string]string{
 		});
 	</script>`,
 
+	// The page puts the password back a moment after it is cleared, once the
+	// wait after the submit has given up.
+	"restored-after-submit": `<form>` + newPassword + `<button>Sign up</button></form><script>
+		document.forms[0].addEventListener("submit", (e) => e.preventDefault());
+		let saved = "";
+		document.querySelector("[name=pw]").addEventListener("input", (e) => {
+			if (e.target.value) saved = e.target.value;
+			else setTimeout(() => e.target.value = saved, 0);
+		});
+	</script>`,
+
+	// The registration form goes, leaving the header's login.
+	"register-removed": `<form><input name="lp" type="password"></form>` + register + newPassword + `</form><script>
+		document.querySelector("[name=pw]").addEventListener("input", () => document.forms[1].remove());
+	</script>`,
+
 	"change-locked": `<form><input type="password"><input type="password" disabled>
 		<input type="password" disabled></form>`,
 
@@ -377,6 +393,13 @@ func TestRepeatedPasswordWords(t *testing.T) {
 		`name="confirm_pw"`:                          true,
 		`name="confirmNewPassword"`:                  true,
 		`name="passwordConfirm"`:                     true,
+		`name="passwordconfirm"`:                     true,
+		`name="confirm_password1"`:                   true,
+		`id="newpasswordconfirm"`:                    true,
+		`name="repassword"`:                          true,
+		`name="passconf"`:                            true,
+		`name="cpassword"`:                           false,
+		`name="password2"`:                           false,
 		`name="confirmpassword"`:                     true,
 		`placeholder="Re-enter passphrase"`:          true,
 		`placeholder="Repeat"`:                       true,
@@ -590,6 +613,8 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 		{page: "replaced-one", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
 		{page: "self-submit-removed", only: fresh, submit: &yes, filled: fresh, post: form("email", "", "pw", password)},
 		{page: "restored", only: fresh, code: acrederr.AmbiguousField, values: []string{"", password, ""}},
+		{page: "restored-after-submit", only: fresh, submit: &yes, code: acrederr.NoField, values: []string{password}},
+		{page: "register-removed", only: fresh, code: acrederr.NoField, values: []string{""}},
 		{page: "signup-confirm", name: "registering", only: fresh, code: acrederr.AmbiguousField,
 			values: []string{"", "", ""}},
 		{page: "confirmation-marked", only: fresh, code: acrederr.AmbiguousField, values: []string{"", "", ""}},
@@ -639,8 +664,9 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 			// An explicit target: the tab of an open dialog may outlive its subtest.
 			result, err := filler.Fill(t.Context(),
 				fill.Options{Alias: alias, Only: tc.only, TargetID: page, Submit: tc.submit})
-			if strings.HasPrefix(tc.page, "register-added") || tc.page == "register-revealed" {
-				retry := tc.page != "register-added-late"
+			if strings.HasPrefix(tc.page, "register-added") || tc.page == "register-revealed" ||
+				tc.page == "register-removed" {
+				retry := tc.page != "register-added-late" && tc.page != "register-removed"
 				if err == nil || strings.Contains(err.Error(), "retry to fill them all") != retry {
 					t.Errorf("error = %v, want a retry offered: %v", err, retry)
 				}
