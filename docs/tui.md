@@ -2,14 +2,14 @@
 
 Proposed, and not implemented. [design.md](design.md) describes how acred behaves today and stays the design of record for its security. Where this document changes that behavior, it says so under [Changes to the contract](#changes-to-the-contract).
 
-The terminal UI (TUI) is for a person who works with acred in a terminal, on this machine or over SSH: to see the accounts, sign in on an open tab, copy a value, change accounts, and find out what is wrong.
+The terminal UI (TUI) is for a person who works with acred in a terminal, on this machine or over SSH: to see the accounts, sign in on an open tab, see or copy a value, change accounts, and find out what is wrong. Looking at an account and editing it work as they do [in the extension](extension-accounts.md).
 
 ## Principles
 
 1. **Fill first.** Opening it and pressing Enter signs in.
 2. **Never wait.** Every store and browser call runs outside the update loop. Moving, going back, and quitting work while one runs.
 3. **The same operations.** It is the terminal client of [design.md](design.md#clients), with the same origin check, TOTP queue, results, and errors as the CLI.
-4. **A secret is never drawn.** Not when typed, not when copied, and not its length.
+4. **A secret is drawn only when asked for.** Not as it is typed or copied, and not its length.
 5. **Color is never the only signal.** Marks and words carry it under `NO_COLOR` too.
 
 ## Starting it
@@ -60,8 +60,8 @@ There is no passphrase, and no SSH server in acred.
 | `j` `k` `↓` `↑` `g` `G` `ctrl+d` `ctrl+u` | Move                                                  |
 | `enter`                                   | [Fill](#filling) and submit                           |
 | `F`                                       | Fill with options                                     |
-| `y`                                       | [Copy](#copying) a value                              |
-| `a` `e` `d`                               | [Add, replace, delete](#changing-accounts)            |
+| `o` `y`                                   | [Open](#an-account), to see and copy its values       |
+| `a` `e` `d`                               | [Add, edit, delete](#changing-accounts)               |
 | `s`                                       | [Status](#status)                                     |
 | `/`                                       | Filter by alias and origin                            |
 | `r`                                       | Read the store and the tabs again                     |
@@ -79,32 +79,58 @@ There is no passphrase, and no SSH server in acred.
 - `esc` cancels. The fill clears the secret fields first, as it does when its call is cancelled today.
 - Quitting, a signal, and a lost SSH connection cancel it too, and **acred does not exit until that clearing has ended**.
 
-## Copying
+## An account
 
-`y` opens a menu of the values the account has. `u`, `p`, and `t` choose the username, password, and one-time code at once; named fields, secret or not, are chosen with `j`, `k`, and `enter`.
+```text
+ acred › github
+   Username    ann
+ ▎ Password    ••••••••
+   TOTP code   492 817                                                    18s
+   account     123456789012
+   pin         ••••••••                                        from a command
+   Sites       https://github.com
 
-- Passwords and secret named fields can be copied only where [the person has allowed it](#allowing-secrets). Usernames, named fields that are not secret, and one-time codes can always be copied.
-- What is copied is what a fill would enter. A value that comes from a [command](design.md#other-credential-managers) runs it.
-- `t` copies a code and never the seed, of which nothing leaves acred. It takes a period from the [TOTP queue](design.md#totp-queue), so that an agent signing in at the same moment gets another code, and so may wait for the next one. The code has at least 10 seconds left. Copying again while it is valid copies the same code.
+ saved at the terminal · Dec 30 14:02
+ ✓ Copied the TOTP code · clears in 45s     enter copy  v show  e edit  esc back
+```
+
+`o` or `y` opens it from the list, so `y` `p` copies a password.
+
+| Key             | Does                                                 |
+| --------------- | ---------------------------------------------------- |
+| `j` `k` `↓` `↑` | Move between the values                              |
+| `enter` `y`     | Copy the value                                       |
+| `u` `p` `t`     | Copy the username, the password, or the code at once |
+| `v`             | Show the value, or hide it                           |
+| `e` `d`         | [Edit, delete](#changing-accounts)                   |
+| `esc`           | Cancel what runs, else go back                       |
+
+- The username and the named fields that are not secret are in view. A secret is eight bullets whatever its length, and a code six.
+- Passwords and secret named fields are shown and copied as [`tui.reveal`](#passwords-and-secret-fields) says. The rest always can be.
+- What is shown or copied is what a fill would enter. A value that comes from a [command](design.md#other-credential-managers) runs it, and opening the account does not.
+- A code is the current one, and the seed is never shown or copied. It takes a period from the [TOTP queue](design.md#totp-queue), so that an agent signing in at the same moment gets another code, and so may wait for the next one. It has at least 10 seconds left. Showing or copying again while it is valid gives the same code.
+- A shown value hides after 45 seconds, when its code ends, when the person leaves the account, and when the TUI quits.
 - A copied password, secret named field, or code is cleared after 45 seconds, and when the TUI quits. The status line counts down. A username, and a named field that is not secret, stays.
-- The value never appears in the TUI, an error, or a log.
+- A copied value is not drawn, and no error or log holds a value.
 
-### Allowing secrets
+### Passwords and secret fields
 
-`tui.copy-secrets` is `deny`, the default, or `allow`. It resolves as [other settings](design.md#configuration) do:
+`tui.reveal` takes the values of [`extension.reveal`](extension-accounts.md#settings), and resolves as [other settings](design.md#configuration) do:
 
-| Level    | Setting                                                |
-| -------- | ------------------------------------------------------ |
-| Flag     | `acred tui --copy-secrets allow`                       |
-| Variable | `ACRED_COPY_SECRETS=allow`                             |
-| File     | `tui:` with `copy-secrets: allow` in the configuration |
+| Level    | Setting                                          |
+| -------- | ------------------------------------------------ |
+| Flag     | `acred tui --reveal allow`                       |
+| Variable | `ACRED_TUI_REVEAL=allow`                         |
+| File     | `tui:` with `reveal: allow` in the configuration |
 
-- It covers passwords and secret named fields, whether they are stored or come from a command. A code is not covered: it works once and expires, and the seed cannot be copied at all. Nor is a username, which every fill leaves in view on the page.
-- Under `deny` the menu still lists these values, marked `off`, and choosing one copies nothing and says `Copying secrets is off · set tui.copy-secrets to allow`. The secret is not read and no command runs.
+- `confirm`, the default, asks each time with Touch ID or the login password, in the [system's dialog](design.md#the-confirmation). The status line says `Waiting for approval…`, and `esc` withdraws the question. `allow` does not ask. `deny` refuses.
+- It covers passwords and secret named fields, stored or from a command. A code is not covered: it works once and expires. Nor is a username, which every fill leaves in view on the page.
+- **Over SSH there is no one to ask**, since the dialog would open on the screen of the other computer. Nor is there on Linux, or on a Mac nobody is logged in to. There `confirm` refuses, and `allow` is the way.
+- Where these values cannot be had they are marked `off`, and choosing one says why and what to do, such as `No Touch ID over SSH · set tui.reveal to allow`. The secret is not read and no command runs.
 - The setting is read when the TUI starts. Any other value is a usage error, which does not repeat it.
-- It is a default against accidents and habit, not a boundary: whoever can run acred can also pass the flag. See [Changes to the contract](#changes-to-the-contract).
+- It guards against accidents, habit, and someone at an unlocked computer. It is not a boundary: whoever can run acred can also pass the flag. See [Changes to the contract](#changes-to-the-contract).
 
-### Where it goes
+### Where a copy goes
 
 The first that applies:
 
@@ -126,27 +152,36 @@ So over SSH the value lands on the clipboard of the computer the person sits at,
 ## Changing accounts
 
 ```text
- acred › new account
- ▎ Site       github.com                                     https://github.com
-   Alias      github.com
-   Username   ann
-   Password   ••••••••                               typed · generate · command
-   TOTP       ••••••••                                            6 digits, 30s
+ acred › edit github
+   Site        https://github.com
+   Site        https://gist.github.com                                       new
+   + site
+   Username    ann
+ ▎ Password    ••••••••                                                    typed
+   TOTP                                                       removed when saved
+   account     123456789012
+   pin         ••••••••                                          saved · command
    + field
-                                                      ctrl+s save   esc discard
+
+ ctrl+s save  ctrl+t source  ctrl+o show  ctrl+r restore  esc discard
 ```
 
-- **Add** offers the origin of an open tab that no account fits, if there is exactly one, and suggests the alias as `account add` does. What a site becomes is shown as it is typed.
-- **Replace** (`e`) fills in the origins, the alias, and the named fields that are not secret. Every secret is entered again, the username included, because an account changes only as a whole and nothing is read back to be edited. The form says "Replace", lists what the account has now, and what is left empty is removed.
-- A password or TOTP secret is shown as eight bullets whatever its length. There is no way to reveal it.
-- `tab` moves between fields. On Username, Password, and TOTP, `ctrl+t` changes between typing the value and naming a command that prints it, and on Password also a [generated](design.md#accounts-and-secrets) one. A command is shown as it is typed, as on the command line.
+One form adds and edits. Adding has an Alias too, and nothing saved.
+
+- **Add** offers the origin of an open tab that no account fits, if there is exactly one, and suggests the alias as `account add` does. What a site becomes is shown as it is typed. An alias that is taken is refused at its field, since `e` is how an account is changed.
+- **Edit** (`e`) opens filled in, and **what is not touched stays**. A saved secret is eight bullets marked `saved`, and its value is not in the form. The first key replaces the whole of it. Clearing a field removes it, and it then says `removed when saved`. `ctrl+r` puts back what was saved, in any field.
+- The right side says what a save will do with each value: `saved` stays, and `typed`, `generated`, or `command` replaces it.
+- `tab` and `enter` move to the next field. On Username, Password, and TOTP, `ctrl+t` changes between typing the value and naming a command that prints it, and on Password also a [generated](design.md#accounts-and-secrets) one. A command is shown as it is typed, as on the command line. A saved one is marked `saved · command` and not shown, since it can hold a token.
+- `ctrl+o` shows and hides a secret that was typed. A saved one is shown in [the account](#an-account).
+- **`+ site`** and **`+ field`** add a line. A field has a name and a value and starts as secret, because agents can list the ones that are not; `ctrl+t` changes that. `ctrl+x` removes a site or a named field. An existing field keeps its name and whether it is secret.
+- **Another site** keeps the stored secrets. It decides where a password may go, so saving asks first, naming what is new: `Also fill github on https://gist.github.com? y/n`. A site is new unless the account has exactly that one. Nothing else in an edit asks.
 - An `http` site that is not this machine is refused unless "allow http" is checked, which appears only then.
 - A refusal is shown at its field and keeps what was typed. No refusal repeats a site, alias, name, or value.
-- `esc` asks before it discards a form with something in it.
+- `esc` asks before it discards a form in which anything was changed.
 - **Delete** (`d`) asks, naming the alias and its origins. `y` deletes.
-- Replacing and deleting apply only if the account is still the one that was shown. Otherwise they are refused, to be tried again.
+- Editing and deleting apply only if the account is still the one that was shown. Otherwise they are refused, to be tried again.
 
-An account saved here has `created_via` `cli`.
+An account saved or edited here has `created_via` `cli`. The rules of an edit, which are what is kept, what is removed, and what counts as a new site, are those of [the extension](extension-accounts.md#messages), in one implementation.
 
 ## Status
 
@@ -155,7 +190,8 @@ The checks of [`acred doctor`](design.md#doctor), with the same messages, codes,
 ## Handling secrets
 
 - Bubble Tea writes everything typed, and everything drawn, to the file that `TEA_TRACE` names. acred removes that variable from its environment before it starts the TUI.
-- A secret being typed is kept only by its form, which drops it when it is saved or discarded. Go cannot promise that memory is wiped.
+- A secret being typed is kept only by its form, which drops it when it is saved or discarded, and a shown one only by its view, until it hides. Go cannot promise that memory is wiped.
+- A shown value is on the screen for anything that reads the terminal, such as `tmux capture-pane`, a session recorder, or an agent that works the same pane. The TUI is on the alternate screen, so it does not stay in the scrollback.
 - Text from accounts, pages, and errors is escaped before it is drawn, control and invisible format characters included, so that none can move the cursor, write to the clipboard, or pose as something else.
 - The report that lets a terminal reopen the TUI after a restart (OSC 7577) names the program, its flags, and its directory, and nothing of what was on the screen.
 
@@ -163,11 +199,12 @@ The checks of [`acred doctor`](design.md#doctor), with the same messages, codes,
 
 To be made in `design.md` as each part is built:
 
-- **Clients.** A new operation, `reveal`, returns one value of one account. Only the terminal's grant has it, and only the TUI calls it. A password or secret named field takes a second grant, which `tui.copy-secrets` gives, and is `not_permitted` without it. No command prints a stored secret, and the MCP server and the extension stay without it.
-- **Trust boundaries.** Until now nothing handed a stored secret back except into a page on an allowed origin. A process that can run acred at a pseudo-terminal, such as an agent with a shell, can now work the TUI and read what it copies: usernames and codes, and passwords too, since it can also set `tui.copy-secrets` for itself. The default keeps a password from being copied by someone who never asked for that, and does not hold against such an agent. It could already fill into a browser of its own making and read the page, so this makes an existing way shorter rather than opening the first. What contains an agent is still what it may run: give it the MCP server and no shell.
+- **Clients.** Two new operations. `view` returns the username and what the metadata holds. `reveal` returns one value of one account. The terminal's grant has both, and only the TUI calls them. A password or secret named field takes what `tui.reveal` says, and is `not_permitted` without it. No command prints a stored secret. The extension gets the same two [by its own setting](extension-accounts.md#changes-to-the-contract), and the MCP server neither.
+- **An account changes only as a whole**, and a stored secret cannot be pointed at a new origin without supplying it again. In the TUI the second part becomes: without supplying it again, or answering the question that names the origin. `account add` keeps the rule as it is.
+- **Trust boundaries.** Until now nothing handed a stored secret back except into a page on an allowed origin. A process that can run acred at a pseudo-terminal, such as an agent with a shell, can now work the TUI: read usernames, codes, and passwords, and let an account be filled on another site. `confirm` does not hold against it, since it can also set `tui.reveal` for itself. It could already fill into a browser of its own making and read the page, so this makes an existing way shorter rather than opening the first. What contains an agent is still what it may run: give it the MCP server and no shell.
 - **Interface.** `acred` without arguments at a terminal opens the TUI.
-- **Configuration.** A new key, `tui.copy-secrets`, with a flag and a variable, in the published schema too.
-- **Deferred.** Showing a stored secret on the screen stays deferred.
+- **Configuration.** A new key, `tui.reveal`, with a flag and a variable, in the published schema too.
+- **Deferred** no longer lists a client that shows stored secrets.
 
 ## Checked
 
@@ -178,4 +215,4 @@ Before any of it was built:
 - `NSPasteboard` through purego without cgo, on a pasteboard of its own: text with the concealed type is written and read back, and a clear that compares `changeCount` spares a later copy.
 - Bubble Tea 2.2.0 logs raw input when `TEA_TRACE` is set, by its source.
 
-Not checked: the keychain over SSH with nobody logged in at the desktop, or with the screen locked, and which terminals accept OSC 52.
+Not checked: the keychain over SSH with nobody logged in at the desktop, or with the screen locked; which terminals accept OSC 52; and whether the Touch ID dialog opens for a program inside tmux, whose server can be cut off from the desktop session. Where it does not, `confirm` refuses there too, as over SSH.

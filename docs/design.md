@@ -401,7 +401,7 @@ The terminal, the MCP server, and the [extension](#browser-extension) are the cl
 
 No grant reads a secret back, and there is no operation for it. A client that shows secrets would need a new operation and belongs outside the browser. A further client, such as a desktop application, is one more adapter and one more column. It can also run the CLI with `--json`, which prints these documents already.
 
-A terminal UI, with an operation of its own for copying a stored value, is proposed in [tui.md](tui.md) and not implemented.
+A terminal UI, with operations of its own for looking at an account and for showing and copying a stored value, is proposed in [tui.md](tui.md) and not implemented.
 
 Each account records the client that saved it. Its `created_via` is `cli`, `mcp`, or `extension`, and `--allow-overwrite` is what lets the MCP server replace an account saved by another. An earlier build refuses to read an account saved by the extension.
 
