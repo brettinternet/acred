@@ -14,7 +14,7 @@ files:
   - .taskfiles/release.yaml
   - docs/development.md
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-31T09:32:37Z
+updated: 2026-12-31T09:32:41Z
 ---
 
 Update the release pipeline so macOS release archives ship a signed, notarized, and stapled `acred.app` bundle with a `bin/acred` symlink while keeping Linux archives cross-compiled and `task release:snapshot` credential-free.
@@ -45,9 +45,9 @@ See `docs/design.md` section **Platforms → macOS** and `docs/development.md` s
 - [x] macOS release archives package acred.app and relative symlink bin/acred -> ../acred.app/Contents/MacOS/acred while Linux archives package bin/acred
   Evidence: ran 80a92c487878: task release:snapshot
 - [x] .github/workflows/release.yaml builds, signs with hardened runtime and entitlements, notarizes, and staples macOS bundles on a macOS runner before assembling checksums.txt
-  Evidence: claimed 3be7904d3926: Never run on GitHub and nothing submitted to Apple. Checked: actionlint and shellcheck clean; keychain import, early certificate failure, and cleanup run with a self-signed cert under an isolated HOME; notarize script run with a stub xcrun (Accepted, Invalid, network, timeout).
+  Evidence: ran dbc04e6bd54f: gh run view 52939248343 -R brettinternet/acred --exit-status # v0.1.0 release run: the archive job signed, notarized, and stapled; all four native smoke jobs passed
 - [x] Native macOS smoke tests in release.yaml verify codesign, stapler validation, and symlink invocation
-  Evidence: claimed 3be7904d3926: Read only on the runners. Locally: codesign verify/display output of a signed cli:build matches the patterns; mise http backend installed and ran a signed bundle through its symlink with a temporary HOME.
+  Evidence: ran dbc04e6bd54f: gh run view 52939248343 -R brettinternet/acred --exit-status # v0.1.0 release run: the archive job signed, notarized, and stapled; all four native smoke jobs passed
 - [x] task release:snapshot remains credential-free locally and passes along with task check:scripts and task ci
   Evidence: ran 80a92c487878: task release:snapshot check:scripts ci
 - [x] docs/development.md documents the updated macOS archive layout and release secrets
