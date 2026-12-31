@@ -5,14 +5,13 @@ your machine, and no others. You need [what every example does](../README.md), [
 for `bunx`, which downloads
 [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp), and a coding agent that
 reads [`.mcp.json`](.mcp.json) and passes your shell's environment on to the servers, as
-Claude Code does. What `bunx` downloads may stay in Bun's own cache, outside this directory. With
-Chromium and no Chrome, add `--executablePath=/path/to/chromium` to the `chrome-devtools`
-arguments.
+Claude Code does. With Chromium and no
+Chrome, add `--executablePath=/path/to/chromium` to the `chrome-devtools` arguments.
 
 In this directory, point acred at this example's own store:
 
 ```sh
-export ACRED_CONFIG="$PWD/acred.yaml" XDG_CACHE_HOME="$PWD/.acred/cache"
+export ACRED_CONFIG="$PWD/acred.yaml" XDG_CACHE_HOME="$PWD/.acred/cache" BUN_INSTALL_CACHE_DIR="$PWD/.acred/bun"
 unset ACRED_STORE ACRED_STORE_PATH ACRED_STORE_KEY_FILE ACRED_CDP_ENDPOINT ACRED_USER_DATA_DIR ACRED_EXTENSION
 (umask 077; mkdir -p .acred; test -f .acred/key || openssl rand -base64 32 > .acred/key)
 chmod go-w acred.yaml
