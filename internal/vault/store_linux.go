@@ -71,6 +71,11 @@ type secretServiceStore struct {
 	dial func(context.Context) (secretClient, error)
 }
 
+// PlatformStore describes the store Open opens.
+func PlatformStore() StoreInfo {
+	return StoreInfo{Name: "secret-service", SameUserAccess: "allowed while the keyring is unlocked"}
+}
+
 func newPlatformStore() (Store, error) { return &secretServiceStore{dial: dialSecretService}, nil }
 
 type secretItem struct {
@@ -303,21 +308,25 @@ func storeError(ctx context.Context, err error) error {
 	case err == nil, errors.Is(err, ErrNotFound), acrederr.CodeOf(err) != "":
 		return err
 	case errors.Is(err, errPromptDismissed), dbusErrorName(err) == "org.freedesktop.Secret.Error.IsLocked":
-		return &acrederr.Error{Code: acrederr.StoreDenied, Message: "the keyring was not unlocked; unlock it and retry", Err: err}
+		return &acrederr.Error{Code: acrederr.StoreDenied, Message: "the keyring was not unlocked; unlock it and retry", Err: fmt.Errorf("%w: %w", ErrNotUnlocked, err)}
 	case ctx.Err() != nil:
 		return ctx.Err()
 	}
 	message := "the Secret Service failed; retry, and if it keeps failing check that the keyring service (GNOME Keyring or KWallet) is healthy"
+	cause := err
 	switch name := dbusErrorName(err); {
 	case errors.Is(err, context.DeadlineExceeded): // callTimeout; ctx is still live
+		cause = fmt.Errorf("%w: %w", ErrNoAnswer, err)
 		message = "the Secret Service did not answer in time; restart the keyring service (GNOME Keyring or KWallet)"
 	case errors.Is(err, errNoCollection):
+		cause = fmt.Errorf("%w: %w", ErrNoCollection, err)
 		message = "the keyring has no default collection; create one with your keyring manager"
 	case name == "org.freedesktop.DBus.Error.ServiceUnknown", name == "org.freedesktop.DBus.Error.NameHasNoOwner",
 		strings.HasPrefix(name, "org.freedesktop.DBus.Error.Spawn."):
+		cause = fmt.Errorf("%w: %w", ErrNoProvider, err)
 		message = "no Secret Service provider is running; start GNOME Keyring or KWallet"
 	}
-	return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: message, Err: err}
+	return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: message, Err: cause}
 }
 
 // dbusClient is a secretClient on the session bus. Secrets cross the local,
@@ -343,7 +352,7 @@ func dialSecretService(ctx context.Context) (secretClient, error) {
 		return &acrederr.Error{
 			Code:    acrederr.StoreUnavailable,
 			Message: "cannot reach the D-Bus session bus; set DBUS_SESSION_BUS_ADDRESS by running inside a desktop session or dbus-run-session",
-			Err:     err,
+			Err:     fmt.Errorf("%w: %w", ErrNoBus, err),
 		}
 	}
 	if address == "" {

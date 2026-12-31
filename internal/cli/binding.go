@@ -30,9 +30,11 @@ func bindingFlags() []urfave.Flag {
 }
 
 // resolveBinding returns the browser every command binds to: the one a flag
-// names, or else the one a variable names, or else the default profile's.
+// names, or else the one a variable names, or else the default profile's. A
+// binding that is refused as browser_unavailable still says how it was chosen.
 func resolveBinding(cmd *urfave.Command) (cdp.Binding, error) {
 	endpoint, dir := cmd.String(endpointFlag), cmd.String(userDataDirFlag)
+	selectedBy, endpointName, dirName := "flag", "--"+endpointFlag, "--"+userDataDirFlag
 	switch hasEndpoint, hasDir := cmd.IsSet(endpointFlag), cmd.IsSet(userDataDirFlag); {
 	case hasEndpoint && hasDir:
 		return cdp.Binding{}, &usageError{msg: "give --" + endpointFlag + " or --" + userDataDirFlag + ", not both"}
@@ -43,6 +45,7 @@ func resolveBinding(cmd *urfave.Command) (cdp.Binding, error) {
 	case !hasEndpoint && !hasDir:
 		// An empty variable counts as unset.
 		endpoint, dir = os.Getenv(endpointEnv), os.Getenv(userDataDirEnv)
+		selectedBy, endpointName, dirName = "variable", endpointEnv, userDataDirEnv
 		if endpoint != "" && dir != "" {
 			return cdp.Binding{}, &usageError{msg: "set " + endpointEnv + " or " + userDataDirEnv + ", not both"}
 		}
@@ -53,10 +56,15 @@ func resolveBinding(cmd *urfave.Command) (cdp.Binding, error) {
 			if acrederr.CodeOf(err) == "" {
 				err = &usageError{msg: err.Error()}
 			}
-			return cdp.Binding{}, err
+			return cdp.Binding{SelectedBy: selectedBy, Setting: endpointName}, err
 		}
-		return cdp.Binding{Endpoint: e}, nil
+		return cdp.Binding{Endpoint: e, SelectedBy: selectedBy, Setting: endpointName}, nil
 	}
-	profile, err := cdp.ResolveProfile(dir)
-	return cdp.Binding{Profile: profile}, err
+	binding := cdp.Binding{SelectedBy: selectedBy, Setting: dirName}
+	if dir == "" {
+		binding.SelectedBy, binding.Setting = "default", ""
+	}
+	var err error
+	binding.Profile, err = cdp.ResolveProfile(dir)
+	return binding, err
 }

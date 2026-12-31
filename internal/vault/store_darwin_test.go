@@ -176,13 +176,16 @@ func (s statusSec) delete(secDict) int32                    { return int32(s) }
 
 func TestKeychainErrorCodes(t *testing.T) {
 	ctx := context.Background()
-	for status, code := range map[int32]string{
-		errSecMissingEntitlement:    acrederr.StoreUnavailable,
-		errSecNotAvailable:          acrederr.StoreUnavailable,
-		errSecInteractionNotAllowed: acrederr.StoreUnavailable,
-		errSecAuthFailed:            acrederr.StoreDenied,
-		errSecUserCanceled:          acrederr.StoreDenied,
-		-50:                         acrederr.StoreUnavailable, // errSecParam: any other failure
+	for status, want := range map[int32]struct {
+		code  string
+		cause error
+	}{
+		errSecMissingEntitlement:    {acrederr.StoreUnavailable, ErrUnsigned},
+		errSecNotAvailable:          {acrederr.StoreUnavailable, ErrNoKeychain},
+		errSecInteractionNotAllowed: {acrederr.StoreUnavailable, ErrLocked},
+		errSecAuthFailed:            {acrederr.StoreDenied, ErrAccessDenied},
+		errSecUserCanceled:          {acrederr.StoreDenied, ErrAccessDenied},
+		-50:                         {acrederr.StoreUnavailable, nil}, // errSecParam: any other failure
 	} {
 		store := &keychainStore{sec: statusSec(status)}
 		_, openErr := openKeychain(statusSec(status))
@@ -193,8 +196,8 @@ func TestKeychainErrorCodes(t *testing.T) {
 			"open": openErr, "List": listErr, "Metadata": metaErr, "Get": getErr,
 			"Put": store.Put(ctx, "a", nil, nil), "Delete": store.Delete(ctx, "a"),
 		} {
-			if !acrederr.IsCode(err, code) {
-				t.Errorf("%s with OSStatus %d = %v, want %s", name, status, err, code)
+			if !acrederr.IsCode(err, want.code) || want.cause != nil && !errors.Is(err, want.cause) {
+				t.Errorf("%s with OSStatus %d = %v, want %s from %v", name, status, err, want.code, want.cause)
 			}
 		}
 	}

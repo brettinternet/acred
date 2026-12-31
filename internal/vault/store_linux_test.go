@@ -373,15 +373,16 @@ func TestSecretServiceUnresponsiveBus(t *testing.T) {
 func TestSecretServiceFailures(t *testing.T) {
 	ctx := context.Background()
 	tests := map[string]struct {
-		fake *fakeSecretService
-		code string
+		fake  *fakeSecretService
+		code  string
+		cause error
 	}{
-		"prompt dismissed": {&fakeSecretService{unlockErr: errPromptDismissed}, acrederr.StoreDenied},
-		"still locked":     {&fakeSecretService{searchErr: dbus.Error{Name: "org.freedesktop.Secret.Error.IsLocked"}}, acrederr.StoreDenied},
-		"no provider":      {&fakeSecretService{unlockErr: dbus.Error{Name: "org.freedesktop.DBus.Error.ServiceUnknown"}}, acrederr.StoreUnavailable},
-		"no collection":    {&fakeSecretService{unlockErr: errNoCollection}, acrederr.StoreUnavailable},
+		"prompt dismissed": {&fakeSecretService{unlockErr: errPromptDismissed}, acrederr.StoreDenied, ErrNotUnlocked},
+		"still locked":     {&fakeSecretService{searchErr: dbus.Error{Name: "org.freedesktop.Secret.Error.IsLocked"}}, acrederr.StoreDenied, ErrNotUnlocked},
+		"no provider":      {&fakeSecretService{unlockErr: dbus.Error{Name: "org.freedesktop.DBus.Error.ServiceUnknown"}}, acrederr.StoreUnavailable, ErrNoProvider},
+		"no collection":    {&fakeSecretService{unlockErr: errNoCollection}, acrederr.StoreUnavailable, ErrNoCollection},
 		// A provider's error text must not reach callers.
-		"provider error": {&fakeSecretService{searchErr: dbus.Error{Name: "x.Failed", Body: []any{testPassword}}}, acrederr.StoreUnavailable},
+		"provider error": {&fakeSecretService{searchErr: dbus.Error{Name: "x.Failed", Body: []any{testPassword}}}, acrederr.StoreUnavailable, nil},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -391,8 +392,8 @@ func TestSecretServiceFailures(t *testing.T) {
 			_, _, getErr := s.Get(ctx, "github")
 			putErr := s.Put(ctx, "github", meta(1), []byte(testPassword))
 			for _, err := range []error{listErr, metaErr, getErr, putErr, s.Delete(ctx, "github")} {
-				if !acrederr.IsCode(err, tc.code) {
-					t.Fatalf("err = %v, want %s", err, tc.code)
+				if !acrederr.IsCode(err, tc.code) || tc.cause != nil && !errors.Is(err, tc.cause) {
+					t.Fatalf("err = %v, want %s from %v", err, tc.code, tc.cause)
 				}
 				if strings.Contains(err.Error(), testPassword) {
 					t.Fatalf("error exposes a secret: %v", err)
@@ -413,7 +414,8 @@ func TestSecretServiceHeadless(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := store.List(context.Background()); !acrederr.IsCode(err, acrederr.StoreUnavailable) {
+			_, err = store.List(context.Background())
+			if !acrederr.IsCode(err, acrederr.StoreUnavailable) || !errors.Is(err, ErrNoBus) {
 				t.Fatalf("List = %v, want store_unavailable", err)
 			}
 		})

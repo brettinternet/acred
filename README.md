@@ -6,11 +6,13 @@ Local Go CLI and thin MCP server that fills saved credentials and time-based one
 (TOTP) in Chrome over the Chrome DevTools Protocol (CDP), without a browser extension, keyboard
 shortcut, or separate vault unlock.
 
-**Status:** in development. `acred account`, `acred fill`, and `acred mcp` are wired up, including
+**Status:** in development. `acred account`, `acred doctor`, `acred fill`, and `acred mcp` are wired up, including
 [credential manager commands](docs/design.md#other-credential-managers) in place of stored values.
 Linux stores accounts through the Secret Service, tested only with GNOME Keyring. macOS uses the Data
 Protection keychain, which works only from a signed `acred.app`; unsigned macOS builds report
 `store_unavailable`. See [development](docs/development.md#setup) for building the signed app.
+
+`acred doctor` reports whether the secret store and browser are usable, and how to fix what is not.
 
 See [docs/design.md](docs/design.md) for the architecture, trust boundaries, and first milestone.
 

@@ -1,0 +1,338 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"strings"
+	"syscall"
+	"unicode"
+
+	urfave "github.com/urfave/cli/v3"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/cdp"
+	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+const (
+	statusOK   = "ok"
+	statusWarn = "warn"
+	statusFail = "fail"
+
+	// productLimit bounds the product and version a browser reports.
+	productLimit = 64
+)
+
+// errReported is returned by a command that failed and has already said why on
+// stdout.
+var errReported = errors.New("checks failed")
+
+// check is one finding of doctor.
+type check struct {
+	Name    string         `json:"name"`
+	Status  string         `json:"status"`
+	Code    string         `json:"code,omitempty"`
+	Message string         `json:"message"`
+	Fix     string         `json:"fix,omitempty"`
+	Details map[string]any `json:"details,omitempty"`
+}
+
+// ProbedBrowser is what doctor asks of a browser.
+type ProbedBrowser interface {
+	Product(ctx context.Context) (string, error)
+	Pages(ctx context.Context) ([]fill.Page, error)
+	io.Closer
+}
+
+func probeBrowser(ctx context.Context, binding cdp.Binding) (ProbedBrowser, error) {
+	client, err := binding.Probe(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return client, nil
+}
+
+func doctorCommand(deps Dependencies, out io.Writer) *urfave.Command {
+	return &urfave.Command{
+		Name:  "doctor",
+		Usage: "Check the secret store and browser, and say how to fix what is wrong",
+		Flags: bindingFlags(),
+		Action: func(ctx context.Context, cmd *urfave.Command) error {
+			return runDoctor(ctx, cmd, deps, out)
+		},
+	}
+}
+
+// runDoctor checks the selected store and the bound browser, and nothing else.
+// It reads no secret and writes nothing.
+func runDoctor(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
+	if cmd.Args().Present() {
+		return &usageError{msg: "doctor takes no arguments"}
+	}
+	// A bad command line is refused before the store is asked anything.
+	binding, bindingErr := resolveBinding(cmd)
+	if bindingErr != nil && acrederr.CodeOf(bindingErr) == "" {
+		return bindingErr
+	}
+	checks := []check{checkStore(ctx, deps), checkBrowser(ctx, deps, binding, bindingErr)}
+	// An interrupted run has found nothing out.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	var err error
+	if cmd.Bool("json") {
+		err = writeJSON(out, map[string][]check{"checks": checks})
+	} else {
+		err = writeChecks(out, checks)
+	}
+	if err != nil {
+		return err
+	}
+	for _, c := range checks {
+		if c.Status == statusFail {
+			return errReported
+		}
+	}
+	return nil
+}
+
+func writeChecks(w io.Writer, checks []check) error {
+	var b strings.Builder
+	for _, c := range checks {
+		fmt.Fprintf(&b, "%-4s  %-7s  %s", c.Status, c.Name, c.Message)
+		if c.Code != "" {
+			fmt.Fprintf(&b, "  [%s]", c.Code)
+		}
+		b.WriteByte('\n')
+		if c.Fix != "" {
+			fmt.Fprintf(&b, "      fix: %s\n", c.Fix)
+		}
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+// checkStore asks the store for a metadata listing. It never calls Get.
+func checkStore(ctx context.Context, deps Dependencies) check {
+	info := vault.PlatformStore()
+	result := check{
+		Name:   "store",
+		Status: statusOK,
+		Details: map[string]any{
+			"store":       info.Name,
+			"selected_by": "default",
+		},
+	}
+	if info.SameUserAccess != "" {
+		result.Details["same_user_access"] = info.SameUserAccess
+		result.Details["atomic_replace"] = info.AtomicReplace
+	}
+	say := func(text string) { result.Message = info.Name + " (default): " + text }
+
+	store, err := deps.OpenStore()
+	if err == nil {
+		_, err = store.List(ctx)
+	}
+	if err == nil {
+		say("answers a metadata listing")
+		return result
+	}
+	result.Status, result.Code = statusFail, acrederr.StoreUnavailable
+	text := "the store failed"
+	// The message of a store's own error is fixed text; any other is not shown.
+	if ae, ok := errors.AsType[*acrederr.Error](err); ok {
+		result.Code, text = ae.Code, ae.Message
+	}
+	say(text)
+	result.Fix = storeFix(info, err)
+	return result
+}
+
+// unlockKeyring unlocks GNOME Keyring without a display, creating the default
+// keyring if there is none. It names bash, whose read it needs, so that it can
+// be pasted into any shell.
+const unlockKeyring = "`bash -c 'IFS= read -rsp \"Keyring password: \" p && printf %s \"$p\" | gnome-keyring-daemon --replace --daemonize --unlock --components=secrets'`"
+
+// storeFix says what to do about a store failure.
+func storeFix(info vault.StoreInfo, err error) string {
+	const desktop = "log in to this Mac's desktop, not only over SSH, then run acred doctor there"
+	switch {
+	case errors.Is(err, vault.ErrUnsigned):
+		return "run a signed acred.app: in a source checkout on a machine with the project's Developer ID identity, run `task cli:build` and use bin/acred"
+	case errors.Is(err, vault.ErrNoKeychain), errors.Is(err, vault.ErrLocked), errors.Is(err, vault.ErrAccessDenied):
+		return desktop
+	case errors.Is(err, vault.ErrNoBus):
+		return "run acred in a desktop session; on a headless machine, run `dbus-run-session -- bash`, then in that shell " + unlockKeyring
+	case errors.Is(err, vault.ErrNoProvider):
+		return "install GNOME Keyring and run `gnome-keyring-daemon --start --components=secrets`, or enable the Secret Service in KWallet"
+	case errors.Is(err, vault.ErrNoCollection):
+		return "create a password keyring in your keyring manager and set it as the default; without a display, run " + unlockKeyring
+	case errors.Is(err, vault.ErrNotUnlocked):
+		return "run `acred doctor` again and enter the keyring password at its prompt; without a display, run " + unlockKeyring
+	case info.Name == "secret-service":
+		return "restart the keyring service, for GNOME Keyring with `gnome-keyring-daemon --replace --daemonize --components=secrets`, then run `acred doctor` again"
+	case info.Name == "keychain":
+		return desktop
+	default:
+		return "run acred on macOS or Linux"
+	}
+}
+
+// checkBrowser connects to the bound browser and counts its pages. bindingErr
+// is why the binding was refused, if it was. No page URL or title, and no text
+// from a failed connection, reaches the result.
+func checkBrowser(ctx context.Context, deps Dependencies, binding cdp.Binding, bindingErr error) check {
+	source := binding.Setting
+	if source == "" {
+		source = binding.SelectedBy
+	}
+	result := check{Name: "browser", Status: statusOK, Details: map[string]any{"selected_by": binding.SelectedBy}}
+	if binding.Setting != "" {
+		result.Details["setting"] = binding.Setting
+	}
+	var bound string
+	switch {
+	case bindingErr != nil:
+		bound = "CDP endpoint"
+	case binding.Endpoint != nil:
+		bound = binding.Endpoint.String()
+		result.Details["cdp_endpoint"] = bound
+	default:
+		bound = binding.Profile.Dir
+		result.Details["user_data_dir"] = bound
+	}
+	say := func(text string) { result.Message = fmt.Sprintf("%s (%s): %s", bound, source, text) }
+	fail := func(text, fix string) check {
+		result.Status, result.Code, result.Fix = statusFail, acrederr.BrowserUnavailable, fix
+		say(text)
+		return result
+	}
+
+	if bindingErr != nil {
+		return fail("the host is not loopback",
+			"set "+binding.Setting+" to a loopback endpoint such as http://127.0.0.1:9222; for a browser on another machine, forward its port first with `ssh -L 9222:127.0.0.1:9222 <host>`")
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	browser, err := deps.ProbeBrowser(probeCtx, binding)
+	var pages []fill.Page
+	if err == nil {
+		defer func() { _ = browser.Close() }()
+		pages, err = browser.Pages(probeCtx)
+	}
+	if err != nil {
+		return fail(browserFailure(binding, err))
+	}
+
+	result.Details["pages"] = len(pages)
+	open := fmt.Sprintf("%d open pages", len(pages))
+	if len(pages) == 1 {
+		open = "1 open page"
+	}
+	var name, version string
+	raw, err := browser.Product(probeCtx)
+	if err == nil {
+		name, version, _ = strings.Cut(raw, "/")
+		name, version = printable(name), printable(version)
+	}
+	if name == "" {
+		result.Status = statusWarn
+		result.Fix = "if fills fail, bind acred to a Chromium-based browser with --" + userDataDirFlag + " or --" + endpointFlag
+		say("answers but does not say what browser it is, " + open)
+		return result
+	}
+	result.Details["product"] = name
+	if version != "" {
+		result.Details["version"] = version
+		name += " " + version
+	}
+	say(name + ", " + open)
+	return result
+}
+
+// browserFailure says why the bound browser did not answer, and what to do.
+func browserFailure(binding cdp.Binding, err error) (string, string) {
+	if binding.Endpoint == nil {
+		flags := "--user-data-dir=" + shellQuote(binding.Profile.Dir) + " --remote-debugging-port=0"
+		start := "start the browser with " + flags
+		restart := "quit any browser using this profile, then " + start
+		switch {
+		case errors.Is(err, cdp.ErrNoProfile):
+			return "there is no profile directory, so no browser was started with it", start
+		case errors.Is(err, cdp.ErrNoActivePort):
+			return "the profile has no DevToolsActivePort: no browser with a debugging port is using it", restart
+		case errors.Is(err, cdp.ErrBadActivePort):
+			return "DevToolsActivePort cannot be read", restart
+		case errors.Is(err, cdp.ErrStaleBrowser):
+			return "DevToolsActivePort is left from a browser that is gone", restart
+		case isDialError(err):
+			return "the connection to the browser's debugging port could not be made", "allow acred to connect to loopback, which a sandbox or firewall may block"
+		default:
+			return "the browser did not answer", restart
+		}
+	}
+	port := endpointPort(binding.Endpoint)
+	start := "start the browser with --remote-debugging-port=" + port + " and a --user-data-dir of its own"
+	// A new browser has a new WebSocket URL, and one that listens on IPv4 only
+	// is not reached at [::1].
+	address := binding.Endpoint.String()
+	if strings.HasPrefix(address, "ws:") || strings.HasPrefix(address, "http://[") {
+		start += ", then set " + binding.Setting + " to http://127.0.0.1:" + port
+	}
+	switch {
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "the connection was refused", start
+	case isDialError(err):
+		return "the connection could not be made", "allow acred to connect to loopback port " + port + ", which a sandbox or firewall may block"
+	default:
+		return "no browser answered there",
+			"set " + binding.Setting + " to the http:// address of a browser's debugging port, or " + start
+	}
+}
+
+// isDialError reports that no connection was made at all.
+func isDialError(err error) bool {
+	op, ok := errors.AsType[*net.OpError](err)
+	return ok && op.Op == "dial"
+}
+
+// endpointPort is the port the endpoint names, which its scheme implies if absent.
+func endpointPort(e *cdp.Endpoint) string {
+	if u, err := url.Parse(e.String()); err == nil && u.Port() != "" {
+		return u.Port()
+	}
+	return "80"
+}
+
+// printable bounds text from a browser and drops what a terminal would not show
+// as itself, such as escape sequences and direction overrides.
+func printable(s string) string {
+	kept := make([]rune, 0, productLimit)
+	for _, r := range s {
+		if len(kept) == productLimit {
+			break
+		}
+		if unicode.IsPrint(r) && r != unicode.ReplacementChar {
+			kept = append(kept, r)
+		}
+	}
+	return strings.TrimSpace(string(kept))
+}
+
+// shellQuote writes s as one word of a POSIX shell command.
+func shellQuote(s string) string {
+	plain := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-", r)
+	}
+	if s != "" && strings.IndexFunc(s, func(r rune) bool { return !plain(r) }) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
