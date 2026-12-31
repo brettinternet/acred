@@ -1,7 +1,7 @@
 ---
 id: ACRED-44
 title: Fill from the terminal UI
-status: in-progress
+status: done
 type: feature
 priority: high
 labels: [cli, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-43, ACRED-68]
 refs: [docs/tui.md]
 files: [internal/tui/, internal/cli/tui.go, docs/design.md]
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T22:25:57Z
+updated: 2026-12-31T22:33:35Z
 ---
 
 Sign in from the terminal UI: `enter` fills the selected account, and `F` fills with options.
@@ -58,19 +58,19 @@ Progress from inside a fill, filling several accounts, choosing another browser 
 ## Acceptance criteria
 
 - [x] Enter signs in to the test application in both of its steps, with the results and failure codes of acred fill
-  Evidence: ran e8d8583530b0: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec go bun -- go test -tags browser -count=1 ./internal/e2e/ -run '\''^TestTUIFills$/two_steps'\'' && mise exec go -- go test -count=1 ./internal/tui/ -run '\''^TestFillAsksForWhatWasChosen$'\'''
+  Evidence: ran 653a7ac1a811: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec go bun -- go test -tags browser -count=1 -v ./internal/e2e/ -run '\''^TestTUIFills$/two_steps'\'' && mise exec go bun -- go test -count=1 -v ./internal/tui/ -run '\''^TestFillAsksForWhatWasChosen$'\'''
 - [x] When several tabs fit, they are offered with redacted URLs and the chosen one is filled
-  Evidence: ran e8d8583530b0: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec go bun -- go test -tags browser -count=1 ./internal/e2e/ -run '\''^TestTUIFills$/two_tabs'\'' && mise exec go -- go test -count=1 ./internal/tui/ -run '\''^TestFillAsksForWhatWasChosen$'\'''
+  Evidence: ran 653a7ac1a811: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec go bun -- go test -tags browser -count=1 -v ./internal/e2e/ -run '\''^TestTUIFills$/two_tabs'\'' && mise exec go bun -- go test -count=1 -v ./internal/tui/ -run '\''^TestFillAsksForWhatWasChosen$'\'''
 - [x] F fills chosen fields, new-password included, and submits by the rules of acred fill unless told otherwise
-  Evidence: ran e8d8583530b0: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec go bun -- go test -tags browser -count=1 ./internal/e2e/ -run '\''^TestTUIFills$/new_password'\'' && mise exec go -- go test -count=1 ./internal/tui/ -run '\''^TestFillAsksForWhatWasChosen$'\'' && mise exec go -- go test -tags browser -count=1 ./internal/fill/ -run '\''^TestPersonUsername$'\'' && mise exec go -- go test -count=1 ./internal/cli/ -run '\''^TestTUIFillsOnlyWhatWasListed$'\'''
+  Evidence: ran 653a7ac1a811: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec go bun -- go test -tags browser -count=1 -v ./internal/e2e/ -run '\''^TestTUIFills$/new_password'\'' && mise exec go bun -- go test -count=1 -v ./internal/tui/ -run '\''^TestFillAsksForWhatWasChosen$'\'' && mise exec go bun -- go test -tags browser -count=1 -v ./internal/fill/ -run '\''^(TestPersonUsername|TestUsernameBesidePassword)$'\'' && mise exec go bun -- go test -count=1 -v ./internal/cli/ -run '\''^TestTUIFillsOnlyWhatWasListed$'\'''
 - [x] Quitting, SIGHUP, or esc while a filled password is still in the page clears it before the process ends
-  Evidence: ran e8d8583530b0: mise exec go -- go test -count=1 -run '^(TestTUIClearsAFillBeforeItEnds|TestHangup)$' ./internal/cli/ ./cmd/acred/
+  Evidence: ran 653a7ac1a811: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec go bun -- go test -count=1 -v ./internal/cli/ ./cmd/acred/ -run '\''^(TestTUIClearsAFillBeforeItEnds|TestHangup)$'\'''
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran e8d8583530b0: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec -- task ci && mise exec -- task test:browser'
+  Evidence: ran 653a7ac1a811: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec -- task ci && mise exec -- task test:browser'
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran e8d8583530b0: sh -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*t\.Skip"'
+  Evidence: ran 653a7ac1a811: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'test -z "$(git diff --name-only --diff-filter=DR main...HEAD -- "*_test.go")" && ! git diff main...HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(Now|f)?\("'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed e8d8583530b0: Read at e8d8583: README line, docs/tui.md intro and Filling, docs/design.md Clients table, Terminal UI, Detection retry, Filling as a person, and acred tui help describe filling as implemented; opening, copying and editing stay marked proposed
+  Evidence: claimed 653a7ac1a811: Verify: PASS @ 653a7ac by an independent verifier, by reading
