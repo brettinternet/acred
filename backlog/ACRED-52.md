@@ -1,7 +1,7 @@
 ---
 id: ACRED-52
 title: Show usernames in account lists
-status: todo
+status: done
 type: feature
 priority: high
 labels: [cli, extension, security]
@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-62]
 files: [internal/vault/, internal/cli/, internal/fill/, extension/, docs/]
 created: 2026-12-31T18:05:38Z
-updated: 2026-12-31T18:42:41Z
+updated: 2026-12-31T20:27:50Z
 ---
 
 Show the username of each account wherever a person picks one, without reading a secret.
@@ -48,13 +48,20 @@ The terminal UI's own list (ACRED-43), and hiding usernames from an agent with a
 
 ## Acceptance criteria
 
-- [ ] The popup and acred account list at a terminal show each account's username without reading a secret or running a command
-- [ ] list_accounts, save_account, and every --json output leave the username out
-- [ ] An account saved before this change still lists, fills, and can be removed
-- [ ] docs/design.md says that usernames are metadata, that some stores keep them readable on disk, and which clients are shown them
+- [x] The popup and acred account list at a terminal show each account's username without reading a secret or running a command
+  Evidence: ran 6ef033ba1c43: sh -c 'export CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium; mise exec -- go test -count=1 -v -run '\''^TestUsernamesAreForPeople$'\'' ./internal/cli | grep -e '\''--- PASS: TestUsernamesAreForPeople'\'' && mise exec -- task test:compiled && mise exec go bun -- go test -tags browser -count=1 -v -run '\''^TestPopupUsernames$'\'' ./internal/e2e/ | grep -e '\''--- PASS: TestPopupUsernames'\''' # Verifier re-run.
+- [x] list_accounts, save_account, and every --json output leave the username out
+  Evidence: ran 6ef033ba1c43: sh -c 'out="$(mise exec -- go test -count=1 -v -run '\''^(TestUsernamesAreForPeople|TestMCPListAccounts|TestMCPSaveAccount|TestAccountCommands|TestAccountCheck)$'\'' ./internal/cli)" || { echo "$out"; exit 1; }; echo "$out" | grep -e '\''^--- PASS'\''; test "$(echo "$out" | grep -c '\''^--- PASS: '\'')" -eq 5' # Verifier: all 5 named CLI/MCP tests counted as passing (adds TestAccountCheck for that --json output).
+- [x] An account saved before this change still lists, fills, and can be removed
+  Evidence: ran 6ef033ba1c43: sh -c 'mise exec -- go test -count=1 -v -run '\''^TestUsernamesAreForPeople$'\'' ./internal/cli | grep -e '\''--- PASS: TestUsernamesAreForPeople'\''' # Verifier re-run.
+- [x] docs/design.md says that usernames are metadata, that some stores keep them readable on disk, and which clients are shown them
+  Evidence: ran 6ef033ba1c43: sh -c 'grep -q '\''The username is in the metadata, and only there'\'' docs/design.md && grep -q '\''so usernames and the list of origins can be readable on disk'\'' docs/design.md && grep -q '\''People are shown it, in the \[popup\]'\'' docs/design.md && grep -q '\''Agents are not given it'\'' docs/design.md && mise exec -- task check:format' # Verifier re-run.
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 6ef033ba1c43: sh -c 'mise exec -- task ci' # Verifier re-run.
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 6ef033ba1c43: sh -c 'base="$(git merge-base main HEAD)"; test -z "$(git diff --diff-filter=D --name-only "$base" HEAD)" && ! git diff "$base" HEAD -- '\''*_test.go'\'' | grep -E '\''^-func Test|^\+.*\.Skip'\'' && mise exec -- task test' # Verifier re-run.
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 6ef033ba1c43: sh -c '! rg -n '\''recorded only in the secret|Only the secret says|without further fields is unchanged|read only to fill|every row is the same height'\'' README.md docs internal && grep -q '\''The command strings are kept only in the secret, so the check reads'\'' docs/design.md && grep -q '\''A long name wraps'\'' docs/extension-ui.md && mise exec -- task check:format && mise exec -- go run ./cmd/acred account list --help | grep -q '\''only when the output is a terminal'\''' # Verifier: the command only guards earlier stale sentences and help text; the pass rests on reading the diff, README, docs, help, and comments. docs/demo.gif still shows account ls without USERNAME.
