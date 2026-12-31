@@ -1,7 +1,7 @@
 ---
 id: ACRED-17
 title: Package signed and notarized macOS app bundles in release workflow
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [release, tooling, keychain]
@@ -14,7 +14,7 @@ files:
   - .taskfiles/release.yaml
   - docs/development.md
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T22:52:48Z
+updated: 2026-12-31T03:06:57Z
 ---
 
 Update the release pipeline so macOS release archives ship a signed, notarized, and stapled `acred.app` bundle with a `bin/acred` symlink while keeping Linux archives cross-compiled and `task release:snapshot` credential-free.
@@ -42,14 +42,22 @@ See `docs/design.md` section **Platforms → macOS** and `docs/development.md` s
 
 ## Acceptance criteria
 
-- [ ] macOS release archives package acred.app and relative symlink bin/acred -> ../acred.app/Contents/MacOS/acred while Linux archives package bin/acred
-- [ ] .github/workflows/release.yaml builds, signs with hardened runtime and entitlements, notarizes, and staples macOS bundles on a macOS runner before assembling checksums.txt
-- [ ] Native macOS smoke tests in release.yaml verify codesign, stapler validation, and symlink invocation
-- [ ] task release:snapshot remains credential-free locally and passes along with task check:scripts and task ci
-- [ ] docs/development.md documents the updated macOS archive layout and release secrets
+- [x] macOS release archives package acred.app and relative symlink bin/acred -> ../acred.app/Contents/MacOS/acred while Linux archives package bin/acred
+  Evidence: ran 80a92c487878: task release:snapshot
+- [x] .github/workflows/release.yaml builds, signs with hardened runtime and entitlements, notarizes, and staples macOS bundles on a macOS runner before assembling checksums.txt
+  Evidence: claimed 3be7904d3926: Never run on GitHub and nothing submitted to Apple. Checked: actionlint and shellcheck clean; keychain import, early certificate failure, and cleanup run with a self-signed cert under an isolated HOME; notarize script run with a stub xcrun (Accepted, Invalid, network, timeout).
+- [x] Native macOS smoke tests in release.yaml verify codesign, stapler validation, and symlink invocation
+  Evidence: claimed 3be7904d3926: Read only on the runners. Locally: codesign verify/display output of a signed cli:build matches the patterns; mise http backend installed and ran a signed bundle through its symlink with a temporary HOME.
+- [x] task release:snapshot remains credential-free locally and passes along with task check:scripts and task ci
+  Evidence: ran 80a92c487878: task release:snapshot check:scripts ci
+- [x] docs/development.md documents the updated macOS archive layout and release secrets
+  Evidence: claimed 3be7904d3926: docs/development.md Releases section: archive layout, release environment secrets, 2027-02-01 certificate renewal; task check:format passes.
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 80a92c487878: task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 80a92c487878: git diff --exit-code main...HEAD -- '*_test.go'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 3be7904d3926: docs/development.md and the docs/design.md bundle layout updated to the implemented pipeline; design.md still says a notarized release build is not verified.
