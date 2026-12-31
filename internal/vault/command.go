@@ -68,6 +68,20 @@ func RunCommand(ctx context.Context, field, command string) (string, error) {
 	return value, nil
 }
 
+// RunTOTPCommand is RunCommand for the TOTP command, which must print a code of
+// digits digits.
+func RunTOTPCommand(ctx context.Context, command string, digits int) (string, error) {
+	code, err := RunCommand(ctx, FieldTOTP, command)
+	if err != nil {
+		return "", err
+	}
+	// The page script types one digit per box, so only a whole code goes in.
+	if len(code) != digits || strings.Trim(code, "0123456789") != "" {
+		return "", CommandFailed(FieldTOTP, fmt.Sprintf("exit status 0 with output that is not a %d-digit code", digits))
+	}
+	return code, nil
+}
+
 // CommandFailed is the source_failed error for field's command. status must not
 // hold anything the command printed.
 func CommandFailed(field, status string) error {

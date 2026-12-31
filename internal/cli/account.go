@@ -35,12 +35,13 @@ func viewOf(s vault.AccountSummary) accountView {
 func accountCommand(deps Dependencies, out, errOut io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:  "account",
-		Usage: "Add, list, and remove saved accounts",
+		Usage: "Add, list, check, and remove saved accounts",
 		Description: `An account is the sign-in details for a site, saved under a short name, with
 the sites it may be filled on.
 
    acred account add        save an account; acred asks for each detail
    acred account list       show the accounts, without their secrets
+   acred account check      try the accounts' commands
    acred account rm github  remove one`,
 		Commands: []*urfave.Command{
 			{
@@ -108,6 +109,22 @@ as the page does, by an input's name, ID, label, or placeholder:
 				},
 				Action: func(ctx context.Context, cmd *urfave.Command) error {
 					return listAccounts(ctx, cmd, deps, out, errOut)
+				},
+			},
+			{
+				Name:      "check",
+				Usage:     "Run an account's commands and say which gave a value",
+				ArgsUsage: "[name]",
+				Description: `Try the commands that print an account's username, password, or TOTP code,
+without a browser. Without a name it checks every account that has a command.
+Run it in a terminal. It shows "ok" or why a fill would fail, never a value or
+anything a command printed, and exits with status 1 if a command failed.
+
+   acred account check
+   acred account check github`,
+				Flags: []urfave.Flag{storeFlag()},
+				Action: func(ctx context.Context, cmd *urfave.Command) error {
+					return checkAccounts(ctx, cmd, deps, out, errOut)
 				},
 			},
 			{
