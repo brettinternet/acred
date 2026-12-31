@@ -18,6 +18,7 @@ import (
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/vault"
 )
 
 func extensionCommand(out io.Writer) *urfave.Command {
@@ -161,7 +162,7 @@ func checkExtension(ctx context.Context) *check {
 	for _, m := range manifests {
 		switch _, err := os.Stat(m.Acred); {
 		case m.Foreign:
-			warn(m.Browser+" has a manifest acred did not write", "move "+shellQuote(m.Path)+" away, then run acred extension install")
+			warn(m.Browser+" has a manifest acred did not write", "move "+vault.ShellQuote(m.Path)+" away, then run acred extension install")
 		case errors.Is(err, fs.ErrNotExist):
 			warn(m.Browser+"'s manifest names a missing acred", "run acred extension install")
 		default:
