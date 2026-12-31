@@ -17,7 +17,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T17:33:18Z
-updated: 2026-12-31T18:05:41Z
+updated: 2026-12-31T18:12:06Z
 ---
 
 Open a stored account in the popup, see what it holds, and change only what needs changing.
@@ -52,7 +52,7 @@ input.addEventListener("beforeinput", () => {
   Undo does not bring the bullets back, so an input that was emptied needs "Restore".
 
 ### Requirements
-- The form has the account's name, its setting for agents, and for each site the choice between the whole website and only this host. ACRED-54, ACRED-53, and ACRED-56 built what is under them. A changed name is a rename and then the save, under one approval or question.
+- The form has the account's name, its setting for agents, and for each site whether it is only this host, the whole website, or the whole website for agents too. ACRED-54, ACRED-53, and ACRED-56 built what is under them. A changed name is a rename and then the save, under one approval or question.
 - Changing only these keeps every secret. Letting agents do more is approved as ACRED-53 says.
 - `⋯` opens the account. The view, the edit form, and the messages are as the document says, except "Show" and "Copy" beside secrets, which come with the next child. The username and the fields that are not secret can be copied here, by the page itself.
 - `view` returns the username and the named fields that are not secret, and of a secret only that it is there. It runs no command. `list` stays as it is, and so do MCP's `list_accounts` and `save_account`.
@@ -87,7 +87,7 @@ Showing and copying secrets, renaming a field, setting a command, editing over M
 - [ ] The approval of an edit names every value that changes or is removed, and no value
 - [ ] An edit is refused if the account changed since it was opened, and adding an account under a name that is taken is refused
 - [ ] MCP cannot keep a stored value or replace an account that was edited in the extension without --allow-overwrite
-- [ ] The name, the setting for agents, and whether a site is the whole website or only this host can be changed in the form without entering a secret
+- [ ] The name, the setting for agents, and how much of a website each site covers can be changed in the form without entering a secret
 
 ## Definition of done
 

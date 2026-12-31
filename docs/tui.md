@@ -168,7 +168,7 @@ So over SSH the value lands on the clipboard of the computer the person sits at,
  ctrl+s save  ctrl+t source  ctrl+o show  ctrl+r restore  esc discard
 ```
 
-One form adds and edits. Adding starts with nothing saved. A changed name renames the account. **Agents** is whether agents may use it: `allow`, `ask`, or `never`. `ctrl+t` changes it, and on a site changes between the whole website and only this host.
+One form adds and edits. Adding starts with nothing saved. A changed name renames the account. **Agents** is whether agents may use it: `allow`, `ask`, or `never`. `ctrl+t` changes it, and on a site changes how much of the website it covers: `only this host`, `whole website`, or `whole website, agents too`.
 
 - **Add** offers the origin of an open tab that no account fits, if there is exactly one, and suggests the alias as `account add` does. What a site becomes is shown as it is typed. An alias that is taken is refused at its field, since `e` is how an account is changed.
 - **Edit** (`e`) opens filled in, and **what is not touched stays**. A saved secret is eight bullets marked `saved`, and its value is not in the form. The first key replaces the whole of it. Clearing a field removes it, and it then says `removed when saved`. `ctrl+r` puts back what was saved, in any field.

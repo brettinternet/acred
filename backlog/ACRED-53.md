@@ -14,7 +14,7 @@ files:
   - internal/confirm/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:05:40Z
+updated: 2026-12-31T18:12:05Z
 ---
 
 Give each account a setting for agents: `allow`, `ask`, or `never`.
@@ -23,7 +23,7 @@ Give each account a setting for agents: `allow`, `ask`, or `never`.
 The MCP server can list and fill every saved account. That was fine while acred held only accounts made for agents. As it becomes a password manager, people will save a bank login too, and nothing keeps an agent from using it, by mistake or because a page told it to.
 
 ### Decided
-- **`allow`** is the default and what happens today. acred exists so that agents can sign in, and an unattended run must not start asking.
+- **`allow`** is the default and what happens today. acred exists so that agents can sign in, and an unattended run must not start asking. The owner confirmed this on 2026-12-31: personal logins are likely to be kept elsewhere.
 - **`ask`** takes an approval for each sign-in, with Touch ID or the login password. The line names the account and the page: `let an agent sign in to https://github.com with the account "work"`.
 - **`never`** leaves the account out of everything an agent is given.
 - It is an agent's fill that is governed: the MCP server and `acred fill`. The popup and the terminal UI are not affected.

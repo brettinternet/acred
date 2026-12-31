@@ -40,7 +40,7 @@ One form for both, with a "Save" button.
 - **Show**, beside the label of a password or a secret field, shows what was typed. It is there only once something was, because a saved value is shown in the account's view.
 - **Add field** adds a row with a name, a value, and "Secret", and puts the focus on the name. "Secret" starts checked: a field that is not secret is in what [agents can list](design.md#named-fields), so that is a choice and not a default. An empty row is ignored.
 - `✕` removes a named field. An existing one keeps its name and whether it is secret; to change either, remove it and add another.
-- **Name** can be changed, which renames the account. **Agents** is whether agents may use it: "Can use it", "Ask me", or "Never". Each site has a choice between "Whole website" and "Only this host". The picture was drawn before these.
+- **Name** can be changed, which renames the account. **Agents** is whether agents may use it: "Can use it", "Ask me", or "Never". Each site has a choice: "Only this host", "Whole website", or "Whole website, agents too". The picture was drawn before these.
 - A value from a command is a disabled input that says "From a command". It stays, and is changed at the terminal.
 - **Remove account** is at the end of the edit form, pressed twice as today.
 - **Open in window** takes only the account's name, or for a new one its name and sites. The window asks acred for the rest.
