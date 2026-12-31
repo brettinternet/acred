@@ -166,6 +166,28 @@ func (x Extension) PopupOpen(t *testing.T) bool {
 	return false
 }
 
+// InPage evaluates an expression in a page of the extension, opened behind the
+// others for it, which may ask the worker what the popup asks.
+func (x Extension) InPage(t *testing.T, expression string) string {
+	t.Helper()
+	var created struct{ TargetID string }
+	result := x.pipe.call(t, "", "Target.createTarget",
+		map[string]any{"url": extension.Origin + "options.html", "background": true})
+	if err := json.Unmarshal(result, &created); err != nil {
+		t.Fatal(err)
+	}
+	defer x.pipe.call(t, "", "Target.closeTarget", map[string]any{"targetId": created.TargetID})
+	deadline := time.Now().Add(10 * time.Second)
+	for x.Eval(t, created.TargetID, `function () { return location.protocol + document.readyState }`) !=
+		`"chrome-extension:complete"` {
+		if time.Now().After(deadline) {
+			t.Fatal("the extension's page did not load")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return x.EvalMain(t, created.TargetID, expression)
+}
+
 // Worker evaluates an expression in the extension's worker, awaits its promise,
 // and returns its JSON.
 func (x Extension) Worker(t *testing.T, expression string) string {

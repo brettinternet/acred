@@ -26,12 +26,19 @@ func (p person) left(t *testing.T, tab, next string, values ...string) {
 	eventually(t, fmt.Sprintf("%s with the focus on %q", want, next), func() bool {
 		return p.x.Eval(t, tab, chrometest.Values) == string(want) &&
 			p.x.Eval(t, tab, `function () { return document.activeElement.name }`) == fmt.Sprintf("%q", next) &&
-			p.x.Worker(t, `chrome.action.getBadgeText({}).then((text) => [text, filling ?? null, failure ?? null])`) ==
-				`["",null,null]`
+			p.quiet(t)
 	})
 	if posts := p.app.Posts(); len(posts) != 0 {
 		t.Fatalf("posts = %v", posts)
 	}
+}
+
+// quiet reports whether the toolbar button shows nothing, and the worker tells of
+// nothing that runs or failed.
+func (p person) quiet(t *testing.T) bool {
+	t.Helper()
+	return p.x.InPage(t, `Promise.all([chrome.action.getBadgeText({}), chrome.runtime.sendMessage({op: "state"})])
+		.then(([text, { running, failure }]) => [text, running ?? null, failure ?? null])`) == `["",null,null]`
 }
 
 // TestPersonFillsWhatIsAllowed fills the pages that acred cannot submit, and one

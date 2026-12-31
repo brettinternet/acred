@@ -1,0 +1,111 @@
+// The messages between the extension's pages and the worker, and those of the
+// native host, which internal/extension/protocol.go describes. Arguments of a
+// fill and of a save hold secrets.
+
+export interface WireError {
+  code: string;
+  message: string;
+  details?: Record<string, unknown>;
+}
+
+export type Answer<T> = { result: T; error?: undefined } | { result?: undefined; error: WireError };
+
+export interface Account {
+  alias: string;
+  origins: string[];
+  username: string;
+  password: string;
+  totp: string;
+}
+
+// What the host lists of an account.
+export interface Listed {
+  alias: string;
+  username?: string;
+  origins: string[];
+  totp: boolean;
+}
+
+export interface Running {
+  op: "fill" | "save" | "remove";
+  alias: string;
+}
+
+// How the last fill, save, or removal failed.
+export interface Failure {
+  alias: string;
+  code: string;
+  message: string;
+}
+
+// What runs or failed. The worker pushes it over a port of this name.
+export const PROGRESS = "progress";
+export interface Progress {
+  running?: Running;
+  failure?: Failure;
+}
+
+export interface Status extends Progress {
+  name: string;
+  connected: boolean;
+  error: string;
+  missing: boolean; // no host is installed
+}
+
+// What the extension's pages ask of the worker.
+export type Request =
+  | { op: "state" }
+  | { op: "seen" } // the failure was shown
+  | { op: "list" }
+  | { op: "fill"; alias: string }
+  | { op: "save"; account: Account }
+  | { op: "remove"; account: { alias: string } }
+  | { op: "rename"; name: string };
+
+export interface Listing {
+  accounts: Listed[];
+}
+export interface Saved {
+  alias: string;
+  origins: string[];
+}
+export interface Removed {
+  removed: string;
+}
+
+export interface Replies {
+  state: Status;
+  seen: Answer<null>;
+  list: Answer<Listing>;
+  fill: Answer<null>; // answered when it starts
+  save: Answer<Saved>;
+  remove: Answer<Removed>;
+  rename: Status;
+}
+
+// What the host asks of the extension. A close that wants no answer has ID 0.
+export type HostRequest = { id: number } & (
+  | { op: "pages"; args: { origins?: string[]; tab?: string } }
+  | { op: "open"; args: { page: string; realm: string; tab?: string } }
+  | { op: "call"; args: { realm: string; op: string; arg?: unknown } }
+  | { op: "close"; args: { realm: string } }
+);
+
+// The host's answer to what the extension asked.
+export type HostAnswer = { id: number; op?: undefined; result?: unknown; error?: WireError };
+
+// What the extension asks of the host: the hello, and what a person asks.
+export type ExtensionRequest =
+  | { op: "hello"; args: { protocol: number; script: string; name: string; product: string } }
+  | { op: "list"; args: { url: string } }
+  | { op: "fill"; args: { tab: string; alias: string } }
+  | { op: "save"; args: Account }
+  | { op: "remove"; args: { alias: string } };
+
+// The host's results of what a person asks.
+export interface PersonResults {
+  list: Listing;
+  fill: { alias: string; submitted: boolean };
+  save: Saved;
+  remove: Removed;
+}

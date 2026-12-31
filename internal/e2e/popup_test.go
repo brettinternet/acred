@@ -386,7 +386,8 @@ func TestPopupWithoutAHost(t *testing.T) {
 	if err := os.Remove(manifest); err != nil {
 		t.Fatal(err)
 	}
-	p.x.Worker(t, `settled().then(() => { const old = host; drop(); old.disconnect(); })`)
+	// A rename reconnects, to a host that is found as the manifest now says.
+	p.x.InPage(t, `chrome.runtime.sendMessage({op: "rename", name: "chromium"})`)
 	p.x.Click(t, login)
 	if shown := p.shows(t, "Set up acred", "acred extension install"); strings.Contains(shown, "Retry") {
 		t.Fatalf("shown = %s", shown)
@@ -426,7 +427,7 @@ func TestPageCannotFillOrList(t *testing.T) {
 			try { heard.push(JSON.stringify(await chrome.runtime.sendMessage(%[2]q, message))); } catch {}
 			try { chrome.runtime.connect(%[2]q).postMessage(message); } catch {}
 		}
-		for (const file of ["popup.html", "popup.js", "ui.js", "worker.js"]) {
+		for (const file of ["popup.html", "popup.js", "content.js", "worker.js"]) {
 			try { heard.push(await (await fetch(%[3]q + file)).text()); } catch {}
 		}
 		await new Promise((resolve) => setTimeout(resolve, 500));
@@ -444,7 +445,8 @@ func TestPageCannotFillOrList(t *testing.T) {
 }
 
 // TestContentScriptAsksNothing sends what the popup sends from the isolated world
-// of a page, where the extension's own content script runs.
+// of a page, where the extension's own content script runs, and opens the port
+// that the extension's pages hear of fills on.
 func TestContentScriptAsksNothing(t *testing.T) {
 	p := newPerson(t)
 	login := p.approved + "/login"
@@ -461,18 +463,23 @@ func TestContentScriptAsksNothing(t *testing.T) {
 			for (const message of [{ op: "list" }, { op: "fill", alias }, { op: "rename", name: "taken" }, { op: "state" }]) {
 				answers.push((await chrome.runtime.sendMessage(message)) ?? null);
 			}
+			answers.push(await new Promise((resolve) => {
+				const port = chrome.runtime.connect({ name: "progress" });
+				port.onMessage.addListener(resolve);
+				port.onDisconnect.addListener(() => resolve("refused"));
+			}));
 			return answers;
 		},
 	}).then(([ran]) => ran.result)`, p.activeTab(t), alias))
-	if answers != `[null,null,null,null]` {
+	if answers != `[null,null,null,null,"refused"]` {
 		t.Fatalf("answers = %s", answers)
 	}
 	if got := p.x.Worker(t, `chrome.storage.local.get("name").then((kept) => kept.name ?? "")`); got != `""` {
 		t.Fatalf("name = %s", got)
 	}
 	// A fill that had started would be running, or have marked how it ended.
-	if got := p.x.Worker(t, `chrome.action.getBadgeText({}).then((text) => [text, filling ?? null])`); got != `["",null]` {
-		t.Fatalf("badge and fill = %s", got)
+	if !p.quiet(t) {
+		t.Fatal("a fill runs, or one marked how it ended")
 	}
 	if got := p.x.Eval(t, id, chrometest.Values); got != `["",""]` || len(p.app.Posts()) != 0 {
 		t.Fatalf("values = %s, posts = %v", got, p.app.Posts())

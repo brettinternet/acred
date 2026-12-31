@@ -182,14 +182,19 @@ func (c Chrome) OpenTab(t *testing.T, address string) string {
 }
 
 // EvalMain runs an expression in the page's own world, where a chrome:// page
-// has its APIs, and awaits its promise.
-func (c Chrome) EvalMain(t *testing.T, id, expression string) {
+// has its APIs, awaits its promise, and returns its JSON.
+func (c Chrome) EvalMain(t *testing.T, id, expression string) string {
 	t.Helper()
-	var result struct{ ExceptionDetails any }
-	raw := c.Command(t, id, "Runtime.evaluate", map[string]any{"expression": expression, "awaitPromise": true})
-	if err := json.Unmarshal(raw, &result); err != nil || result.ExceptionDetails != nil {
-		t.Fatalf("evaluate %s: %v %v", expression, err, result.ExceptionDetails)
+	var evaluated struct {
+		Result           struct{ Value json.RawMessage }
+		ExceptionDetails any
 	}
+	raw := c.Command(t, id, "Runtime.evaluate",
+		map[string]any{"expression": expression, "awaitPromise": true, "returnByValue": true})
+	if err := json.Unmarshal(raw, &evaluated); err != nil || evaluated.ExceptionDetails != nil {
+		t.Fatalf("evaluate %s: %v %v", expression, err, evaluated.ExceptionDetails)
+	}
+	return string(evaluated.Result.Value)
 }
 
 // Command calls one CDP method of the page and returns its result.

@@ -33,6 +33,12 @@ tasks:
     desc: Lint shell scripts with ShellCheck
     cmd: mise exec shellcheck -- shellcheck scripts/*.sh scripts/check-commit-message
 
+  extension:check:
+    desc: Type-check the browser extension and the page script
+    cmds:
+      - mise exec bun -- bun install --frozen-lockfile --cwd extension
+      - mise exec bun -- bun run --cwd extension check
+
   check:format:
     desc: Check YAML and Markdown formatting with Prettier
     cmd: mise exec prettier -- prettier --check .
@@ -57,6 +63,7 @@ tasks:
     desc: Run all static checks
     cmds:
       - task: cli:check
+      - task: extension:check
       - task: check:scripts
       - task: check:format
       - task: changelog:check
@@ -83,10 +90,8 @@ tasks:
       task: cli:test:compiled
 
   extension:build:
-    desc: Assemble the browser extension in bin/extension, to load unpacked
-    cmds:
-      - mkdir -p bin/extension
-      - cp extension/*.json extension/*.js extension/*.html extension/*.css extension/*.png internal/fill/page.js bin/extension/
+    desc: Build the browser extension into bin/extension, to load unpacked
+    cmd: mise exec bun -- sh scripts/build-extension.sh bin/extension
 
   extension:dev:
     desc: Build acred and the extension, then serve the sign-in test application

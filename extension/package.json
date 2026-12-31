@@ -1,0 +1,11 @@
+{
+  "name": "acred-extension",
+  "private": true,
+  "scripts": {
+    "check": "bun --bun tsc -p tsconfig.json && bun --bun tsc -p tsconfig.page.json"
+  },
+  "devDependencies": {
+    "chrome-types": "0.1.472",
+    "typescript": "7.1.2"
+  }
+}

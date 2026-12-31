@@ -481,7 +481,7 @@ acred fill ── socket ──▶ acred native-host ◀── native messaging 
 (store, origins, fill)   (started by the browser)                   (extension)        (content script)
 ```
 
-- The extension is a worker, the page script as a content script, a popup, and a settings page. [extension-ui.md](extension-ui.md) describes how they look and behave. It is both a transport and a [client](#clients). It stores nothing but its name. Its ID is fixed by a public key in its manifest. `task extension:build` assembles it in `bin/extension`, to be loaded unpacked; no release archive contains it, and it is not published to a store.
+- The extension is a worker, the page script as a content script, a popup, and a settings page. [extension-ui.md](extension-ui.md) describes how they look and behave. It is both a transport and a [client](#clients). It stores nothing but its name. Its ID is fixed by a public key in its manifest. Its sources are TypeScript, and `task extension:build` bundles them into `bin/extension`, to be loaded unpacked, with the page script as it is; no release archive contains it, and it is not published to a store.
 - The native host is acred itself, started by the browser when the extension connects and stopped when the browser closes the connection. The browser passes it the caller's origin as its first argument, which is how acred knows to run as `native-host`, and it refuses any extension but acred's.
 - `acred extension install` writes the manifest that lets a browser start the host, naming the acred that ran, into the user data directory of each of Google Chrome, Chrome Beta, Chromium, Edge, and Brave that exists, or of the one `--browser` names. It writes nothing if a file of that name is not acred's. `acred extension uninstall` removes what `install` wrote. A browser started with another `--user-data-dir` reads manifests from that directory instead, which `install` does not write.
 
@@ -524,7 +524,7 @@ The click or the shortcut gives the extension access to the tab, so the fill nee
 
 One such fill runs at a time, and another asked for meanwhile is ignored. It goes on if the popup closes, as it may while a fill waits a minute or less for a code. One that succeeds closes the popup, which gives the keyboard back to the page, and puts `✓` on the toolbar button for a few seconds. One that fails is shown by the popup with its name, message, and code, or if that was closed, marked `!` on the button and shown when the popup next opens. The worker keeps a failure in memory only, until it is shown, and it holds no secret. A shortcut that finds several accounts or none opens the popup instead of showing a failure.
 
-Nothing a page does can list, fill, or change an account. The content script takes messages only over the port it opens to the worker, the worker takes `list`, `fill`, `save`, and `remove` only from the extension's own pages, and the extension names no `externally_connectable` or `web_accessible_resources`. Names and messages go into the popup as text.
+Nothing a page does can list, fill, or change an account. The content script takes messages only over the port it opens to the worker, the worker takes `list`, `fill`, `save`, and `remove` only from the extension's own pages and answers every message of theirs, it tells what runs and how it failed only over a port that such a page opens, and the extension names no `externally_connectable` or `web_accessible_resources`. Names and messages go into the popup as text.
 
 ### Changing accounts
 
@@ -728,7 +728,7 @@ internal/vault     accounts and the stores that keep them; secret commands
 internal/fill      tab selection, origin match, page script, fill and submit; defines Browser and Realm
 internal/cdp       browser resolution and the CDP implementation of Browser
 internal/extension the extension implementation of Browser: native host, socket, host manifests
-extension/         the Chromium extension, to which the build adds the page script
+extension/         the Chromium extension in TypeScript, to which the build adds the page script
 internal/totp      code generation and the queue
 ```
 
@@ -805,7 +805,7 @@ Checked with the extension in ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 
 - The page script tests and the sign-in with its navigations pass through the extension, and a two-step sign-in completes in a browser started with no debugging port.
 - The worker and its host outlive 75 seconds of idleness, and the worker starts a new host after its host is killed.
 
-The tests of the transport grant their loopback sites in the manifest of a copy of the extension, since the click that grants a site cannot be made headless. That click was checked by hand, as below.
+The tests of the transport grant their loopback sites in the manifest of the built extension, since the click that grants a site cannot be made headless. That click was checked by hand, as below.
 
 Checked there with the [popup](#filling-as-a-person), headless, the extension granted no site:
 

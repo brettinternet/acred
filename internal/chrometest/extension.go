@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/brettinternet/acred/internal/extension"
-	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -58,12 +57,12 @@ func HostStore() vault.Options {
 	}
 }
 
-// PrepareExtension builds acred, whose confirmer a test answers, and a copy of the extension, and gives the test
+// PrepareExtension builds acred, whose confirmer a test answers, and the extension, and gives the test
 // a HOME of its own for the sockets. It returns the extension's directory and
 // the profile's files: the host manifest naming that acred.
 //
 // A person grants a site with a click that a headless browser cannot make, so
-// the copy's manifest holds access to hosts from the start.
+// the built manifest holds access to hosts from the start.
 func PrepareExtension(t *testing.T, hosts ...string) (dir string, profile map[string][]byte) {
 	t.Helper()
 	SkipWithoutExtensions(t)
@@ -83,37 +82,29 @@ func PrepareExtension(t *testing.T, hosts ...string) (dir string, profile map[st
 	}
 
 	dir = filepath.Join(work, "extension")
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
+	// As `task extension:build` does.
+	bundle := exec.Command("sh", filepath.Join(root(), "scripts", "build-extension.sh"), dir)
+	if out, err := bundle.CombinedOutput(); err != nil {
+		t.Fatalf("build the extension: %v\n%s", err, out)
 	}
-	sources, err := filepath.Glob(filepath.Join(root(), "extension", "*"))
+	path := filepath.Join(dir, "manifest.json")
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, source := range sources {
-		data, err := os.ReadFile(source)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if filepath.Base(source) == "manifest.json" {
-			var manifest map[string]any
-			if err := json.Unmarshal(data, &manifest); err != nil {
-				t.Fatal(err)
-			}
-			patterns := []string{}
-			for _, host := range hosts {
-				patterns = append(patterns, "http://"+host+"/*")
-			}
-			manifest["host_permissions"] = patterns
-			if data, err = json.Marshal(manifest); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := os.WriteFile(filepath.Join(dir, filepath.Base(source)), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+	var manifest map[string]any
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "page.js"), []byte(fill.Script), 0o600); err != nil {
+	patterns := []string{}
+	for _, host := range hosts {
+		patterns = append(patterns, "http://"+host+"/*")
+	}
+	manifest["host_permissions"] = patterns
+	if data, err = json.Marshal(manifest); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 

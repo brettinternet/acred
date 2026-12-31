@@ -1,0 +1,170 @@
+// What the person started from the extension's pages or the shortcut: to list,
+// fill, save, and remove. Nothing here may log a message or keep one: the
+// arguments of a fill and of a save hold secrets.
+
+import { ask, connection, instanceName, unavailable } from "./host";
+import type { Account, Failure, Progress, Replies, Status, WireError } from "./messages";
+import { pattern, webURL } from "./origins";
+
+export interface Fill {
+  alias: string;
+  tab?: string;
+}
+
+export let filling: Fill | undefined; // while a fill the person started runs
+// While a save or removal does, which may wait for the person.
+let changing: { op: "save" | "remove"; alias: string } | undefined;
+let failure: Failure | undefined; // how the last of either failed, until shown
+
+// What the browser says when no manifest names the host, as before acred is
+// installed.
+const NO_HOST = "Specified native messaging host not found.";
+
+const progress = (): Progress => ({
+  running: filling ? { op: "fill", alias: filling.alias } : changing,
+  failure,
+});
+
+const watchers = new Set<chrome.runtime.Port>();
+
+// Tells a page of the extension what runs, now and at each change.
+export function watch(port: chrome.runtime.Port): void {
+  watchers.add(port);
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError; // set for a page put in the back/forward cache
+    watchers.delete(port);
+  });
+  port.postMessage(progress());
+}
+
+function changed(): void {
+  for (const port of watchers) {
+    try {
+      port.postMessage(progress());
+    } catch {
+      watchers.delete(port); // closed, and has not said so yet
+    }
+  }
+}
+
+export async function status(): Promise<Status> {
+  const state = await connection();
+  const name = await instanceName();
+  // Read together, so that what ends meanwhile is in one of them.
+  return { name, ...state, missing: state.error === NO_HOST, ...progress() };
+}
+
+const activeTab = async () =>
+  (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+
+// The accounts that may be filled on the active tab, by the address the browser
+// gives for it.
+export async function list(): Promise<Replies["list"]> {
+  const url = webURL((await activeTab())?.url);
+  if (!url) return { result: { accounts: [] } };
+  return ask("list", { url: url.origin });
+}
+
+let marked: number | undefined; // the timer that takes a ✓ off the toolbar button
+
+function badge(text: string): Promise<void> {
+  clearTimeout(marked);
+  if (text === "✓") marked = setTimeout(badge, 4000, "");
+  return chrome.action.setBadgeText({ text });
+}
+
+export async function seen(): Promise<void> {
+  failure = undefined;
+  changed();
+  await badge("");
+}
+
+// Shows how a fill, a save, or a removal ended, which its caller no longer
+// counts as running. A change that was made and a form that was submitted are
+// marked for a moment, a fill left to the person to send is not, and a failure,
+// which holds no secret, is until a page shows it.
+async function ended(alias: string, error: WireError | undefined, done = true): Promise<void> {
+  failure = error && { alias, code: error.code, message: error.message };
+  changed();
+  // The mark only repeats what the pages show.
+  await badge(error ? "!" : done ? "✓" : "").catch(() => {});
+}
+
+// Saves or removes an account. It goes on if the page that asked closes, as a
+// popup may when the host asks the person.
+export async function change<Op extends "save" | "remove">(
+  op: Op,
+  account: Op extends "save" ? Account : { alias: string },
+): Promise<Replies[Op]> {
+  if (changing) {
+    const message = `the change of ${changing.alias} is still waiting to be confirmed`;
+    return { error: { code: "not_permitted", message } };
+  }
+  // Of what was sent, only the name is kept.
+  const alias = String(account?.alias ?? "");
+  changing = { op, alias };
+  failure = undefined;
+  let answered: Replies[Op];
+  try {
+    changed();
+    await badge("");
+    // As it came: the host takes or refuses the whole of it.
+    answered = (await ask(op, account as never)) as Replies[Op];
+  } catch {
+    answered = unavailable("the extension failed; the change may not have been made");
+  }
+  changing = undefined;
+  await ended(alias, answered.error);
+  return answered;
+}
+
+// Fills in the active tab: the account named, or else the one that fits. It goes
+// on if the popup closes. At once is the shortcut, which opens the list if no one
+// account fits.
+export async function fill(alias: string, atOnce: boolean): Promise<void> {
+  if (filling) return;
+  // Before anything is awaited, so that the popup's next question finds it.
+  const running: Fill = { alias };
+  filling = running;
+  failure = undefined;
+  let error: WireError | undefined;
+  let done = false;
+  let choose = false;
+  try {
+    changed();
+    const tab = await activeTab();
+    if (!pattern(tab?.url)) {
+      choose = atOnce;
+      // Chosen from a list of a page the tab has since left: the click's access
+      // ended with it.
+      const message = "the tab left the page the accounts were listed for; nothing was filled";
+      error = { code: "navigated", message };
+    } else {
+      running.tab = String(tab!.id);
+      await badge("");
+      const answered = await ask("fill", { tab: running.tab, alias });
+      error = answered.error;
+      choose =
+        atOnce && ["ambiguous_account", "no_matching_account"].includes(error?.code as string);
+      running.alias = answered.result?.alias ?? alias;
+      done = !!answered.result?.submitted;
+    }
+  } catch {
+    error = unavailable("the extension failed; values may still be in the page").error;
+  }
+  filling = undefined;
+  if (choose) {
+    changed();
+    await popup();
+    return;
+  }
+  await ended(running.alias, error, done);
+}
+
+// Fails when there is no window to open it in.
+const popup = () => chrome.action.openPopup().catch(() => {});
+
+export function shortcut(): void {
+  if (filling) void popup();
+  else void fill("", true);
+}

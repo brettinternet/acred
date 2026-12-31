@@ -27,6 +27,9 @@ AGENTS.local.md
 # Browser tools of the end-to-end tests
 /internal/e2e/testdata/mcp/node_modules/
 
+# The extension's type checker
+/extension/node_modules/
+
 # Go outputs
 /bin/
 /dist/

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/chrometest"
 	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/extension"
@@ -164,10 +165,10 @@ func (f form) emptied(t *testing.T, secrets ...string) {
 	}
 }
 
-// keeps returns what the worker knows of a change and what the extension stores.
+// keeps returns what the worker tells of a change and what the extension stores.
 func (p person) keeps(t *testing.T) string {
 	t.Helper()
-	return p.x.Worker(t, `Promise.all([chrome.storage.local.get(), chrome.storage.session.get(), changing ?? null, failure ?? null])`)
+	return p.x.InPage(t, `Promise.all([chrome.storage.local.get(), chrome.storage.session.get(), chrome.runtime.sendMessage({op: "state"})])`)
 }
 
 // TestPersonChangesAccounts saves, replaces, and removes in the popup under each
@@ -309,6 +310,63 @@ func TestPersonChangesAccounts(t *testing.T) {
 	p.at(t, id, p.approved+"/totp")
 }
 
+// TestUnexpectedFailure fails a fill, a save, and a removal inside the worker, by
+// breaking once a browser function that each calls. The open popup says so, and
+// the next of each works with the same worker.
+func TestUnexpectedFailure(t *testing.T) {
+	p := newPerson(t)
+	saving(t, "allow")
+	login := p.approved + "/login"
+	id := p.x.OpenTab(t, login)
+	breakOnce := func(api, method string) {
+		t.Helper()
+		p.x.Worker(t, fmt.Sprintf(`void ((real) => {
+			%[1]s.%[2]s = () => {
+				%[1]s.%[2]s = real;
+				throw new Error("broken");
+			};
+		})(%[1]s.%[2]s)`, api, method))
+	}
+
+	p.x.Click(t, login)
+	p.shows(t, alias)
+	breakOnce("chrome.tabs", "query")
+	p.choose(t, alias)
+	p.shows(t, alias+": the extension failed", acrederr.BrowserUnavailable)
+	p.choose(t, alias)
+	p.closes(t)
+	p.at(t, id, p.approved+"/totp")
+
+	p.x.Click(t, p.approved+"/totp")
+	f := p.change(t, "")
+	f.typed(t, "alias", "made")
+	breakOnce("chrome.action", "setBadgeText")
+	f.save(t, p.approved, username, password)
+	p.shows(t, "the extension failed", acrederr.BrowserUnavailable)
+	if p.stored(t, "made") != nil {
+		t.Fatal("saved")
+	}
+	f.save(t, p.approved, username, password)
+	p.shows(t, "made", "Settings")
+
+	f = p.change(t, "made")
+	remove := func() {
+		t.Helper()
+		f.focus(t, "#remove")
+		f.press(t, f.page, "Enter")
+		p.shows(t, "Remove made?")
+		f.press(t, f.page, "Enter")
+	}
+	breakOnce("chrome.action", "setBadgeText")
+	remove()
+	p.shows(t, "the extension failed", acrederr.BrowserUnavailable)
+	if p.stored(t, "made") == nil {
+		t.Fatal("removed")
+	}
+	remove()
+	eventually(t, "the removal", func() bool { return p.stored(t, "made") == nil })
+}
+
 // TestChangeOutlivesItsPopup: the system's dialog takes the focus, which closes
 // the popup that asked.
 func TestChangeOutlivesItsPopup(t *testing.T) {
@@ -382,22 +440,38 @@ func TestFormInAWindow(t *testing.T) {
 	}
 }
 
-// TestWorkerChangesNothingUnconfirmed drives the worker over CDP, as an agent
-// with a debugger in the browser can.
+// TestWorkerChangesNothingUnconfirmed drives the extension over CDP, as an agent
+// with a debugger in the browser can: its pages, and a host of the worker's own.
 func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 	p := newPerson(t)
-	// Asks the host and leaves the answer to be collected, as it waits.
+	page := p.x.OpenTab(t, extension.Origin+"options.html")
+	// Asks the worker and leaves the answer to be collected, as it waits.
 	ask := func(t *testing.T, op, account string) {
 		t.Helper()
-		p.x.Worker(t, fmt.Sprintf(`(globalThis.heard = null, void ask(%q, %s).then((a) => (globalThis.heard = a)))`, op, account))
+		p.x.EvalMain(t, page, fmt.Sprintf(`(globalThis.heard = null, void chrome.runtime.sendMessage({op: %q, account: %s}).then((a) => (globalThis.heard = a)))`, op, account))
 	}
 	heard := func(t *testing.T) (got string) {
 		t.Helper()
 		eventually(t, "the host's answer", func() bool {
-			got = p.x.Worker(t, `globalThis.heard`)
+			got = p.x.EvalMain(t, page, `globalThis.heard`)
 			return got != "null" && got != ""
 		})
 		return got
+	}
+	// direct asks a host that the worker starts for itself, past all the
+	// extension does, to save.
+	direct := func(t *testing.T, account string) string {
+		t.Helper()
+		return p.x.Worker(t, fmt.Sprintf(`new Promise((resolve) => {
+			const port = chrome.runtime.connectNative(%q);
+			port.onMessage.addListener(({ id, op, result, error }) => {
+				if (op || id !== 2) return;
+				port.disconnect();
+				resolve({ result, error });
+			});
+			port.postMessage({ id: 1, op: "hello", args: { protocol: 2, script: "", name: "direct", product: "" } });
+			port.postMessage({ id: 2, op: "save", args: %s });
+		})`, extension.HostName, account))
 	}
 	planted := fmt.Sprintf(`{alias: %q, origins: [%q], password: "x"}`, alias, p.approved)
 	unchanged := func(t *testing.T) {
@@ -406,7 +480,6 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 			t.Fatalf("changed: %v", got)
 		}
 	}
-	p.x.Worker(t, `settled()`)
 
 	for _, op := range []string{"save", "remove"} {
 		account := planted
@@ -417,9 +490,12 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 		question(t)
 		unchanged(t)
 		// Nothing lines up behind the open question.
-		second := p.x.Worker(t, fmt.Sprintf(`ask("save", {alias: "second", origins: [%q], password: "x"})`, p.approved))
-		if !strings.Contains(second, "waiting to be confirmed") {
-			t.Fatalf("second = %s", second)
+		another := fmt.Sprintf(`{alias: "second", origins: [%q], password: "x"}`, p.approved)
+		second := p.x.InPage(t, fmt.Sprintf(`chrome.runtime.sendMessage({op: "save", account: %s})`, another))
+		for _, refused := range []string{second, direct(t, another)} {
+			if !strings.Contains(refused, "waiting to be confirmed") {
+				t.Fatalf("second = %s", refused)
+			}
 		}
 		answer(t, false)
 		if got := heard(t); !strings.Contains(got, "not_permitted") || strings.Contains(got, password) {
@@ -435,7 +511,7 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 	// that comes after changes nothing.
 	ask(t, "save", planted)
 	question(t)
-	p.x.Worker(t, `(async () => { const old = host; drop(); old.disconnect(); await connect(); })()`)
+	p.x.InPage(t, `chrome.runtime.sendMessage({op: "rename", name: "chromium"})`)
 	if got := heard(t); !strings.Contains(got, "may not have been made") {
 		t.Fatalf("answer = %s", got)
 	}
@@ -447,7 +523,7 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 	})
 	answer(t, true)
 	// The next host asks afresh, and takes that answer for its own question only.
-	p.x.Worker(t, `settled()`)
+	p.x.InPage(t, `chrome.runtime.sendMessage({op: "state"})`)
 	unchanged(t)
 }
 

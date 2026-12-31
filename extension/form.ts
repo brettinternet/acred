@@ -2,48 +2,63 @@
 // host. It is a view of the popup, and not a page of its own, since a popup that
 // navigates loses the keyboard. It reads no account back, keeps nothing, and
 // empties what was typed as soon as it is sent.
-const { alias, origins, username, password, totp } = $("save").elements;
-const fieldset = $("save").querySelector("fieldset");
+
+import type { Replies, Request } from "./messages";
+import { webURL } from "./origins";
+import { $, fail, say, send } from "./ui";
+
+const form = $<HTMLFormElement>("save");
+const { alias, origins, username, password, totp } = form.elements as HTMLFormControlsCollection & {
+  alias: HTMLInputElement;
+  origins: HTMLTextAreaElement;
+  username: HTMLInputElement;
+  password: HTMLInputElement;
+  totp: HTMLInputElement;
+};
+const fieldset = form.querySelector("fieldset")!;
+const submit = $<HTMLButtonElement>("submit");
+const remove = $<HTMLButtonElement>("remove");
+const back = $<HTMLButtonElement>("back");
+const apart = $<HTMLButtonElement>("window");
 
 // Only a window has an address that says what to open.
-const windowed = location.hash !== "";
+export const windowed = location.hash !== "";
 
-let replaced; // the name of the account to replace, or null for a new one
-let left; // what to do once the person is done, told whether anything changed
+let replaced: string | null; // the name of the account to replace, or null for a new one
+let left: (changed: boolean) => void; // what to do once the person is done
 
 // Opens on what the list knows of an account, its name and sites, or on a new one,
 // with a name to offer unless that is taken.
-function openForm(given, done) {
+export function openForm(given: URLSearchParams, done: (changed: boolean) => void): void {
   left = done;
   replaced = given.get("replace");
   alias.value = replaced ?? given.get("name") ?? "";
   origins.value = given.getAll("site").join("\n");
   $("title").textContent = replaced === null ? "Add account" : `Replace ${replaced}`;
-  $("submit").textContent = replaced === null ? "Save" : "Replace";
-  $("remove").textContent = "Remove account";
+  submit.textContent = replaced === null ? "Save" : "Replace";
+  remove.textContent = "Remove account";
   $("named").hidden = replaced !== null;
-  $("whole").hidden = $("remove").hidden = replaced === null;
-  $("back").hidden = $("window").hidden = windowed;
+  $("whole").hidden = remove.hidden = replaced === null;
+  back.hidden = apart.hidden = windowed;
   $("list").hidden = true;
   $("form").hidden = false;
   say("");
   (alias.value ? username : alias).focus();
 }
 
-function leave(changed) {
-  $("save").reset();
+function leave(changed: boolean): void {
+  form.reset();
   $("form").hidden = true;
   $("list").hidden = false;
   left(changed);
 }
-$("back").onclick = () => leave(false);
+back.onclick = () => leave(false);
 
 // A web address as the origin that is saved of it. What is not one, such as a
 // wildcard, is left for the host to judge.
-function exact(site) {
-  if (site.includes("*") || !URL.canParse(site)) return site;
-  const url = new URL(site);
-  return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.origin : site;
+function exact(site: string): string {
+  const url = site.includes("*") ? null : webURL(site);
+  return url && !url.username && !url.password ? url.origin : site;
 }
 
 const sites = () => origins.value.split(/\s+/).filter(Boolean).map(exact);
@@ -54,10 +69,10 @@ origins.onchange = () => (origins.value = sites().join("\n"));
 // A popup closes when it loses the focus, as when the person leaves to copy
 // something, and a window does not. The name and the sites go there, and never
 // what else was typed. It opens where the popup is.
-$("window").onclick = async () => {
+apart.onclick = async () => {
   const fields = new URLSearchParams([
     [replaced === null ? "name" : "replace", alias.value],
-    ...sites().map((site) => ["site", site]),
+    ...sites().map((site): [string, string] => ["site", site]),
   ]);
   await chrome.windows.create({
     url: `popup.html#${fields}`,
@@ -70,15 +85,18 @@ $("window").onclick = async () => {
   window.close();
 };
 
-const busy = (running) => {
-  fieldset.disabled = $("back").disabled = $("window").disabled = running;
+const busy = (running: boolean) => {
+  fieldset.disabled = back.disabled = apart.disabled = running;
 };
 
 // Sends one change, whose button says that the host may be waiting for the person,
 // and leaves once it is made. The worker goes on with it if this page closes.
-async function change(button, message) {
+async function change(
+  button: HTMLButtonElement,
+  request: Extract<Request, { op: "save" | "remove" }>,
+): Promise<void> {
   const label = button.textContent;
-  const sent = send(message);
+  const sent: Promise<Replies["save" | "remove"]> = send(request);
   username.value = password.value = totp.value = "";
   say("");
   busy(true);
@@ -95,7 +113,7 @@ async function change(button, message) {
   await send({ op: "seen" });
 }
 
-$("save").onsubmit = (event) => {
+form.onsubmit = (event) => {
   event.preventDefault();
   origins.value = sites().join("\n");
   const account = {
@@ -105,23 +123,23 @@ $("save").onsubmit = (event) => {
     password: password.value,
     totp: totp.value,
   };
-  change($("submit"), { op: "save", account });
+  void change(submit, { op: "save", account });
 };
 
 // The first press asks, and the second removes. Going elsewhere takes it back.
 let asked = false;
-function ask(asking) {
+function ask(asking: boolean): void {
   asked = asking;
-  $("remove").textContent = asking ? `Remove ${replaced}?` : "Remove account";
+  remove.textContent = asking ? `Remove ${replaced}?` : "Remove account";
 }
-$("remove").onclick = () => {
+remove.onclick = () => {
   if (!asked) {
     ask(true);
     return;
   }
   ask(false);
-  change($("remove"), { op: "remove", account: { alias: replaced } });
+  void change(remove, { op: "remove", account: { alias: replaced! } });
 };
-$("remove").onblur = () => {
+remove.onblur = () => {
   if (asked) ask(false);
 };
