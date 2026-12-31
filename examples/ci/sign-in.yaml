@@ -1,0 +1,49 @@
+name: Sign in
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  sign-in:
+    runs-on: ubuntu-latest
+    env:
+      ACRED_CONFIG: acred.yaml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install acred
+        uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with:
+          mise_toml: |
+            [tools]
+            "github:brettinternet/acred" = "latest"
+
+      - name: Write the key
+        env:
+          ACRED_KEY: ${{ secrets.ACRED_KEY }}
+        run: |
+          (umask 077; mkdir -p .acred; printf '%s\n' "$ACRED_KEY" > .acred/key)
+          # Git keeps no directory modes, and acred refuses a store that others can use.
+          chmod go-w acred.yaml
+          chmod 700 accounts
+
+      - name: Start the site and a browser
+        run: |
+          acred example-site > .acred/site.log 2>&1 &
+          google-chrome --headless=new --user-data-dir="$PWD/.acred/profile" --remote-debugging-port=0 \
+            http://localhost:8765/login > .acred/chrome.log 2>&1 &
+
+      - name: Sign in
+        run: |
+          # A fill refuses until the page is there.
+          fill() {
+            for attempt in 1 2 3 4 5 6 7 8 9; do
+              acred fill example 2>/dev/null && return
+              sleep 1
+            done
+            acred fill example
+          }
+          fill # username and password
+          fill # TOTP code

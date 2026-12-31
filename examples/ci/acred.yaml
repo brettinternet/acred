@@ -1,0 +1,5 @@
+# The file store: accounts/ is committed, and the key comes from a CI secret.
+store:
+  type: file
+  path: accounts
+  key-file: .acred/key

@@ -1,0 +1,5 @@
+# This example's own store, so that yours is not read.
+store:
+  type: file
+  path: .acred/vault
+  key-file: .acred/key
