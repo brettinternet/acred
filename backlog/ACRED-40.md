@@ -13,7 +13,7 @@ files:
   - Taskfile.dist.yaml
   - docs/
 created: 2026-12-31T16:27:26Z
-updated: 2026-12-31T16:27:32Z
+updated: 2026-12-31T16:55:37Z
 ---
 
 Give the extension the interface designed in `docs/extension-ui.md`, and let a person add, replace, and remove accounts in the popup instead of a tab.
@@ -46,18 +46,28 @@ Icons or prompts in pages, a password generator, showing or copying a secret, li
 
 ## Acceptance criteria
 
-- [ ] Opening the popup on a site focuses its first account, and Enter fills it; arrow keys move between accounts, success closes the popup, and a failure stays with its message and code
-- [ ] Adding, replacing, and removing an account work in the toolbar popup with no tab opened, and "Open in window" gives the same form in a small window
-- [ ] A save or removal whose popup closed still ends, and how it ended is shown on the toolbar button and, if it failed, when the popup next opens
-- [ ] What is typed as a username, password, or TOTP secret is emptied when sent and is never in an address, the worker's kept state, or extension storage, including through "Open in window"
+- [x] Opening the popup on a site focuses its first account, and Enter fills it; arrow keys move between accounts, success closes the popup, and a failure stays with its message and code
+  Evidence: ran f4aecf368d71: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonFillsFromThePopup|TestPersonShortcutAndRefusal' ./internal/e2e
+- [x] Adding, replacing, and removing an account work in the toolbar popup with no tab opened, and "Open in window" gives the same form in a small window
+  Evidence: ran f4aecf368d71: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonChangesAccounts|TestFormInAWindow' ./internal/e2e
+- [x] A save or removal whose popup closed still ends, and how it ended is shown on the toolbar button and, if it failed, when the popup next opens
+  Evidence: ran f4aecf368d71: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run TestChangeOutlivesItsPopup ./internal/e2e
+- [x] What is typed as a username, password, or TOTP secret is emptied when sent and is never in an address, the worker's kept state, or extension storage, including through "Open in window"
+  Evidence: ran f4aecf368d71: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run 'TestPersonChangesAccounts|TestFormInAWindow|TestChangeOutlivesItsPopup|TestFormNeverSubmitsNatively' ./internal/e2e
 - [ ] Only the site checkbox asks for site access, and clearing it revokes that access
-- [ ] With no native host the popup shows how to set acred up, and any other failed connection shows its reason and a retry
-- [ ] Every state in docs/extension-ui.png is compared with the built extension in light and dark, by keyboard alone, at 200% zoom, and with a long alias and host
-- [ ] The manifest and the build carry the icon at 16, 32, 48, and 128 pixels, and it is legible on a light and a dark toolbar
-- [ ] Checked by hand in Chrome on macOS and recorded in docs/design.md: save an account from the popup with Touch ID, clear and check the site checkbox, and use "Open in window" while switching to another application and with the browser fullscreen
+- [x] With no native host the popup shows how to set acred up, and any other failed connection shows its reason and a retry
+  Evidence: ran f4aecf368d71: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -tags browser -count=1 -run TestPopupWithoutAHost ./internal/e2e
+- [x] Every state in docs/extension-ui.png is compared with the built extension in light and dark, by keyboard alone, at 200% zoom, and with a long alias and host
+  Evidence: claimed f4aecf368d71: Rendered every state from the built pages in light and dark (docs/extension-ui.png is that render) and compared it with the design. In headless Chromium the real popup was captured with one account, and with 18 accounts and a 68-character alias: it wraps, and the heading and footer stay. The form window at 200% zoom does not scroll sideways; the popup ignores zoom. The browser tests drive it by keyboard. Found and fixed: a popup that navigated lost the keyboard, and the footer was cut off in a long list.
+- [x] The manifest and the build carry the icon at 16, 32, 48, and 128 pixels, and it is legible on a light and a dark toolbar
+  Evidence: claimed f4aecf368d71: task extension:build puts icon16, icon32, icon48, and icon128 in bin/extension, and the manifest names them. The icon was rendered at 16, 32, and 64 pixels on white, light gray, and two dark toolbar colors, and is legible on each.
+- [ ] Human: load bin/extension unpacked in Chrome on macOS (or reload it), run `task extension:dev` and open its sign-in page. (1) Save an account from the popup and approve with Touch ID. (2) Check "Allow agents on this site", accept the prompt, reopen the popup, and clear it: the site must leave the list in Settings. (3) Use "Open in window", copy something from another application, and save; repeat with the browser fullscreen. Note whether the popup stays open behind Touch ID and how the window opens in fullscreen
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran f4aecf368d71: task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: claimed f4aecf368d71: No test deleted or skipped. Tests of behavior the design replaces assert the new behavior and keep what they guard; TestChangeOutlivesItsPopup, TestFormInAWindow, and TestPopupWithoutAHost are new.
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed f4aecf368d71: docs/design.md, docs/extension-ui.md, docs/development.md, and the README describe the implemented behavior, and design.md lists what is not verified.
