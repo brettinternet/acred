@@ -126,6 +126,26 @@ func TestFileStoreTampering(t *testing.T) {
 		}
 		_, _, err := s.Get(ctx, "github")
 		fails(name, err)
+		_, err = s.List(ctx)
+		if name == "truncated" || name == "extended" {
+			continue // only the seal tells
+		}
+		fails(name, err)
+	}
+	// A file cut short names its account; a foreign one only itself.
+	foreign := filepath.Join(s.dir, entryName("foreign"))
+	for path, content := range map[string][]byte{file: original[:len(entryMagic)+4+len("github")+2], foreign: []byte("foreign")} {
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.List(ctx)
+		fails(path, err)
+		if !strings.Contains(err.Error(), "delete "+ShellQuote(path)) || strings.Contains(err.Error(), `account "github"`) != (path == file) {
+			t.Errorf("List = %v", err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// Metadata that no longer reads is refused before the seal is opened.
 	broken := bytes.Replace(original, []byte(`{"saved_at"`), []byte(`["saved_at"`), 1)

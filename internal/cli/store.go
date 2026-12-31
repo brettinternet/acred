@@ -62,18 +62,24 @@ func (d Dependencies) selectStore(ctx context.Context, cmd *urfave.Command) (Dep
 		}
 	}
 	if s.Name == vault.StoreFile {
+		var refused error
 		setting := func(variable, key string) string {
-			if value := os.Getenv(variable); value != "" {
-				return value
+			value, name := os.Getenv(variable), variable
+			if value == "" {
+				value, name = values[key], key
 			}
-			return values[key]
+			// Before it is used or printed.
+			if vault.IsKey(value) {
+				refused = &usageError{msg: name + " holds a key; it takes a path"}
+			}
+			return value
 		}
 		if s.Path = setting(storePathEnv, storePathKey); s.Path == "" {
 			s.Path = xdgPath("XDG_DATA_HOME", ".local/share", "vault")
 		}
 		s.KeyFile = setting(storeKeyEnv, storeKeyKey)
-		if vault.IsKey(s.KeyFile) {
-			return d, &usageError{msg: storeKeyEnv + " or " + storeKeyKey + " holds a key; it takes the path of a file that holds one"}
+		if refused != nil {
+			return d, refused
 		}
 	}
 	d.store = s

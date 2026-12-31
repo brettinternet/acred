@@ -20,6 +20,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/brettinternet/acred/internal/acrederr"
 )
@@ -88,9 +89,15 @@ func osError(problem string, err error) error {
 	return fileError(code, problem+": "+err.Error(), fix, err)
 }
 
-func damaged(path string) error {
-	return fileError(acrederr.StoreDenied, "cannot open the account file "+path+": it is damaged, was changed, or was sealed with another key",
-		"use the key it was saved with, or remove the account and add it again", ErrDamaged)
+// damaged reports the file at path, naming the account if alias is the one it is
+// named for. Its fix deletes the file, since account rm needs the alias.
+func damaged(path, alias string) error {
+	file := "the account file " + path
+	if entryName(alias) == filepath.Base(path) {
+		file += fmt.Sprintf(" of account %q", alias)
+	}
+	return fileError(acrederr.StoreDenied, "cannot open "+file+": it is damaged, was changed, or was sealed with another key",
+		"use the key it was saved with, or delete "+ShellQuote(path)+" and add the account again", ErrDamaged)
 }
 
 // checkDir reports whether the directory exists, and refuses one that others
@@ -155,12 +162,12 @@ func parseEntry(data []byte) (entry, bool) {
 	var parts [2]string
 	for i := range parts {
 		if len(rest) < 4 {
-			return entry{}, false
+			return entry{alias: parts[0]}, false
 		}
 		n := binary.BigEndian.Uint32([]byte(rest[:4]))
 		rest = rest[4:]
 		if uint64(n) > uint64(len(rest)) {
-			return entry{}, false
+			return entry{alias: parts[0]}, false
 		}
 		parts[i], rest = rest[:n], rest[n:]
 	}
@@ -200,7 +207,7 @@ func (s *fileStore) readEntry(name string) (entry, error) {
 	})
 	switch {
 	case errors.Is(err, errNotRegular), errors.Is(err, syscall.ELOOP):
-		return entry{}, damaged(path)
+		return entry{}, damaged(path, "")
 	case errors.Is(err, fs.ErrNotExist):
 		return entry{}, err
 	case err != nil:
@@ -208,7 +215,7 @@ func (s *fileStore) readEntry(name string) (entry, error) {
 	}
 	e, ok := parseEntry(data)
 	if !ok || len(data) > entryLimit || entryName(e.alias) != name {
-		return entry{}, damaged(path)
+		return entry{}, damaged(path, e.alias)
 	}
 	return e, nil
 }
@@ -277,7 +284,7 @@ func (s *fileStore) Get(ctx context.Context, alias string) ([]byte, []byte, erro
 	}
 	secret, err := aead.Open(nil, nil, e.sealed, e.header)
 	if err != nil {
-		return nil, nil, damaged(filepath.Join(s.dir, entryName(alias)))
+		return nil, nil, damaged(filepath.Join(s.dir, entryName(alias)), alias)
 	}
 	return e.metadata, secret, nil
 }
@@ -299,27 +306,44 @@ func decodeKey(data string) ([]byte, bool) {
 	return key, err == nil && len(key) == keySize
 }
 
-// IsKey reports that value is a key, so that one given where its file's path
-// belongs is not repeated.
+// IsKey reports that value, given where a path belongs, looks to be a key, so
+// that it is neither used nor repeated. It is looser than decodeKey, since a
+// pasted key may be quoted, padded with space, unpadded, or URL-safe.
 func IsKey(value string) bool {
-	_, ok := decodeKey(value)
-	return ok
+	text := strings.TrimFunc(value, func(r rune) bool { return unicode.IsSpace(r) || r == '"' || r == '\'' })
+	text = strings.TrimRight(text, "=")
+	if len(text) != base64.RawStdEncoding.EncodedLen(keySize) {
+		return false
+	}
+	// A path can be spelled like a key: one that starts where something exists.
+	if first := strings.IndexByte(text[1:], '/') + 1; first > 0 {
+		if _, err := os.Lstat(text[:first]); err == nil {
+			return false
+		}
+	}
+	for _, encoding := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
+		if key, err := encoding.DecodeString(text); err == nil && len(key) == keySize {
+			return true
+		}
+	}
+	return false
 }
 
 // undecodable reports metadata that was listed but cannot be read, which only a
 // change to the file leaves.
 func (s *fileStore) undecodable(alias string) error {
-	return damaged(filepath.Join(s.dir, entryName(alias)))
+	return damaged(filepath.Join(s.dir, entryName(alias)), alias)
 }
 
 // cipher reads the key file anew, so that a running server follows it.
 func (s *fileStore) cipher() (cipher.AEAD, error) {
-	makeKey := func(path string) string {
-		return "make one with (umask 077; openssl rand -base64 32 > " + path + ")"
+	// It makes the directory too, and needs the file not to exist.
+	makeKey := func() string {
+		return "make one with (umask 077; mkdir -p " + ShellQuote(filepath.Dir(s.keyFile)) + " && openssl rand -base64 32 > " + ShellQuote(s.keyFile) + ")"
 	}
 	if s.keyFile == "" {
 		return nil, fileError(acrederr.StoreUnavailable, "the file store has no key file",
-			"set store.key-file or ACRED_STORE_KEY_FILE to a file of your own; "+makeKey("FILE"), nil)
+			"set store.key-file or ACRED_STORE_KEY_FILE to a file of your own; make one with (umask 077; openssl rand -base64 32 > FILE)", nil)
 	}
 	refuse := func(code, problem, fix string) error {
 		return fileError(code, "the key file "+s.keyFile+" "+problem, fix, nil)
@@ -340,14 +364,14 @@ func (s *fileStore) cipher() (cipher.AEAD, error) {
 		return nil, err
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, refuse(acrederr.StoreUnavailable, "does not exist",
-			"restore it, or if no account is saved yet "+makeKey(ShellQuote(s.keyFile)))
+			"restore it, or if no account is saved yet "+makeKey())
 	case err != nil:
 		return nil, osError("cannot read the key file", err)
 	}
 	key, ok := decodeKey(string(data))
 	if !ok {
 		return nil, refuse(acrederr.StoreUnavailable, "does not hold 32 bytes in base64",
-			"restore the key, or if no account is saved yet, replace the file: "+makeKey(ShellQuote(s.keyFile)))
+			"restore the key, or if no account is saved yet, delete "+ShellQuote(s.keyFile)+" and "+makeKey())
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {

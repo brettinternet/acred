@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -199,12 +200,20 @@ func checkStore(ctx context.Context, deps Dependencies) check {
 		text, result.Fix = remedy.Problem, remedy.Fix
 	} else {
 		result.Fix = storeFix(info, err)
-		if !fileStore && vault.Available(vault.StoreFile) {
+		if !fileStore && noKeyring(err) && vault.Available(vault.StoreFile) {
 			result.Fix += useFileStore
 		}
 	}
 	say(text)
 	return result
+}
+
+// noKeyring reports that there is no keyring to use, unlike one that is locked
+// or refuses.
+func noKeyring(err error) bool {
+	return slices.ContainsFunc([]error{
+		vault.ErrUnsigned, vault.ErrNoKeychain, vault.ErrNoBus, vault.ErrNoProvider, vault.ErrNoCollection, vault.ErrNoAnswer,
+	}, func(cause error) bool { return errors.Is(err, cause) })
 }
 
 // useFileStore is the other way out on a machine with no keyring.

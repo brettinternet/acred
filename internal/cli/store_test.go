@@ -83,14 +83,44 @@ func TestFileStoreCommands(t *testing.T) {
 	t.Setenv(storeEnv, "file")
 	t.Setenv(storePathEnv, dir)
 
-	// A key given where its file's path belongs is never repeated.
-	value := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
-	t.Setenv(storeKeyEnv, value)
-	for _, args := range [][]string{{"doctor"}, {"--json", "doctor"}, {"account", "add"}, {"fill"}} {
-		if out, errOut := h.run(t, ExitUsage, args...); strings.Contains(out+errOut, value) {
-			t.Fatalf("%v repeats the key: %q %q", args, out, errOut)
+	// A key given where a path belongs is never repeated, nor made a directory.
+	t.Chdir(t.TempDir())
+	raw := []byte(strings.Repeat("\xfb\xef", 16))
+	value := base64.StdEncoding.EncodeToString(raw)
+	bare := strings.TrimRight(value, "=")
+	for _, tc := range []struct{ given, core string }{
+		{value, bare}, {value + " ", bare}, {value + "\r\n", bare}, {" " + value, bare},
+		{`"` + value + `"`, bare}, {"'" + value + "'", bare}, {bare, bare},
+		{base64.URLEncoding.EncodeToString(raw), base64.RawURLEncoding.EncodeToString(raw)},
+		{base64.RawURLEncoding.EncodeToString(raw), base64.RawURLEncoding.EncodeToString(raw)},
+	} {
+		for _, at := range []struct{ variable, key string }{{storePathEnv, "path"}, {storeKeyEnv, "key-file"}} {
+			for _, fromFile := range []bool{false, true} {
+				t.Setenv(storePathEnv, dir)
+				t.Setenv(storeKeyEnv, key)
+				if fromFile {
+					t.Setenv(at.variable, "")
+					quoted, err := json.Marshal(tc.given)
+					if err != nil {
+						t.Fatal(err)
+					}
+					writeConfig(t, "store: {"+at.key+": "+string(quoted)+"}\n")
+				} else {
+					t.Setenv(at.variable, tc.given)
+				}
+				for _, args := range [][]string{{"doctor"}, {"--json", "doctor"}, {"account", "add"}, {"account", "list"}, {"account", "rm", "site"}, {"fill"}, {"mcp"}} {
+					if out, errOut := h.run(t, ExitUsage, args...); strings.Contains(out+errOut, tc.core) {
+						t.Fatalf("%q %s %v repeats the key: %q %q", tc.given, at.key, args, out, errOut)
+					}
+				}
+				writeConfig(t, "")
+			}
 		}
 	}
+	if left, err := os.ReadDir("."); err != nil || len(left) != 0 {
+		t.Fatalf("made %v (%v)", left, err)
+	}
+	t.Setenv(storePathEnv, dir)
 	t.Setenv(storeKeyEnv, "")
 
 	// Refused before anything is typed.

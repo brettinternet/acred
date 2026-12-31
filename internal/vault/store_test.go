@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestMemoryStore(t *testing.T) {
@@ -22,6 +23,7 @@ func meta(second int) []byte {
 func exerciseStore(t *testing.T, store Store, alias string) {
 	t.Helper()
 	ctx := context.Background()
+	t.Setenv("XDG_CACHE_HOME", t.TempDir()) // never the user's lock file
 	other := alias + "-other"
 	must := func(err error) {
 		t.Helper()
@@ -109,4 +111,31 @@ func exerciseStore(t *testing.T, store Store, alias string) {
 	for _, a := range aliases {
 		must(store.Delete(ctx, a))
 	}
+
+	// One saver at a time: a second waits, or gives up when its context ends.
+	unlock, err := store.Lock(ctx)
+	must(err)
+	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	second := make(chan error, 1)
+	go func() {
+		release, err := store.Lock(short)
+		if err == nil {
+			release()
+		}
+		second <- err
+	}()
+	select {
+	case err = <-second:
+		unlock()
+	case <-time.After(300 * time.Millisecond):
+		unlock()
+		err = <-second
+	}
+	if err == nil {
+		t.Fatal("Lock had two holders")
+	}
+	unlock, err = store.Lock(ctx)
+	must(err)
+	unlock()
 }
