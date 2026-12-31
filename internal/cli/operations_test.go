@@ -29,6 +29,9 @@ func TestOperationsOutsideTheGrant(t *testing.T) {
 		if err := ops.remove(t.Context(), "site"); !acrederr.IsCode(err, acrederr.NotPermitted) {
 			t.Errorf("%s remove = %v", name, err)
 		}
+		if _, err := ops.setAgents(t.Context(), "site", vault.AgentsDeny); !acrederr.IsCode(err, acrederr.NotPermitted) {
+			t.Errorf("%s edit = %v", name, err)
+		}
 	}
 }
 

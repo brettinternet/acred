@@ -63,6 +63,12 @@ func (r *Reservation) Wait(ctx context.Context) error {
 // skipping the current step if less than the margin remains in it. If none is
 // free it returns a totp_busy *acrederr.Error with retry timing.
 func (q *Queue) Reserve(alias string, period time.Duration) (*Reservation, error) {
+	return q.ReserveWithin(alias, period, MaxWait)
+}
+
+// ReserveWithin is Reserve of a step that begins within the time given, for a
+// caller that has less than MaxWait left.
+func (q *Queue) ReserveWithin(alias string, period, within time.Duration) (*Reservation, error) {
 	if period < time.Second || period%time.Second != 0 {
 		return nil, errors.New("totp queue: period must be a positive number of seconds")
 	}
@@ -91,7 +97,7 @@ func (q *Queue) Reserve(alias string, period time.Duration) (*Reservation, error
 	if start(k+1).Sub(t) < margin {
 		k++
 	}
-	for ; start(k).Sub(t) <= MaxWait; k++ {
+	for ; start(k).Sub(t) <= within; k++ {
 		f, err := os.OpenFile(filepath.Join(dir, strconv.FormatInt(k, 10)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if errors.Is(err, fs.ErrExist) {
 			continue
@@ -105,12 +111,12 @@ func (q *Queue) Reserve(alias string, period time.Duration) (*Reservation, error
 		return &Reservation{Step: k, Start: start(k), now: now}, nil
 	}
 
-	// Step k is the first not scanned; it comes within reach MaxWait before it starts.
+	// Step k is the first not scanned; a later call reaches it MaxWait before it starts.
 	after := int64(math.Ceil(start(k).Add(-MaxWait).Sub(t).Seconds()))
 	after = max(after, 1)
 	return nil, &acrederr.Error{
 		Code:    acrederr.TOTPBusy,
-		Message: fmt.Sprintf("another sign-in to %q holds every TOTP period in the next %s; retry in %ds", alias, MaxWait, after),
+		Message: fmt.Sprintf("another sign-in to %q holds every TOTP period in the next %s; retry in %ds", alias, within.Round(time.Second), after),
 		Details: map[string]any{
 			"retry_after_seconds": after,
 			"retry_at":            t.Add(time.Duration(after) * time.Second).UTC().Format(time.RFC3339),

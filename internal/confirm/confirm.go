@@ -1,5 +1,5 @@
-// Package confirm asks the person at the computer, outside the browser, whether
-// to apply a change that a client in the browser asked for.
+// Package confirm asks the person at the computer, outside the browser and the
+// agent, whether to apply a change, or to let an agent use an account.
 package confirm
 
 import (
@@ -13,14 +13,22 @@ import (
 const (
 	Save   = "save"
 	Remove = "remove"
+	// SignIn and AddPasskey are an agent's use of an account set to confirm, on
+	// the one page of Origins.
+	SignIn     = "sign-in"
+	AddPasskey = "add-passkey"
+	// SetAgents lets agents do more with an account, up to Agents.
+	SetAgents = "set-agents"
 )
 
 // Change is the whole of what is decided: it holds no value of the account.
 type Change struct {
-	Operation string   `json:"operation"` // Save or Remove
+	Operation string   `json:"operation"` // one of the operations above
 	Alias     string   `json:"alias"`
 	Origins   []string `json:"origins"`
 	Replaces  bool     `json:"replaces"` // a save of an alias that has an account
+	// Agents is the new setting of SetAgents: allow or confirm.
+	Agents string `json:"agents,omitempty"`
 }
 
 // Confirmer asks the person about one change.
@@ -70,6 +78,14 @@ func (c Change) Text() (string, error) {
 		text = "replace the account " + alias + " with one for " + origins
 	case c.Operation == Save:
 		text = "save a new account " + alias + " for " + origins
+	case c.Operation == SignIn:
+		text = "let an agent sign in to " + origins + " with the account " + alias
+	case c.Operation == AddPasskey:
+		text = "let an agent add a passkey on " + origins + " to the account " + alias
+	case c.Operation == SetAgents && c.Agents == "allow":
+		text = "let agents use the account " + alias + " of " + origins + " without asking you"
+	case c.Operation == SetAgents && c.Agents == "confirm":
+		text = "let agents use the account " + alias + " of " + origins + ", asking you each time"
 	default:
 		return "", errors.New("unknown operation")
 	}

@@ -44,6 +44,26 @@ const (
 // FieldNames lists the names of the values an account can fill.
 func FieldNames() []string { return []string{FieldUsername, FieldPassword, FieldTOTP} }
 
+// The settings of an account for agents: whether an agent's fill of it goes
+// ahead, takes the person's approval, or is refused.
+const (
+	AgentsAllow   = "allow"
+	AgentsConfirm = "confirm"
+	AgentsDeny    = "deny"
+)
+
+// ValidAgents reports whether value is a setting for agents.
+func ValidAgents(value string) bool {
+	return value == AgentsAllow || value == AgentsConfirm || value == AgentsDeny
+}
+
+// LetsAgentsDoMore reports whether changing the setting from one value to
+// another lets agents do more.
+func LetsAgentsDoMore(from, to string) bool {
+	rank := map[string]int{AgentsAllow: 0, AgentsConfirm: 1, AgentsDeny: 2}
+	return rank[to] < rank[from]
+}
+
 // Account is a whole account, with at least one value. It never prints its password, TOTP seed, commands,
 // secret fields, or passkey.
 //
@@ -56,6 +76,9 @@ type Account struct {
 	Password string
 	TOTP     *totp.Config // nil when the account has no TOTP seed
 	Passkey  *Passkey     // nil when the account has none
+	// Agents is the setting for agents. Empty on a save keeps that of the
+	// account replaced, and is allow for a new one.
+	Agents string
 
 	// Named fields, by name: see ValidFieldName.
 	Values       map[string]string // not secret; kept in the metadata
@@ -119,6 +142,7 @@ type AccountSummary struct {
 	Passkey      *PasskeyInfo  // nil without a passkey
 	CreatedVia   string
 	SavedAt      time.Time
+	Agents       string // AgentsAllow, AgentsConfirm, or AgentsDeny
 
 	rules []origin.Rule
 }
@@ -158,6 +182,8 @@ type metadata struct {
 	Passkey      *PasskeyInfo      `json:"passkey,omitempty"`
 	CreatedVia   string            `json:"created_via"`
 	SavedAt      string            `json:"saved_at"`
+	// Agents is absent for allow.
+	Agents string `json:"agents,omitempty"`
 }
 
 type totpMetadata struct {
@@ -301,6 +327,9 @@ func (a Account) Validate(allowHTTP bool) (Account, error) {
 		}
 		a.TOTP = &c
 	}
+	if a.Agents != "" && !ValidAgents(a.Agents) {
+		return Account{}, fmt.Errorf("the setting for agents must be %s, %s, or %s", AgentsAllow, AgentsConfirm, AgentsDeny)
+	}
 	if !createdVia(a.CreatedVia) {
 		return Account{}, fmt.Errorf("created_via must be %q, %q, or %q", CreatedViaCLI, CreatedViaMCP, CreatedViaExtension)
 	}
@@ -315,6 +344,9 @@ func (a Account) encode() (meta, sec []byte, err error) {
 		Username: a.Username, UsernameFromCommand: a.UsernameCommand != "",
 		Values: a.Values, SecretFields: slices.Sorted(maps.Keys(a.SecretValues)),
 		CreatedVia: a.CreatedVia, SavedAt: a.SavedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if a.Agents != AgentsAllow {
+		m.Agents = a.Agents
 	}
 	s := secret{
 		Password:        a.Password,
@@ -399,7 +431,15 @@ func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 	s := AccountSummary{
 		Alias: alias, Origins: origins, Fields: append(m.Fields, named...), Values: m.Values, SecretFields: m.SecretFields,
 		Username: m.Username, UsernameFromCommand: m.UsernameFromCommand, Passkey: m.Passkey,
-		CreatedVia: m.CreatedVia, SavedAt: savedAt, rules: rules,
+		CreatedVia: m.CreatedVia, SavedAt: savedAt, rules: rules, Agents: m.Agents,
+	}
+	// An account that says nothing is allow, and a value acred does not know is
+	// deny.
+	switch {
+	case s.Agents == "":
+		s.Agents = AgentsAllow
+	case !ValidAgents(s.Agents):
+		s.Agents = AgentsDeny
 	}
 	if k := m.Passkey; k != nil && (k.RPID == "" || len(k.CredentialID) == 0 || k.Algorithm == 0) {
 		return fail(errors.New("the passkey is incomplete"))
@@ -459,6 +499,7 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 		SecretValues:    s.SecretValues,
 		CreatedVia:      sum.CreatedVia,
 		SavedAt:         sum.SavedAt,
+		Agents:          sum.Agents,
 	}
 	if s.TOTP != nil {
 		c, err := totp.New(s.TOTP.Seed, s.TOTP.Algorithm, sum.TOTPDigits, sum.TOTPPeriod)

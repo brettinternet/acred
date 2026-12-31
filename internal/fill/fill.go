@@ -51,12 +51,76 @@ type Options struct {
 	// not submitted the cursor goes on what is left.
 	Person bool
 
+	// Approve asks the person before an agent's fill of an account set to
+	// confirm, naming the page's origin. Nil is a client that cannot ask, which
+	// may not fill one.
+	Approve func(ctx context.Context, account vault.AccountSummary, origin string) error
+	// Deadline is when an agent's call ends, or zero. It bounds the wait for an
+	// approval, and after one everything up to the first write to the page.
+	Deadline time.Time
+
+	// CannotReplace, if set, is why Replace cannot ask. It refuses the
+	// replacement of a passkey before the person is asked anything.
+	CannotReplace error
 	// Authorize refuses a client that may not save the account. Nil refuses
 	// every FieldNewPasskey.
 	Authorize func(vault.AccountSummary) error
 	// Replace asks before the account's passkey is replaced. Nil is a client
 	// that cannot ask, which may not replace one.
 	Replace func(context.Context, vault.AccountSummary) error
+}
+
+// refuseDenied refuses an agent's fill of an account that is turned off for
+// agents.
+func refuseDenied(account vault.AccountSummary, person bool) error {
+	if person || account.Agents != vault.AgentsDeny {
+		return nil
+	}
+	return &acrederr.Error{
+		Code:    acrederr.NotPermitted,
+		Message: fmt.Sprintf("the person has turned off account %q for agents", account.Alias),
+		Details: map[string]any{"alias": account.Alias},
+	}
+}
+
+// approve has an agent's fill of an account set to confirm approved, and
+// reports whether it asked.
+func approve(ctx context.Context, account vault.AccountSummary, origin string, opts Options) (bool, error) {
+	if opts.Person || account.Agents != vault.AgentsConfirm {
+		return false, nil
+	}
+	if opts.Approve == nil {
+		return false, &acrederr.Error{
+			Code:    acrederr.NotPermitted,
+			Message: fmt.Sprintf("account %q is set to confirm for agents, and this client cannot ask", account.Alias),
+			Details: map[string]any{"alias": account.Alias},
+		}
+	}
+	if !opts.Deadline.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, opts.Deadline)
+		defer cancel()
+	}
+	return true, opts.Approve(ctx, account, origin)
+}
+
+// beforeWriting bounds, by the end of the call, what comes between an approval
+// and the first write. A fill that asked nothing is not bounded.
+func beforeWriting(ctx context.Context, asked bool, opts Options) (context.Context, context.CancelFunc) {
+	if !asked || opts.Deadline.IsZero() {
+		return context.WithCancel(ctx)
+	}
+	return context.WithDeadline(ctx, opts.Deadline)
+}
+
+// OutOfTime refuses a fill that did not get to write within its call.
+func OutOfTime(account vault.AccountSummary) error {
+	return &acrederr.Error{
+		Code: acrederr.OutOfTime,
+		Message: fmt.Sprintf("the person approved the use of account %q, but the time of this call was used up "+
+			"after that; nothing was filled, so try again", account.Alias),
+		Details: map[string]any{"alias": account.Alias},
+	}
 }
 
 // Retry is what to fill instead of a sign-in on a page that asks for a new
@@ -294,6 +358,9 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		if account, err = f.Accounts.Lookup(ctx, opts.Alias); err != nil {
 			return Result{}, err
 		}
+		if err := refuseDenied(account, opts.Person); err != nil {
+			return Result{}, err
+		}
 		if targetID, err = f.selectTab(ctx, s, account, targetID); err != nil {
 			return Result{}, err
 		}
@@ -302,7 +369,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		if err != nil {
 			return Result{}, err
 		}
-		found, err := f.pairs(ctx, pages)
+		found, err := f.pairs(ctx, pages, opts.Person)
 		if err != nil {
 			return Result{}, err
 		}
@@ -324,7 +391,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	// With a target and no alias, only the page can say which accounts fit: a
 	// tab target is not among the pages.
 	if account.Alias == "" {
-		found, err := f.pairs(ctx, []Page{{ID: targetID, URL: reply.Origin}})
+		found, err := f.pairs(ctx, []Page{{ID: targetID, URL: reply.Origin}}, opts.Person)
 		if err != nil {
 			return Result{}, err
 		}
@@ -381,6 +448,35 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	if err := checkValues(account, result.Filled); err != nil {
 		return Result{}, err
 	}
+	// The person is asked once nothing else can refuse the fill, and before a
+	// TOTP step is reserved, a command runs, or the secret is read.
+	asked, err := approve(ctx, account, result.Origin, opts)
+	if err != nil {
+		return Result{}, err
+	}
+	call, writing := ctx, false
+	ctx, cancel := beforeWriting(call, asked, opts)
+	defer cancel()
+	prepared := ctx
+	// Whatever failed once the time was up, the time is why.
+	defer func() {
+		if err != nil && !writing && call.Err() == nil && errors.Is(prepared.Err(), context.DeadlineExceeded) {
+			result, err = Result{}, OutOfTime(account)
+		}
+	}()
+	check := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := s.call(ctx, "check", args)
+		return err
+	}
+	if asked {
+		// The page may have left while the person was asked.
+		if err := check(); err != nil {
+			return Result{}, err
+		}
+	}
 	// Whether a field being filled takes the account's value of that name.
 	filling := func(name string) bool {
 		return slices.ContainsFunc(result.Filled, func(field string) bool { return valueOf(field) == name })
@@ -424,17 +520,26 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 				return Result{}, err
 			}
 			// Nor does a page that left while they ran.
-			if _, err := s.call(ctx, "check", args); err != nil {
+			if err := check(); err != nil {
 				return Result{}, err
 			}
 		}
-		if reservation, err = f.Queue.Reserve(alias, account.TOTPPeriod); err != nil {
+		within := totp.MaxWait
+		if asked && !opts.Deadline.IsZero() {
+			// The answer used up part of the call.
+			within = max(min(within, time.Until(opts.Deadline)), 0)
+		}
+		if reservation, err = f.Queue.ReserveWithin(alias, account.TOTPPeriod, within); err != nil {
+			// A turn that the answer left no time for.
+			if within < totp.MaxWait && acrederr.IsCode(err, acrederr.TOTPBusy) {
+				err = OutOfTime(account)
+			}
 			return Result{}, err
 		}
 		if err := reservation.Wait(ctx); err != nil {
 			return Result{}, err
 		}
-		if _, err := s.call(ctx, "check", args); err != nil {
+		if err := check(); err != nil {
 			return Result{}, err
 		}
 	}
@@ -453,6 +558,12 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	default:
 		args.Code = secret.TOTP.CodeAt(reservation.Step)
 	}
+	// Nothing is sent to the page once the time is up or the caller is gone, so
+	// this comes before the defer that clears it. What began in time may finish,
+	// since a half-filled page helps nobody.
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	hasSecret := args.Code != "" || args.Password != "" ||
 		slices.ContainsFunc(args.Named, func(f scriptField) bool { return f.Secret && f.Value != "" })
 
@@ -466,6 +577,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		}
 	}()
 
+	ctx, writing = call, true
 	reply, err = s.call(ctx, "fill", args)
 	if err != nil {
 		return Result{}, err
@@ -557,8 +669,9 @@ type pair struct {
 	account vault.AccountSummary
 }
 
-// pairs matches every tab with every saved account, reading metadata alone.
-func (f *Filler) pairs(ctx context.Context, tabs []Page) ([]pair, error) {
+// pairs matches every tab with every saved account that the client may fill,
+// reading metadata alone.
+func (f *Filler) pairs(ctx context.Context, tabs []Page, person bool) ([]pair, error) {
 	accounts, err := f.Accounts.List(ctx, "")
 	if err != nil {
 		return nil, err
@@ -570,7 +683,7 @@ func (f *Filler) pairs(ctx context.Context, tabs []Page) ([]pair, error) {
 			continue
 		}
 		for _, account := range accounts {
-			if account.Matches(o) {
+			if account.Matches(o) && refuseDenied(account, person) == nil {
 				pairs = append(pairs, pair{Alias: account.Alias, ID: p.ID, URL: RedactURL(p.URL), account: account})
 			}
 		}

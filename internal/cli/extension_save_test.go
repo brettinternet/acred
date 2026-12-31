@@ -90,7 +90,7 @@ func startBrowserHost(t *testing.T, setting string, confirmer bool) *browserHost
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("ACRED_CONFIG", h.config)
-	for _, name := range []string{"ACRED_STORE", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"} {
+	for _, name := range []string{"ACRED_STORE", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "SSH_CONNECTION", "SSH_TTY"} {
 		t.Setenv(name, "")
 	}
 	h.setting(setting)

@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	urfave "github.com/urfave/cli/v3"
 
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/origin"
+	"github.com/brettinternet/acred/internal/vault"
 )
 
 func mcpCommand(build BuildInfo, deps Dependencies, errOut io.Writer) *urfave.Command {
@@ -25,6 +27,7 @@ tool's MCP configuration (its browser and store can also be set in
    {"mcpServers": {"acred": {"command": "acred", "args": ["mcp"]}}}
 
 The agent can list accounts and fill them, and acred returns no password to it.
+acred account edit --agents limits which accounts it may use.
 It cannot save accounts unless --allow-save names the sites it may save. For
 example, to allow only apps on this machine:
 
@@ -92,7 +95,8 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 	addTool(server, &mcp.Tool{
 		Name: "list_accounts",
 		Description: "List saved accounts, the origins each may be filled on, and the fields each can fill; " +
-			"passkey says it holds one, which cannot be used to sign in yet. " +
+			"passkey says it holds one, which cannot be used to sign in yet; " +
+			"agents confirm says that each fill of it waits for the person to approve. " +
 			"Never returns secrets.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, "optionally url", func(ctx context.Context, in listAccountsInput) (listAccountsResult, error) {
@@ -114,7 +118,8 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 			"and call again; the first call reports passkey.status waiting. The server must be allowed to save " +
 			"the account (--allow-save), and never replaces a passkey. The site is told that a user was present, " +
 			"and verified where it requires that, on consent given beforehand. Signing in with a passkey is not " +
-			"implemented.",
+			"implemented. A fill of an account with agents confirm waits up to 45 seconds for the person; say that " +
+			"you are waiting, and do not repeat a refused one unasked.",
 	}, "optionally alias, only, target, and submit", func(ctx context.Context, in fillInput) (fill.Result, error) {
 		only, err := fill.ParseOnly(in.Only)
 		if err != nil {
@@ -136,7 +141,12 @@ func mcpListAccounts(ctx context.Context, ops operations, pageURL string) ([]acc
 			return nil, &usageError{msg: "url must be an http or https URL"}
 		}
 	}
-	return ops.list(ctx, pageURL)
+	views, err := ops.list(ctx, pageURL)
+	if err != nil {
+		return nil, err
+	}
+	// An agent is not told of an account that is turned off for agents.
+	return slices.DeleteFunc(views, func(v accountView) bool { return v.Agents == vault.AgentsDeny }), nil
 }
 
 // cancelWith cancels a request when ctx is done. The SDK does not: closing a

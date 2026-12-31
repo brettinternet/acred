@@ -1,6 +1,7 @@
 package fill
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/base64"
@@ -117,7 +118,14 @@ func (f *Filler) unconfirmed(
 			"so check on the site that it was added", saved.Alias)
 	}
 	// A cancelled call puts it back too.
-	if _, _, err := f.Accounts.SetPasskey(context.WithoutCancel(ctx), saved, previous); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	// A setting for agents changed since the key was saved must not cost the old
+	// one.
+	if now, err := f.Accounts.Lookup(ctx, saved.Alias); err == nil && now.Passkey != nil &&
+		saved.Passkey != nil && bytes.Equal(now.Passkey.CredentialID, saved.Passkey.CredentialID) {
+		saved = now
+	}
+	if _, _, err := f.Accounts.SetPasskey(ctx, saved, previous); err != nil {
 		if previous == nil {
 			return passkeyKept(err, "the page stopped waiting, and the passkey saved in account %q, which the site "+
 				"does not have, could not be taken out", saved.Alias)
@@ -189,6 +197,11 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	}
 	// Fails the page's calls, so that they do not hang and the next is new.
 	refuse := func(name string, err error) (Result, error) {
+		// Once the time is up or the caller is gone, the page is sent nothing and
+		// its request is left waiting.
+		if ctx.Err() != nil || acrederr.IsCode(err, acrederr.OutOfTime) {
+			return none, err
+		}
 		for _, r := range waiting.Requests {
 			_, _ = run("refuse", passkeyArgs{ID: r.ID, Name: name})
 		}
@@ -226,10 +239,11 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 		return refuse("NotSupportedError", passkeyRefused("the site accepts none of ML-DSA, EdDSA, ES256, and RS256"))
 	}
 	old := account.Passkey
+	if old != nil && slices.Contains(request.Excluded, base64.RawURLEncoding.EncodeToString(old.CredentialID)) {
+		return refuse("InvalidStateError", passkeyRefused("the site already has the passkey of account %q", account.Alias))
+	}
+	// What this client cannot do is refused before the person is asked.
 	if old != nil {
-		if slices.Contains(request.Excluded, base64.RawURLEncoding.EncodeToString(old.CredentialID)) {
-			return refuse("InvalidStateError", passkeyRefused("the site already has the passkey of account %q", account.Alias))
-		}
 		if opts.Replace == nil {
 			return none, &acrederr.Error{
 				Code: acrederr.NotPermitted,
@@ -238,7 +252,23 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 				Details: map[string]any{"alias": account.Alias, "rp_id": old.RPID},
 			}
 		}
-		if err := opts.Replace(ctx, account); err != nil {
+		if opts.CannotReplace != nil {
+			return none, opts.CannotReplace
+		}
+	}
+	asked, err := approve(ctx, account, result.Origin, opts)
+	if err != nil {
+		return refuse("NotAllowedError", err)
+	}
+	// Up to the key being saved, which is the first write.
+	prep, cancelPrep := beforeWriting(ctx, asked, opts)
+	defer cancelPrep()
+	late := func() bool { return ctx.Err() == nil && errors.Is(prep.Err(), context.DeadlineExceeded) }
+	if old != nil {
+		if err := opts.Replace(prep, account); err != nil {
+			if late() {
+				return refuse("NotAllowedError", OutOfTime(account))
+			}
 			if errors.Is(err, ErrNotReplaced) {
 				return refuse("NotAllowedError", err)
 			}
@@ -253,6 +283,9 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	// The question above may have outlasted the request.
 	gone := passkeyRefused("the page stopped waiting for the passkey, so none was saved; " +
 		"run the command again and press the site's button")
+	if late() {
+		return none, OutOfTime(account)
+	}
 	pending, err := run("pending", passkeyArgs{ID: request.ID})
 	if err != nil {
 		return none, err
@@ -260,10 +293,16 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	if pending.Gone != nil && *pending.Gone {
 		return none, gone
 	}
-	saved, previous, err := f.Accounts.SetPasskey(ctx, account, &vault.Passkey{
+	if late() {
+		return refuse("NotAllowedError", OutOfTime(account))
+	}
+	saved, previous, err := f.Accounts.SetPasskey(prep, account, &vault.Passkey{
 		RPID: rpID, CredentialID: made.CredentialID, Algorithm: algorithm, UserHandle: user, PrivateKey: made.PrivateKey,
 	})
 	if err != nil {
+		if late() {
+			return refuse("NotAllowedError", OutOfTime(account))
+		}
 		return none, err
 	}
 	encode := base64.RawURLEncoding.EncodeToString

@@ -590,6 +590,46 @@ func TestPartialAccounts(t *testing.T) {
 	}
 }
 
+// The setting for agents is what keeps an agent from an account: a value that is
+// not understood must not read as allow, and nothing but SetAgents changes it.
+func TestAgentsSetting(t *testing.T) {
+	ctx := context.Background()
+	svc, store := newService(t)
+	meta := `{"origins":["https://example.com"],"fields":["password"],"created_via":"cli",` +
+		`"saved_at":"2026-01-01T00:00:00Z","agents":"Deny "}`
+	if err := store.Put(ctx, "odd", []byte(meta), []byte(`{"password":"`+testPassword+`"}`)); err != nil { // gitleaks:allow (test fixture)
+		t.Fatal(err)
+	}
+	lookup := func(alias string) AccountSummary {
+		t.Helper()
+		sum, err := svc.Lookup(ctx, alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	if got := lookup("odd").Agents; got != AgentsDeny {
+		t.Fatalf("unknown value reads as %q", got)
+	}
+
+	a := testAccount(t)
+	if err := svc.Save(ctx, a, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetAgents(ctx, lookup(a.Alias), AgentsDeny); err != nil {
+		t.Fatal(err)
+	}
+	// Saved again with no setting, as by a client that has none.
+	if err := svc.Save(ctx, a, false); err != nil {
+		t.Fatal(err)
+	}
+	sum := lookup(a.Alias)
+	got, err := svc.Reveal(ctx, sum)
+	if err != nil || sum.Agents != AgentsDeny || got.Password != a.Password || got.TOTP == nil {
+		t.Fatalf("after saving again: %q, %v, %v", sum.Agents, got, err)
+	}
+}
+
 // Metadata of an earlier build names no fields. The account is refused, and can
 // still be listed, replaced, and removed.
 func TestAccountOfEarlierBuild(t *testing.T) {

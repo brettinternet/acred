@@ -44,8 +44,8 @@ type Dependencies struct {
 	MCPTransport mcp.Transport
 	// Stdin carries the native-host command's protocol.
 	Stdin io.Reader
-	// Confirmer asks the person about a change from the extension. Nil where
-	// there is no way to ask.
+	// Confirmer asks the person about a change, or an agent's use of an account.
+	// Nil where there is no way to ask.
 	Confirmer confirm.Confirmer
 }
 
@@ -79,6 +79,10 @@ page. It tells the site that a user was present, and verified where the site
 requires it, although nobody is there at that moment: adding the passkey is
 your consent. It asks before it replaces one. Signing in with a passkey is not
 implemented.
+
+acred fill is an agent's fill, also when you type it. An account set to deny with
+acred account edit --agents is refused, and one set to confirm takes your
+approval, outside the terminal.
 
    acred fill                                    any step of a sign-in
    acred fill github                             the same, naming the account
@@ -155,6 +159,10 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 	opts.Replace = func(ctx context.Context, account vault.AccountSummary) error {
 		return confirmNewPasskey(ctx, cmd, deps.Prompter, account)
 	}
+	if !cmd.Bool("yes") && (cmd.Bool("json") || !deps.Prompter.Terminal()) {
+		opts.CannotReplace = &usageError{msg: "the account has a passkey; replacing it needs --yes without a terminal " +
+			"or with --json. The page is still waiting"}
+	}
 	result, err := operations{deps, terminalGrant}.fill(ctx, deps.bound(binding), opts)
 	if err != nil {
 		return err
@@ -178,10 +186,6 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 func confirmNewPasskey(ctx context.Context, cmd *urfave.Command, prompter Prompter, account vault.AccountSummary) error {
 	if cmd.Bool("yes") {
 		return nil
-	}
-	if cmd.Bool("json") || !prompter.Terminal() {
-		return &usageError{msg: "the account has a passkey; replacing it needs --yes without a terminal or with --json. " +
-			"The page is still waiting"}
 	}
 	defer prompter.Close()
 	yes, err := askYesNo(ctx, prompter, fmt.Sprintf("Replace the passkey of account %q for %s? [y/N] ",

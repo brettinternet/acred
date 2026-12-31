@@ -108,6 +108,9 @@ func newHarness(t *testing.T) *harness {
 		t.Setenv(name, "")
 	}
 	t.Setenv("ACRED_EXTENSION", "")
+	// A test run over SSH still asks its own confirmer.
+	t.Setenv("SSH_CONNECTION", "")
+	t.Setenv("SSH_TTY", "")
 	// Never the user's own configuration file.
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", "")
@@ -186,7 +189,7 @@ func TestAccountCommands(t *testing.T) {
 	}
 	out, _ = h.run(t, ExitOK, "account", "list")
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) != 3 || strings.Join(strings.Fields(lines[1]), " ") != "other https://other.example username,password cli" ||
+	if len(lines) != 3 || strings.Join(strings.Fields(lines[1]), " ") != "other https://other.example username,password allow cli" ||
 		!strings.HasPrefix(lines[2], "site ") {
 		t.Fatalf("list = %q", out)
 	}
@@ -836,10 +839,10 @@ func TestUsernamesAreForPeople(t *testing.T) {
 		columns = append(columns, strings.Join(strings.Fields(line), " "))
 	}
 	want := []string{
-		"NAME USERNAME SITES FIELDS CREATED_VIA",
-		"command from a command https://example.com username,password cli",
-		"literal " + stored + " https://example.com username,password cli",
-		"old https://example.com username,password cli",
+		"NAME USERNAME SITES FIELDS AGENTS CREATED_VIA",
+		"command from a command https://example.com username,password allow cli",
+		"literal " + stored + " https://example.com username,password allow cli",
+		"old https://example.com username,password allow cli",
 	}
 	if !slices.Equal(columns, want) {
 		t.Fatalf("list = %q", out)
