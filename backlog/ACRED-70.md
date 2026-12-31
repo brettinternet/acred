@@ -1,0 +1,61 @@
+---
+id: ACRED-70
+title: Keep another manager's token where agents cannot read it
+status: draft
+type: feature
+priority: high
+labels: [security, cli, keychain]
+related: [ACRED-63]
+files: [internal/vault/, internal/cli/, internal/confirm/, docs/]
+created: 2026-12-31T18:37:39Z
+updated: 2026-12-31T18:37:56Z
+---
+
+Let a field's command take the other manager's token from acred's store, so that the token is not in the environment of an agent.
+
+### Intent
+A command such as `op read …` runs with acred's environment. So the token that opens the other manager, such as `OP_SERVICE_ACCOUNT_TOKEN` or `BW_SESSION`, has to be in the environment of `acred mcp`, which the agent's harness starts. An agent with a shell reads it there and reaches every item that the token reaches, on any site or none. acred then limits nothing: the limit is how narrowly the person scoped the token in the other manager, which `docs/design.md` now tells them to do.
+
+The aim is that the accounts saved in acred are the only items of the other manager that an agent can use, and only on their sites, without the person rearranging their vault.
+
+### Proposed
+Nothing here is decided. The owner confirms or changes it before work starts.
+- A token is an item in the store, apart from the accounts, saved at the terminal without echo. An account names the tokens its commands get. The commands and flags are to be designed.
+- Saving or replacing an account that has a command takes an approval outside the browser, as ACRED-51 has it for a change that lets more happen. Otherwise an agent in a pseudo-terminal runs `acred account add` with a command for any item and a site of its own, such as `http://localhost:*`, fills it in a page that it serves, and reads the value there.
+- This holds only where the store keeps an item from other processes of the user, which is the macOS keychain. With Secret Service and the file store any process of the user can read the token, and the advice to scope it stays.
+
+### Found so far
+- `RunCommand` in `internal/vault/command.go` runs `sh -c` with `cmd.Env = os.Environ()`.
+- `SameUserAccess` in `internal/vault/store_darwin.go` is `denied`. In `store_linux.go` it is `allowed while the keyring is unlocked`, and in `store_file.go` `allowed to any process that can read the key file`. `acred doctor` prints it.
+- `vault.Store` keeps two opaque values for each alias. A token needs a place there that no listing of accounts shows.
+- `account add` needs a terminal and not a person: ACRED-51 says that many agents run commands in a pseudo-terminal.
+- `confirm.Change` in `internal/confirm` holds the operation, the alias, the origins, and whether an account is replaced. Its text is limited to 400 characters, and a command can hold anything, so the question cannot show the command. It asks on macOS only.
+
+### Requirements
+- The token is read after the page has passed every check, as the secret is, and is given to the command's process alone. It is in no argument, log, error, listing, or `--json` document.
+- A variable from the store replaces one of the same name in acred's environment.
+- Where acred cannot ask, a save with a command takes a yes at a terminal, as ACRED-51 has it.
+- `acred doctor` says whether the selected store keeps a token from other processes of the user.
+- `docs/design.md`, under Other credential managers and Trust boundaries, says what this stops and what it does not: an agent that debugs the browser still reads what is filled.
+
+### Tests
+- A command sees the variable. A command of an account that does not name it does not, and neither does acred's own environment.
+- Without the approval an account with a command is neither saved nor replaced, and the account that was there is unchanged.
+- A recognizable token is in no output, error, or log.
+
+### Out of scope
+Asking on Linux, calling another manager without a shell, and changing a token in the other manager.
+
+## Acceptance criteria
+
+- [ ] A command reads another manager with a token that is in acred's store and is not in the environment of acred or of the agent
+- [ ] The token is given to the command's process alone, after the page has passed every check, and is in no argument, log, error, or listing
+- [ ] Saving or replacing an account that has a command takes an approval outside the browser, or a yes at a terminal where acred cannot ask
+- [ ] acred doctor and docs/design.md say on which stores a token is kept from other processes of the user, and that an agent that debugs the browser still reads what is filled
+- [ ] Human: on a Mac, with a real 1Password service account whose token is only in acred's store, have an agent sign in, and check that the agent's shell cannot read the token or another item
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

@@ -1,0 +1,61 @@
+---
+id: ACRED-74
+title: Fill a sign-in form inside a frame of another site
+status: draft
+type: feature
+priority: low
+labels: [cdp, extension, security]
+files: [internal/cdp/, internal/fill/, extension/, internal/e2e/, docs/]
+created: 2026-12-31T18:37:50Z
+updated: 2026-12-31T18:37:56Z
+---
+
+Fill a sign-in form that the page shows in a frame served by another site.
+
+### Intent
+acred fills only the main frame. A page that shows its sign-in form in a frame from another origin, such as an identity provider inside an application's page, gets `no_field`. The agent's only other way is to type the password, which it does not have. `docs/design.md` lists such frames as deferred.
+
+### Proposed
+Nothing here is decided. The owner confirms or changes it before work starts.
+- A frame is filled only if **both** its own origin and the origin of the page around it are origins of the account. A real sign-in page that another site puts in a frame then gets nothing.
+- Only frames directly in the main frame, and only ones that are shown.
+- Fields in more than one frame are `ambiguous_field`, and the answer lists the frames by origin.
+- The main frame is looked at first, and what it has is filled as today.
+
+### To check first
+From memory, and not tried.
+- A frame of another site runs in a process of its own and is a CDP target of its own, reached by attaching to it. `Page.createIsolatedWorld` takes a frame.
+- Whether a frame of the same origin as the page is filled today, and if not, whether it should be.
+- In the extension, whether the access from a click (`activeTab`) reaches a frame of another origin, or only a site that was granted.
+- Whether acred can tell that a frame is shown and not covered. If it cannot, the documentation says what a page could do with a hidden frame.
+
+### Found so far
+- `Open` in `internal/cdp/client.go` opens the private realm in the main frame, which it finds with `Page.getFrameTree`.
+- Tab selection matches the top-level origin, and the origin is checked again as `self.origin` inside the realm. In a frame these are two origins.
+
+### Requirements
+- Every check that a fill makes in the main frame holds in the frame: the origin in the realm, the fields before the secret is read, and the wait for the secret to leave.
+- The result names the frame's origin as well as the page's.
+- `docs/design.md` no longer lists these frames as deferred.
+
+### Tests
+With the application of the end-to-end tests:
+- A form in a frame of another origin is filled when the account has both origins, and refused when it has only one of them.
+- A page with forms in two frames is refused.
+- A frame that goes to another site while a code is waited for gets nothing.
+
+### Out of scope
+Closed shadow roots, frames inside frames, and registration in a frame.
+
+## Acceptance criteria
+
+- [ ] A sign-in form in a frame of another origin is filled and submitted over CDP when the account has the origins of both the frame and the page
+- [ ] A frame whose page is not one of the account's origins gets nothing, and fields in several frames are refused with ambiguous_field
+- [ ] The extension fills such a frame too, or docs/design.md says why it cannot
+- [ ] docs/design.md says what was found about hidden and covered frames
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
