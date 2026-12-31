@@ -833,14 +833,14 @@ function acred(op, arg) {
 
   // The inputs that hold a secret this fill has written and must not leave
   // behind, whichever they are: a password or a secret named field. None when
-  // the fill writes neither. A weak password may also be the username, or what
-  // an input held all along, which is no copy of it.
+  // the fill writes neither. A weak password may also be the username, and what
+  // an input held all along, as typed by the person, is no copy of it.
   const holding = () => {
-    const { written, before } = realm.chosen;
+    const { written, wrote, before } = realm.chosen;
     if (!written) return [];
     return allInputs().filter((el) => {
       const v = value.get.call(el);
-      return written.includes(v) && (el.type === "password" || before.get(el) !== v);
+      return written.includes(v) && (wrote.has(el) || before.get(el) !== v);
     });
   };
 
@@ -873,7 +873,9 @@ function acred(op, arg) {
   // What to say after clear().
   const cleared = () => {
     const back = holding();
-    if (!back.length) return "the secret fields were cleared";
+    if (!back.length) {
+      return realm.chosen.wrote?.size ? "the secret fields were cleared" : "no secret was written";
+    }
     const fresh = back.every((el) => value.get.call(el) === realm.chosen.fresh);
     let what = "a secret value";
     if (fresh) what = "the new password";
@@ -883,8 +885,16 @@ function acred(op, arg) {
   // Empties the inputs this fill put a secret in, and those holding a copy. A
   // chosen input it has not reached may hold what the person typed.
   function clear() {
-    for (const el of new Set([...(realm.chosen.wrote ?? []), ...holding()])) {
-      if (el.isConnected && value.get.call(el) !== "") set(el, "");
+    const { wrote = [], code, before } = realm.chosen;
+    // A click that is still to come would send the form without the values.
+    realm.chosen.emptied = true;
+    // A page may copy a code, or replace its input.
+    const codes = code
+      ? allInputs().filter((el) => value.get.call(el) === code && before.get(el) !== code)
+      : [];
+    // An input the page took out may be put back, so it is emptied too.
+    for (const el of new Set([...wrote, ...holding(), ...codes])) {
+      if (value.get.call(el) !== "") set(el, "");
     }
     return {};
   }
@@ -901,6 +911,7 @@ function acred(op, arg) {
     if (created) chosen.fresh = arg.password;
     if (chosen.passwords.length) secrets.push(arg.password);
     if (secrets.length) chosen.written = secrets;
+    chosen.code = arg.code;
     chosen.before = new Map(allInputs().map((el) => [el, value.get.call(el)]));
     if (chosen.username) chosen.before.set(chosen.username, arg.username);
     for (const { field, el } of chosen.named) {
@@ -1061,6 +1072,7 @@ function acred(op, arg) {
         if (button) listen(button, "click", (e) => (realm.chosen.click = e), true);
         // From a timer, so that this call returns even if a handler opens a dialog.
         setTimeout(() => {
+          if (realm.chosen.emptied) return;
           if (button) HTMLElement.prototype.click.call(button);
           else HTMLFormElement.prototype.requestSubmit.call(form);
         }, 0);
