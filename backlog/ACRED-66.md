@@ -1,7 +1,7 @@
 ---
 id: ACRED-66
 title: Sign in from the right-click menu
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [extension]
@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-41]
 files: [extension/, internal/e2e/, README.md, docs/]
 created: 2026-12-31T18:15:21Z
-updated: 2026-12-31T18:42:44Z
+updated: 2026-12-31T22:32:55Z
 ---
 
 Right-click a field and sign in, without going to the toolbar.
@@ -46,12 +46,18 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 
 ## Acceptance criteria
 
-- [ ] Right-clicking an input of a web page offers "Sign in with acred", which fills when one account fits and opens the popup otherwise
-- [ ] It needs no access to sites and adds no warning when the extension is installed
-- [ ] README and docs/extension-ui.md describe it beside the shortcut
+- [x] Right-clicking an input of a web page offers "Sign in with acred", which fills when one account fits and opens the popup otherwise
+  Evidence: ran bd229da89d71: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/e2e -count=1 -v -run '\''TestPersonSignsInFromTheMenu$|TestPersonShortcutAndRefusal$'\'' 2>&1); rc=$?; echo "$out" | tail -8; [ $rc = 0 ] && ! echo "$out" | grep -q -- '\''--- SKIP'\'''
+- [x] It needs no access to sites and adds no warning when the extension is installed
+  Evidence: ran bd229da89d71: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/e2e -count=1 -v -run '\''TestPersonSignsInFromTheMenu$'\'' 2>&1); rc=$?; echo "$out" | tail -8; [ $rc = 0 ] && echo "$out" | grep -q -- '\''--- PASS: TestPersonSignsInFromTheMenu'\'''
+- [x] README and docs/extension-ui.md describe it beside the shortcut
+  Evidence: ran bd229da89d71: sh -c 'grep -q '\''Alt+Shift+F`, or "Sign in with acred"'\'' README.md && grep -q '\''Alt+Shift+F`, and "Sign in with acred"'\'' docs/extension-ui.md'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran bd229da89d71: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran bd229da89d71: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") || exit 1; ! echo "$d" | grep -E "^-[^-]" | grep -vE "^-[[:space:]]*//" && ! echo "$d" | grep -E "^\+.*\.Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed bd229da89d71: Read README, docs/design.md, docs/extension-ui.md and comments against the diff at bd229da: menu described as built in all three, permissions and frame behavior as implemented; real menu choice stated as not verified; no command help changes needed
