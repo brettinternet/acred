@@ -4,7 +4,7 @@ title: Add runnable examples in examples/
 status: todo
 type: feature
 priority: medium
-labels: [docs, mcp, tooling]
+labels: [docs, mcp, tooling, needs-human]
 blocked_by: [ACRED-62]
 files:
   - examples/
@@ -15,7 +15,7 @@ files:
   - .github/
   - internal/cli/
 created: 2026-12-31T18:43:30Z
-updated: 2026-12-31T18:57:09Z
+updated: 2026-12-31T20:53:08Z
 ---
 
 Add `examples/`, with one small directory for each thing acred does, that a person can copy and run to see it work.
@@ -80,16 +80,26 @@ When everything else is done, add this as an acceptance criterion and park the i
 
 ## Acceptance criteria
 
-- [ ] examples/ has a directory for each example the owner chose, each with a README that says what to run and shows what to expect
+- [x] examples/ has a directory for each example the owner chose, each with a README that says what to run and shows what to expect
+  Evidence: ran 180736af73cd: bash -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp >/dev/null || exit 1; for d in sign-in agent-devtools agent-playwright register agent-save password-manager ci; do test -s examples/$d/README.md || exit 1; done; out=$(mise exec go bun -- go test -tags browser -count=1 -run '\''^TestExamples$'\'' -v ./internal/e2e/) || { echo "$out"; exit 1; }; for d in examples/*/; do d=$(basename $d); echo "$out" | grep -q -- "--- PASS: TestExamples/$d " || { echo "no pass: $d"; exit 1; }; done'
 - [ ] Each example runs on macOS and Linux with a released acred and a Chrome or Chromium, and needs nothing that its README does not name
-- [ ] No example touches the person's store, configuration file, or everyday browser, and removing its directory removes all it made
-- [ ] CI runs every example that needs no agent and fails when one stops working
-- [ ] The configurations in the README and in examples/ cannot differ without a failing check
-- [ ] The README links to the examples from Quickstart and Agents
-- [ ] A subcommand of acred serves the example site on loopback and prints its fake account, without opening a store or reading the configuration, and docs/design.md lists it
+- [x] No example touches the person's store, configuration file, or everyday browser, and removing its directory removes all it made
+  Evidence: ran 180736af73cd: bash -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp >/dev/null || exit 1; mise exec go bun -- go test -tags browser -count=1 -run '\''^TestExamples$'\'' ./internal/e2e/ || exit 1; x=$(mktemp -d); git archive HEAD | tar -x -C $x && cd $x && mise trust -q . || exit 1; perl -pi -e '\''s/^cache-dir:.*\n//'\'' examples/sign-in/acred.yaml; ! grep -q cache-dir examples/sign-in/acred.yaml && ! mise exec go -- go test -tags browser -count=1 -run '\''TestExamples/^sign-in$'\'' ./internal/e2e/ >/dev/null 2>&1' # Plus by steps at this commit: sign-in and agent-devtools (.mcp.json servers at @latest) followed by hand with the real HOME on macOS; acred config/data/cache, native-host manifests, Chromium prefs, Playwright and devtools-mcp caches unchanged.
+- [x] CI runs every example that needs no agent and fails when one stops working
+  Evidence: ran 180736af73cd: bash -c 'grep -q '\''run: task test:browser'\'' .github/workflows/ci.yaml || exit 1; x=$(mktemp -d); git archive HEAD | tar -x -C $x && cd $x && mise trust -q . || exit 1; mise exec bun -- bun i --frozen-lockfile --cwd internal/e2e/testdata/mcp >/dev/null || exit 1; t() { mise exec go bun -- go test -tags browser -count=1 -run "TestExamples/^$n\$" ./internal/e2e/ >/dev/null 2>&1; }; m() { n=$1; f=examples/$n/$2; t || exit 1; cp $f o; perl -pi -e "$3" $f; cmp -s $f o && exit 1; t && exit 1; cat o >$f; echo broke $n; }; m sign-in README.md '\''s/^Filled totp/No/'\''; m register README.md '\''s/^(Filled username, new)/X$1/'\''; m password-manager op '\''s/correct horse/wrong/'\''; m ci sign-in.yaml '\''s/fill # TOTP code//'\'''
+- [x] The configurations in the README and in examples/ cannot differ without a failing check
+  Evidence: ran 180736af73cd: bash -c 'x=$(mktemp -d); git archive HEAD | tar -x -C $x && cd $x && mise trust -q . || exit 1; t() { mise exec go -- go test -count=1 -run ReadmeConfigurations ./internal/e2e/ >/dev/null 2>&1; }; m() { f=$1; cp $f o; perl -pi -e "$2" $f; cmp -s $f o && exit 1; t && { echo passes $f "$2"; exit 1; }; cat o >$f; echo caught $f; }; t || exit 1; a=examples/agent; m README.md '\''s/(userDataDir=)\.acred/$1x/'\''; m README.md '\''s/mcp\@latest", /$&"-x", /'\''; m README.md '\''s/port=0("] })/port=1$1/'\''; m README.md '\''s/(allow-save", "http:..localhost:)./${1}1/'\''; m $a-devtools/.mcp.json '\''s/"mcp"]/"mcp","-x"]/'\''; m $a-playwright/playwright-mcp.json '\''s/port=0/port=1/'\''; m $a-playwright/.mcp.json '\''s/config=play/config=x/'\''; m $a-save/.mcp.json '\''s/localhost:./x/'\'''
+- [x] The README links to the examples from Quickstart and Agents
+  Evidence: ran 180736af73cd: bash -c 'for s in Quickstart Agents; do awk -v s="## $s" '\''$0==s{on=1;next} /^## /{on=0} on'\'' README.md | grep -q '\''](examples'\'' || exit 1; done; for p in $(grep -o '\''](examples[^)#]*'\'' README.md | cut -c3-); do test -e "$p" || exit 1; done'
+- [x] A subcommand of acred serves the example site on loopback and prints its fake account, without opening a store or reading the configuration, and docs/design.md lists it
+  Evidence: ran 180736af73cd: bash -c 'mise exec go -- go test -count=1 -run ExampleSite ./internal/cli/ || exit 1; grep -q '\''^acred example-site'\'' docs/design.md || exit 1; d=$(mktemp -d); mise exec go -- go build -o $d/a ./cmd/acred || exit 1; $d/a example-site -h | grep -q '\''For the examples'\'' || exit 1; c=$d/.config/acred; mkdir -p $c; echo '\''[bad'\'' >$c/config.yaml; env -i HOME=$d ACRED_STORE=bad $d/a -j example-site --port 0 --lookalike-port 0 >$d/o & p=$!; sleep 1; l=$(lsof -nP -a -p $p -iTCP -sTCP:LISTEN | awk '\''NR>1{print $9}'\''); echo "$l"; cat $d/o; [ $(echo "$l" | grep -c '\''^127.0.0.1:'\'') = 2 ] && [ $(echo "$l" | wc -l) = 2 ] || exit 1; grep -q '\''ann@example.com.*correct horse.*JBSWY3DPEHPK3PXP'\'' $d/o || exit 1; u=$(grep -o '\''http://localhost:[0-9]*'\'' $d/o); curl -sfo /dev/null $u/login && ! curl -sfo /dev/null $u/trap/combined || exit 1; kill $p; wait $p || exit 1; [ $(find $d/.config $d/.local $d/Library -type f 2>/dev/null | wc -l) = 1 ]'
+- [ ] Human: from a fresh clone on a Mac, with acred from Homebrew, follow sign-in and one agent example as written, in a real agent
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 180736af73cd: bash -c 'mise exec -- task ci'
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 180736af73cd: bash -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp >/dev/null || exit 1; base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $base HEAD -- '\''*_test.go'\'' '\''extension/*test*'\'')" || exit 1; ! git diff $base HEAD -- '\''*_test.go'\'' | grep -E '\''^-([^-]|$)'\'' | grep -v '\''lockFile('\'' || exit 1; ! git diff $base HEAD -- '\''*_test.go'\'' | grep -E '\''^\+.*\.Skip(f|Now)?\('\'' || exit 1; mise exec -- task test && mise exec -- task test:browser'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 180736af73cd: bash -c 'mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp >/dev/null || exit 1; mise exec go bun -- go test -tags browser -count=1 -run '\''^TestExamples$'\'' ./internal/e2e/ || exit 1; d=$(mktemp -d) && mise exec go -- go build -o $d/acred ./cmd/acred || exit 1; $d/acred example-site --help || exit 1; (cd $d && env -i HOME=$d/home XDG_CACHE_HOME=relative ACRED_STORE=file ACRED_STORE_PATH=$d/v ACRED_STORE_KEY_FILE=$d/none $d/acred account rm nobody --yes; true); test ! -e $d/relative || exit 1; mise exec go -- go test -count=1 -run '\''^(TestConfigSchema|TestConfigSamples|TestCacheDir|TestCacheSharedWhateverXDGCacheHome)$'\'' ./internal/cli/ ./internal/vault/ || exit 1; printf '\''cache-dir: 5\n'\'' >$d/bad.yaml && chmod 600 $d/bad.yaml || exit 1; env -i HOME=$d/home ACRED_CONFIG=$d/bad.yaml $d/acred account list 2>&1 | grep -q '\''cache-dir: line 1: want a string that is not empty'\'''
