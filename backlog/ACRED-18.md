@@ -1,7 +1,7 @@
 ---
 id: ACRED-18
 title: Update README, CLI help, and documentation for implemented interface
-status: todo
+status: in-progress
 type: docs
 priority: medium
 labels: [docs, cli, mcp]
@@ -19,7 +19,7 @@ blocked_by:
 refs: [docs/design.md, README.md, docs/development.md]
 files: [README.md, docs/development.md, docs/design.md, internal/cli/]
 created: 2026-12-30T19:34:02Z
-updated: 2026-12-30T22:57:59Z
+updated: 2026-12-31T04:37:14Z
 ---
 
 Update `README.md`, `docs/development.md`, `docs/design.md`, and CLI `--help` text so all user-facing docs accurately describe the implemented CLI and MCP interface.
