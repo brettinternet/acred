@@ -125,7 +125,7 @@ Page scripts cannot see or tamper with the realm, but they do see the resulting 
 
 ## Field detection
 
-acred fills only the main frame, including open shadow roots, and considers only visible, enabled inputs. The fields are `username`, `password`, and `totp`, the code.
+acred fills only the main frame, including open shadow roots, and considers only visible, enabled inputs. The fields are `username`, `password`, and `totp`, the code, and, only when listed, [`new-password`](#registration).
 
 The password field is the one `input[type=password]` that is not `autocomplete="new-password"` and is not a code. A password input is a code, and never receives the password, if it is marked `autocomplete="one-time-code"`, or if it is not marked `current-password` and its name, ID, label, or placeholder says `otp`, `totp`, `2fa`, or `mfa` as a word of its own, camel case, `_`, and `-` separating words, so a `rootpassword` input is still a password. The username field is the text or email field that precedes the password in the same form, if one is visible. With no password field the username field is a single username candidate: an email field, or a text field whose autocomplete, name, or label marks it as a username; a lone search box is not one. Passwords are only ever written to password inputs.
 
@@ -136,6 +136,21 @@ Without a list of fields a fill signs in. It fills whichever of the three the pa
 A code field in another form than the password field is left alone. With no password field, a code field, even one that only says `code` or `token`, in another form than the only username candidate is `ambiguous_field`, and so, for an account with TOTP, is a lone field that reads as either, such as one labelled "Login code". The caller names the field it wants. A password field for an account without a password is `no_value`. A username or code field for an account without that value is left alone if anything else can be filled, and is `no_value` otherwise.
 
 With `--only`, or `only` over MCP, acred fills exactly the fields listed, or nothing: a field the account has no value for is `no_value`, and one missing from the page is `no_field`. A listed code may use the broader match on any page.
+
+### Registration
+
+`new-password` writes the account's password into the inputs that set one. It is filled only when listed, as in `--only username,new-password`; signing in never fills it. Listing it with `password` is a usage error, since both are the same stored value, and an account without a password is `no_value`. The result and the errors name it as the caller did.
+
+It matches one or two inputs marked `autocomplete="new-password"` in one form, the second being the confirmation. If none is marked, it matches one or two password inputs in one form that are not marked `current-password`, so a form with a single password input matches. A code, by the rules above, is never one of them. A `username` listed with it is located relative to the first of them, as it is to the password when signing in. So a change-password form that marks its current password and both new ones fills the two new ones.
+
+Zero candidates is `no_field`. More than two, or candidates in several forms, is `ambiguous_field`, as for a change-password form with three unmarked inputs. So is a form that marks one input and holds another that is neither marked nor `current-password`, which may be the confirmation or the current password. acred also refuses with `no_field`:
+
+- when the form holds a marked input, or a password input that is neither `current-password` nor a code, that cannot be filled, such as a disabled or hidden confirmation, rather than fill half a pair or take another input for it;
+- when a marked input shows what is typed, being a text input;
+- before filling anything, when an input's `maxlength` is shorter than the password, so that the site does not register another password than the one stored;
+- when the page changes the password as it is filled, such as by dropping symbols, after clearing the secret fields.
+
+A site may still alter or reject the password after it is submitted, which acred cannot see.
 
 The submit control is the form's default button, meaning the first submit button of the form that owns the fields, enabled or not. acred clicks it, as the browser does when Enter is pressed in a field. Many forms keep that button disabled until the fields have values, so acred waits briefly after filling for it to be enabled. If it stays disabled, acred clears the secret fields and refuses with `no_submit_control`. It never moves on to a later button, which is often a different way to sign in. A form with no submit button is submitted directly. Fields outside any form have no submit control that can be chosen without guessing, so acred refuses with `no_submit_control` before reading a secret, and the caller may retry with submit off.
 
@@ -188,6 +203,10 @@ A site, typed at the prompt or given with `--origin`, need not be an exact origi
 
 `account add` with an existing alias replaces the account, after confirmation; declining exits with status 1 and changes nothing. It needs a terminal, where secrets are entered at a prompt without echo, and is a usage error (status 2) without one, even when every field is a command and nothing is left to prompt for. TOTP accepts an `otpauth://` URI or a bare base32 secret.
 
+`account add --generate-password` replaces the password prompt with a random password; with `--password-command` it is a usage error. [`save_account`](#account-changes-over-mcp) takes `generate_password` for the same. The password is 24 characters from the system's random source, without modulo bias, with at least one lowercase letter, uppercase letter, digit, and symbol from `-_.!@#%*`. Its length and alphabet cannot be set, and it is never printed or returned.
+
+To register a user, save an account with a generated password and then [fill the registration form](#registration). The account is saved first, so a failed registration leaves an account to retry with, replace, or remove. Replacing it generates another password.
+
 An alias holds no whitespace, control characters, or path separators. No account can be saved under one with invisible format characters (Unicode category Cf), which could make it look like another; one already stored can still be listed and removed.
 
 ### Named fields
@@ -197,7 +216,7 @@ Not implemented yet (ACRED-20). Some forms ask for more than a username and pass
 - `--field account=123456789012` stores a value that is not secret. It is metadata, so account listings show it, to agents as well.
 - `--secret-field pin` prompts for the value without echo and treats it like a password. Listings show only its name, which is metadata because fields are located before the secret is read.
 
-A fill that signs in would also fill them. A named field matches an input whose name, ID, label, or placeholder equals the field's name, ignoring case and never by similarity. These inputs are set aside before the username field is chosen, so an account ID that precedes the password is not taken for the username. A page may show only named fields, as one step of a longer sign-in. A named field with no input on the page is skipped. `--only` would take their names too.
+A fill that signs in would also fill them. `new-password` is not a possible name for one. A named field matches an input whose name, ID, label, or placeholder equals the field's name, ignoring case and never by similarity. These inputs are set aside before the username field is chosen, so an account ID that precedes the password is not taken for the username. A page may show only named fields, as one step of a longer sign-in. A named field with no input on the page is skipped. `--only` would take their names too.
 
 acred fills values that belong to an account, on any form at that account's origins. Ordinary form data, dropdowns, and checkboxes are left to the agent.
 
@@ -226,7 +245,7 @@ Commands are registered only at the terminal; an account saved any other way can
 
 ```
 acred doctor
-acred account add [<alias>] [--origin <site>]... [--allow-http]
+acred account add [<alias>] [--origin <site>]... [--allow-http] [--generate-password]
         [--field <name>=<value>]... [--secret-field <name>]...
         [--username-command <cmd>] [--password-command <cmd>] [--totp-command <cmd>]
 acred account list|ls [--url <url>]
@@ -244,6 +263,7 @@ acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-ov
 | The same, choosing the account | `acred fill github`                            |
 | Confirm the password           | `acred fill github --only password --submit`   |
 | Fill part of a larger form     | `acred fill dev-user --only username,password` |
+| Register a user                | `acred fill dev-user --only new-password`      |
 
 `--only` may be repeated, and a name given twice counts once.
 
@@ -263,13 +283,13 @@ By default the MCP server cannot create or change accounts. The user grants that
 - `--allow-save-alias <glob>` further requires the alias to match one of the globs, for example `dev-*`, with the syntax of Go's `path.Match`.
 - `--allow-overwrite` lets `save_account` replace accounts entered at the terminal. Without it, the tool can create new aliases and replace accounts that were themselves saved over MCP. Each account records where it was created.
 
-An invalid pattern or glob is a usage error at startup. The tool takes `alias`, `origins`, and at least one of `username`, `password`, and `totp`, and optionally `allow_http`; it takes no commands. It returns `{"alias", "origins", "fields", "created_via"}`, and a refusal by policy is `not_permitted`. Its errors never repeat passwords, usernames, or seeds; a policy refusal names the origin or alias it refused. acred therefore validates the arguments of every tool itself instead of leaving that to the SDK, whose schema errors quote what they reject. For the same reason a JSON-RPC protocol error, and the error that stops the server on unreadable input, carry fixed text in place of the SDK's, which can quote the whole request. Each `--allow-save` and `--allow-save-alias` is one pattern or glob; a comma does not separate two.
+An invalid pattern or glob is a usage error at startup. The tool takes `alias`, `origins`, and at least one of `username`, `password`, and `totp`, and optionally `allow_http`; it takes no commands. `generate_password: true` stores a [generated password](#accounts-and-secrets) in place of `password`; giving both is a usage error. It returns `{"alias", "origins", "fields", "created_via"}`, and a refusal by policy is `not_permitted`. Its errors never repeat passwords, usernames, or seeds; a policy refusal names the origin or alias it refused. acred therefore validates the arguments of every tool itself instead of leaving that to the SDK, whose schema errors quote what they reject. For the same reason a JSON-RPC protocol error, and the error that stops the server on unreadable input, carry fixed text in place of the SDK's, which can quote the whole request. Each `--allow-save` and `--allow-save-alias` is one pattern or glob; a comma does not separate two.
 
 The check of the account being replaced and the write happen under a lock that every save takes, `account add` included: a file lock in the user cache directory, since no secret store offers a conditional write. It orders the acred processes of one user that share that directory. A save waits 10 seconds for the lock and then fails with `store_unavailable`, to be retried; the holder may be waiting at a keyring prompt. The lock does not cover a process given another `HOME` or, on Linux, `XDG_CACHE_HOME`, or anything else that writes to the store.
 
 A sandbox that should allow everything says so explicitly: `--allow-save '*' --allow-overwrite`.
 
-`save_account` is for credentials the agent already holds, such as a seeded development login or an account it just signed up. Its secrets pass through the model and the harness logs, which is the one exception to the rule under trust boundaries. The origin scope matters beyond tidiness: an agent steered by a malicious page could otherwise save an attacker's credentials for a real site, and a later sign-in would land in the attacker's account.
+`save_account` is for credentials the agent already holds, such as a seeded development login, and for registering a user with a generated password, which never reaches the model. The secrets it is given pass through the model and the harness logs, which is the one exception to the rule under trust boundaries. The origin scope matters beyond tidiness: an agent steered by a malicious page could otherwise save an attacker's credentials for a real site, and a later sign-in would land in the attacker's account.
 
 ### Doctor
 
@@ -588,12 +608,6 @@ Checked with the extension in ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 
 The tests grant their loopback sites in the manifest of a copy of the extension, since the click that grants a site cannot be made headless. That click, and a fill in a headed everyday profile, are not verified.
 
 Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
-
-## Planned: registration and setup
-
-Not implemented yet.
-
-Registering a development user will name its field: `acred fill dev-user --only username,new-password` writes the account's password into the new password input and its confirmation, which signing in never does. acred will be able to generate that password when the account is saved, so an agent can register a user without the password passing through the model (ACRED-26). An agent saving an account still needs `--allow-save`.
 
 ## Planned: transports and clients
 

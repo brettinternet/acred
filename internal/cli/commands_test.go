@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/totp"
 	"github.com/brettinternet/acred/internal/vault"
@@ -368,6 +369,102 @@ func TestAccountRemove(t *testing.T) {
 	h.run(t, ExitOK, "account", "rm", "site", "--yes")
 }
 
+// putRecorder keeps the last secret written, and may then fail the write.
+type putRecorder struct {
+	*vault.MemoryStore
+	secret []byte
+	fail   bool
+}
+
+func (r *putRecorder) Put(ctx context.Context, alias string, metadata, secret []byte) error {
+	r.secret = secret
+	if r.fail {
+		return errors.New("the store is full")
+	}
+	return r.MemoryStore.Put(ctx, alias, metadata, secret)
+}
+
+// generated returns the password of the last write.
+func (r *putRecorder) generated(t *testing.T) string {
+	t.Helper()
+	var secret struct{ Password string }
+	if err := json.Unmarshal(r.secret, &secret); err != nil || len(secret.Password) != 24 {
+		t.Fatalf("no generated password was written (%v)", err)
+	}
+	return secret.Password
+}
+
+// A generated password is in the store and in no output, of success or failure.
+func TestGeneratedPassword(t *testing.T) {
+	h := newHarness(t)
+	store := &putRecorder{MemoryStore: h.store}
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return store, nil }
+	add := []string{"account", "add", "site", "--origin", "https://example.com", "--generate-password"}
+	clean := func(outputs ...string) {
+		t.Helper()
+		if strings.Contains(strings.Join(outputs, ""), store.generated(t)) {
+			t.Fatalf("output holds the generated password: %q", outputs)
+		}
+	}
+
+	h.prompt.answers = []string{"ann", ""}
+	out, errOut := h.run(t, ExitOK, add...)
+	clean(out, errOut)
+	if got := strings.Join(h.prompt.asked, " "); got != "line secret" { // no password prompt
+		t.Fatalf("prompts = %q", got)
+	}
+	first := h.password(t, "site")
+	if first != store.generated(t) {
+		t.Fatal("the generated password was not stored")
+	}
+	out, errOut = h.run(t, ExitOK, "--json", "fill", "site", "--only", "new-password")
+	clean(out, errOut)
+	if !strings.Contains(out, `"filled":["new-password"]`) || !strings.Contains(strings.Join(h.browser.sent, ""), first) {
+		t.Fatalf("fill = %q", out)
+	}
+
+	// Replacing still asks.
+	h.prompt.answers = []string{""}
+	h.run(t, ExitError, add...)
+	if h.password(t, "site") != first {
+		t.Fatal("a declined replacement changed the password")
+	}
+
+	store.fail = true
+	for _, args := range [][]string{add, append([]string{"--json"}, add...)} {
+		h.prompt.answers = []string{"y", "ann", ""}
+		out, errOut = h.run(t, ExitError, args...)
+		clean(out, errOut)
+	}
+
+	s := serveMCP(t, h.deps, "--allow-save", "*", "--allow-overwrite")
+	args := map[string]any{"alias": "dev", "origins": []string{"https://example.com"}, "generate_password": true}
+	clean(s.call(t, true, "save_account", args))
+	store.fail = false
+	got := s.call(t, false, "save_account", args)
+	clean(got)
+	if !strings.Contains(got, `"fields":["password"]`) || h.password(t, "dev") != store.generated(t) {
+		t.Fatalf("save = %s", got)
+	}
+	clean(s.call(t, false, "fill", map[string]any{"alias": "dev", "only": []string{"new-password"}}))
+	clean(s.call(t, false, "list_accounts", nil))
+
+	args["password"] = testPassword
+	if e := s.fail(t, "save_account", args); e.Code != "usage" {
+		t.Fatalf("both = %+v", e)
+	}
+	// Both names of the one value are refused over MCP too, and a missing value
+	// is reported under the name the caller gave.
+	if e := s.fail(t, "fill", map[string]any{"alias": "dev", "only": []string{"new-password", "password"}}); e.Code != "usage" {
+		t.Fatalf("both names = %+v", e)
+	}
+	s.call(t, false, "save_account", map[string]any{"alias": "name-only", "origins": []string{"https://example.com"}, "username": "ann"})
+	e := s.fail(t, "fill", map[string]any{"alias": "name-only", "only": []string{"new-password"}})
+	if e.Code != acrederr.NoValue || e.Details["field"] != "new-password" {
+		t.Fatalf("no value = %+v", e)
+	}
+}
+
 // An alias that urfave would take for its help command still reaches the action.
 func TestAliasNamedHelp(t *testing.T) {
 	h := newHarness(t)
@@ -385,6 +482,8 @@ func TestRefusedCommandLines(t *testing.T) {
 	add := []string{"account", "add", "site", "--origin", "https://example.com"}
 	tests := map[string][]string{
 		"password flag":     append(add, "--password="+testPassword),
+		"password sources":  append(add, "--generate-password", "--password-command", "echo "+testPassword),
+		"password twice":    {"fill", "site", "--only", "password,new-password"},
 		"totp flag":         append(add, "--totp", testSeed),
 		"secret argument":   append(add, testPassword),
 		"no alias":          {"account", "add", "--origin", "https://example.com"},

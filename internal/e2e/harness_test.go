@@ -178,7 +178,7 @@ type acredMCP struct {
 	session *mcp.ClientSession
 }
 
-func (e *env) mcp(t *testing.T) acredMCP {
+func (e *env) mcp(t *testing.T, flags ...string) acredMCP {
 	t.Helper()
 	clientSide, serverSide := mcp.NewInMemoryTransports()
 	deps := e.deps
@@ -187,7 +187,7 @@ func (e *env) mcp(t *testing.T) acredMCP {
 	var out, errOut bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- cli.RunWithDeps(ctx, []string{"acred", "mcp"}, cli.BuildInfo{Version: "test"}, deps, &out, &errOut)
+		done <- cli.RunWithDeps(ctx, append([]string{"acred", "mcp"}, flags...), cli.BuildInfo{Version: "test"}, deps, &out, &errOut)
 	}()
 	t.Cleanup(func() {
 		stop()

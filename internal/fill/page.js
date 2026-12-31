@@ -137,9 +137,47 @@ function acred(op, arg) {
     (el.type === "password" || el.type === "text") && autocomplete(el).includes("new-password");
   const newOnly = (found) => refuse("no_field", "the page asks for a new password", found);
 
+  // The inputs a new password goes into: the one or two marked for it, else the
+  // one or two password inputs of a form that are not marked for the current
+  // one, the second being the confirmation.
+  function newInputs(inputs, every, isCode) {
+    const open = inputs.filter(
+      (el) =>
+        el.type === "password" && !isCode(el) && !autocomplete(el).includes("current-password"),
+    );
+    const marked = inputs.filter((el) => asksForNew(el) && !isCode(el));
+    const found = marked.length ? marked : open;
+    const what = "new password";
+    if (!found.length) return none(what);
+    const form = found[0].form;
+    if (found.length > 2 || found.some((el) => el.form !== form)) return several(what, found);
+    // Beside one marked input, another may be its confirmation or the current
+    // password: there is no telling which.
+    const unmarked = open.filter((el) => el.form === form && !found.includes(el));
+    if (marked.length === 1 && unmarked.length) return several(what, [...marked, ...unmarked]);
+    // With an input of the form that cannot be filled yet, those that can may be
+    // half a pair, or the current password alone.
+    const held = every.filter(
+      (el) =>
+        !inputs.includes(el) &&
+        el.form === form &&
+        (form || shown(el)) &&
+        !autocomplete(el).includes("current-password") &&
+        (asksForNew(el) || (el.type === "password" && !isCode(el))),
+    );
+    if (held.length) {
+      return refuse("no_field", "a password field of the form cannot be filled", held);
+    }
+    // Shown as typed, the password would be in every snapshot of the page.
+    if (found.some((el) => el.type !== "password")) {
+      return refuse("no_field", "the new password field shows what is typed", found);
+    }
+    return { fields: found };
+  }
+
   // Chooses the elements to fill: those of the fields in arg.only, or, to sign
   // in, of whichever sign-in fields the page shows.
-  function choose(inputs) {
+  function choose(inputs, every) {
     const unmistakable = findCode(inputs, arg.digits, false);
     const isCode = (el) =>
       unmistakable.all.includes(el) || autocomplete(el).includes("one-time-code") || maskedCode(el);
@@ -149,20 +187,24 @@ function acred(op, arg) {
     const asksNew = passwords.length === 0 && created.length > 0;
     const users = inputs.filter((el) => !isCode(el) && isUsername(el));
     const password = passwords.length === 1 ? passwords[0] : undefined;
+    let fresh;
+    if (arg.only?.includes("new-password")) {
+      fresh = newInputs(inputs, every, isCode);
+      if (fresh.code) return fresh;
+    }
     // Beside a password the username is the field before it, marked or not.
-    const username = password
+    const anchor = fresh ? fresh.fields[0] : password;
+    const username = anchor
       ? inputs
-          .slice(0, inputs.indexOf(password))
+          .slice(0, inputs.indexOf(anchor))
           .findLast(
             (el) =>
-              (el.type === "text" || el.type === "email") &&
-              el.form === password.form &&
-              !isCode(el),
+              (el.type === "text" || el.type === "email") && el.form === anchor.form && !isCode(el),
           )
       : users.length === 1
         ? users[0]
         : undefined;
-    const severalUsers = !password && users.length > 1;
+    const severalUsers = !anchor && users.length > 1;
     const what = "verification code";
 
     if (arg.only) {
@@ -176,11 +218,11 @@ function acred(op, arg) {
       }
       const got = {
         username: wanted("username") ? username : undefined,
-        password: wanted("password") ? password : undefined,
+        passwords: fresh?.fields ?? (wanted("password") ? [password] : []),
         filled: arg.only,
       };
       if (wanted("totp")) {
-        const rest = inputs.filter((el) => el !== got.username && el !== got.password);
+        const rest = inputs.filter((el) => el !== got.username && !got.passwords.includes(el));
         const code = unmistakable.all.length ? unmistakable : findCode(rest, arg.digits, true);
         if (!code.fields) return several(what, code.all);
         if (code.fields.length === 0) return none(what);
@@ -238,7 +280,7 @@ function acred(op, arg) {
     const filled = held.length ? held : shown;
     return {
       username: filled.includes("username") ? username : undefined,
-      password,
+      passwords: password ? [password] : [],
       otp: filled.includes("totp") ? otp : undefined,
       filled,
     };
@@ -246,10 +288,10 @@ function acred(op, arg) {
 
   function detect() {
     const every = [...walk(document)].filter((el) => el instanceof HTMLInputElement);
-    const got = choose(every.filter(usable));
+    const got = choose(every.filter(usable), every);
     if (got.code) return got;
     got.otp ??= [];
-    got.secrets = got.password ? [got.password, ...got.otp] : got.otp;
+    got.secrets = [...got.passwords, ...got.otp];
     const all = got.username ? [got.username, ...got.secrets] : got.secrets;
     got.form = all[0].form;
     // Signing in never submits a form that asks for a new password, shown or
@@ -278,7 +320,7 @@ function acred(op, arg) {
     const same =
       got.form === chosen.form &&
       got.username === chosen.username &&
-      got.password === chosen.password &&
+      got.passwords.length === chosen.passwords.length &&
       got.secrets.length === chosen.secrets.length &&
       got.secrets.every((el, i) => el === chosen.secrets[i]);
     return same ? {} : refuse("no_field", "the fields changed after they were detected; retry");
@@ -308,18 +350,35 @@ function acred(op, arg) {
     const changed = recheck();
     if (changed.code) return changed;
     const chosen = realm.chosen;
+    const created = arg.only?.includes("new-password");
+    // The page would register another password than the one stored.
+    const short = (el) => el.maxLength >= 0 && el.maxLength < arg.password.length;
+    if (created && chosen.passwords.some(short)) {
+      return refuse("no_field", "the new password field is too short for the account's password");
+    }
     if (chosen.form) listen(chosen.form, "submit", () => (chosen.submitted = true), true);
     if (chosen.username && arg.username !== undefined) set(chosen.username, arg.username);
-    if (arg.password !== undefined) {
-      // A handler for the username may have changed the field.
-      if (chosen.password.type !== "password") {
+    for (const el of chosen.passwords) {
+      // A handler for an earlier field may have changed this one.
+      if (el.type !== "password") {
+        clear();
         return refuse("no_field", "the password field changed while filling; retry");
       }
-      set(chosen.password, arg.password);
+      set(el, arg.password);
     }
     if (arg.code !== undefined) {
       const split = chosen.otp.length > 1;
       chosen.otp.forEach((el, i) => set(el, split ? arg.code[i] : arg.code));
+    }
+    // A page may rewrite what it is given. It has taken the values only if it
+    // has emptied every field.
+    const rewritten = (el) => value.get.call(el) !== arg.password;
+    if (created && !left(chosen.passwords) && chosen.passwords.some(rewritten)) {
+      clear();
+      return refuse(
+        "no_field",
+        "the page changed the new password as it was filled; the secret fields were cleared",
+      );
     }
     return { submitted: selfSubmitted() };
   }

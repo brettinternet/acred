@@ -59,6 +59,7 @@ type saveInput struct {
 	AllowHTTP bool     `json:"allow_http,omitempty" jsonschema:"permit an http origin that is not loopback"`
 	Username  string   `json:"username,omitempty"`
 	Password  string   `json:"password,omitempty"`
+	Generate  bool     `json:"generate_password,omitempty" jsonschema:"store a random password, never returned, in place of password"`
 	TOTP      string   `json:"totp,omitempty" jsonschema:"otpauth:// URI or base32 secret"`
 }
 
@@ -71,10 +72,11 @@ func addSaveTool(server *mcp.Server, deps Dependencies, policy savePolicy) {
 	addTool(server, &mcp.Tool{
 		Name: "save_account",
 		Description: "Create or replace a whole saved account, for credentials you already hold. " +
-			"It needs at least one of username, password, and totp. " +
+			"It needs at least one of username, password or generate_password, and totp. " +
+			"To register a user, save with generate_password, then call fill with new-password. " +
 			"The server's policy limits which origins and aliases may be saved.",
 		InputSchema: input,
-	}, "alias, origins (at least one), and optionally allow_http, username, password, and totp",
+	}, "alias, origins (at least one), and optionally allow_http, username, password, generate_password, and totp",
 		func(ctx context.Context, in saveInput) (accountView, error) {
 			return saveAccount(ctx, deps, policy, in)
 		})
@@ -113,6 +115,9 @@ func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in s
 		}
 	}
 
+	if in.Generate && in.Password != "" {
+		return none, &usageError{msg: "give password or generate_password, not both"}
+	}
 	account := vault.Account{
 		Alias: in.Alias, Origins: in.Origins, Username: in.Username, Password: in.Password,
 		CreatedVia: vault.CreatedViaMCP,
@@ -128,6 +133,11 @@ func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in s
 			}
 			return notPermitted("the account was added at the terminal; replacing it needs --allow-overwrite",
 				map[string]any{"alias": old.Alias, "created_via": old.CreatedVia})
+		}
+	}
+	if in.Generate {
+		if account.Password, err = vault.GeneratePassword(); err != nil {
+			return none, err
 		}
 	}
 	accounts, err := deps.accounts()

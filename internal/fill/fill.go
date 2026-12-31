@@ -72,15 +72,36 @@ func checkScript(digest string) error {
 	}
 }
 
+// FieldNewPassword names the inputs that set a password, as when registering.
+// It is filled with the account's password, and only when listed.
+const FieldNewPassword = "new-password" // gitleaks:allow (a field name)
+
+// OnlyNames lists the names that may be listed to be filled, in the order they
+// are filled.
+func OnlyNames() []string {
+	return []string{vault.FieldUsername, vault.FieldPassword, FieldNewPassword, vault.FieldTOTP}
+}
+
+// valueOf returns the name of the account's value that field is filled with.
+func valueOf(field string) string {
+	if field == FieldNewPassword {
+		return vault.FieldPassword
+	}
+	return field
+}
+
 // ParseOnly checks the names of the fields to fill, and returns each once in
 // the order they are filled. Its error never quotes a name, which may be a
 // secret typed by mistake.
 func ParseOnly(names []string) ([]string, error) {
-	known := vault.FieldNames()
+	known := OnlyNames()
 	for _, name := range names {
 		if !slices.Contains(known, name) {
 			return nil, fmt.Errorf("unknown field name; the fields are %s", strings.Join(known, ", "))
 		}
+	}
+	if slices.Contains(names, vault.FieldPassword) && slices.Contains(names, FieldNewPassword) {
+		return nil, fmt.Errorf("%s and %s are the same stored value; name one", vault.FieldPassword, FieldNewPassword)
 	}
 	return slices.DeleteFunc(known, func(f string) bool { return !slices.Contains(names, f) }), nil
 }
@@ -261,7 +282,10 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	if err := checkValues(account, result.Filled); err != nil {
 		return Result{}, err
 	}
-	filling := func(field string) bool { return slices.Contains(result.Filled, field) }
+	// Whether a field being filled takes the account's value of that name.
+	filling := func(name string) bool {
+		return slices.ContainsFunc(result.Filled, func(field string) bool { return valueOf(field) == name })
+	}
 
 	var secret *vault.Account
 	// Only the commands of the fields being filled run.
@@ -410,10 +434,10 @@ func (f *Filler) awaitSubmit(ctx context.Context, s *session) error {
 // checkValues refuses a field the account has no value for.
 func checkValues(account vault.AccountSummary, fields []string) error {
 	for _, field := range fields {
-		if !slices.Contains(account.Fields, field) {
+		if !slices.Contains(account.Fields, valueOf(field)) {
 			return &acrederr.Error{
 				Code:    acrederr.NoValue,
-				Message: fmt.Sprintf("account %q has no %s", account.Alias, field),
+				Message: fmt.Sprintf("account %q has no %s", account.Alias, valueOf(field)),
 				Details: map[string]any{"alias": account.Alias, "field": field},
 			}
 		}

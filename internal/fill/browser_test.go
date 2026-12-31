@@ -30,6 +30,12 @@ const (
 
 const creds = `<input name="email" type="email"><input name="pw" type="password">`
 
+const (
+	newPassword = `<input type="password" name="pw" autocomplete="new-password">`
+	newAgain    = `<input type="password" name="again" autocomplete="new-password">`
+	register    = `<form method="post" action="/done"><input name="email" type="email">`
+)
+
 const otpBox = `<input maxlength="1" name="d" autocomplete="one-time-code">`
 
 var pages = map[string]string{
@@ -197,6 +203,59 @@ var pages = map[string]string{
 
 	"hidden-signup-view": creds + `<input type="password" autocomplete="new-password" hidden>`,
 
+	"register": register + newPassword + newAgain + `<button>Sign up</button></form>`,
+
+	"register-unmarked": register + `<input name="pw" type="password"><input name="again" type="password">
+		<button>Sign up</button></form>`,
+
+	"register-single": register + `<input name="pw" type="password"><button>Sign up</button></form>`,
+
+	// The last is a masked code, and no confirmation.
+	"register-code": register + `<input name="pw" type="password"><input name="loginOTP" type="password">
+		<button>Sign up</button></form>`,
+
+	"register-short": register + newPassword + `<input type="password" name="again" maxlength="8"
+		autocomplete="new-password"><button>Sign up</button></form>`,
+
+	// The page drops the space in the test password.
+	"register-strips": register + newPassword + newAgain + `<button>Sign up</button></form><script>
+		document.querySelector("[name=again]").addEventListener("input",
+			(e) => e.target.value = e.target.value.replace(" ", ""));
+	</script>`,
+
+	// The page empties the confirmation alone, as an anti-paste handler does.
+	"register-unpasted": register + newPassword + newAgain + `<button>Sign up</button></form><script>
+		document.querySelector("[name=again]").addEventListener("input", (e) => e.target.value = "");
+	</script>`,
+
+	// The confirmation cannot be filled yet, or the two new password inputs.
+	"register-locked-again": register + newPassword + `<input type="password" name="again"
+		autocomplete="new-password" disabled><button>Sign up</button></form>`,
+
+	"change-locked": `<form><input type="password"><input type="password" disabled>
+		<input type="password" disabled></form>`,
+
+	"confirmation-marked": register + `<input name="pw" type="password">` + newAgain +
+		`<button>Sign up</button></form>`,
+
+	// The new password cannot be filled yet, so the other is the current one.
+	"new-locked": `<form><input name="old" type="password">
+		<input type="password" autocomplete="new-password" disabled></form>`,
+
+	"change": `<form><input type="password"><input type="password"><input type="password"></form>`,
+
+	"change-marked": `<form method="post" action="/done">
+		<input name="old" type="password" autocomplete="current-password">` + newPassword + newAgain +
+		`<button>Change</button></form>`,
+
+	// Signing in refuses a form that holds a new password, shown or not.
+	"hidden-new-in-signin": `<form method="post" action="/done">` + creds +
+		`<input type="password" autocomplete="new-password" hidden><button>Sign in</button></form>`,
+
+	// And a page whose only password, in any form, is a new one.
+	"new-elsewhere": `<form method="post" action="/done"><input name="email" type="email"><button>Next</button></form>
+		<form><input type="password" autocomplete="new-password"></form>`,
+
 	"keeps-value": `<form>` + creds + `<button>Sign in</button></form><script>
 		document.forms[0].addEventListener("submit", (e) => e.preventDefault());
 	</script>`,
@@ -261,6 +320,9 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 	yes, no := true, false
 	signin := form("email", username, "pw", password, "action", "signin")
 	both := []string{"username", "password"}
+	fresh := []string{"new-password"}
+	joining := []string{"username", "new-password"}
+	joined := form("email", username, "pw", password, "again", password)
 
 	tests := []struct {
 		page      string
@@ -344,6 +406,33 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 			code: acrederr.NoField, values: []string{""}},
 		{page: "login-and-code", name: "submit across forms", only: []string{"password", "totp"}, submit: &yes,
 			code: acrederr.NoSubmitControl, values: []string{"", "", ""}},
+		{page: "register", only: joining, submit: &yes, filled: joining, post: joined},
+		{page: "register", name: "signing in", code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "register-unmarked", only: joining, submit: &yes, filled: joining, post: joined},
+		{page: "register-single", only: joining, submit: &yes, filled: joining,
+			post: form("email", username, "pw", password)},
+		{page: "register-code", only: fresh, filled: fresh, values: []string{"", password, ""}},
+		{page: "register-short", only: joining, submit: &yes, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "register-strips", only: joining, submit: &yes, code: acrederr.NoField,
+			values: []string{username, "", ""}},
+		{page: "register-unpasted", only: joining, submit: &yes, code: acrederr.NoField,
+			values: []string{username, "", ""}},
+		{page: "register-locked-again", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "change-locked", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "signup-confirm", name: "registering", only: fresh, code: acrederr.AmbiguousField,
+			values: []string{"", "", ""}},
+		{page: "confirmation-marked", only: fresh, code: acrederr.AmbiguousField, values: []string{"", "", ""}},
+		{page: "signup-shown", name: "registering", only: fresh, code: acrederr.NoField, values: []string{"", ""}},
+		{page: "new-locked", only: fresh, code: acrederr.NoField, values: []string{"", ""}},
+		{page: "change", only: fresh, code: acrederr.AmbiguousField, values: []string{"", "", ""}},
+		{page: "change-marked", only: fresh, filled: fresh, values: []string{"", password, password}},
+		{page: "login", name: "registering", only: joining, filled: joining, values: []string{username, password}},
+		{page: "login-and-code", name: "registering", only: []string{"new-password", "totp"},
+			filled: []string{"new-password", "totp"}, values: []string{"", password, code}},
+		{page: "hidden-new-in-signin", code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "hidden-new-in-signin", name: "registering", only: fresh, code: acrederr.NoField,
+			values: []string{"", "", ""}},
+		{page: "new-elsewhere", code: acrederr.NoField, values: []string{"", ""}},
 		{page: "login", name: "listed field missing", only: []string{"password", "totp"},
 			code: acrederr.NoField, values: []string{"", ""}},
 	}

@@ -119,8 +119,19 @@ applications, and nothing else:
 { "command": "acred", "args": ["mcp", "--allow-save", "http://localhost:*"] }
 ```
 
-Secrets saved this way pass through the model. See
+Secrets saved this way pass through the model, except a password made with `generate_password`. See
 [account changes over MCP](docs/design.md#account-changes-over-mcp).
+
+## Register a test user
+
+Save an account with a generated password, which is never shown, and fill the sign-up form:
+
+```sh
+acred account add dev-user --origin 'http://localhost:*' --generate-password
+acred fill dev-user --only username,new-password --submit
+```
+
+See [registration](docs/design.md#registration).
 
 ## Fill your everyday browser
 
