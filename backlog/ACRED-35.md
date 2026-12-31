@@ -1,7 +1,7 @@
 ---
 id: ACRED-35
 title: Let a person list accounts and fill from the extension
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [extension, security, mcp]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-25, ACRED-34]
 refs: [docs/design.md]
 files: [extension/, internal/cli/, internal/e2e/, docs/design.md]
 created: 2026-12-31T00:04:09Z
-updated: 2026-12-31T00:04:18Z
+updated: 2026-12-31T04:10:33Z
 ---
 
 Let a person see which accounts fit the page they are on and fill one from the extension, with the same fill an agent starts over MCP.
