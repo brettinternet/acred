@@ -16,20 +16,21 @@ import (
 	"github.com/brettinternet/acred/internal/vault"
 )
 
-// tuiGrant is the terminal UI's: a person's, which only lists. It is not
+// tuiGrant is the terminal UI's: a person's, which lists and fills. It is not
 // terminalGrant, since the grant is what tells a person from a command an agent
 // can run.
-var tuiGrant = grant{list: true}
+var tuiGrant = grant{list: true, fill: true, person: true}
 
 const tuiName = "tui"
 
 func tuiCommand(deps Dependencies, out io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:  tuiName,
-		Usage: "Show the accounts, the open tabs they fit, and what doctor finds, in the terminal",
+		Usage: "Sign in with a saved account, and see the open tabs and what doctor finds, in the terminal",
 		Description: `acred with no arguments does the same at a terminal. It shows the accounts and
-how many open tabs of the bound browser each may be filled on. It changes and
-fills nothing. Press ? in it for the keys.`,
+how many open tabs of the bound browser each may be filled on. Enter signs in
+with the selected one, and F chooses what to fill. It changes no account.
+Press ? in it for the keys.`,
 		Flags: append(bindingFlags(), storeFlag()),
 		Action: func(ctx context.Context, cmd *urfave.Command) error {
 			if cmd.Args().Present() {
@@ -139,6 +140,20 @@ func (c tuiClient) Tabs(ctx context.Context) (tui.Browser, error) {
 		}
 	}
 	return found, nil
+}
+
+// Fill answers with the code and message the CLI would print.
+func (c tuiClient) Fill(ctx context.Context, opts fill.Options) (fill.Result, error) {
+	err := c.bindingErr
+	var result fill.Result
+	if err == nil {
+		result, err = operations{c.deps, tuiGrant}.fill(ctx, c.deps.bound(c.binding), opts)
+	}
+	if err != nil {
+		p := payloadOf(err)
+		return fill.Result{}, &acrederr.Error{Code: p.Code, Message: p.Message, Details: p.Details}
+	}
+	return result, nil
 }
 
 func (c tuiClient) Checks(ctx context.Context, readErr error) []tui.Check {

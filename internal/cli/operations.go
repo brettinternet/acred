@@ -107,7 +107,8 @@ func retryFor(opts fill.Options, err error) (fill.Options, bool) {
 	if !ok {
 		return opts, false
 	}
-	if retry, ok := refused.Details["retry"].(*fill.Retry); ok {
+	// A person who listed fields gets those or the refusal, never others.
+	if retry, ok := refused.Details["retry"].(*fill.Retry); ok && len(opts.Only) == 0 {
 		opts.Only, opts.Submit = retry.Only, &retry.Submit
 		return opts, true
 	}

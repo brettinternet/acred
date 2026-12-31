@@ -87,4 +87,17 @@ func TestPersonUsername(t *testing.T) {
 			}
 		})
 	}
+	// On a sign-in page, a listed username needs no mark.
+	t.Run("listed on a sign-in", func(t *testing.T) {
+		browser.Eval(t, id, fmt.Sprintf(`function () { document.body.innerHTML = %q }`,
+			"<form>"+plain+`<input type="password" name="password"><button>Sign in</button></form>`))
+		opts := fill.Options{Alias: "site", TargetID: page, Person: true, Only: []string{"username", "password"}}
+		if _, err := filler.Fill(t.Context(), opts); err != nil {
+			t.Fatal(err)
+		}
+		got := browser.Eval(t, id, `function () { return [...document.querySelectorAll("input")].map((el) => el.value) }`)
+		if want := fmt.Sprintf("[%q,%q]", username, password); got != want {
+			t.Errorf("inputs hold %s", got)
+		}
+	})
 }

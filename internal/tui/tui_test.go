@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,8 @@ type fakeClient struct {
 	hang     chan struct{} // the store does not return until this is closed
 	reads    int           // of the store, by Accounts and by the checks
 	told     error         // why the checks were told the store failed
+	fills    []fill.Options
+	refusals []error // of the next fills
 }
 
 func (c *fakeClient) Accounts(context.Context) ([]vault.AccountSummary, error) {
@@ -37,6 +40,16 @@ func (c *fakeClient) Accounts(context.Context) ([]vault.AccountSummary, error) {
 		<-c.hang
 	}
 	return c.accounts, c.err
+}
+
+func (c *fakeClient) Fill(_ context.Context, options fill.Options) (fill.Result, error) {
+	c.fills = append(c.fills, options)
+	if len(c.refusals) > 0 {
+		err := c.refusals[0]
+		c.refusals = c.refusals[1:]
+		return fill.Result{}, err
+	}
+	return fill.Result{Filled: []string{"username", "password"}, Submitted: len(options.Only) == 0}, nil
 }
 
 func (c *fakeClient) Tabs(context.Context) (Browser, error) { return c.browser, c.tabsErr }
@@ -295,6 +308,50 @@ func TestEveryRowFits(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A fill goes to the tab that was chosen, and asks for what was chosen: never
+// password with new-password, and no word on submitting unless it was changed.
+func TestFillAsksForWhatWasChosen(t *testing.T) {
+	tabs := []fill.Page{{ID: "T1", URL: "https://github.example/one"}, {ID: "T2", URL: "https://github.example/two"}}
+	client := &fakeClient{
+		accounts: accounts(t, "github"),
+		browser:  Browser{Name: "Chrome 159", Pages: tabs},
+		refusals: []error{&acrederr.Error{
+			Code: acrederr.AmbiguousTab, Message: "2 tabs", Details: map[string]any{"candidates": tabs},
+		}},
+	}
+	m := start(t, client)
+	press(t, m, "enter")
+	if text := screenText(m); !strings.Contains(text, "which tab?") || !strings.Contains(text, "github.example/two") {
+		t.Fatalf("no menu:\n%s", text)
+	}
+	press(t, m, "j", "enter")
+	if text := screenText(m); !strings.Contains(text, "Filled username, password · submitted") {
+		t.Fatalf("no result:\n%s", text)
+	}
+	// password, then new-password, which drops it.
+	press(t, m, "F", "j", " ", "j", " ", "enter")
+	press(t, m, "F", " ", "j", "j", "j", " ", "enter")
+	// The tab, and submit changed there and back.
+	press(t, m, "F", "j", "j", "j", " ", " ", "j", "h", "enter")
+	yes := true
+	want := []fill.Options{
+		{Alias: "github"},
+		{Alias: "github", TargetID: "T2"},
+		{Alias: "github", Only: []string{"new-password"}},
+		{Alias: "github", Only: []string{"username"}, Submit: &yes},
+		{Alias: "github", TargetID: "T2", Submit: &yes},
+	}
+	if !reflect.DeepEqual(client.fills, want) {
+		t.Fatalf("fills = %+v", client.fills)
+	}
+	// A failure is drawn with its code.
+	client.refusals = []error{&acrederr.Error{Code: acrederr.NoMatchingTab, Message: "no tab"}}
+	press(t, m, "enter")
+	if text := screenText(m); !strings.Contains(text, "no_matching_tab · no tab") {
+		t.Fatalf("no failure:\n%s", text)
 	}
 }
 

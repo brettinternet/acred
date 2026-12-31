@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -27,6 +28,9 @@ type Client interface {
 	// Checks is doctor's. readErr, if set, is why Accounts just failed, and the
 	// store is then not asked again.
 	Checks(ctx context.Context, readErr error) []Check
+	// Fill fills as a person. When ctx is cancelled, a fill that was to submit
+	// returns only once the secret fields are cleared.
+	Fill(ctx context.Context, options fill.Options) (fill.Result, error)
 }
 
 // Browser is the bound browser and its open tabs.
@@ -67,7 +71,15 @@ func Run(ctx context.Context, options Options) error {
 	if err := os.Unsetenv("TEA_TRACE"); err != nil {
 		return err
 	}
-	program := tea.NewProgram(newModel(ctx, options),
+	running, cancel := context.WithCancel(ctx)
+	m := newModel(running, options)
+	// However the program ends, a fill that runs is cancelled, and acred waits
+	// for it to clear the page before it exits.
+	defer func() {
+		cancel()
+		m.awaitFills()
+	}()
+	program := tea.NewProgram(m,
 		// The caller's context is how a signal stops acred.
 		tea.WithContext(ctx), tea.WithoutSignalHandler(),
 		tea.WithInput(options.Input), tea.WithOutput(options.Output),
@@ -138,6 +150,13 @@ type model struct {
 	tabsSeen    bool
 	tabsErr     error
 	readingTabs bool
+	tabsStale   bool // read again when the running read ends
+
+	filling  *filling
+	fillDone string // what the last fill did, until the next key
+	fillErr  error  // or why it failed
+	panel    *panel
+	running  sync.RWMutex // read-held by a fill while it runs
 
 	alias     string // of the selected account, kept across reads
 	cursor    int
@@ -220,6 +239,15 @@ func (m *model) loadTabs() tea.Cmd {
 	}
 }
 
+// reloadTabs reads the tabs afresh, after a running read if there is one.
+func (m *model) reloadTabs() tea.Cmd {
+	if m.readingTabs {
+		m.tabsStale = true
+		return nil
+	}
+	return m.loadTabs()
+}
+
 // Update handles one message. It calls nothing that may wait.
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
@@ -261,6 +289,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil {
 			m.browser = msg.browser
 		}
+		if m.tabsStale {
+			m.tabsStale = false
+			cmd = m.loadTabs()
+		}
+	case fillMsg:
+		cmd = m.filled(msg)
+	case spinnerMsg:
+		if m.filling != nil {
+			m.filling.frame++
+			cmd = spinnerTick()
+		}
 	case tabsTickMsg:
 		cmd = tea.Batch(tabsTick(), m.loadTabs())
 	case tea.PasteMsg:
@@ -291,9 +330,12 @@ func (m *model) quit() tea.Cmd {
 
 func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	key := keyName(msg)
-	m.message = ""
+	m.message, m.fillDone, m.fillErr = "", "", nil
 	if key == "ctrl+c" {
 		return m.quit()
+	}
+	if m.panel != nil {
+		return m.panelKey(key)
 	}
 	if m.filtering {
 		switch key {
@@ -341,8 +383,22 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if delta, ok := listMove(key, m.listLayout().rows); ok {
 		m.move(delta)
-	} else if key == "/" {
+		return nil
+	}
+	switch key {
+	case "/":
 		m.filtering = true
+	case "enter", "F":
+		shown := m.visible()
+		// One fill at a time.
+		if len(shown) == 0 || m.filling != nil {
+			return nil
+		}
+		if key == "F" {
+			m.openOptions(shown[m.cursor])
+			return nil
+		}
+		return m.startFill(fill.Options{Alias: shown[m.cursor].Alias})
 	}
 	return nil
 }
@@ -355,6 +411,9 @@ func (m *model) awaitingChecks() bool { return m.checking && m.screen == statusS
 // filter.
 func (m *model) back() {
 	switch {
+	case m.filling != nil && !m.filling.cancelled:
+		m.filling.cancelled = true
+		m.filling.cancel()
 	case m.reading:
 		m.stopRead()
 		m.message = "Cancelled"
@@ -448,15 +507,15 @@ func (m *model) move(delta int) {
 	m.alias = shown[m.cursor].Alias
 }
 
-// fits counts the open tabs a may be filled on.
-func (m *model) fits(a vault.AccountSummary) int {
-	count := 0
+// tabsFor is the open tabs a may be filled on.
+func (m *model) tabsFor(a vault.AccountSummary) []fill.Page {
+	var fit []fill.Page
 	for _, page := range m.browser.Pages {
 		if o, err := origin.Normalize(page.URL); err == nil && a.Matches(o) {
-			count++
+			fit = append(fit, page)
 		}
 	}
-	return count
+	return fit
 }
 
 func username(a vault.AccountSummary) string {

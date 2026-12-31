@@ -3,11 +3,14 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,6 +98,151 @@ func TestTUIStarts(t *testing.T) {
 			t.Errorf("%v: exit %d", tc.args, code)
 		}
 		_ = keys.Close()
+	}
+}
+
+// keepingBrowser is a page that keeps the password after a submit.
+type keepingBrowser struct {
+	*fakeBrowser
+	waiting chan struct{} // closed once the fill waits for the password to leave
+	once    sync.Once
+	cleared atomic.Bool
+}
+
+func (b *keepingBrowser) Open(context.Context, string) (fill.Realm, error) { return b, nil }
+
+func (b *keepingBrowser) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
+	switch op {
+	case "left":
+		b.once.Do(func() { close(b.waiting) })
+		return json.RawMessage(`{"left":false}`), nil
+	case "clear":
+		// Long enough that an exit which does not wait is seen.
+		time.Sleep(300 * time.Millisecond)
+		b.cleared.Store(true)
+	}
+	return b.fakeBrowser.Call(ctx, op, arg)
+}
+
+type drawing struct {
+	mu    sync.Mutex
+	drawn bytes.Buffer
+}
+
+func (d *drawing) Write(p []byte) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.drawn.Write(p)
+}
+
+func (d *drawing) contains(text string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return strings.Contains(d.drawn.String(), text)
+}
+
+// The secret must be out of the page before acred ends, however it is stopped.
+func TestTUIClearsAFillBeforeItEnds(t *testing.T) {
+	for _, stop := range []string{"q", "signal", "esc", "bad paste", "read error"} {
+		t.Run(stop, func(t *testing.T) {
+			h := newHarness(t)
+			t.Chdir(t.TempDir())
+			h.add(t, "example", "https://example.com", "")
+			page := &keepingBrowser{fakeBrowser: h.browser, waiting: make(chan struct{})}
+			h.deps.OpenBrowser = func(context.Context, Binding) (Browser, error) { return page, nil }
+			h.deps.ProbeBrowser = func(context.Context, Binding) (ProbedBrowser, error) { return fakeProbed{}, nil }
+			h.deps.IsTerminal = func(io.Writer) bool { return true }
+			h.prompt.noTerminal = false
+			input, keys := io.Pipe()
+			defer keys.Close()
+			h.deps.Stdin = input
+			ctx, signal := context.WithCancel(t.Context())
+			defer signal()
+			drawn := &drawing{}
+			done := make(chan int, 1)
+			go func() { done <- RunWithDeps(ctx, []string{"acred", "tui"}, BuildInfo{}, h.deps, drawn, io.Discard) }()
+			await := func(what string, ok func() bool) {
+				for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatalf("no %s", what)
+					}
+				}
+			}
+			send := func(key string) {
+				if _, err := keys.Write([]byte(key)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			await("account", func() bool { return drawn.contains("example") })
+			send("\r")
+			select {
+			case <-page.waiting:
+			case <-time.After(10 * time.Second):
+				t.Fatal("no fill")
+			}
+			switch stop {
+			case "signal":
+				signal()
+			case "esc":
+				send("\x1b")
+				await("cleared page", page.cleared.Load)
+				send("q")
+			case "bad paste":
+				// A paste that leaves a sequence open, then ctrl+c.
+				send("\x1b[200~a\x1b]0;title\x1b[201~")
+				time.Sleep(100 * time.Millisecond)
+				send("\x03")
+			case "read error":
+				_ = keys.CloseWithError(errors.New("the terminal is gone"))
+			default:
+				send(stop)
+			}
+			select {
+			case code := <-done:
+				want := ExitOK
+				if stop == "read error" {
+					want = ExitError
+				}
+				if code != want || !page.cleared.Load() {
+					t.Fatalf("exit %d, cleared %v", code, page.cleared.Load())
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("acred did not end")
+			}
+		})
+	}
+}
+
+// newPasswordPage refuses a fill that does not list new-password.
+type newPasswordPage struct{ *fakeBrowser }
+
+func (b newPasswordPage) Open(context.Context, string) (fill.Realm, error) { return b, nil }
+
+func (b newPasswordPage) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
+	raw, err := b.fakeBrowser.Call(ctx, op, arg)
+	if op == "detect" && !strings.Contains(b.sent[len(b.sent)-1], "new-password") {
+		return json.RawMessage(`{"code":"no_field","message":"new password",` +
+			`"retry":{"only":["username","new-password"],"submit":false}}`), nil
+	}
+	return raw, err
+}
+
+// A person's sign-in follows the retry of a sign-up page; fields they listed are
+// never traded for others.
+func TestTUIFillsOnlyWhatWasListed(t *testing.T) {
+	h := newHarness(t)
+	t.Chdir(t.TempDir())
+	h.add(t, "example", "https://example.com", "")
+	h.deps.OpenBrowser = func(context.Context, Binding) (Browser, error) { return newPasswordPage{h.browser}, nil }
+	client := tuiClient{deps: h.deps}
+
+	result, err := client.Fill(t.Context(), fill.Options{Alias: "example"})
+	if err != nil || strings.Join(result.Filled, ",") != "username,new-password" {
+		t.Fatalf("sign-in = %+v, %v", result, err)
+	}
+	_, err = client.Fill(t.Context(), fill.Options{Alias: "example", Only: []string{"password"}})
+	if !acrederr.IsCode(err, acrederr.NoField) {
+		t.Fatalf("listed password = %v", err)
 	}
 }
 

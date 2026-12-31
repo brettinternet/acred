@@ -22,6 +22,13 @@ func (m *model) View() tea.View {
 		body = m.pageBody("keyboard shortcuts", m.helpLines())
 	default:
 		body = m.listBody()
+		if m.panel != nil {
+			height := m.height - 2 // title and status
+			if m.gap() {
+				height--
+			}
+			body = m.overPanel(body, max(1, height))
+		}
 	}
 	rows := []string{m.titleRow()}
 	if m.gap() {
@@ -227,7 +234,7 @@ func (m *model) tabCell(a vault.AccountSummary) []span {
 	case !m.tabsSeen:
 		return []span{{"…", t.faint}}
 	}
-	switch n := m.fits(a); n {
+	switch n := len(m.tabsFor(a)); n {
 	case 0:
 		return nil
 	case 1:
@@ -442,6 +449,10 @@ var helpColumns = [2][]helpSection{{
 		{"g G", "first / last"},
 		{"ctrl+d ctrl+u", "half page down / up"},
 	}},
+	{"Fill", []helpEntry{
+		{"enter", "fill and submit"},
+		{"F", "fill with options"},
+	}},
 }, {
 	{"Accounts", []helpEntry{
 		{"/", "filter"},
@@ -515,6 +526,12 @@ func (m *model) statusRow() string {
 	}
 	var left []span
 	switch {
+	case m.filling != nil:
+		left = m.fillingSpans()
+	case m.fillErr != nil:
+		left = m.failureSpans(m.fillErr)
+	case m.fillDone != "":
+		left = []span{{" ✓ ", t.success}, {m.fillDone, t.text}}
 	case m.message != "":
 		left = []span{{" • ", t.accent}, {m.message, t.text}}
 	case m.reading:
@@ -535,8 +552,20 @@ func (m *model) statusRow() string {
 		right = []span{{position, t.faint}}
 	}
 	help := []span{{"?", t.key}, {" help", t.muted}}
-	// What esc does. While the store is read, the line says so on the left.
+	// What esc does. While a fill or a read of the store runs, the line says so
+	// on the left.
 	switch {
+	case m.panel != nil && m.screen == listScreen:
+		help = []span{{"enter", t.key}, {" fill  ", t.muted}, {"esc", t.key}, {" back", t.muted}}
+		if m.panel.form {
+			help = append([]span{{"space", t.key}, {" change  ", t.muted}}, help...)
+		}
+		right = nil
+	case m.filling != nil:
+		help = nil
+		if m.screen == listScreen {
+			help = []span{{"?", t.key}, {" help", t.muted}}
+		}
 	case m.screen == listScreen:
 	case m.reading:
 		help = nil

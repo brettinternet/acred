@@ -1,6 +1,6 @@
 # Terminal UI
 
-Partly implemented: [opening it](#starting-it), the [list of accounts](#accounts) with their open tabs, its filter, help, and [Status](#status). Filling, opening an account, copying, changing accounts, and `tui.reveal` are proposed, and their keys do nothing yet. [design.md](design.md) describes how acred behaves today and stays the design of record for its security. Where this document changes that behavior, it says so under [Changes to the contract](#changes-to-the-contract).
+Partly implemented: [opening it](#starting-it), the [list of accounts](#accounts) with their open tabs, its filter, help, [Status](#status), and [filling](#filling). Opening an account, copying, changing accounts, and `tui.reveal` are proposed, and their keys do nothing yet. [design.md](design.md) describes how acred behaves today and stays the design of record for its security. Where this document changes that behavior, it says so under [Changes to the contract](#changes-to-the-contract).
 
 The terminal UI (TUI) is for a person who works with acred in a terminal, on this machine or over SSH: to see the accounts, sign in on an open tab, see or copy a value, change accounts, and find out what is wrong. Looking at an account and editing it work as they do [in the extension](extension-accounts.md).
 
@@ -76,8 +76,9 @@ There is no passphrase, and no SSH server in acred.
 - When the error is `ambiguous_tab`, the tabs it lists open as a menu, and choosing one fills there. Tab addresses are redacted, as in every listing.
 - Where acred cannot safely submit, `enter` fills what is clear and leaves the rest to the person, as [the extension does](design.md#filling-as-a-person). The line then says that the form was not submitted.
 - Any other failure stays in the status line, message and code, until the next key.
-- `F` offers the fields of the account and `new-password`, whether to submit, and the tab. The defaults are those of the CLI: none chosen is a sign-in, which submits, and a chosen field turns submit off until it is turned on.
-- `esc` cancels. The fill clears the secret fields first, as it does when its call is cancelled today.
+- `F` offers the fields of the account and `new-password`, whether to submit, and the tab. The defaults are those of the CLI: none chosen is a sign-in, which submits, and a chosen field turns submit off until it is turned on. `space` changes an option, and `h` and `l` also change the tab. `password` and `new-password` are one value, so choosing one drops the other. `enter` fills.
+- A fill that succeeds says what was filled and whether it was submitted, until the next key.
+- `esc` cancels. A fill that was to submit clears the secret fields first; any other leaves what it wrote.
 - Quitting, a signal, and a lost SSH connection cancel it too, and **acred does not exit until that clearing has ended**.
 
 ## An account
