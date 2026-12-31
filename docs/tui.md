@@ -36,12 +36,12 @@ There is no passphrase, and no SSH server in acred.
  acred  keychain   Chrome 159                                          ssh box
  accounts  3
 
-   ACCOUNT          SITE                         FIELDS                  TAB
- ▎ github           https://github.com           username password totp  ● open
-   localhost-3000   http://localhost:*           username password       ● 2 tabs
-   aws              https://signin.aws.amazon…   account=1234 pin
+   ACCOUNT          USERNAME     SITE                     FIELDS         TAB
+ ▎ github           ann          https://github.com       password totp  ● open
+   localhost-3000   admin        http://localhost:*       password       ● 2 tabs
+   aws              ann          https://signin.aws.am…   password acco…
 
- github  https://github.com
+ github  ann · https://github.com
  saved at the terminal · Dec 30 14:02
 
  ✓ Filled username, password · submitted                                 ? help
@@ -49,7 +49,7 @@ There is no passphrase, and no SSH server in acred.
 
 - The title names the store and the bound browser, so that a fill never goes to one the person cannot see, and `ssh` with the host name in an SSH session. A store or browser that fails is marked there with `✗`.
 - TAB says how many open tabs of the bound browser the account may be filled on. It is blank when there are none, and `—` when the browser does not answer.
-- As the window narrows, FIELDS goes first, and then SITE shrinks. ACCOUNT and TAB stay. The two lines of detail appear only when there is room.
+- As the window narrows, FIELDS goes first, then SITE shrinks, and then USERNAME goes. ACCOUNT and TAB stay. The two lines of detail appear only when there is room.
 - Tabs are read again every 5 seconds, and after a fill. The store is read at the start, on `r`, and after a change, and never on a timer, since listing a locked Linux keyring asks for it to be unlocked.
 - Reading tabs writes nothing. Like `doctor`, it does not create `.acred/.gitignore`; a fill does.
 - With no accounts, the list says so and offers `a`.
@@ -63,7 +63,7 @@ There is no passphrase, and no SSH server in acred.
 | `o` `y`                                   | [Open](#an-account), to see and copy its values       |
 | `a` `e` `d`                               | [Add, edit, delete](#changing-accounts)               |
 | `s`                                       | [Status](#status)                                     |
-| `/`                                       | Filter by alias and origin                            |
+| `/`                                       | Filter by alias, username, and origin                 |
 | `r`                                       | Read the store and the tabs again                     |
 | `?`                                       | Help                                                  |
 | `esc`                                     | Cancel what runs, else go back, else clear the filter |
@@ -153,6 +153,7 @@ So over SSH the value lands on the clipboard of the computer the person sits at,
 
 ```text
  acred › edit github
+   Name        github
    Site        https://github.com
    Site        https://gist.github.com                                       new
    + site
@@ -162,11 +163,12 @@ So over SSH the value lands on the clipboard of the computer the person sits at,
    account     123456789012
    pin         ••••••••                                          saved · command
    + field
+   Agents      allow
 
  ctrl+s save  ctrl+t source  ctrl+o show  ctrl+r restore  esc discard
 ```
 
-One form adds and edits. Adding has an Alias too, and nothing saved.
+One form adds and edits. Adding starts with nothing saved. A changed name renames the account. **Agents** is whether agents may use it: `allow`, `ask`, or `never`. `ctrl+t` changes it, and on a site changes between the whole website and only this host.
 
 - **Add** offers the origin of an open tab that no account fits, if there is exactly one, and suggests the alias as `account add` does. What a site becomes is shown as it is typed. An alias that is taken is refused at its field, since `e` is how an account is changed.
 - **Edit** (`e`) opens filled in, and **what is not touched stays**. A saved secret is eight bullets marked `saved`, and its value is not in the form. The first key replaces the whole of it. Clearing a field removes it, and it then says `removed when saved`. `ctrl+r` puts back what was saved, in any field.

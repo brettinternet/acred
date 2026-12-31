@@ -40,6 +40,7 @@ One form for both, with a "Save" button.
 - **Show**, beside the label of a password or a secret field, shows what was typed. It is there only once something was, because a saved value is shown in the account's view.
 - **Add field** adds a row with a name, a value, and "Secret", and puts the focus on the name. "Secret" starts checked: a field that is not secret is in what [agents can list](design.md#named-fields), so that is a choice and not a default. An empty row is ignored.
 - `✕` removes a named field. An existing one keeps its name and whether it is secret; to change either, remove it and add another.
+- **Name** can be changed, which renames the account. **Agents** is whether agents may use it: "Can use it", "Ask me", or "Never". Each site has a choice between "Whole website" and "Only this host". The picture was drawn before these.
 - A value from a command is a disabled input that says "From a command". It stays, and is changed at the terminal.
 - **Remove account** is at the end of the edit form, pressed twice as today.
 - **Open in window** takes only the account's name, or for a new one its name and sites. The window asks acred for the rest.
@@ -130,7 +131,7 @@ The native host answers three more operations of the extension's own pages, and 
 To be made in `design.md` as each part is built:
 
 - **An account changes only as a whole**, and a stored secret cannot be pointed at a new origin without supplying it again. The second part becomes: without supplying it again, or approving that origin outside the browser. MCP and `account add` keep the rule as it is, and the [terminal UI](tui.md#changing-accounts) asks in the terminal.
-- **No username is sent to the browser.** `view` sends one, for the account that was asked for. `list` stays as it is.
+- **No username is sent to the browser.** `view` sends one, for the account that was asked for.
 - **No grant reads a secret back.** The extension's does, as `extension.reveal` says. MCP's does not.
 - **Trust boundaries.** An agent that debugs a browser with the extension can call all of this from the worker. It can read the username and plain fields of any account whose name it knows, and names are listed by origin. Under `confirm` it can raise a question, and read the value if the person approves it. Under `allow` it can read every stored secret except TOTP secrets. It can already fill an account and read the page, so `allow` makes an existing way shorter; the default is what a person with an agent in the same browser should keep.
 - **Snapshots.** A shown value is plaintext to an agent that takes a snapshot of the popup or its window at that moment. That is why it hides by itself, and why copying does not go through the browser.
@@ -138,7 +139,7 @@ To be made in `design.md` as each part is built:
 
 ## Left out
 
-Renaming an account, since its name is what agents and scripts call it by; seeing or copying a TOTP secret; setting a command; a password generator; searching or listing accounts of other sites; and keeping drafts, which hold secrets.
+Seeing or copying a TOTP secret; setting a command; searching all accounts; and keeping drafts, which hold secrets. Generating passwords and scanning QR codes come later, as backlog items of their own.
 
 ## Checked
 
