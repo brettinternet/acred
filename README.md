@@ -13,7 +13,7 @@ on the sites each account allows. There is no cloud service or vault to unlock.
 macOS or Linux, arm64 or amd64:
 
 ```sh
-# From source → bin/acred
+# From source, with mise → bin/acred; put it on your PATH
 git clone https://github.com/brettinternet/acred && cd acred
 mise trust && mise exec -- task init && mise exec -- task cli:build
 
@@ -22,8 +22,10 @@ brew install brettinternet/tap/acred
 mise use -g github:brettinternet/acred@latest
 ```
 
-On macOS the keychain opens only to a [signed build](docs/development.md#setup). On Linux, acred needs a
-Secret Service keyring such as GNOME Keyring, or the [file store](#machines-without-a-keyring).
+On macOS accounts go in the Data Protection keychain, which opens only to a
+[signed build](docs/development.md#setup); a build from source without the signing identity needs the
+[file store](#machines-without-a-keyring). On Linux, acred needs a Secret Service keyring such as GNOME
+Keyring, or the file store.
 
 ## Quickstart
 
@@ -53,7 +55,11 @@ acred fill                                    # fill and submit whatever step th
 acred fill github                             # the same, naming the account
 acred fill github --only password --submit    # confirm the password
 acred doctor                                  # what is wrong with the store or browser, and the fix
+acred account list                            # saved accounts, without their secrets
+acred account rm github                       # delete one, after asking
 ```
+
+`--help` on any command lists the rest.
 
 ## Agents
 
@@ -107,8 +113,22 @@ On any other site it gets a refusal it can act on:
 An agent that can debug the browser can still read what is on the page, so prefer dedicated test
 accounts. See [trust boundaries](docs/design.md#trust-boundaries).
 
-[Playwright MCP](docs/design.md#browser-binding) works too, as does one
-[shared browser](docs/design.md#workspaces-and-shared-sessions).
+For Playwright MCP, use this server in place of `chrome-devtools`:
+
+```json
+"playwright": {
+    "command": "bunx",
+    "args": ["@playwright/mcp@latest", "--user-data-dir=.acred/profile", "--config=playwright-mcp.json"]
+}
+```
+
+and save this as `playwright-mcp.json`:
+
+```json
+{ "browser": { "launchOptions": { "args": ["--remote-debugging-port=0"] } } }
+```
+
+Several agents can also [share one browser](docs/design.md#workspaces-and-shared-sessions).
 
 ### Let an agent save accounts
 
@@ -139,7 +159,7 @@ A browser with no debugging port takes the [acred extension](docs/design.md#brow
 checkout, build it, load `bin/extension` unpacked, and allow each site in its popup:
 
 ```sh
-task extension:build && acred extension install
+mise exec -- task extension:build && acred extension install    # no release archive has the extension
 acred fill --extension chrome
 ```
 
