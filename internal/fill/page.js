@@ -356,34 +356,66 @@ function acred(op, arg) {
       );
       return marked.length === 1 ? marked[0] : undefined;
     };
-    const registers = () =>
-      have("username") && ownUsername(created[0].form)
-        ? ["username", "new-password"]
-        : ["new-password"];
-    const password = passwords.length === 1 ? passwords[0] : undefined;
-    let fresh;
-    if (arg.only?.includes("new-password")) {
-      fresh = newInputs(
+    // In a form element, the one mark a person can see, on an input of any type,
+    // says where the username goes, if it can take one and no password stands
+    // between it and the anchor. Elsewhere it may belong to another sign-in or
+    // sign-up part.
+    const siteUsername = (anchor) => {
+      if (!anchor.form) return;
+      const marked = every.filter(
+        (el) => el.form === anchor.form && autocomplete(el).includes("username") && seen(el),
+      );
+      const [el] = marked;
+      if (marked.length !== 1 || !free.includes(el) || isCode(el)) return;
+      if (!["text", "email", "tel"].includes(el.type)) return;
+      const from = every.indexOf(el);
+      const to = every.indexOf(anchor);
+      if (from > to || every.slice(from + 1, to).some((other) => other.type === "password")) return;
+      return el;
+    };
+    // The username input that goes with anchor, a password, or a new one if
+    // fresh.
+    const usernameFor = (anchor, fresh) => {
+      const marked = siteUsername(anchor);
+      if (marked) return marked;
+      // Else it is the field before the password, marked or not.
+      const before = free
+        .slice(0, free.indexOf(anchor))
+        .filter(
+          (el) =>
+            (el.type === "text" || el.type === "email") && el.form === anchor.form && !isCode(el),
+        );
+      // A registration may ask for a full name between the username and password.
+      return (fresh && before.findLast(isUsername)) || before.at(-1);
+    };
+    const newPasswords = () =>
+      newInputs(
         free,
         every.filter((el) => !claimed.has(el)),
         isCode,
         inputs,
       );
+    const marks = (el) => Boolean(el) && autocomplete(el).includes("username");
+    // username is listed beside new-password for a person's fill, which needs a
+    // marked input to take it, and for an agent only if its call also puts it
+    // into one.
+    const registers = () => {
+      let takes = have("username") && Boolean(ownUsername(created[0].form));
+      if (takes && !arg.person) {
+        const [first] = newPasswords().fields ?? [];
+        takes = Boolean(first) && marks(usernameFor(first, true));
+      }
+      return takes ? ["username", "new-password"] : ["new-password"];
+    };
+    const password = passwords.length === 1 ? passwords[0] : undefined;
+    let fresh;
+    if (arg.only?.includes("new-password")) {
+      fresh = newPasswords();
       if (fresh.code) return fresh;
     }
-    // Beside a password the username is the field before it, marked or not.
     const anchor = fresh ? fresh.fields[0] : password;
-    const before = anchor
-      ? free
-          .slice(0, free.indexOf(anchor))
-          .filter(
-            (el) =>
-              (el.type === "text" || el.type === "email") && el.form === anchor.form && !isCode(el),
-          )
-      : [];
-    // A registration may ask for a full name between the username and password.
     let username = anchor
-      ? (fresh && before.findLast(isUsername)) || before.at(-1)
+      ? usernameFor(anchor, Boolean(fresh))
       : users.length === 1
         ? users[0]
         : undefined;
@@ -516,7 +548,7 @@ function acred(op, arg) {
       named,
       filled: [...filled, ...named.map((n) => n.field.name)],
       // What to say if the form turns out to ask for a new password.
-      marked: Boolean(ownUsername(password?.form)),
+      marked: Boolean(ownUsername(password?.form)) && (arg.person || marks(username)),
       register: created.length ? registers() : undefined,
     };
   }
