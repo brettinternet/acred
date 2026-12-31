@@ -41,7 +41,7 @@ async function list() {
       const named = element("span", "");
       named.append(element("b", alias));
       if (username && username !== alias)
-        named.append(element("span", username, { className: "quiet" }));
+        named.append(element("span", username, { className: "quiet", title: username }));
       const fill = element("button", "");
       fill.append(named, element("small", totp ? "TOTP" : ""));
       fill.onclick = async () => {

@@ -254,13 +254,15 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 }
 
 // TestPopupUsernames shows each username under its name, once where they are the
-// same, and keeps the row's height without one.
+// same, and keeps the row's height without one or with a long one.
 func TestPopupUsernames(t *testing.T) {
 	p := newPerson(t)
 	p.save(t, vault.Account{Alias: "bob", Origins: []string{p.approved}, Username: "bob", Password: password})
 	p.save(t, vault.Account{Alias: "bare", Origins: []string{p.approved}, Password: password})
 	p.save(t, vault.Account{Alias: "cmd", Origins: []string{p.approved}, UsernameCommand: "false"})
 	p.save(t, vault.Account{Alias: "markup", Origins: []string{p.approved}, Username: "<img src=x>"})
+	long := strings.Repeat("long", 30) + "@example.com"
+	p.save(t, vault.Account{Alias: "long", Origins: []string{p.approved}, Username: long, Password: password})
 	login := p.approved + "/login"
 	p.x.OpenTab(t, login)
 	p.x.Click(t, login)
@@ -270,11 +272,18 @@ func TestPopupUsernames(t *testing.T) {
 		return [...document.querySelectorAll("#accounts li > button:first-child")]
 			.map((row) => [row.firstChild.innerText, row.offsetHeight])
 	}`)
-	want := fmt.Sprintf(`[["bare",40],["bob",40],["cmd\nfrom a command",40],["markup\n<img src=x>",40],["site\n%s",40]]`, username)
+	want := fmt.Sprintf(`[["bare",40],["bob",40],["cmd\nfrom a command",40],["long\n%s",40],["markup\n<img src=x>",40],["site\n%s",40]]`, long, username)
 	var rows, wanted any
 	if json.Unmarshal([]byte(got), &rows) != nil || json.Unmarshal([]byte(want), &wanted) != nil ||
 		fmt.Sprint(rows) != fmt.Sprint(wanted) {
 		t.Fatalf("rows = %s, want %s", got, want)
+	}
+	// Cut on the screen, and whole on hover.
+	if got := p.x.Eval(t, popup, fmt.Sprintf(`function () {
+		const name = [...document.querySelectorAll("#accounts .quiet")].find((e) => e.title === %q);
+		return !!name && name.scrollWidth > name.clientWidth;
+	}`, long)); got != "true" {
+		t.Fatalf("the long username is not cut with the whole in its title: %s", got)
 	}
 }
 

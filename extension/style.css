@@ -313,7 +313,14 @@ li span {
 /* The username under the name. Two lines fit the row's height. */
 #accounts button:first-child > span {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   line-height: 18px;
+}
+
+#accounts button .quiet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #accounts button + button {
