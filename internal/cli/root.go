@@ -102,6 +102,7 @@ func NewRootCommand(build BuildInfo, deps Dependencies, out, errOut io.Writer) *
 			accountCommand(deps, out),
 			fillCommand(deps, out),
 			mcpCommand(build, deps, errOut),
+			doctorCommand(deps, out),
 		},
 	}
 	handleUsage(root)
@@ -138,6 +139,7 @@ func Run(ctx context.Context, args []string, build BuildInfo, in io.Reader, out,
 	return RunWithDeps(ctx, args, build, Dependencies{
 		OpenStore:    vault.Open,
 		OpenBrowser:  OpenBrowser,
+		ProbeBrowser: probeBrowser,
 		Queue:        &totp.Queue{},
 		Prompter:     &terminal{in: in, errOut: errOut},
 		MCPTransport: stdioTransport(os.Stdin, os.Stdout),
@@ -154,6 +156,10 @@ func RunWithDeps(ctx context.Context, args []string, build BuildInfo, deps Depen
 	err := root.Run(ctx, args)
 	if err == nil {
 		return ExitOK
+	}
+	// The command's own output has already said what failed.
+	if errors.Is(err, errReported) {
+		return ExitError
 	}
 
 	// A failure can come before parsing reaches --json.

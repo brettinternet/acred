@@ -218,6 +218,7 @@ Commands are registered only at the terminal; an account saved any other way can
 ## Interface
 
 ```
+acred doctor
 acred account add <alias> --origin <origin>... [--allow-http]
         [--field <name>=<value>]... [--secret-field <name>]...
         [--username-command <cmd>] [--password-command <cmd>] [--totp-command <cmd>]
@@ -261,6 +262,30 @@ The check of the account being replaced and the write happen under a lock that e
 A sandbox that should allow everything says so explicitly: `--allow-save '*' --allow-overwrite`.
 
 `save_account` is for credentials the agent already holds, such as a seeded development login or an account it just signed up. Its secrets pass through the model and the harness logs, which is the one exception to the rule under trust boundaries. The origin scope matters beyond tidiness: an agent steered by a malicious page could otherwise save an attacker's credentials for a real site, and a later sign-in would land in the attacker's account.
+
+### Doctor
+
+acred depends on a store and a browser that it does not start. `acred doctor` says which of them is missing and what to do about it. It takes the browser binding flags of a fill.
+
+```
+$ acred doctor
+ok    store    keychain (default): answers a metadata listing
+fail  browser  /work/app/.acred/profile (default): there is no profile directory, so no browser was started with it  [browser_unavailable]
+      fix: start the browser with --user-data-dir=/work/app/.acred/profile --remote-debugging-port=0
+```
+
+Each check is `{"name", "status", "code", "message", "fix", "details"}`: a status of `ok`, `warn`, or `fail`, the stable failure code where one applies, and a fix the user can act on as written. `--json` prints `{"checks":[…]}`. The exit status is 1 if any check failed, with the report still on stdout and no error document after it. A bad command line is a usage error, as elsewhere.
+
+| Check     | Passes when                                         | Failures it tells apart                                                                                                                                                                                                                                                                         |
+| --------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `store`   | the platform's store answers a metadata listing     | on macOS, an unsigned or unprofiled build, no keychain, a locked one, and denied access; on Linux, no session bus, no Secret Service provider, no default collection, and a dismissed prompt                                                                                                    |
+| `browser` | the bound browser takes a connection and lists tabs | for a profile directory, no directory, a path that is not one or may not be read, no `DevToolsActivePort`, an unreadable one, one naming a port where nothing listens, and one naming a port that something else answers; for an endpoint, a host that is not loopback and a refused connection |
+
+The details of `store` are its name, how it was selected, whether other processes of the same user can read an item (`same_user_access`), and whether a replacement is atomic (`atomic_replace`). Those of `browser` are how the binding was selected (`flag`, `variable`, or `default`, with the flag or variable in `setting`), the profile directory or endpoint, the browser's product and version, and the number of open pages. No page URL or title appears. The product and version are text from whatever listens on the port, so only the shape browsers use is repeated: a short name of letters, digits, and spaces, a slash, and a version of digits and dots. A browser that lists its pages gets `warn` if it does not say what it is, or if its version request fails or times out.
+
+`doctor` looks only at what is selected. It never reads a secret, starts a browser, scans ports, or tries another store, though a fix may name one. Unlike a fill, it writes nothing, not even `.acred/.gitignore`. Listing a locked Linux keyring asks for it to be unlocked, as every operation does. It is not an MCP tool, because tool errors already carry these facts.
+
+Not implemented yet: checks of the configuration file (ACRED-31), the file store (ACRED-32), and the extension, with the host manifests installed and the instances connected (ACRED-34).
 
 ## Trust boundaries
 
@@ -453,7 +478,7 @@ stores        keychain | secret-service | file    transports    cdp | extension
 The same rules hold at each seam:
 
 - An implementation is compiled into acred and has a name. Which one runs is decided by a flag, a variable, or the [configuration file](#planned-configuration), with a default per platform. acred never moves from the selected one to another when it fails.
-- An implementation says what it guarantees and [`doctor`](#planned-doctor) reports it, so the rest of acred assumes nothing beyond the contract.
+- An implementation says what it guarantees and [`doctor`](#doctor) reports it, so the rest of acred assumes nothing beyond the contract.
 - Adding one is a package, a name, and a pass through the suite.
 
 ### Stores
@@ -536,22 +561,6 @@ The repository publishes the file's definition as a JSON Schema, `schema/config.
 - `doctor` prints the settings in effect and where each came from.
 
 The file is as trusted as the user's shell. An agent with a shell can edit it, which the [trust boundaries](#trust-boundaries) already assume. A client confined to a browser cannot.
-
-## Planned: doctor
-
-Not implemented yet (ACRED-30). acred depends on a store and a browser that it does not start. `acred doctor` says which of them is missing and what to do about it.
-
-```
-$ acred doctor
-ok    config   ~/.config/acred/config.yaml
-ok    store    keychain (default)
-fail  browser  .acred/profile (default): no browser was started with this profile  [browser_unavailable]
-      fix: start the browser with --user-data-dir=.acred/profile --remote-debugging-port=0
-```
-
-Each check has a status of `ok`, `warn`, or `fail`, the stable failure code where one applies, a message, and a fix the user can act on as written. `--json` prints them as `{"checks":[…]}`, and the exit status is 1 if any check failed. The checks report how each selection was made, the store's name and guarantees, the browser's product and version, and, with the extension, the host manifests installed and the instances connected.
-
-doctor looks only at what is selected. It never reads a secret, starts a browser, scans ports, or tries another store, though a fix may name one. It is not an MCP tool, because tool errors already carry these facts.
 
 ## Planned: file store
 

@@ -58,6 +58,11 @@ type secOps interface {
 // keychainStore keeps items in the Data Protection keychain.
 type keychainStore struct{ sec secOps }
 
+// PlatformStore describes the store Open opens.
+func PlatformStore() StoreInfo {
+	return StoreInfo{Name: "keychain", SameUserAccess: "denied", AtomicReplace: true}
+}
+
 func newPlatformStore() (Store, error) {
 	sec, err := loadSecurity()
 	if err != nil {
@@ -206,19 +211,24 @@ func (k *keychainStore) Delete(ctx context.Context, alias string) error {
 // Service reports as unknown_account.
 func keychainError(status int32) error {
 	code, message := acrederr.StoreUnavailable, "the macOS keychain failed"
+	var cause error
 	switch status {
 	case errSecItemNotFound:
 		return ErrNotFound
 	case errSecMissingEntitlement:
+		cause = ErrUnsigned
 		message = "the macOS Data Protection keychain requires the signed acred.app bundle"
 	case errSecNotAvailable:
+		cause = ErrNoKeychain
 		message = "no macOS keychain is available; sign in to a desktop session"
 	case errSecInteractionNotAllowed:
+		cause = ErrLocked
 		message = "the macOS keychain is locked; unlock it from a desktop session"
 	case errSecAuthFailed, errSecUserCanceled:
+		cause = ErrAccessDenied
 		code, message = acrederr.StoreDenied, "the macOS keychain denied access"
 	}
-	return &acrederr.Error{Code: code, Message: fmt.Sprintf("%s (OSStatus %d)", message, status)}
+	return &acrederr.Error{Code: code, Message: fmt.Sprintf("%s (OSStatus %d)", message, status), Err: cause}
 }
 
 const cfStringEncodingUTF8 uint32 = 0x08000100

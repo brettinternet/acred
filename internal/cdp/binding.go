@@ -1,6 +1,7 @@
 package cdp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,9 @@ const versionLimit = 64 << 10
 type Binding struct {
 	Profile  Profile // zero with an endpoint, so there is nothing to Git-ignore
 	Endpoint *Endpoint
+	// SelectedBy says how the browser was chosen: "flag", "variable", or "default".
+	SelectedBy string
+	Setting    string // the flag or variable that chose it, empty by default
 }
 
 // Connect connects to the bound browser and never to another.
@@ -31,6 +35,19 @@ func (b Binding) Connect(ctx context.Context) (*Client, error) {
 	if b.Endpoint == nil {
 		return Connect(ctx, b.Profile)
 	}
+	return b.connectEndpoint(ctx)
+}
+
+// Probe is Connect for diagnosis: it writes nothing, not even the default
+// profile's .gitignore.
+func (b Binding) Probe(ctx context.Context) (*Client, error) {
+	if b.Endpoint == nil {
+		return connectProfile(ctx, b.Profile)
+	}
+	return b.connectEndpoint(ctx)
+}
+
+func (b Binding) connectEndpoint(ctx context.Context) (*Client, error) {
 	ws, err := b.Endpoint.webSocketURL(ctx)
 	var client *Client
 	if err == nil {
@@ -140,14 +157,15 @@ func dialLoopback(ctx context.Context, network, address string) (net.Conn, error
 	if err != nil {
 		return nil, err
 	}
-	err = errors.New("refusing to dial a host that is not loopback")
+	var failed error
 	for _, addr := range loopbackAddrs(host) {
-		var conn net.Conn
-		if conn, err = (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(addr, port)); err == nil {
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(addr, port))
+		if err == nil {
 			return conn, nil
 		}
+		failed = cmp.Or(failed, err)
 	}
-	return nil, err
+	return nil, cmp.Or(failed, errors.New("refusing to dial a host that is not loopback"))
 }
 
 // connectError reports why a request to a listener failed. Only a connection

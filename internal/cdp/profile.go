@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/coder/websocket"
 
@@ -25,6 +27,17 @@ const DefaultProfileDir = ".acred/profile"
 // readLimit bounds one CDP message. The library default of 32 KiB is smaller
 // than a target list or a script result can be.
 const readLimit = 64 << 20
+
+// Why Connect could not use a profile, wrapped by its browser_unavailable error.
+var (
+	ErrNoProfile     = errors.New("no profile directory")
+	ErrNotDirectory  = errors.New("the profile path is not a directory")
+	ErrNoAccess      = errors.New("no permission to read the profile")
+	ErrNoActivePort  = errors.New("no DevToolsActivePort")
+	ErrBadActivePort = errors.New("unreadable DevToolsActivePort")
+	ErrStaleBrowser  = errors.New("nothing listens at the port in DevToolsActivePort")
+	ErrOtherListener = errors.New("what listens at the port is not the browser that wrote DevToolsActivePort")
+)
 
 var browserPath = regexp.MustCompile(`^/devtools/browser/[A-Za-z0-9-]+$`)
 
@@ -83,8 +96,14 @@ func Connect(ctx context.Context, p Profile) (*Client, error) {
 	if err := p.EnsureGitignore(); err != nil {
 		return nil, err
 	}
+	return connectProfile(ctx, p)
+}
+
+// connectProfile is Connect without writing anything.
+func connectProfile(ctx context.Context, p Profile) (*Client, error) {
 	port, path, err := readActivePort(p.Dir)
 	if err != nil {
+		err = fmt.Errorf("%w: %w", activePortCause(p.Dir, err), err)
 		return nil, unavailable(p.Dir, "no browser is running with profile %s: start one with --user-data-dir=%s --remote-debugging-port=0", err, p.Dir, p.Dir)
 	}
 	addr := "127.0.0.1:" + strconv.Itoa(port)
@@ -93,9 +112,45 @@ func Connect(ctx context.Context, p Profile) (*Client, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		if cause := dialCause(err); cause != nil {
+			err = fmt.Errorf("%w: %w", cause, err)
+		}
 		return nil, unavailable(p.Dir, "the browser for profile %s did not accept a connection at %s; DevToolsActivePort may be left from a browser that exited: start one with --user-data-dir=%s --remote-debugging-port=0", err, p.Dir, addr, p.Dir)
 	}
 	return client, nil
+}
+
+// activePortCause says why reading dir/DevToolsActivePort failed.
+func activePortCause(dir string, err error) error {
+	info, statErr := os.Stat(dir)
+	_, linkErr := os.Lstat(dir)
+	switch {
+	// ENOTDIR is a path that goes through a file, and ELOOP a link to itself. A
+	// path that exists but leads nowhere is a broken link.
+	case errors.Is(statErr, syscall.ENOTDIR), errors.Is(statErr, syscall.ELOOP),
+		errors.Is(statErr, fs.ErrNotExist) && linkErr == nil, statErr == nil && !info.IsDir():
+		return ErrNotDirectory
+	case errors.Is(statErr, fs.ErrPermission), errors.Is(err, fs.ErrPermission):
+		return ErrNoAccess
+	case errors.Is(statErr, fs.ErrNotExist):
+		return ErrNoProfile
+	case errors.Is(err, fs.ErrNotExist):
+		return ErrNoActivePort
+	}
+	return ErrBadActivePort
+}
+
+// dialCause says what a failed connection shows about the browser a port file
+// names. It is nil when no connection was made and none was refused, as when a
+// sandbox blocks it, which shows nothing.
+func dialCause(err error) error {
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return ErrStaleBrowser
+	}
+	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {
+		return nil
+	}
+	return ErrOtherListener
 }
 
 // dial opens a CDP connection to a loopback WebSocket URL.

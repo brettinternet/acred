@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -252,6 +253,21 @@ func TestConnectUnavailable(t *testing.T) {
 				t.Errorf("message lacks launch guidance: %q", err)
 			}
 		})
+	}
+}
+
+// A sandbox can block the connection to a browser that is running, which must
+// not be reported as a browser that is gone.
+func TestDialCause(t *testing.T) {
+	dial := func(err error) error { return &net.OpError{Op: "dial", Err: err} }
+	for _, tc := range []struct{ err, want error }{
+		{dial(syscall.ECONNREFUSED), ErrStaleBrowser},
+		{dial(syscall.EPERM), nil},
+		{errors.New("the WebSocket handshake answered status 404"), ErrOtherListener},
+	} {
+		if got := dialCause(fmt.Errorf("WebSocket handshake: %w", tc.err)); got != tc.want {
+			t.Errorf("dialCause(%v) = %v, want %v", tc.err, got, tc.want)
+		}
 	}
 }
 

@@ -30,8 +30,10 @@ type Dependencies struct {
 	OpenStore func() (vault.Store, error)
 	// OpenBrowser connects to the bound browser.
 	OpenBrowser func(ctx context.Context, binding cdp.Binding) (Browser, error)
-	Queue       *totp.Queue
-	Prompter    Prompter
+	// ProbeBrowser connects to the bound browser for doctor, writing nothing.
+	ProbeBrowser func(ctx context.Context, binding cdp.Binding) (ProbedBrowser, error)
+	Queue        *totp.Queue
+	Prompter     Prompter
 	// MCPTransport carries the mcp command's protocol.
 	MCPTransport mcp.Transport
 }
