@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -246,4 +248,36 @@ func TestDoctorReport(t *testing.T) {
 	if len(probed) != 0 {
 		t.Fatalf("probed %v", probed)
 	}
+}
+
+// A listing alone would pass an account whose metadata no longer reads.
+func TestDoctorUnreadableAccount(t *testing.T) {
+	h := doctorHarness(t)
+	h.deps.OpenStore = vault.Open
+	root := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
+	key, dir := filepath.Join(root, "key"), filepath.Join(root, "vault")
+	t.Setenv(storeEnv, vault.StoreFile)
+	t.Setenv(storePathEnv, dir)
+	t.Setenv(storeKeyEnv, key)
+	if err := os.WriteFile(key, []byte(base64.StdEncoding.EncodeToString(make([]byte, 32))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.add(t, "site", "https://example.com", "")
+	entries, err := filepath.Glob(filepath.Join(dir, "*"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("entries = %v (%v)", entries, err)
+	}
+	data, err := os.ReadFile(entries[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same length, so the file still parses.
+	broken := bytes.Replace(data, []byte(`{"`), []byte(`["`), 1)
+	if err := os.WriteFile(entries[0], broken, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.bound = nil
+	store, _ := h.doctor(t, ExitError)
+	checkFailed(t, store, acrederr.StoreDenied, "remove the account")
 }
