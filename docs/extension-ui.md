@@ -35,6 +35,7 @@ The heading is the tab's host, with `http://` in front when the page is not HTTP
 - `↑` and `↓` move between accounts, `Enter` fills, `Tab` reaches the rest.
 - While a fill runs, its row says "Filling…" and the others are disabled.
 - On success the popup closes, which gives the keyboard back to the page, and the toolbar button shows `✓` for a few seconds.
+- If the page has no form, or its button stays disabled, the fields are filled and the person presses the button. That counts as success.
 - On failure the message is between the list and the footer, followed by its code in the quiet color.
 - If the accounts cannot be listed, the reason and "Retry" take their place.
 - With no accounts, "Add account" is the main button and has the focus. On a page that is not a website, the popup says "No site to fill" and offers only Settings.
@@ -94,7 +95,7 @@ One stylesheet, [`extension/style.css`](../extension/style.css), shared by both 
 | `bad`   | `#b3261e` | `#f2a29b` | failures, and removing                           |
 | `focus` | `#1a73e8` | `#8ab4f8` | the 2px focus ring, the only hue in ordinary use |
 
-- **Type:** `system-ui` at 14px on a 20px line, in two weights: 400, and 600 for the heading, aliases, and the main button. Color, not size, sets the hierarchy. The command alone is `ui-monospace`.
+- **Type:** `system-ui` at 15px on a 20px line, in two weights: 400, and 600 for the heading, aliases, and the main button. Color, not size, sets the hierarchy. The command alone is `ui-monospace`.
 - **Space:** multiples of 4px, with 16px at the sides. A list too long for the browser scrolls between the heading and the footer.
 - **Shape:** 6px corners, 1px borders.
 - **Targets:** rows 40px high, the main button 36px, everything else 32px.

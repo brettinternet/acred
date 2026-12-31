@@ -232,6 +232,24 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 	p.shows(t, alias)
 	// The access ended with the fill, and the socket never had it.
 	p.socketRefused(t, tab)
+
+	// With nothing acred can press, as without a form or while the button stays
+	// disabled, it fills and leaves the rest to the person.
+	for _, address := range []string{p.approved + "/formless", login} {
+		p.x.ClosePopup(t)
+		p.goTo(t, id, address)
+		p.x.Eval(t, id, `function () { if (document.forms.length) document.querySelector("button").disabled = true }`)
+		posts := len(p.app.Posts())
+		p.x.Click(t, address)
+		p.choose(t, alias)
+		p.closes(t)
+		want := fmt.Sprintf("[%q,%q]", username, password)
+		if got := p.x.Eval(t, id, chrometest.Values); got != want || len(p.app.Posts()) != posts {
+			t.Fatalf("%s holds %s, want %s; posts = %v", address, got, want, p.app.Posts())
+		}
+	}
+	p.x.Click(t, login)
+	p.shows(t, alias)
 	p.noSecrets(t, p.x.Eval(t, p.x.Popup(t), `function () { return document.body.innerHTML }`))
 }
 

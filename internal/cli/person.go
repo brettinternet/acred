@@ -99,8 +99,15 @@ func (d Dependencies) answer(
 		}
 		return map[string][]listedAccount{"accounts": listed}, nil
 	case "fill":
-		return ops.fill(ctx, func(ctx context.Context) (Browser, error) { return opened(connect(ctx)) },
-			fill.Options{Alias: request.Alias, TargetID: request.Tab})
+		open := func(ctx context.Context) (Browser, error) { return opened(connect(ctx)) }
+		opts := fill.Options{Alias: request.Alias, TargetID: request.Tab}
+		result, err := ops.fill(ctx, open, opts)
+		if acrederr.IsCode(err, acrederr.NoSubmitControl) {
+			// The person is at the page, and can press what acred cannot choose.
+			opts.Submit = new(bool)
+			result, err = ops.fill(ctx, open, opts)
+		}
+		return result, err
 	case confirm.Save, confirm.Remove:
 		if setting == saveDeny {
 			return nil, deniedBySetting()
