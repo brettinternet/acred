@@ -88,7 +88,9 @@ func TestFileStoreCommands(t *testing.T) {
 	raw := []byte(strings.Repeat("\xfb\xef", 16))
 	value := base64.StdEncoding.EncodeToString(raw)
 	bare := strings.TrimRight(value, "=")
+	slashes := base64.StdEncoding.EncodeToString(append([]byte{0xff, 0xff}, raw[2:]...))
 	for _, tc := range []struct{ given, core string }{
+		{slashes, strings.TrimRight(slashes, "=")}, // starts with //
 		{value, bare}, {value + " ", bare}, {value + "\r\n", bare}, {" " + value, bare},
 		{`"` + value + `"`, bare}, {"'" + value + "'", bare}, {bare, bare},
 		{base64.URLEncoding.EncodeToString(raw), base64.RawURLEncoding.EncodeToString(raw)},

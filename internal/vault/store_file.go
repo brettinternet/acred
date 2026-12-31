@@ -315,8 +315,9 @@ func IsKey(value string) bool {
 	if len(text) != base64.RawStdEncoding.EncodedLen(keySize) {
 		return false
 	}
-	// A path can be spelled like a key: one that starts where something exists.
-	if first := strings.IndexByte(text[1:], '/') + 1; first > 0 {
+	// A path can be spelled like a key: one that starts where something exists,
+	// other than at /, which always does.
+	if first := strings.IndexByte(text[1:], '/') + 1; first > 0 && text[:first] != "/" {
 		if _, err := os.Lstat(text[:first]); err == nil {
 			return false
 		}

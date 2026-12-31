@@ -364,7 +364,7 @@ A store keeps two opaque values per alias, the metadata and the secret, and neve
 
 A store is selected by `--store`, else `ACRED_STORE`, else `store.type` in the [configuration file](#configuration), else the operating system's. Selecting a store the platform lacks, or an unknown name, is a usage error. acred never moves from the selected store to another when it fails. [`doctor`](#doctor) reports what the selected one guarantees.
 
-`store.path` (`ACRED_STORE_PATH`) and `store.key-file` (`ACRED_STORE_KEY_FILE`) are separate settings, each from its variable or else the file, so one may come from each. They have no flags. They are the file store's alone and are ignored, not refused, when another store is selected, so that a flag or variable can choose another store without editing the file. Setting them does not select the file store. An empty variable counts as unset. A key given in either, where its path belongs, is a usage error that does not repeat it.
+`store.path` (`ACRED_STORE_PATH`) and `store.key-file` (`ACRED_STORE_KEY_FILE`) are separate settings, each from its variable or else the file, so one may come from each. They have no flags. They are the file store's alone and are ignored, not refused, when another store is selected, so that a flag or variable can choose another store without editing the file. Setting them does not select the file store. An empty variable counts as unset. A key given in either, where its path belongs, is a usage error that does not repeat it, unless it starts like a path, in something other than `/` that exists.
 
 A credential manager with its own data model does not become a store. It is reached per field through [commands](#other-credential-managers), which keeps the origins in acred.
 
