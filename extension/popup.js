@@ -91,6 +91,13 @@ $("rename").onsubmit = async (event) => {
       await sites();
     };
   }
+  // A page of its own, since a popup closes when it loses focus, as it does to
+  // a permission prompt and to a confirmation.
+  $("edit").onclick = async () => {
+    const site = url && /^https?:$/.test(url.protocol) ? url.origin : "";
+    await chrome.tabs.create({ url: `account.html#${encodeURIComponent(site)}` });
+    window.close();
+  };
   await sites();
   // Listed after a fill that is running ends, which also leaves its result.
   if (await show()) await accounts();

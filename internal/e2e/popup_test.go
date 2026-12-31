@@ -15,19 +15,19 @@ import (
 	"github.com/brettinternet/acred/internal/vault"
 )
 
-// person is a test browser whose extension has access to no site, so that only
-// the person's click or shortcut can reach a tab.
+// person is a test browser whose extension has access to no site unless given
+// one, so that only the person's click or shortcut can reach a tab.
 type person struct {
 	*env
 	x     chrometest.Extension
 	store *vault.Service
 }
 
-func newPerson(t *testing.T) person {
+func newPerson(t *testing.T, granted ...string) person {
 	t.Helper()
 	e := newEnv(t)
 	t.Chdir(t.TempDir())
-	x := chrometest.StartExtension(t)
+	x := chrometest.StartExtension(t, granted...)
 	store, err := vault.Open(chrometest.HostStore())
 	if err != nil {
 		t.Fatal(err)

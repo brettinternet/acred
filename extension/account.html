@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>acred</title>
+  <style>
+    body {
+      width: 18rem;
+      margin: 0.75rem auto;
+      font:
+        13px system-ui,
+        sans-serif;
+      color-scheme: light dark;
+    }
+    fieldset {
+      border: 0;
+      margin: 0;
+      padding: 0;
+    }
+    label {
+      display: block;
+      margin-block: 0.5rem;
+    }
+    input,
+    textarea {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+    }
+    hr {
+      margin-block: 1.5rem;
+    }
+    p {
+      overflow-wrap: anywhere;
+    }
+    p:empty {
+      display: none;
+    }
+  </style>
+  <form id="save">
+    <fieldset>
+      <label>Name <input name="alias" required autocomplete="off" spellcheck="false" /></label>
+      <label>Sites <textarea name="origins" required rows="2" spellcheck="false"></textarea></label>
+      <label>Username <input name="username" autocomplete="off" spellcheck="false" /></label>
+      <label>Password <input name="password" type="password" autocomplete="off" /></label>
+      <label>TOTP secret <input name="totp" type="password" autocomplete="off" /></label>
+      <button>Save</button>
+    </fieldset>
+  </form>
+  <hr />
+  <form id="remove">
+    <fieldset>
+      <label>
+        Name <input name="alias" required list="accounts" autocomplete="off" spellcheck="false" />
+      </label>
+      <datalist id="accounts"></datalist>
+      <button>Remove</button>
+    </fieldset>
+  </form>
+  <p id="result" role="status"></p>
+  <script src="account.js"></script>
+</html>
