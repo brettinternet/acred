@@ -10,6 +10,7 @@ tasks:
         VERSION=0.0.0-snapshot
         COMMIT="$(git rev-parse HEAD)"
         BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        ACRED_RELEASE_IDENTITY=
         sh scripts/release-check.sh
 
   check:
@@ -21,6 +22,16 @@ tasks:
       COMMIT: "{{.COMMIT}}"
       BUILD_TIME: "{{.BUILD_TIME}}"
     cmd: sh scripts/release-check.sh
+
+  sign:
+    desc: Build the release archives with signed and notarized macOS bundles (release workflow only)
+    requires:
+      vars: [VERSION, COMMIT, BUILD_TIME]
+    env:
+      VERSION: "{{.VERSION}}"
+      COMMIT: "{{.COMMIT}}"
+      BUILD_TIME: "{{.BUILD_TIME}}"
+    cmd: sh scripts/release-sign.sh
 
   changelog:
     desc: Generate changelog and release notes for an existing version tag

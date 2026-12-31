@@ -384,6 +384,7 @@ acred.app/Contents/
   MacOS/acred                  the Go binary
   embedded.provisionprofile    Developer ID profile for that identifier
   _CodeSignature/
+  CodeResources                stapled notarization ticket
 bin/acred -> ../acred.app/Contents/MacOS/acred
 ```
 

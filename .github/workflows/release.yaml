@@ -23,18 +23,25 @@ env:
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
 
 jobs:
+  # One job builds all four archives, so they share one source, build time, and
+  # checksums.txt. It is the only job with the release environment's secrets,
+  # which the environment gives only to main and v* tags: a dispatch must run on
+  # one of those, and signs and notarizes like a tag push.
   package:
     name: Build and verify release archives
+    environment: release
     outputs:
       version: ${{ steps.release.outputs.version }}
       commit: ${{ steps.release.outputs.commit }}
       prerelease: ${{ steps.release.outputs.prerelease }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: macos-latest
+    # Longer than two notarizations of two 30 minute attempts each.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          # Only a tag, so a dispatch cannot run a branch's scripts with the secrets.
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -60,12 +67,20 @@ jobs:
           printf 'version=%s\ncommit=%s\nbuild_time=%s\nprerelease=%s\n' \
             "$version" "$commit" "$build_time" "$prerelease" >> "$GITHUB_OUTPUT"
 
-      - name: Build all archives and verify release metadata
+      - name: Download Go modules
+        run: task cli:init
+
+      - name: Build all archives, sign and notarize macOS, and verify release metadata
         env:
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
           VERSION: ${{ steps.release.outputs.version }}
           COMMIT: ${{ steps.release.outputs.commit }}
           BUILD_TIME: ${{ steps.release.outputs.build_time }}
-        run: task release:check VERSION="$VERSION" COMMIT="$COMMIT" BUILD_TIME="$BUILD_TIME"
+        run: task release:sign VERSION="$VERSION" COMMIT="$COMMIT" BUILD_TIME="$BUILD_TIME"
 
       - name: Generate changelog and release notes from the tagged history
         env:
@@ -135,6 +150,64 @@ jobs:
             *) echo "unexpected --json version output: $json_out" >&2; exit 1 ;;
           esac
           "$install_dir/bin/acred" --help >/dev/null
+
+      - name: Verify the macOS bundle signature, ticket, and link
+        if: matrix.platform == 'macos'
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/acred-install"
+          test "$(readlink bin/acred)" = ../acred.app/Contents/MacOS/acred
+          codesign --verify --deep --strict --verbose=2 acred.app
+          xcrun stapler validate acred.app
+          signature="$(codesign --display --verbose=2 acred.app 2>&1)"
+          printf '%s\n' "$signature"
+          case "$signature" in
+            *'flags=0x10000(runtime)'*) ;;
+            *) echo "signature lacks the hardened runtime" >&2; exit 1 ;;
+          esac
+          case "$signature" in
+            *'TeamIdentifier=4NQM9EVPZ3'*) ;;
+            *) echo "signature has the wrong Team ID" >&2; exit 1 ;;
+          esac
+
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with:
+          install: false
+          cache: false
+
+      # The extraction mise applies to the published asset, before publication.
+      - name: Install the archive through mise
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          ASSET_ARCH: ${{ matrix.asset_arch }}
+        run: |
+          set -eu
+          archive="acred-v${VERSION}-${PLATFORM}-${ASSET_ARCH}.tar.gz"
+          mise_bin="$(command -v mise)"
+          root="$(mktemp -d "$RUNNER_TEMP/acred-mise-local.XXXXXX")"
+          mkdir -p "$root/home"
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/release-assets" >"$root/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --silent --fail --head --retry 10 --retry-delay 1 --retry-connrefused \
+            "http://127.0.0.1:8765/$archive" >/dev/null
+          output="$(
+            cd "$root"
+            env -i \
+              PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+              HOME="$root/home" \
+              MISE_CONFIG_DIR="$root/config" \
+              MISE_CACHE_DIR="$root/cache" \
+              MISE_DATA_DIR="$root/data" \
+              MISE_STATE_DIR="$root/state" \
+              "$mise_bin" exec "http:acred[url=http://127.0.0.1:8765/$archive]@$VERSION" -- acred --version
+          )"
+          printf '%s\n' "$output"
+          case "$output" in
+            "acred $VERSION ("*) ;;
+            *) echo "mise ran an unexpected version: $output" >&2; exit 1 ;;
+          esac
 
   release-gate:
     name: Authorize tagged release
