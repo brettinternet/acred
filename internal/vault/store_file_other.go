@@ -7,6 +7,9 @@ import "github.com/brettinternet/acred/internal/acrederr"
 // The file store's privacy checks and lock are written for Unix.
 const hasFileStore = false
 
+// IsKey reports that value is a key; nothing here reads one.
+func IsKey(string) bool { return false }
+
 func fileStoreInfo() StoreInfo { return StoreInfo{Name: StoreFile} }
 
 func newFileStore(string, string) (Store, error) {

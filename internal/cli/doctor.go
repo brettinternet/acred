@@ -170,7 +170,12 @@ func checkStore(ctx context.Context, deps Dependencies) check {
 	say := func(text string) { result.Message = fmt.Sprintf("%s (%s): %s", info.Name, source, text) }
 
 	accounts, err := deps.accounts()
-	if err == nil {
+	switch {
+	case err != nil:
+	case fileStore:
+		// Decoding too, so that a damaged account is found.
+		_, err = accounts.List(ctx, "")
+	default:
 		_, err = accounts.Store.List(ctx)
 	}
 	if err == nil {

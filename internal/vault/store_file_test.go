@@ -127,6 +127,16 @@ func TestFileStoreTampering(t *testing.T) {
 		_, _, err := s.Get(ctx, "github")
 		fails(name, err)
 	}
+	// Metadata that no longer reads is refused before the seal is opened.
+	broken := bytes.Replace(original, []byte(`{"saved_at"`), []byte(`["saved_at"`), 1)
+	if err := os.WriteFile(file, broken, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{Store: s}
+	_, lookupErr := service.Lookup(ctx, "github")
+	fails("Lookup of broken metadata", lookupErr)
+	_, listErr := service.List(ctx, "")
+	fails("List of broken metadata", listErr)
 	// Metadata rewritten with a correct length still breaks the seal.
 	forged := bytes.Replace(original, meta(1), meta(2), 1)
 	if err := os.WriteFile(file, forged, 0o600); err != nil {

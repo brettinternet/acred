@@ -83,6 +83,16 @@ func TestFileStoreCommands(t *testing.T) {
 	t.Setenv(storeEnv, "file")
 	t.Setenv(storePathEnv, dir)
 
+	// A key given where its file's path belongs is never repeated.
+	value := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
+	t.Setenv(storeKeyEnv, value)
+	for _, args := range [][]string{{"doctor"}, {"--json", "doctor"}, {"account", "add"}, {"fill"}} {
+		if out, errOut := h.run(t, ExitUsage, args...); strings.Contains(out+errOut, value) {
+			t.Fatalf("%v repeats the key: %q %q", args, out, errOut)
+		}
+	}
+	t.Setenv(storeKeyEnv, "")
+
 	// Refused before anything is typed.
 	h.prompt.answers = nil
 	_, errOut := h.run(t, ExitError, "account", "add", "site", "--origin", "https://example.com")

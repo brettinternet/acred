@@ -72,6 +72,9 @@ func (d Dependencies) selectStore(ctx context.Context, cmd *urfave.Command) (Dep
 			s.Path = xdgPath("XDG_DATA_HOME", ".local/share", "vault")
 		}
 		s.KeyFile = setting(storeKeyEnv, storeKeyKey)
+		if vault.IsKey(s.KeyFile) {
+			return d, &usageError{msg: storeKeyEnv + " or " + storeKeyKey + " holds a key; it takes the path of a file that holds one"}
+		}
 	}
 	d.store = s
 	return d, nil

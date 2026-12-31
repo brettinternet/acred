@@ -288,6 +288,30 @@ func (s *fileStore) CheckKey() error {
 	return err
 }
 
+// decodeKey reads a key: 32 bytes in base64 with an optional newline.
+func decodeKey(data string) ([]byte, bool) {
+	// The decoder skips line breaks, so the length is checked first.
+	text := strings.TrimSuffix(data, "\n")
+	if len(text) != base64.StdEncoding.EncodedLen(keySize) || strings.ContainsAny(text, "\r\n") {
+		return nil, false
+	}
+	key, err := base64.StdEncoding.Strict().DecodeString(text)
+	return key, err == nil && len(key) == keySize
+}
+
+// IsKey reports that value is a key, so that one given where its file's path
+// belongs is not repeated.
+func IsKey(value string) bool {
+	_, ok := decodeKey(value)
+	return ok
+}
+
+// undecodable reports metadata that was listed but cannot be read, which only a
+// change to the file leaves.
+func (s *fileStore) undecodable(alias string) error {
+	return damaged(filepath.Join(s.dir, entryName(alias)))
+}
+
 // cipher reads the key file anew, so that a running server follows it.
 func (s *fileStore) cipher() (cipher.AEAD, error) {
 	makeKey := func(path string) string {
@@ -320,13 +344,8 @@ func (s *fileStore) cipher() (cipher.AEAD, error) {
 	case err != nil:
 		return nil, osError("cannot read the key file", err)
 	}
-	// The decoder skips line breaks, so the length is checked first.
-	text := strings.TrimSuffix(string(data), "\n")
-	var key []byte
-	if len(text) == base64.StdEncoding.EncodedLen(keySize) && !strings.ContainsAny(text, "\r\n") {
-		key, err = base64.StdEncoding.Strict().DecodeString(text)
-	}
-	if err != nil || len(key) != keySize {
+	key, ok := decodeKey(string(data))
+	if !ok {
 		return nil, refuse(acrederr.StoreUnavailable, "does not hold 32 bytes in base64",
 			"restore the key, or if no account is saved yet, replace the file: "+makeKey(ShellQuote(s.keyFile)))
 	}
