@@ -37,6 +37,7 @@ which on macOS reports `store_unavailable` when it opens the store.
 | `task race`                     | Run Go tests with `-race`                                                         |
 | `task test:browser`             | Run the page script and end-to-end tests in headless Chrome or Chromium           |
 | `task docs:demo`                | Record `docs/demo.gif` (requires ttyd and Chrome or Chromium)                     |
+| `task test:compiled`            | Run the compiled Linux program with a throwaway keyring (Docker on macOS)         |
 | `task smoke`                    | Exercise `bin/acred` in an isolated temp directory                                |
 | `task security`                 | Betterleaks over Git history and `govulncheck ./...`                              |
 | `task ci`                       | Full gate: security, check, race, smoke                                           |
@@ -83,6 +84,19 @@ runs on its own, on two loopback ports, and prints its fake account:
 ```sh
 mise exec -- go run ./internal/e2e/testapp
 ```
+
+### The compiled program on Linux
+
+`task test:compiled` builds `bin/acred` and runs it as a subprocess against the test application: the
+CLI at a pseudo-terminal, then `acred mcp --allow-save` over stdio, signing in through Chrome
+DevTools MCP. No `fill` runs at a terminal in it. Its test carries the `compiled` build tag besides
+`browser`, and `ci.yaml` runs it on Linux.
+
+The test gives itself a temporary `HOME` and XDG directories and starts `dbus-run-session` with a new
+gnome-keyring in them, so it never reaches your keyring, and it fails rather than skips when it
+cannot. On Linux it needs `dbus-run-session`, `gnome-keyring-daemon`, and Chrome or Chromium. On
+macOS the task needs Docker: `scripts/test-linux-keyring.sh compiled` runs it in a Debian container
+with Debian's Chromium and the Go, Bun, and Task versions of `mise.toml`.
 
 ## Demo
 

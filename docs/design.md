@@ -485,6 +485,8 @@ Checked there with a throwaway unpacked extension, headless, for the [planned ex
 - A native messaging host named by a manifest in `<user-data-dir>/NativeMessagingHosts` is started when the worker connects, and receives the extension's origin as its first argument.
 - The worker is a CDP target. A second client attached to it and ran code there, including the call that starts the native host.
 
+Checked by `task test:compiled` in a Debian 13 container (linux/arm64) with Debian's Chromium, against the compiled program and gnome-keyring under `dbus-run-session`: `account add` at a pseudo-terminal, `account list`, a two-step sign-in, and `account rm`; then `save_account`, `list_accounts`, and a two-step sign-in through `acred mcp` on stdio, which exits when its stdin closes. None of them shows the password, the seed, or a filled code.
+
 Not verified: a notarized release build, including Gatekeeper's check of a downloaded one; the keychain with the screen locked, after a restart, or over SSH; the Windows store; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
 
 ## Planned: registration and setup

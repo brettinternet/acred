@@ -76,6 +76,13 @@ jobs:
       - name: Run browser tests in headless Chrome
         run: task test:browser
 
+      - name: Test the compiled program with a throwaway keyring
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y dbus gnome-keyring >/dev/null
+          task test:compiled
+
       - name: Install Chromium
         if: runner.os == 'Linux'
         id: chromium
