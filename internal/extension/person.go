@@ -1,0 +1,76 @@
+package extension
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"regexp"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+)
+
+// Request is what a person asks from the extension's own pages: list the
+// accounts that may be filled on their tab, or fill one there.
+type Request struct {
+	Op    string `json:"-"`
+	Tab   string `json:"tab"`             // fill: the tab the person is on
+	URL   string `json:"url,omitempty"`   // list: that tab's origin, as the browser says
+	Alias string `json:"alias,omitempty"` // fill: empty takes the one that fits
+}
+
+var tabID = regexp.MustCompile(`^[0-9]{1,15}$`)
+
+// answerPerson runs one request the browser made of the host and sends back its
+// result or error document. The extension numbers these requests, apart from
+// the ones the host numbers: a message with an operation is a request, and one
+// without is an answer.
+func (r *relay) answerPerson(ctx context.Context, h Host, m message) {
+	reply := message{ID: m.ID}
+	result, err := r.ask(ctx, h, m)
+	if err == nil {
+		reply.Result, err = json.Marshal(result)
+	}
+	if err != nil {
+		reply.Result, reply.Error = nil, &wireError{Code: "error", Message: err.Error()}
+		if e, ok := errors.AsType[*acrederr.Error](err); ok {
+			reply.Error.Code, reply.Error.Details = e.Code, e.Details
+		}
+	}
+	if errors.Is(r.toBrowser(reply), errTooLong) {
+		_ = r.toBrowser(message{ID: m.ID, Error: &wireError{Code: "error", Message: "the answer is too long"}})
+	}
+}
+
+func (r *relay) ask(ctx context.Context, h Host, m message) (any, error) {
+	request := Request{Op: m.Op}
+	if h.Person == nil || json.Unmarshal(m.Args, &request) != nil {
+		return nil, errors.New("this host cannot answer the extension")
+	}
+	// The tab is what a fill's calls are marked with, so it must be one.
+	if request.Op == opFill && !tabID.MatchString(request.Tab) {
+		return nil, errors.New("a fill names no tab")
+	}
+	return h.Person(ctx, request, func(ctx context.Context) (*Client, error) {
+		return r.connect(ctx, request.Tab)
+	})
+}
+
+// connect is a connection of the host's own to its relay, for one fill in tab.
+// It has realms, limits, and request numbers of its own, like a connection to
+// the socket, and its operations alone are marked with the tab.
+func (r *relay) connect(ctx context.Context, tab string) (*Client, error) {
+	near, far := net.Pipe()
+	c := r.admitConn(far, tab)
+	if c == nil {
+		_ = near.Close()
+		return nil, Unavailable(r.name, nil, "the host is stopping")
+	}
+	client := &Client{name: r.name, conn: near, pending: map[int64]chan message{}}
+	if err := client.greet(ctx); err != nil {
+		_ = near.Close()
+		return nil, Unavailable(r.name, err, err.Error())
+	}
+	go client.read()
+	return client, nil
+}

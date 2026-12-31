@@ -19,9 +19,55 @@ import (
 // savePolicy is what the server's arguments let save_account do. Without an
 // origin pattern there is no save_account tool.
 type savePolicy struct {
-	origins   []origin.Pattern
-	aliases   []string // path.Match globs; empty allows any alias
-	overwrite bool     // may replace accounts that were not saved over MCP
+	origins      []origin.Pattern
+	aliases      []string // path.Match globs; empty allows any alias
+	overwrite    bool     // may replace accounts that were not saved over MCP
+	unrestricted bool     // any alias, origin, and replacement
+}
+
+// permitted reports whether the policy lets anything be saved.
+func (p savePolicy) permitted() bool { return p.unrestricted || len(p.origins) > 0 }
+
+func (p savePolicy) mayUseAlias(alias string) error {
+	if len(p.aliases) > 0 && !slices.ContainsFunc(p.aliases, func(glob string) bool {
+		ok, _ := path.Match(glob, alias) // the syntax was checked at startup
+		return ok
+	}) {
+		return notPermitted("the alias matches no --allow-save-alias glob", map[string]any{"alias": alias, "allow_save_alias": p.aliases})
+	}
+	return nil
+}
+
+func (p savePolicy) mayUseOrigins(rules []origin.Rule) error {
+	if p.unrestricted {
+		return nil
+	}
+	for i, rule := range rules {
+		if !slices.ContainsFunc(p.origins, func(pattern origin.Pattern) bool { return pattern.MatchesRule(rule) }) {
+			allowed := make([]string, len(p.origins))
+			for j, pattern := range p.origins {
+				allowed[j] = pattern.String()
+			}
+			return notPermitted(fmt.Sprintf("origins[%d] matches no --allow-save pattern", i),
+				map[string]any{"origin": rule.String(), "allow_save": allowed})
+		}
+	}
+	return nil
+}
+
+// mayReplace is the check of an account a save would replace, or nil if any may
+// be replaced.
+func (p savePolicy) mayReplace() func(vault.AccountSummary) error {
+	if p.unrestricted || p.overwrite {
+		return nil
+	}
+	return func(old vault.AccountSummary) error {
+		if old.CreatedVia == vault.CreatedViaMCP {
+			return nil
+		}
+		return notPermitted("the account was added at the terminal; replacing it needs --allow-overwrite",
+			map[string]any{"alias": old.Alias, "created_via": old.CreatedVia})
+	}
 }
 
 func savePolicyFlags() []urfave.Flag {
@@ -96,11 +142,10 @@ func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in s
 	if vault.ValidateNewAlias(in.Alias) != nil {
 		return none, &usageError{msg: `alias must not be empty, ".", or "..", or hold whitespace, control or format characters, or path separators`}
 	}
-	if len(policy.aliases) > 0 && !slices.ContainsFunc(policy.aliases, func(glob string) bool {
-		ok, _ := path.Match(glob, in.Alias) // the syntax was checked at startup
-		return ok
-	}) {
-		return none, notPermitted("the alias matches no --allow-save-alias glob", map[string]any{"alias": in.Alias, "allow_save_alias": policy.aliases})
+	// The operation checks the grant again; here a refusal comes before those of
+	// what the grant would not let be saved anyway.
+	if err := policy.mayUseAlias(in.Alias); err != nil {
+		return none, err
 	}
 
 	rules, bad, err := parseAccountOrigins(in.Origins, in.AllowHTTP)
@@ -111,15 +156,8 @@ func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in s
 	if err := validateNewOrigins(rules); err != nil {
 		return none, err
 	}
-	for i, rule := range rules {
-		if !slices.ContainsFunc(policy.origins, func(p origin.Pattern) bool { return p.MatchesRule(rule) }) {
-			allowed := make([]string, len(policy.origins))
-			for j, p := range policy.origins {
-				allowed[j] = p.String()
-			}
-			return none, notPermitted(fmt.Sprintf("origins[%d] matches no --allow-save pattern", i),
-				map[string]any{"origin": rule.String(), "allow_save": allowed})
-		}
+	if err := policy.mayUseOrigins(rules); err != nil {
+		return none, err
 	}
 
 	if in.Generate && in.Password != "" {
@@ -150,30 +188,12 @@ func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in s
 	if account.TOTP, err = parseSeed(in.TOTP); err != nil {
 		return none, err
 	}
-	var mayReplace func(vault.AccountSummary) error
-	if !policy.overwrite {
-		mayReplace = func(old vault.AccountSummary) error {
-			if old.CreatedVia == vault.CreatedViaMCP {
-				return nil
-			}
-			return notPermitted("the account was added at the terminal; replacing it needs --allow-overwrite",
-				map[string]any{"alias": old.Alias, "created_via": old.CreatedVia})
-		}
-	}
 	if in.Generate {
 		if account.Password, err = vault.GeneratePassword(); err != nil {
 			return none, err
 		}
 	}
-	accounts, err := deps.accounts()
-	if err != nil {
-		return none, err
-	}
-	saved, err := accounts.SaveIf(ctx, account, in.AllowHTTP, mayReplace)
-	if err != nil {
-		return none, err
-	}
-	return viewOf(saved), nil
+	return operations{deps, mcpGrant(policy)}.save(ctx, account, in.AllowHTTP)
 }
 
 func notPermitted(message string, details map[string]any) error {

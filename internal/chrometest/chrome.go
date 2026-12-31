@@ -64,12 +64,13 @@ func Binary(t *testing.T) string {
 // Start runs Chrome until the test ends.
 func Start(t *testing.T) Chrome {
 	t.Helper()
-	return start(t, nil, nil)
+	return start(t, nil, nil, nil)
 }
 
 // start is Start with more of a command line, and with the files to write into
-// the new profile first.
-func start(t *testing.T, more []string, files map[string][]byte) Chrome {
+// the new profile first. prepare, if not nil, is given the command before it
+// starts, and returns what to do once it has.
+func start(t *testing.T, more []string, files map[string][]byte, prepare func(*exec.Cmd) func()) Chrome {
 	t.Helper()
 	bin := Binary(t)
 	// Not t.TempDir: Chrome's children may still be writing when it is removed.
@@ -81,9 +82,14 @@ func start(t *testing.T, more []string, files map[string][]byte) Chrome {
 	args := append(headless(dir), "--remote-debugging-port=0")
 	args = append(args, more...)
 	cmd := exec.Command(bin, append(args, "about:blank")...)
+	started := func() {}
+	if prepare != nil {
+		started = prepare(cmd)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	started()
 	t.Cleanup(func() {
 		interrupt(cmd)
 		_ = os.RemoveAll(dir)

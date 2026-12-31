@@ -3,6 +3,7 @@ package chrometest
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/vault"
 )
 
 // Instance is the name the extension takes in a test browser.
@@ -25,6 +27,7 @@ const Instance = "chromium"
 type Extension struct {
 	Chrome // the debugging port, for tests to drive and observe
 	Client *extension.Client
+	pipe   *pipe
 }
 
 // root is the module's directory.
@@ -43,6 +46,15 @@ func SkipWithoutExtensions(t *testing.T) {
 	}
 	if strings.HasPrefix(string(version), "Google Chrome") {
 		t.Skip("Google Chrome loads no unpacked extension; set CHROME_PATH to a Chromium")
+	}
+}
+
+// HostStore is the store the browser's host opens, as it would in real use: the
+// one the configuration file under its HOME names.
+func HostStore() vault.Options {
+	home := os.Getenv("HOME")
+	return vault.Options{
+		Name: vault.StoreFile, Path: filepath.Join(home, "vault"), KeyFile: filepath.Join(home, "key"),
 	}
 }
 
@@ -107,6 +119,25 @@ func PrepareExtension(t *testing.T, hosts ...string) (dir string, profile map[st
 
 	// The browser passes its HOME to the host, which puts the socket under it.
 	t.Setenv("HOME", work)
+	// The host reads its configuration from there, and nothing of the user's.
+	for _, name := range []string{
+		"ACRED_CONFIG", "ACRED_STORE", "ACRED_STORE_PATH", "ACRED_STORE_KEY_FILE",
+		"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
+	} {
+		t.Setenv(name, "")
+	}
+	store := HostStore()
+	config, err := json.Marshal(map[string]any{"store": map[string]string{
+		"type": store.Name, "path": store.Path, "key-file": store.KeyFile,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// JSON is YAML.
+	writeFiles(t, work, map[string][]byte{
+		".config/acred/config.yaml": config,
+		"key":                       []byte(base64.StdEncoding.EncodeToString(make([]byte, 32)) + "\n"),
+	})
 	return dir, map[string][]byte{
 		"NativeMessagingHosts/" + extension.HostName + ".json": extension.HostManifest(acred),
 	}
@@ -117,7 +148,12 @@ func PrepareExtension(t *testing.T, hosts ...string) (dir string, profile map[st
 func StartExtension(t *testing.T, hosts ...string) Extension {
 	t.Helper()
 	dir, profile := PrepareExtension(t, hosts...)
-	chrome := start(t, []string{"--load-extension=" + dir}, profile)
+	var clicks *pipe
+	chrome := start(t, append([]string{"--load-extension=" + dir}, pipeFlags...), profile, func(cmd *exec.Cmd) func() {
+		var started func()
+		clicks, started = attach(t, cmd)
+		return started
+	})
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
@@ -125,7 +161,7 @@ func StartExtension(t *testing.T, hosts ...string) Extension {
 		cancel()
 		if err == nil {
 			t.Cleanup(func() { _ = client.Close() })
-			return Extension{Chrome: chrome, Client: client}
+			return Extension{Chrome: chrome, Client: client, pipe: clicks}
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the extension did not connect: %v", err)
@@ -168,4 +204,13 @@ func startExtensionTransport(t *testing.T) Transport {
 	t.Helper()
 	x := StartExtension(t, "127.0.0.1")
 	return Transport{Chrome: x.Chrome, Browser: x.Client, Env: "ACRED_EXTENSION", Value: Instance}
+}
+
+// BreakHostStore makes the host's store refuse to be read, as a directory that
+// others can reach does.
+func BreakHostStore(t *testing.T) {
+	t.Helper()
+	if err := os.Chmod(HostStore().Path, 0o755); err != nil {
+		t.Fatal(err)
+	}
 }

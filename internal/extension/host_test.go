@@ -240,3 +240,98 @@ func TestLostConnectionIsNotGone(t *testing.T) {
 		t.Fatalf("Call = %v, want %s and not ErrGone", err, acrederr.BrowserUnavailable)
 	}
 }
+
+// The host marks its own fill's operations with the tab, which lets them use the
+// access the person's click gave there. Nothing from the socket may carry it,
+// and a fill that waits must not hold up the socket.
+func TestOnlyThePersonsFillCarriesTheTab(t *testing.T) {
+	dir := testHome(t)
+	person := func(ctx context.Context, request Request, connect func(context.Context) (*Client, error)) (any, error) {
+		c, err := connect(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer c.Close()
+		return c.Pages(ctx)
+	}
+	e, _ := startHost(t, Host{Dir: dir, UID: os.Getuid(), Person: person}, Origin, "chromium")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	socket, err := Dial(ctx, "chromium")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	browserReads := func() (message, socketArgs) {
+		t.Helper()
+		m, err := readFrame(e.out, toBrowserLimit)
+		var args socketArgs
+		if err != nil || json.Unmarshal(m.Args, &args) != nil {
+			t.Fatalf("the browser read %v, %v", m, err)
+		}
+		return m, args
+	}
+	browserWrites := func(m message) {
+		t.Helper()
+		if err := writeFrame(e.in, m, fromBrowserLimit); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The extension numbers its request as it likes, here as the host will.
+	browserWrites(message{ID: 1, Op: opFill, Args: json.RawMessage(`{"tab":"7"}`)})
+	own, args := browserReads()
+	if own.Op != opPages || args.Tab != "7" {
+		t.Fatalf("the fill asked %s with tab %q", own.Op, args.Tab)
+	}
+
+	// The socket is served while that waits.
+	done := make(chan error, 1)
+	go func() {
+		_, err := socket.send(ctx, opPages, socketArgs{Tab: "7"})
+		if err == nil {
+			_, err = socket.send(ctx, opOpen, socketArgs{Page: "7", Tab: "7"})
+		}
+		done <- err
+	}()
+	for range 2 {
+		m, args := browserReads()
+		if args.Tab != "" {
+			t.Fatalf("%s from the socket carries the tab", m.Op)
+		}
+		browserWrites(message{ID: m.ID, Result: json.RawMessage(`{"pages":[]}`)})
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	browserWrites(message{ID: own.ID, Result: json.RawMessage(`{"pages":[]}`)})
+	reply, err := readFrame(e.out, toBrowserLimit)
+	if err != nil || reply.ID != 1 || reply.Op != "" || reply.Error != nil {
+		t.Fatalf("answer to the extension = %+v, %v", reply, err)
+	}
+}
+
+// A fill can be waiting for a code when the browser goes. The host must end it,
+// not wait it out.
+func TestHostEndsAWaitingFill(t *testing.T) {
+	dir := testHome(t)
+	waiting := make(chan struct{})
+	person := func(ctx context.Context, _ Request, _ func(context.Context) (*Client, error)) (any, error) {
+		close(waiting)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	e, _ := startHost(t, Host{Dir: dir, UID: os.Getuid(), Person: person}, Origin, "chromium")
+	if err := writeFrame(e.in, message{ID: 2, Op: opFill, Args: json.RawMessage(`{"tab":"7"}`)}, fromBrowserLimit); err != nil {
+		t.Fatal(err)
+	}
+	<-waiting
+	go func() { _, _ = io.Copy(io.Discard, e.out) }()
+	_ = e.in.Close()
+	select {
+	case <-e.served:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the host waits for the fill")
+	}
+}

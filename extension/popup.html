@@ -27,10 +27,29 @@
       list-style: none;
       padding: 0;
     }
+    #accounts button {
+      flex: 1;
+      display: flex;
+      gap: 0.5rem;
+      align-items: baseline;
+      text-align: start;
+    }
+    small {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    b + small {
+      flex: 1;
+    }
+    p:empty {
+      display: none;
+    }
     li {
       margin-block: 0.25rem;
     }
   </style>
+  <ul id="accounts" aria-label="Accounts"></ul>
+  <p id="result" role="status"></p>
   <form id="rename">
     <input
       id="name"

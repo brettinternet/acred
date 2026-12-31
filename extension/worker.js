@@ -1,9 +1,10 @@
 // The worker answers the native host's four operations: pages, open, call, and
-// close. It stores nothing but the instance's name, and nothing here may log a
-// message or keep one: a fill's arguments hold secrets.
+// close. For the extension's own pages and the keyboard shortcut it also asks the
+// host to list and fill. It stores nothing but the instance's name, and nothing
+// here may log a message or keep one: a fill's arguments hold secrets.
 
 const HOST = "io.github.brettinternet.acred";
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 // Below what the host reads, past which it would end.
@@ -16,6 +17,13 @@ let state = { connected: false, error: "" };
 let delay = 1000;
 let retry;
 const realms = new Map(); // realm ID -> the realm
+
+// What the person asked of the host. Its request numbers are the extension's,
+// apart from the host's: a message with an op is a request, one without an answer.
+let asked = 1; // the hello is 1
+const waiting = new Map(); // request number -> resolve
+let filling; // {tab, alias} while a fill the person started runs
+let outcome; // how the last one ended, {alias, result} or {alias, error}, until shown
 
 const brand = () => {
   const brands = (navigator.userAgentData?.brands ?? []).map((b) => b.brand);
@@ -69,11 +77,26 @@ async function connect() {
 
 function drop() {
   host = undefined;
+  for (const answer of waiting.values()) {
+    answer({
+      error: {
+        code: "browser_unavailable",
+        message: "the connection to acred was lost; values may still be in the page",
+      },
+    });
+  }
+  waiting.clear();
   for (const id of [...realms.keys()]) close({ realm: id });
 }
 
-async function receive(port, { id, op, args, error }) {
+async function receive(port, { id, op, args, result, error }) {
   if (!op) {
+    if (id !== 1) {
+      if (port !== host) return;
+      waiting.get(id)?.({ result, error });
+      waiting.delete(id);
+      return;
+    }
     // The answer to the hello.
     state = { connected: !error, error: error?.message ?? "" };
     if (!error) delay = 1000;
@@ -110,6 +133,10 @@ function pattern(address) {
   return /^https?:$/.test(url.protocol) ? `${url.protocol}//${url.host}/*` : null;
 }
 
+// Whether an operation is one of the fill the person is waiting for, in its tab.
+// Only the host marks one so: the socket carries no tab.
+const person = (tab) => filling !== undefined && filling.tab === tab;
+
 // Whether the person granted the site of a page. Access that only the click on
 // the toolbar button gives does not count.
 async function granted(address) {
@@ -140,8 +167,15 @@ async function grantedAny(origins) {
   return origins.some((origin) => held.some((grant) => overlaps(origin, grant)));
 }
 
-async function pages({ origins }) {
+async function pages({ origins, tab: asking }) {
   const listed = [];
+  if (asking !== undefined) {
+    // The person's own fill sees their tab and no other.
+    if (!person(asking)) throw revoked();
+    const tab = await chrome.tabs.get(Number(asking)).catch(() => undefined);
+    if (pattern(tab?.url)) listed.push({ id: asking, url: tab.url });
+    return { pages: listed, permitted: true };
+  }
   for (const tab of await chrome.tabs.query({})) {
     if (tab.url && (await granted(tab.url))) listed.push({ id: String(tab.id), url: tab.url });
   }
@@ -155,10 +189,13 @@ const revoked = () =>
       "open it in the browser, click the acred button, and allow the site",
   );
 
-async function open({ page, realm }) {
+async function open({ page, realm, tab: asking }) {
   const tabId = /^[0-9]{1,15}$/.test(page) ? Number(page) : -1;
   // Registered before anything is awaited, so that a close finds it.
-  const entry = { tabId, calls: new Map(), next: 0 };
+  // A realm of the person's fill lasts no longer than that fill.
+  const by = asking !== undefined && person(asking) && page === asking ? filling : undefined;
+  if (asking !== undefined && !by) throw revoked();
+  const entry = { tabId, by, calls: new Map(), next: 0 };
   realms.set(realm, entry);
   const stillOpen = () => {
     if (realms.get(realm) !== entry) throw gone();
@@ -167,7 +204,8 @@ async function open({ page, realm }) {
     const tab = await chrome.tabs.get(tabId).catch(() => {
       throw refusal("no_matching_tab", "no tab has that target ID");
     });
-    if (!(await granted(tab.url))) {
+    // A click's access shows the tab's address, and none other does here.
+    if (entry.by ? !pattern(tab.url) : !(await granted(tab.url))) {
       throw revoked();
     }
     // The file is read again at each injection, and an unpacked one can change.
@@ -236,7 +274,8 @@ chrome.runtime.onConnect.addListener((port) => {
 async function call({ realm, op, arg }) {
   const entry = realms.get(realm);
   // The person can revoke the site while the realm is open.
-  const permitted = entry?.port && (await granted(entry.port.sender.url));
+  const permitted =
+    entry?.port && (entry.by ? entry.by === filling : await granted(entry.port.sender.url));
   if (!entry?.port || realms.get(realm) !== entry) throw gone();
   if (!permitted) {
     close({ realm });
@@ -259,25 +298,119 @@ function close({ realm }) {
   return {};
 }
 
-// The popup, and no page or content script, asks for the state and renames.
+const activeTab = async () =>
+  (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+
+// Gives the host a moment to answer the hello.
+async function settled() {
+  await connect();
+  for (let i = 0; i < 20 && !state.connected && !state.error; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+async function ask(op, args) {
+  await settled();
+  if (!state.connected) {
+    const message = `acred is not connected: ${state.error || "no answer"}`;
+    return { error: { code: "browser_unavailable", message } };
+  }
+  return new Promise((resolve) => {
+    const id = ++asked;
+    waiting.set(id, resolve);
+    try {
+      host.postMessage({ id, op, args });
+    } catch {
+      drop(); // a port that closed and has not said so yet
+    }
+  });
+}
+
+// The accounts that may be filled on the active tab, by the address the browser
+// gives for it.
+async function list() {
+  const tab = await activeTab();
+  if (!pattern(tab?.url)) return { result: { accounts: [] } };
+  return ask("list", { url: new URL(tab.url).origin });
+}
+
+const badge = (text) => chrome.action.setBadgeText({ text });
+
+// Fills in the active tab: the account named, or else the one that fits. It goes
+// on if the popup closes; how it ended is kept, with no secret, until the popup
+// shows it. At once is the shortcut, which opens the list if no one account fits.
+async function fill(alias, atOnce) {
+  if (filling) return;
+  // Before anything is awaited, so that the popup's next question finds it.
+  filling = { alias };
+  outcome = undefined;
+  const tab = await activeTab();
+  if (!pattern(tab?.url)) {
+    filling = undefined;
+    if (atOnce) {
+      await popup();
+      return;
+    }
+    // Chosen from a list of a page the tab has since left: the click's access
+    // ended with it.
+    const message = "the tab left the page the accounts were listed for; nothing was filled";
+    outcome = { alias, error: { code: "navigated", message } };
+    await badge("!");
+    return;
+  }
+  filling.tab = String(tab.id);
+  await badge("");
+  const { result, error } = await ask("fill", { tab: filling.tab, alias });
+  filling = undefined;
+  if (atOnce && ["ambiguous_account", "no_matching_account"].includes(error?.code)) {
+    await popup();
+    return;
+  }
+  outcome = error
+    ? { alias, error: { code: error.code, message: error.message } }
+    : { alias: result.alias, result };
+  await badge(error ? "!" : "✓");
+}
+
+// Fails when there is no window to open it in.
+const popup = () => chrome.action.openPopup().catch(() => {});
+
+chrome.commands.onCommand.addListener((command) => {
+  if (command !== "fill") return;
+  if (filling) popup();
+  else fill("", true);
+});
+
+// The extension's own pages, and no web page or content script, ask for the
+// state, the list, and a fill, and rename.
 chrome.runtime.onMessage.addListener((message, sender, answer) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(""))) return;
   (async () => {
+    if (message.op === "list") {
+      answer(await list());
+      return;
+    }
+    if (message.op === "fill") {
+      // Answered before it ends: the popup asks for the state until then.
+      fill(String(message.alias), false);
+      answer({});
+      return;
+    }
     if (message.name !== undefined && NAME.test(message.name)) {
       await chrome.storage.local.set({ name: message.name });
       const old = host;
       drop();
       old?.disconnect();
       delay = 1000;
-      await connect();
-    } else {
-      await connect();
     }
-    // Give the host a moment to answer the hello.
-    for (let i = 0; i < 20 && !state.connected && !state.error; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    answer({ name: await instanceName(), ...state });
+    await settled();
+    const name = await instanceName();
+    // Read together, so that a fill that ends meanwhile is in one of them.
+    const shown = outcome;
+    const running = filling && { alias: filling.alias };
+    outcome = undefined;
+    if (shown) await badge("");
+    answer({ name, ...state, filling: running, outcome: shown });
   })();
   return true;
 });

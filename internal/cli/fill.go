@@ -130,7 +130,7 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 	if deps, err = deps.selectStore(ctx, cmd); err != nil {
 		return err
 	}
-	result, err := fillAccount(ctx, deps, binding, opts)
+	result, err := operations{deps, terminalGrant}.fill(ctx, deps.bound(binding), opts)
 	if err != nil {
 		return err
 	}
@@ -146,26 +146,9 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 	return err
 }
 
-// fillAccount opens the store and the browser for one fill and closes them after.
-func fillAccount(ctx context.Context, deps Dependencies, binding Binding, opts fill.Options) (fill.Result, error) {
-	accounts, err := deps.accounts()
-	if err != nil {
-		return fill.Result{}, err
-	}
-	// A wrong alias is reported as such with no browser running.
-	if opts.Alias != "" {
-		if _, err := accounts.Lookup(ctx, opts.Alias); err != nil {
-			return fill.Result{}, err
-		}
-	}
-	browser, err := deps.OpenBrowser(ctx, binding)
-	if err != nil {
-		return fill.Result{}, err
-	}
-	defer browser.Close()
-
-	filler := &fill.Filler{Browser: browser, Accounts: accounts, Queue: deps.Queue}
-	return filler.Fill(ctx, opts)
+// bound opens the browser the command line names.
+func (d Dependencies) bound(binding Binding) func(context.Context) (Browser, error) {
+	return func(ctx context.Context) (Browser, error) { return d.OpenBrowser(ctx, binding) }
 }
 
 // OpenBrowser connects to the bound browser, as acred does.
