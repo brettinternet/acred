@@ -473,6 +473,8 @@ Nothing a page does can list, fill, or change an account. The content script tak
 
 ### Changing accounts
 
+Editing part of an account, named fields, and showing and copying stored values in the popup are proposed in [extension-accounts.md](extension-accounts.md) and not implemented.
+
 The popup adds an account, or replaces or removes one that it lists, with a form of its own, never markup placed in a site. A new account is offered the origin of the tab the popup was opened on, and the form shows each site as the origin that will be saved. A popup closes when it loses focus, as it may to a confirmation, so the worker carries a change on without it and marks how it ended as it does for a [fill](#filling-as-a-person). A person who has to leave to copy something can open the form in a window of its own, whose address holds the name and the sites and nothing else that was typed. An account changes only as a whole, so nothing here can aim a stored secret at another origin, and nothing reads one back.
 
 - A save takes an alias, origins, and at least one of a username, a password, and a TOTP secret or `otpauth://` URI. It creates the account or replaces it whole. It takes no commands, no [named fields](#named-fields), and no `--allow-http`: a request that names anything else is refused, not ignored. The refusals repeat no username, password, or seed. `created_via` is `extension`.
