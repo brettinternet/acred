@@ -617,3 +617,23 @@ func TestAccountOfEarlierBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGeneratePassword(t *testing.T) {
+	seen := map[string]bool{}
+	for range 500 {
+		p, err := GeneratePassword()
+		if err != nil {
+			t.Fatal(err)
+		}
+		alphabet := strings.Join(passwordClasses, "")
+		if len(p) != 24 || strings.Trim(p, alphabet) != "" || seen[p] {
+			t.Fatalf("password of %d characters outside the alphabet, or repeated", len(p))
+		}
+		for _, class := range passwordClasses {
+			if !strings.ContainsAny(p, class) {
+				t.Fatalf("no character of %q", class)
+			}
+		}
+		seen[p] = true
+	}
+}

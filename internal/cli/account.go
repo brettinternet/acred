@@ -64,11 +64,19 @@ For subdomains that cannot be listed ahead of time, start an https host with "*.
    acred account add staging --origin 'https://*.preview.example.com'
 
 Use the narrowest wildcard that works: any subdomain it covers, including an
-abandoned one, can receive the password.`,
+abandoned one, can receive the password.
+
+To register a user, save the account with a generated password, then fill the
+form. The account is saved first, so a failed registration leaves one to retry
+with, replace, or remove:
+
+   acred account add dev-user --origin 'http://localhost:*' --generate-password
+   acred fill dev-user --only username,new-password --submit`,
 				Flags: []urfave.Flag{
 					storeFlag(),
 					&urfave.StringSliceFlag{Name: "origin", Usage: "site the account may be filled on (repeatable; asked for if left out)"},
 					&urfave.BoolFlag{Name: "allow-http", Usage: "permit an http site that is not on this machine"},
+					&urfave.BoolFlag{Name: "generate-password", Usage: "store a random password, never shown, instead of prompting for one"},
 					&urfave.StringFlag{Name: "username-command", Usage: "shell command that prints the username at fill time"},
 					&urfave.StringFlag{Name: "password-command", Usage: "shell command that prints the password at fill time"},
 					&urfave.StringFlag{Name: "totp-command", Usage: "shell command that prints the current 6-digit TOTP code at fill time"},
@@ -141,6 +149,10 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		origins = append(origins, o)
 	}
 	account := vault.Account{CreatedVia: vault.CreatedViaCLI}
+	generate := cmd.Bool("generate-password")
+	if generate && cmd.IsSet("password-command") {
+		return &usageError{msg: "give --generate-password or --password-command, not both"}
+	}
 	for flag, command := range map[string]*string{
 		"username-command": &account.UsernameCommand,
 		"password-command": &account.PasswordCommand,
@@ -191,6 +203,11 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		}
 	}
 	account.Alias, account.Origins = alias, origins
+	if generate {
+		if account.Password, err = vault.GeneratePassword(); err != nil {
+			return err
+		}
+	}
 	if err := askValues(ctx, deps.Prompter, &account); err != nil {
 		return err
 	}
@@ -286,9 +303,10 @@ func confirm(ctx context.Context, prompter Prompter, question string) (bool, err
 	return strings.EqualFold(a, "y") || strings.EqualFold(a, "yes"), err
 }
 
-// askValues prompts for the values that have no command, until the account has
-// at least one.
+// askValues prompts for the values that have no command, and for the password if
+// it was not generated, until the account has at least one.
 func askValues(ctx context.Context, prompter Prompter, account *vault.Account) error {
+	askPassword := account.PasswordCommand == "" && account.Password == ""
 	for {
 		var err error
 		if account.UsernameCommand == "" {
@@ -296,7 +314,7 @@ func askValues(ctx context.Context, prompter Prompter, account *vault.Account) e
 				return err
 			}
 		}
-		if account.PasswordCommand == "" {
+		if askPassword {
 			if account.Password, err = prompter.Secret(ctx, "Password (empty to skip): "); err != nil {
 				return err
 			}

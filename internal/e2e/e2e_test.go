@@ -71,6 +71,54 @@ func TestTwoStepLogin(t *testing.T) {
 	}
 }
 
+// An agent registers a user with a password it never sees, then signs in.
+func TestRegistration(t *testing.T) {
+	e := newEnv(t)
+	dir := workspace(t)
+	t.Chdir(dir)
+	browser := startTool(t, devTools, dir)
+	server := e.mcp(t, "--allow-save", e.approved)
+	const newUser, devUser = "dev@example.com", "dev-user"
+	var answers []string
+	call := func(tool string, args map[string]any) outcome {
+		t.Helper()
+		o := server.call(t, "", tool, args)
+		answers = append(answers, o.raw)
+		return o
+	}
+
+	call("save_account", map[string]any{
+		"alias": devUser, "origins": []string{e.approved}, "username": newUser, "generate_password": true,
+	})
+	browser.open(t, e.approved+"/register")
+	browser.await(t, e, "Create an account")
+	got := call("fill", map[string]any{"alias": devUser, "only": []string{"username", "new-password"}, "submit": true})
+	if !slices.Equal(got.Filled, []string{"username", "new-password"}) || !got.Submitted {
+		t.Fatalf("register = %s", got.raw)
+	}
+	answers = append(answers, browser.snapshot(t))
+	browser.await(t, e, "Account created")
+
+	browser.open(t, e.approved+"/login")
+	browser.await(t, e, "Sign in")
+	call("fill", map[string]any{"alias": devUser})
+	answers = append(answers, browser.snapshot(t))
+	browser.await(t, e, "Signed in as "+newUser)
+
+	generated := e.app.Registered(newUser)
+	if len(generated) != 24 {
+		t.Fatalf("registered %d characters, want 24: %v", len(generated), e.app.Posts())
+	}
+	for _, answer := range answers {
+		if strings.Contains(answer, generated) {
+			t.Fatalf("an answer or snapshot holds the generated password:\n%s", answer)
+		}
+	}
+	if logins := accepted(e.app, "/login"); len(logins) != 1 || logins[0].Form.Get("password") != generated {
+		t.Fatalf("sign-ins = %v", e.app.Posts())
+	}
+}
+
 func TestOriginAndNavigation(t *testing.T) {
 	e := newEnv(t)
 	dir := workspace(t)

@@ -30,6 +30,12 @@ const (
 
 const creds = `<input name="email" type="email"><input name="pw" type="password">`
 
+const (
+	newPassword = `<input type="password" name="pw" autocomplete="new-password">`
+	newAgain    = `<input type="password" name="again" autocomplete="new-password">`
+	register    = `<form method="post" action="/done"><input name="email" type="email">`
+)
+
 const otpBox = `<input maxlength="1" name="d" autocomplete="one-time-code">`
 
 var pages = map[string]string{
@@ -197,9 +203,235 @@ var pages = map[string]string{
 
 	"hidden-signup-view": creds + `<input type="password" autocomplete="new-password" hidden>`,
 
+	"register": register + newPassword + newAgain + `<button>Sign up</button></form>`,
+
+	"register-unmarked": register + `<input name="pw" type="password"><input name="again" type="password">
+		<button>Sign up</button></form>`,
+
+	"register-single": register + `<input name="pw" type="password"><button>Sign up</button></form>`,
+
+	// The last is a masked code, and no confirmation.
+	"register-code": register + `<input name="pw" type="password"><input name="loginOTP" type="password">
+		<button>Sign up</button></form>`,
+
+	"register-short": register + newPassword + `<input type="password" name="again" maxlength="8"
+		autocomplete="new-password"><button>Sign up</button></form>`,
+
+	// The page drops the space in the test password.
+	"register-strips": register + newPassword + newAgain + `<button>Sign up</button></form><script>
+		document.querySelector("[name=again]").addEventListener("input",
+			(e) => e.target.value = e.target.value.replace(" ", ""));
+	</script>`,
+
+	// The page empties the confirmation alone, as an anti-paste handler does.
+	"register-unpasted": register + newPassword + newAgain + `<button>Sign up</button></form><script>
+		document.querySelector("[name=again]").addEventListener("input", (e) => e.target.value = "");
+	</script>`,
+
+	// The confirmation cannot be filled yet, or the two new password inputs.
+	"register-locked-again": register + newPassword + `<input type="password" name="again"
+		autocomplete="new-password" disabled><button>Sign up</button></form>`,
+
+	// The confirmation appears once the first input has a value.
+	"register-revealed": `<input name="email" type="email"><input name="pw" type="password">
+		<input name="again" type="password" hidden><script>
+		document.querySelector("[name=pw]").addEventListener("input",
+			() => queueMicrotask(() => document.querySelector("[name=again]").hidden = false));
+	</script>`,
+
+	"register-added": `<input name="email" type="email">` + newPassword + `<script>
+		document.querySelector("[name=pw]").addEventListener("input", (e) => requestAnimationFrame(() => {
+			if (!document.querySelector("[name=again]")) e.target.insertAdjacentHTML("afterend", '` +
+		`<input type="password" name="again" autocomplete="new-password">');
+		}));
+	</script>`,
+
+	// The confirmation arrives while the submit button is still disabled.
+	"register-added-late": register + newPassword + `<button disabled>Sign up</button></form><script>
+		document.querySelector("[name=pw]").addEventListener("input", (e) => setTimeout(() => {
+			e.target.insertAdjacentHTML("afterend", '<input type="password" name="again">');
+			document.querySelector("button").disabled = false;
+		}, 200));
+	</script>`,
+
+	"register-turns-shown": register + newPassword + `<button>Sign up</button></form><script>
+		document.querySelector("[name=pw]").addEventListener("input", (e) => e.target.type = "text");
+	</script>`,
+
+	// The confirmation turns into the current password's input before its turn.
+	"register-turns-current": register + newPassword + newAgain + `</form><script>
+		document.querySelector("[name=pw]").addEventListener("input",
+			() => document.querySelector("[name=again]").autocomplete = "current-password");
+		document.querySelector("[name=again]").addEventListener("input",
+			() => document.querySelector("[name=saw]").value = "written");
+	</script><input name="saw" readonly>`,
+
+	"confirmation-shown": register + `<input name="pw" type="password"><input name="confirm_password">
+		<button>Sign up</button></form>`,
+
+	"confirmation-outside": register + newPassword + `<button>Sign up</button></form>
+		<input type="password" name="c" placeholder="Re-enter password">`,
+
+	"register-beside-login": `<form><input name="u"><input name="lp" type="password"></form>` +
+		register + newPassword + `<button>Sign up</button></form>`,
+
+	"formless-two": `<input name="email" type="email"><input name="lp" type="password">
+		<input name="email2" type="email"><input name="pw" type="password">`,
+
+	"register-fullname": register + `<input name="fullname"><input name="pw" type="password">
+		<button>Sign up</button></form>`,
+
+	"change-half-marked": `<form><input type="password" autocomplete="current-password">
+		<input type="password"></form>`,
+
+	"register-short-code": register + `<input type="password" name="pw" maxlength="8">
+		<input name="otp"></form>`,
+
+	"register-shown-code": register + `<input name="pw" autocomplete="new-password"><input name="otp"></form>`,
+
+	// The input is replaced as it is filled: by a copy that shows the value, by
+	// an empty one, and by one that keeps the value hidden.
+	"replaced-shown": register + newPassword + `</form><script>
+		document.addEventListener("input", (e) => {
+			const old = e.target;
+			if (old.name !== "pw" || old.type !== "password" || !old.value) return;
+			const copy = old.cloneNode();
+			copy.type = "text";
+			copy.removeAttribute("autocomplete"); // no longer looks like a new password
+			copy.value = old.value;
+			old.replaceWith(copy);
+		});
+	</script>`,
+
+	"replaced-empty": register + newPassword + `</form><script>
+		document.addEventListener("input", (e) => {
+			if (e.target.name !== "pw" || !e.target.value) return;
+			const copy = e.target.cloneNode();
+			copy.value = "";
+			e.target.replaceWith(copy);
+		});
+	</script>`,
+
+	"replaced-one": register + newPassword + newAgain + `</form><script>
+		document.querySelector("[name=pw]").addEventListener("input", (e) => {
+			const copy = e.target.cloneNode();
+			copy.value = e.target.value;
+			e.target.replaceWith(copy);
+		});
+	</script>`,
+
+	"self-submit-removed": register + newPassword + `<button>Sign up</button></form><script>
+		const form = document.forms[0];
+		form.querySelector("[name=pw]").addEventListener("input", () => form.requestSubmit());
+		form.addEventListener("submit", (e) => {
+			e.preventDefault();
+			fetch("/done", {method: "POST", body: new URLSearchParams(new FormData(form))});
+			form.remove();
+		});
+	</script>`,
+
+	// A confirmation appears, and the input takes its value back when emptied.
+	"restored": `<input name="email" type="email">` + newPassword + `<script>
+		let saved = "";
+		document.querySelector("[name=pw]").addEventListener("input", (e) => {
+			if (!e.target.value) return void (e.target.value = saved);
+			saved = e.target.value;
+			e.target.insertAdjacentHTML("afterend", '<input type="password" name="again">');
+		});
+	</script>`,
+
+	// The page puts the password back a moment after it is cleared, once the
+	// wait after the submit has given up.
+	"restored-after-submit": `<form>` + newPassword + `<button>Sign up</button></form><script>
+		document.forms[0].addEventListener("submit", (e) => e.preventDefault());
+		let saved = "";
+		document.querySelector("[name=pw]").addEventListener("input", (e) => {
+			if (e.target.value) saved = e.target.value;
+			else setTimeout(() => e.target.value = saved, 0);
+		});
+	</script>`,
+
+	// The registration form goes, leaving the header's login.
+	"register-removed": `<form><input name="lp" type="password"></form>` + register + newPassword + `</form><script>
+		document.querySelector("[name=pw]").addEventListener("input", () => document.forms[1].remove());
+	</script>`,
+
+	"change-locked": `<form><input type="password"><input type="password" disabled>
+		<input type="password" disabled></form>`,
+
+	"confirmation-marked": register + `<input name="pw" type="password">` + newAgain +
+		`<button>Sign up</button></form>`,
+
+	// The new password cannot be filled yet, so the other is the current one.
+	"new-locked": `<form><input name="old" type="password">
+		<input type="password" autocomplete="new-password" disabled></form>`,
+
+	"change": `<form><input type="password"><input type="password"><input type="password"></form>`,
+
+	"change-marked": `<form method="post" action="/done">
+		<input name="old" type="password" autocomplete="current-password">` + newPassword + newAgain +
+		`<button>Change</button></form>`,
+
+	// Signing in refuses a form that holds a new password, shown or not.
+	"hidden-new-in-signin": `<form method="post" action="/done">` + creds +
+		`<input type="password" autocomplete="new-password" hidden><button>Sign in</button></form>`,
+
+	// And a page whose only password, in any form, is a new one.
+	"new-elsewhere": `<form method="post" action="/done"><input name="email" type="email"><button>Next</button></form>
+		<form><input type="password" autocomplete="new-password"></form>`,
+
 	"keeps-value": `<form>` + creds + `<button>Sign in</button></form><script>
 		document.forms[0].addEventListener("submit", (e) => e.preventDefault());
 	</script>`,
+}
+
+// Beside a single new password input, another is its confirmation only if it
+// says it repeats a password.
+func TestRepeatedPasswordWords(t *testing.T) {
+	words := map[string]bool{ // the other input's attributes: whether it refuses
+		`aria-label="Confirm password"`:              true,
+		`name="confirm_pw"`:                          true,
+		`name="confirmNewPassword"`:                  true,
+		`name="passwordConfirm"`:                     true,
+		`name="passwordconfirm"`:                     true,
+		`name="confirm_password1"`:                   true,
+		`id="newpasswordconfirm"`:                    true,
+		`name="repassword"`:                          true,
+		`name="passconf"`:                            true,
+		`name="cpassword"`:                           false,
+		`name="password2"`:                           false,
+		`name="confirmpassword"`:                     true,
+		`placeholder="Re-enter passphrase"`:          true,
+		`placeholder="Repeat"`:                       true,
+		`aria-label="Confirm username"`:              false,
+		`aria-label="Confirm e-mail"`:                false,
+		`placeholder="verify you are human"`:         false,
+		`name="store_type" id="storeType"`:           false,
+		`placeholder="Software Enterprise Ltd"`:      false,
+		`aria-label="Search again"`:                  false,
+		`aria-label="Phone (we text you to verify)"`: false,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<!doctype html>" + newPassword + "<input " + r.URL.Query().Get("other") + ">"))
+	}))
+	t.Cleanup(server.Close)
+	accounts := &vault.Service{Store: &vault.MemoryStore{}}
+	err := accounts.Save(t.Context(), vault.Account{
+		Alias: "site", Origins: []string{server.URL}, Password: password, CreatedVia: vault.CreatedViaCLI,
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := chrometest.Start(t)
+	filler := &fill.Filler{Browser: browser.Client, Accounts: accounts}
+	for other, refused := range words {
+		id := browser.OpenTab(t, server.URL+"/?other="+url.QueryEscape(other))
+		_, err := filler.Fill(t.Context(), fill.Options{Alias: "site", Only: []string{"new-password"}, TargetID: id})
+		if refused != acrederr.IsCode(err, acrederr.AmbiguousField) || !refused && err != nil {
+			t.Errorf("beside %s: error = %v, want refused %v", other, err, refused)
+		}
+	}
 }
 
 func TestPageScript(t *testing.T) {
@@ -261,6 +493,9 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 	yes, no := true, false
 	signin := form("email", username, "pw", password, "action", "signin")
 	both := []string{"username", "password"}
+	fresh := []string{"new-password"}
+	joining := []string{"username", "new-password"}
+	joined := form("email", username, "pw", password, "again", password)
 
 	tests := []struct {
 		page      string
@@ -344,6 +579,56 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 			code: acrederr.NoField, values: []string{""}},
 		{page: "login-and-code", name: "submit across forms", only: []string{"password", "totp"}, submit: &yes,
 			code: acrederr.NoSubmitControl, values: []string{"", "", ""}},
+		{page: "register", only: joining, submit: &yes, filled: joining, post: joined},
+		{page: "register", name: "signing in", code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "register-unmarked", only: joining, submit: &yes, filled: joining, post: joined},
+		{page: "register-single", only: joining, submit: &yes, filled: joining,
+			post: form("email", username, "pw", password)},
+		{page: "register-code", only: fresh, filled: fresh, values: []string{"", password, ""}},
+		{page: "register-short", only: joining, submit: &yes, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "register-strips", only: joining, submit: &yes, code: acrederr.NoField,
+			values: []string{username, "", ""}},
+		{page: "register-unpasted", only: joining, submit: &yes, code: acrederr.NoField,
+			values: []string{username, "", ""}},
+		{page: "register-locked-again", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "change-locked", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "register-revealed", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "register-added", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "register-added-late", only: joining, submit: &yes, code: acrederr.AmbiguousField,
+			values: []string{username, "", ""}},
+		{page: "register-turns-shown", only: fresh, code: acrederr.NoField, values: []string{"", ""}},
+		{page: "register-turns-current", only: fresh, code: acrederr.NoField, values: []string{"", "", "", ""}},
+		{page: "confirmation-shown", only: fresh, code: acrederr.AmbiguousField, values: []string{"", "", ""}},
+		{page: "confirmation-outside", only: fresh, code: acrederr.AmbiguousField, values: []string{"", "", ""}},
+		{page: "register-beside-login", only: fresh, filled: fresh, values: []string{"", "", "", password}},
+		{page: "formless-two", only: joining, code: acrederr.AmbiguousField, values: []string{"", "", "", ""}},
+		{page: "register-fullname", only: joining, filled: joining, values: []string{username, "", password}},
+		{page: "change-half-marked", only: fresh, filled: fresh, values: []string{"", password}},
+		{page: "register-short-code", only: []string{"new-password", "totp"}, code: acrederr.NoField,
+			values: []string{"", "", ""}},
+		{page: "register-shown-code", only: []string{"new-password", "totp"}, code: acrederr.NoField,
+			values: []string{"", "", ""}},
+		{page: "replaced-shown", only: fresh, code: acrederr.NoField, values: []string{"", ""}},
+		{page: "replaced-empty", only: fresh, code: acrederr.NoField, values: []string{"", ""}},
+		{page: "replaced-one", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "self-submit-removed", only: fresh, submit: &yes, filled: fresh, post: form("email", "", "pw", password)},
+		{page: "restored", only: fresh, code: acrederr.AmbiguousField, values: []string{"", password, ""}},
+		{page: "restored-after-submit", only: fresh, submit: &yes, code: acrederr.NoField, values: []string{password}},
+		{page: "register-removed", only: fresh, code: acrederr.NoField, values: []string{""}},
+		{page: "signup-confirm", name: "registering", only: fresh, code: acrederr.AmbiguousField,
+			values: []string{"", "", ""}},
+		{page: "confirmation-marked", only: fresh, code: acrederr.AmbiguousField, values: []string{"", "", ""}},
+		{page: "signup-shown", name: "registering", only: fresh, code: acrederr.NoField, values: []string{"", ""}},
+		{page: "new-locked", only: fresh, code: acrederr.NoField, values: []string{"", ""}},
+		{page: "change", only: fresh, code: acrederr.AmbiguousField, values: []string{"", "", ""}},
+		{page: "change-marked", only: fresh, filled: fresh, values: []string{"", password, password}},
+		{page: "login", name: "registering", only: joining, filled: joining, values: []string{username, password}},
+		{page: "login-and-code", name: "registering", only: []string{"new-password", "totp"},
+			filled: []string{"new-password", "totp"}, values: []string{"", password, code}},
+		{page: "hidden-new-in-signin", code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "hidden-new-in-signin", name: "registering", only: fresh, code: acrederr.NoField,
+			values: []string{"", "", ""}},
+		{page: "new-elsewhere", code: acrederr.NoField, values: []string{"", ""}},
 		{page: "login", name: "listed field missing", only: []string{"password", "totp"},
 			code: acrederr.NoField, values: []string{"", ""}},
 	}
@@ -379,6 +664,23 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 			// An explicit target: the tab of an open dialog may outlive its subtest.
 			result, err := filler.Fill(t.Context(),
 				fill.Options{Alias: alias, Only: tc.only, TargetID: page, Submit: tc.submit})
+			if strings.HasPrefix(tc.page, "register-added") || tc.page == "register-revealed" ||
+				tc.page == "register-removed" {
+				retry := tc.page != "register-added-late" && tc.page != "register-removed"
+				if err == nil || strings.Contains(err.Error(), "retry to fill them all") != retry {
+					t.Errorf("error = %v, want a retry offered: %v", err, retry)
+				}
+				if retry {
+					again, retried := filler.Fill(t.Context(), fill.Options{Alias: alias, Only: fresh, TargetID: page})
+					if retried != nil {
+						t.Fatalf("retry = %+v, %v", again, retried)
+					}
+					if got := browser.Eval(t, id, chrometest.Values); strings.Count(got, password) != 2 {
+						t.Errorf("after the retry, values = %s", got)
+					}
+					tc.values = nil
+				}
+			}
 			submit := len(tc.only) == 0
 			if tc.submit != nil {
 				submit = *tc.submit
@@ -393,6 +695,10 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 				e, ok := err.(*acrederr.Error)
 				if !ok || e.Code != tc.code {
 					t.Fatalf("error = %v, want %s", err, tc.code)
+				}
+				// A refusal does not claim to have cleared what the page put back.
+				if back := slices.Contains(tc.values, password); back != strings.Contains(e.Message, "put the new password back") {
+					t.Errorf("message = %q, password left = %v", e.Message, back)
 				}
 				if tc.code == acrederr.PageUnresponsive && e.Details["submitted"] != tc.submitted {
 					t.Errorf("details = %v, want submitted %v", e.Details, tc.submitted)

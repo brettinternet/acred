@@ -17,7 +17,8 @@ import (
 	"github.com/brettinternet/acred/internal/totp"
 )
 
-// App is a sign-in application with a password step and a TOTP step. Its
+// App is a sign-in application with a password step and a TOTP step, and a
+// registration page whose users sign in with their password alone. Its
 // handlers are served on two origins: the one an account is saved for, and a
 // look-alike that must never be filled.
 type App struct {
@@ -31,6 +32,7 @@ type App struct {
 	posts   []Post
 	used    map[int64]bool // TOTP steps already accepted
 	trapped []chan struct{}
+	users   map[string]string // the password of each registered username
 }
 
 // Post is one form submission the application received.
@@ -47,6 +49,13 @@ func (a *App) Posts() []Post {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]Post(nil), a.posts...)
+}
+
+// Registered returns the password username registered with, or "".
+func (a *App) Registered(username string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.users[username]
 }
 
 // Spring sends every waiting trap page away and returns how many there were.
@@ -78,7 +87,13 @@ const combinedForm = `<h1>Sign in with a code</h1><form method="post" action="/c
 	`<label>Verification code <input name="code" autocomplete="one-time-code" inputmode="numeric"></label>
 <button>Sign in</button></form>`
 
+const newPasswordInput = `<label>New password <input name="password" type="password" autocomplete="new-password"></label>
+<label>Confirm password <input name="confirm" type="password" autocomplete="new-password"></label>`
+
 var pages = map[string]string{
+	"/register": `<h1>Create an account</h1><form method="post" action="/register">` + userInput + newPasswordInput +
+		`<button>Register</button></form>`,
+
 	"/login": `<h1>Sign in</h1><form method="post" action="/login">` + credentials + `<button>Sign in</button></form>`,
 
 	"/identifier": `<h1>Who are you?</h1><form method="post" action="/identifier">` + userInput + `<button>Next</button></form>`,
@@ -148,6 +163,7 @@ func (a *App) Approved() http.Handler {
 		a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: username == a.Username})
 		http.Redirect(w, r, "/password?username="+url.QueryEscape(username), http.StatusSeeOther)
 	})
+	mux.HandleFunc("POST /register", a.postRegister)
 	mux.HandleFunc("POST /login", a.postPassword)
 	mux.HandleFunc("POST /totp", a.postCode)
 	mux.HandleFunc("POST /combined", a.postCombined)
@@ -208,7 +224,39 @@ func (a *App) record(p Post) {
 	a.posts = append(a.posts, p)
 }
 
+// postRegister adds a user whose password and confirmation agree.
+func (a *App) postRegister(w http.ResponseWriter, r *http.Request) {
+	username, password := r.PostFormValue("username"), r.PostFormValue("password")
+	a.mu.Lock()
+	ok := username != "" && username != a.Username && password != "" &&
+		password == r.PostFormValue("confirm") && a.users[username] == ""
+	if ok {
+		if a.users == nil {
+			a.users = map[string]string{}
+		}
+		a.users[username] = password
+	}
+	a.posts = append(a.posts, Post{Path: r.URL.Path, Form: r.PostForm, OK: ok})
+	a.mu.Unlock()
+	if !ok {
+		write(w, http.StatusBadRequest, "<h1>Not registered</h1>")
+		return
+	}
+	write(w, http.StatusOK, "<h1>Account created</h1>")
+}
+
 func (a *App) postPassword(w http.ResponseWriter, r *http.Request) {
+	username := r.PostFormValue("username")
+	if want := a.Registered(username); want != "" {
+		ok := subtle.ConstantTimeCompare([]byte(r.PostFormValue("password")), []byte(want)) == 1
+		a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: ok})
+		if !ok {
+			write(w, http.StatusUnauthorized, "<h1>Wrong username or password</h1>")
+			return
+		}
+		write(w, http.StatusOK, "<h1>Welcome</h1><p>Signed in as "+html.EscapeString(username)+"</p>")
+		return
+	}
 	ok := a.passwordOK(r)
 	a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: ok})
 	if !ok {
