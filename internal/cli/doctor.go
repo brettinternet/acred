@@ -73,7 +73,7 @@ func probeBrowser(ctx context.Context, binding Binding) (ProbedBrowser, error) {
 func doctorCommand(deps Dependencies, out io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:  "doctor",
-		Usage: "Check the configuration file, secret store, and browser, and say how to fix what is wrong",
+		Usage: "Check the configuration file, secret store, browser, and extension, and say how to fix what is wrong",
 		Flags: append(bindingFlags(), storeFlag()),
 		Action: func(ctx context.Context, cmd *urfave.Command) error {
 			return runDoctor(ctx, cmd, deps, out)
@@ -81,8 +81,8 @@ func doctorCommand(deps Dependencies, out io.Writer) *urfave.Command {
 	}
 }
 
-// runDoctor checks the configuration file, the selected store, and the bound
-// browser, and nothing else. It reads no secret and writes nothing.
+// runDoctor checks the configuration file, the selected store, the bound
+// browser, and the extension's manifests and instances, and nothing else. It reads no secret and writes nothing.
 func runDoctor(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
 	if cmd.Args().Present() {
 		return &usageError{msg: "doctor takes no arguments"}
@@ -101,6 +101,9 @@ func runDoctor(ctx context.Context, cmd *urfave.Command, deps Dependencies, out 
 	// A broken file settles no setting, and none may fall back to its default.
 	if file.problem == nil {
 		checks = append(checks, checkStore(ctx, deps), checkBrowser(ctx, deps, binding, bindingErr))
+		if c := checkExtension(ctx); c != nil {
+			checks = append(checks, *c)
+		}
 	}
 	// An interrupted run has found nothing out.
 	if err := ctx.Err(); err != nil {
@@ -129,7 +132,7 @@ func runDoctor(ctx context.Context, cmd *urfave.Command, deps Dependencies, out 
 func writeChecks(w io.Writer, checks []check) error {
 	var b strings.Builder
 	for _, c := range checks {
-		fmt.Fprintf(&b, "%-4s  %-7s  %s", c.Status, c.Name, c.Message)
+		fmt.Fprintf(&b, "%-4s  %-9s  %s", c.Status, c.Name, c.Message)
 		if c.Code != "" {
 			fmt.Fprintf(&b, "  [%s]", c.Code)
 		}

@@ -112,6 +112,7 @@ Defaults can be set in ~/.config/acred/config.yaml.`,
 			fillCommand(deps, out),
 			mcpCommand(build, deps, errOut),
 			doctorCommand(deps, out),
+			extensionCommand(out),
 			nativeHostCommand(deps, out),
 		},
 	}

@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,12 @@ type fakeExtension struct {
 
 func startHost(t *testing.T, h Host, caller, name string) (*fakeExtension, message) {
 	t.Helper()
+	return startHostRunning(t, h, caller, name, fill.ScriptDigest())
+}
+
+// startHostRunning is startHost for an extension with the given page script.
+func startHostRunning(t *testing.T, h Host, caller, name, script string) (*fakeExtension, message) {
+	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	e := &fakeExtension{in: inW, out: outR, served: make(chan error, 1)}
@@ -55,7 +62,7 @@ func startHost(t *testing.T, h Host, caller, name string) (*fakeExtension, messa
 		_ = outR.Close()
 		cancel()
 	})
-	args, err := json.Marshal(hello{Protocol: protocolVersion, Script: fill.ScriptDigest(), Name: name})
+	args, err := json.Marshal(hello{Protocol: protocolVersion, Script: script, Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,5 +187,24 @@ func TestInstanceNames(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "chromium.sock")); !os.IsNotExist(err) {
 		t.Fatalf("socket after exit: %v", err)
+	}
+}
+
+func TestFillRefusesAnotherPageScript(t *testing.T) {
+	dir := testHome(t)
+	other := strings.Repeat("0", 64)
+	startHostRunning(t, Host{Dir: dir, UID: os.Getuid()}, Origin, "chromium", other)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c, err := Dial(ctx, "chromium")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	// The refusal comes before anything is asked of the browser or the store.
+	_, err = (&fill.Filler{Browser: c}).Fill(ctx, fill.Options{Alias: "site"})
+	if !acrederr.IsCode(err, acrederr.BrowserUnavailable) ||
+		!strings.Contains(err.Error(), other) || !strings.Contains(err.Error(), fill.ScriptDigest()) {
+		t.Fatalf("Fill = %v, want %s naming both digests", err, acrederr.BrowserUnavailable)
 	}
 }
