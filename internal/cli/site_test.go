@@ -29,6 +29,7 @@ func TestSiteOrigin(t *testing.T) {
 		"https://x.com/?p=" + secret:     {"https://x.com", "x.com"},
 		"github.com/login?next=https://": {"https://github.com", "github.com"},
 		"https://localhost:3000/a@b":     {"https://localhost:3000", "localhost-3000"},
+		"https://github.com/a,b":         {"https://github.com", "github.com"},
 		"https://xn--bcher-kva.example/": {"https://xn--bcher-kva.example", "xn--bcher-kva.example"},
 	} {
 		got, err := siteOrigin(input, false)
@@ -44,6 +45,7 @@ func TestSiteOrigin(t *testing.T) {
 		"https://bob:" + secret + "@example.com", "bob:" + secret + "@example.com", "bob:" + secret,
 		"ftp://" + secret + ".example", secret + "://example.com", "https://" + secret + " x.com",
 		"http://" + secret + ".example", "https://*.compute.amazonaws.com", "https://*.co.uk",
+		"https://a.example/,https://" + secret + ".example", "a.example," + secret + ".example",
 		secret + ".example.", "bücher-" + secret + ".example", "example.com:*",
 	} {
 		got, err := siteOrigin(input, false)

@@ -272,8 +272,12 @@ func TestAccountAddAsks(t *testing.T) {
 	}
 
 	// Typing an existing alias at the prompt still asks before replacing it.
-	h.prompt.answers = []string{"evil.example", "mine", "n"}
+	// With no question, the answers left would complete the account.
+	h.prompt.answers = []string{"evil.example", "mine", "n", testPassword, "", ""}
 	h.run(t, ExitError, "account", "add")
+	if len(h.prompt.answers) != 3 {
+		t.Fatalf("declining left the answers %q", h.prompt.answers)
+	}
 
 	// Cancelling while being asked again saves nothing.
 	for _, answers := range [][]string{{testPassword}, {"x.example", "a b"}, {"x.example", "", "", "", "bad!"}, {"x.example", "", "", "", ""}} {
@@ -282,6 +286,38 @@ func TestAccountAddAsks(t *testing.T) {
 	}
 	if out, _ = h.run(t, ExitOK, "--json", "account", "list", "--url", "https://x.example"); out != `{"accounts":[]}`+"\n" {
 		t.Fatalf("a cancelled add saved %q", out)
+	}
+}
+
+// cancelledStore is asked for an account just as acred is told to stop.
+type cancelledStore struct {
+	vault.Store
+	cancel context.CancelFunc
+}
+
+func (s cancelledStore) Metadata(ctx context.Context, _ string) ([]byte, error) {
+	s.cancel()
+	return nil, ctx.Err()
+}
+
+// A cancelled lookup must not count as an account that has the suggested alias,
+// or the search for a free one never ends.
+func TestAccountAddCancelledLookup(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	h.deps.OpenStore = func() (vault.Store, error) { return cancelledStore{h.store, cancel}, nil }
+	h.prompt.answers = []string{"site.example"}
+	done := make(chan int, 1)
+	go func() {
+		done <- RunWithDeps(ctx, []string{"acred", "account", "add"}, BuildInfo{}, h.deps, io.Discard, io.Discard)
+	}()
+	select {
+	case code := <-done:
+		if code == ExitOK {
+			t.Fatal("a cancelled add succeeded")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("account add did not stop")
 	}
 }
 

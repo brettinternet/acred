@@ -13,6 +13,7 @@ import (
 var (
 	errSite = errors.New("not a site: give a host such as github.com or localhost:3000, a page URL, " +
 		`or an origin such as https://*.preview.example.com (a "*" port only on this machine)`)
+	errSiteSeveral  = errors.New("give one site at a time; for an account with several, repeat --origin")
 	errSiteUserInfo = errors.New(`a site cannot hold user info, the part before "@"`)
 	errSiteASCII    = errors.New("write the host in its xn-- (punycode) form")
 	errSiteHTTP     = errors.New("http on a host that is not this machine needs --allow-http")
@@ -34,7 +35,10 @@ func siteOrigin(input string, allowHTTP bool) (string, error) {
 	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
 		host = rest[:i]
 	}
+	_, next, _ := strings.Cut(rest, ",")
 	switch {
+	case strings.Contains(host, ","), strings.Contains(next, "://"):
+		return "", errSiteSeveral
 	case strings.Contains(host, "@"):
 		return "", errSiteUserInfo
 	case strings.ContainsFunc(host, func(c rune) bool { return c > unicode.MaxASCII }):

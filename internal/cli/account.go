@@ -228,6 +228,9 @@ func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, s
 		if acrederr.IsCode(err, acrederr.UnknownAccount) {
 			break
 		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
 		// An account this build cannot read has no coded error, and is taken.
 		if _, coded := errors.AsType[*acrederr.Error](err); coded {
 			return "", err
