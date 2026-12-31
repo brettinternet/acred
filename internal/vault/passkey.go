@@ -3,7 +3,6 @@ package vault
 import (
 	"context"
 	"fmt"
-	"time"
 )
 
 // Passkey is a passkey that acred made. It never prints its private key.
@@ -41,30 +40,7 @@ type passkeySecret struct {
 // is nil, and keeps the rest of it. It fails if the account was replaced since
 // summary was read. It returns the new summary and the passkey that was there.
 func (s *Service) SetPasskey(ctx context.Context, summary AccountSummary, passkey *Passkey) (AccountSummary, *Passkey, error) {
-	var none AccountSummary
-	unlock, err := s.Store.Lock(ctx)
-	if err != nil {
-		return none, nil, err
-	}
-	defer unlock()
-	account, err := s.Reveal(ctx, summary)
-	if err != nil {
-		return none, nil, err
-	}
-	old := account.Passkey
-	account.Passkey = passkey
-	now := time.Now
-	if s.Now != nil {
-		now = s.Now
-	}
-	account.SavedAt = now().UTC()
-	meta, sec, err := account.encode()
-	if err != nil {
-		return none, nil, err
-	}
-	if err := s.Store.Put(ctx, account.Alias, meta, sec); err != nil {
-		return none, nil, err
-	}
-	saved, err := decodeSummary(account.Alias, meta)
+	var old *Passkey
+	saved, err := s.change(ctx, summary, func(a *Account) { old, a.Passkey = a.Passkey, passkey })
 	return saved, old, err
 }

@@ -21,8 +21,8 @@ type Service struct {
 
 // Save validates a whole account and creates or replaces its item in one write.
 // allowHTTP permits http origins on hosts that are not loopback; it is checked
-// only here. Apart from SetPasskey, there is deliberately no way to change part
-// of an account.
+// only here. Apart from SetPasskey and SetAgents, there is deliberately no way
+// to change part of an account.
 func (s *Service) Save(ctx context.Context, a Account, allowHTTP bool) error {
 	_, err := s.SaveIf(ctx, a, allowHTTP, nil)
 	return err
@@ -31,6 +31,7 @@ func (s *Service) Save(ctx context.Context, a Account, allowHTTP bool) error {
 // SaveIf is Save, returning the summary of what it wrote. A non-nil check is
 // given the account that would be replaced, or nil if there is none, and its
 // error refuses the save. No other save lands between that check and the write.
+// An account with no setting for agents keeps that of the one it replaces.
 func (s *Service) SaveIf(ctx context.Context, a Account, allowHTTP bool, check func(old *AccountSummary) error) (AccountSummary, error) {
 	var none AccountSummary
 	a, err := a.Validate(allowHTTP)
@@ -42,20 +43,19 @@ func (s *Service) SaveIf(ctx context.Context, a Account, allowHTTP bool, check f
 		return none, err
 	}
 	defer unlock()
+	old, err := s.Current(ctx, a.Alias)
+	if err != nil {
+		return none, err
+	}
 	if check != nil {
-		old, err := s.Current(ctx, a.Alias)
-		if err != nil {
-			return none, err
-		}
 		if err := check(old); err != nil {
 			return none, err
 		}
 	}
-	now := time.Now
-	if s.Now != nil {
-		now = s.Now
+	if a.Agents == "" && old != nil {
+		a.Agents = old.Agents
 	}
-	a.SavedAt = now().UTC()
+	a.SavedAt = s.now()
 	meta, sec, err := a.encode()
 	if err != nil {
 		return none, err
@@ -64,6 +64,49 @@ func (s *Service) SaveIf(ctx context.Context, a Account, allowHTTP bool, check f
 		return none, err
 	}
 	return decodeSummary(a.Alias, meta)
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// change rewrites the account that summary describes as edit leaves it, in one
+// write under the save lock. It fails if the account was replaced since summary
+// was read.
+func (s *Service) change(ctx context.Context, summary AccountSummary, edit func(*Account)) (AccountSummary, error) {
+	var none AccountSummary
+	unlock, err := s.Store.Lock(ctx)
+	if err != nil {
+		return none, err
+	}
+	defer unlock()
+	account, err := s.Reveal(ctx, summary)
+	if err != nil {
+		return none, err
+	}
+	edit(&account)
+	account.SavedAt = s.now()
+	meta, sec, err := account.encode()
+	if err != nil {
+		return none, err
+	}
+	if err := s.Store.Put(ctx, account.Alias, meta, sec); err != nil {
+		return none, err
+	}
+	return decodeSummary(account.Alias, meta)
+}
+
+// SetAgents gives the account that summary describes the setting for agents,
+// and keeps the rest of it. It fails if the account was replaced since summary
+// was read.
+func (s *Service) SetAgents(ctx context.Context, summary AccountSummary, agents string) (AccountSummary, error) {
+	if !ValidAgents(agents) {
+		return AccountSummary{}, fmt.Errorf("the setting for agents must be %s, %s, or %s", AgentsAllow, AgentsConfirm, AgentsDeny)
+	}
+	return s.change(ctx, summary, func(a *Account) { a.Agents = agents })
 }
 
 // CheckKey reports why the store's key cannot be used, for a store that has a

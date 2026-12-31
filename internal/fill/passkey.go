@@ -1,6 +1,7 @@
 package fill
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/base64"
@@ -117,7 +118,14 @@ func (f *Filler) unconfirmed(
 			"so check on the site that it was added", saved.Alias)
 	}
 	// A cancelled call puts it back too.
-	if _, _, err := f.Accounts.SetPasskey(context.WithoutCancel(ctx), saved, previous); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	// A setting for agents changed since the key was saved must not cost the old
+	// one.
+	if now, err := f.Accounts.Lookup(ctx, saved.Alias); err == nil && now.Passkey != nil &&
+		saved.Passkey != nil && bytes.Equal(now.Passkey.CredentialID, saved.Passkey.CredentialID) {
+		saved = now
+	}
+	if _, _, err := f.Accounts.SetPasskey(ctx, saved, previous); err != nil {
 		if previous == nil {
 			return passkeyKept(err, "the page stopped waiting, and the passkey saved in account %q, which the site "+
 				"does not have, could not be taken out", saved.Alias)
@@ -226,10 +234,13 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 		return refuse("NotSupportedError", passkeyRefused("the site accepts none of ML-DSA, EdDSA, ES256, and RS256"))
 	}
 	old := account.Passkey
+	if old != nil && slices.Contains(request.Excluded, base64.RawURLEncoding.EncodeToString(old.CredentialID)) {
+		return refuse("InvalidStateError", passkeyRefused("the site already has the passkey of account %q", account.Alias))
+	}
+	if _, err := approve(ctx, account, result.Origin, opts); err != nil {
+		return refuse("NotAllowedError", err)
+	}
 	if old != nil {
-		if slices.Contains(request.Excluded, base64.RawURLEncoding.EncodeToString(old.CredentialID)) {
-			return refuse("InvalidStateError", passkeyRefused("the site already has the passkey of account %q", account.Alias))
-		}
 		if opts.Replace == nil {
 			return none, &acrederr.Error{
 				Code: acrederr.NotPermitted,

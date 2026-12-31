@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -113,5 +114,36 @@ func TestRegisterPasskey(t *testing.T) {
 	wantError(t, err, acrederr.PasskeyRefused)
 	if string(account().Passkey.CredentialID) != string(a.Passkey.CredentialID) {
 		t.Fatal("dropped the old passkey for one the page did not confirm")
+	}
+
+	// An agent adds no passkey to an account set to confirm without the
+	// person, and the setting outlasts one that they approve.
+	page.odd = false
+	summary, err := fx.filler.Accounts.Lookup(t.Context(), "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.filler.Accounts.SetAgents(t.Context(), summary, vault.AgentsConfirm); err != nil {
+		t.Fatal(err)
+	}
+	replace := func(approve error) error {
+		_, err := fx.filler.Fill(t.Context(), Options{
+			Alias: "site", Only: []string{FieldNewPasskey},
+			Authorize: func(vault.AccountSummary) error { return nil },
+			Replace:   func(context.Context, vault.AccountSummary) error { return nil },
+			Approve:   func(context.Context, vault.AccountSummary, string) error { return approve },
+		})
+		return err
+	}
+	declined := errors.New("declined")
+	reads := fx.store.n
+	if err := replace(declined); !errors.Is(err, declined) || fx.store.n != reads {
+		t.Fatalf("declined: %v, %d secret reads", err, fx.store.n-reads)
+	}
+	if err := replace(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := account(); got.Agents != vault.AgentsConfirm || string(got.Passkey.CredentialID) == string(a.Passkey.CredentialID) {
+		t.Fatalf("agents = %q, or the passkey was not replaced", got.Agents)
 	}
 }

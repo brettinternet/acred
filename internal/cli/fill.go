@@ -44,8 +44,8 @@ type Dependencies struct {
 	MCPTransport mcp.Transport
 	// Stdin carries the native-host command's protocol.
 	Stdin io.Reader
-	// Confirmer asks the person about a change from the extension. Nil where
-	// there is no way to ask.
+	// Confirmer asks the person about a change, or an agent's use of an account.
+	// Nil where there is no way to ask.
 	Confirmer confirm.Confirmer
 }
 
@@ -79,6 +79,10 @@ page. It tells the site that a user was present, and verified where the site
 requires it, although nobody is there at that moment: adding the passkey is
 your consent. It asks before it replaces one. Signing in with a passkey is not
 implemented.
+
+acred fill is an agent's fill, also when you type it. An account set to deny with
+acred account edit --agents is refused, and one set to confirm takes your
+approval, outside the terminal.
 
    acred fill                                    any step of a sign-in
    acred fill github                             the same, naming the account

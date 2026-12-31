@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
+	"strings"
 	"time"
 
 	urfave "github.com/urfave/cli/v3"
@@ -28,6 +30,14 @@ const (
 
 // confirmTimeout is how long the person has to answer.
 const confirmTimeout = 2 * time.Minute
+
+// An agent's fill has agentDeadline from its start, within the 60 seconds that
+// MCP clients built on the TypeScript SDK wait, and the person has
+// agentAskTimeout of it to answer.
+const (
+	agentDeadline   = 55 * time.Second
+	agentAskTimeout = 45 * time.Second
+)
 
 // saveSetting is what a save or removal from the extension takes.
 func saveSetting(file configFile) (value, selectedBy string) {
@@ -134,8 +144,40 @@ func deniedBySetting() error {
 	return notPermitted("extension.save in the configuration file is deny, so the extension saves and removes nothing", nil)
 }
 
-// approve asks the person about one change, one at a time among all the hosts of
-// this user, and returns nil only if they approved it in time.
+// The refusals of ask that are about the answer.
+var (
+	errDeclined   = errors.New("the person declined")
+	errUnanswered = errors.New("the person did not answer in time")
+)
+
+// ask puts one question to the person, one at a time among all of this user's
+// acreds, and returns nil only if they approved it within wait. The caller has
+// checked that the change can be shown.
+func (d Dependencies) ask(ctx context.Context, change confirm.Change, wait time.Duration) error {
+	// Over SSH the person is not at this computer's screen.
+	if d.Confirmer == nil || os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != "" {
+		return confirm.ErrUnavailable
+	}
+	release, err := extension.HoldQuestion()
+	if err != nil {
+		return err
+	}
+	defer release()
+	asking, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	switch err := d.Confirmer.Confirm(asking, change); {
+	case errors.Is(err, confirm.ErrUnavailable):
+		return err
+	// An approval that comes after the time, or after the caller is gone, is none.
+	case asking.Err() != nil:
+		return errUnanswered
+	case err != nil:
+		return errDeclined
+	}
+	return nil
+}
+
+// approve asks the person about one change from the extension.
 func (d Dependencies) approve(ctx context.Context, change confirm.Change) error {
 	unavailable := notPermitted("acred has no way to ask you for a confirmation here, so nothing was changed; "+
 		"extension.save in the configuration file is confirm", nil)
@@ -145,22 +187,15 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 	if _, err := change.Text(); err != nil {
 		return notPermitted(err.Error()+"; use a shorter name or fewer sites, or acred at the terminal", nil)
 	}
-	release, err := extension.HoldQuestion()
-	if errors.Is(err, extension.ErrQuestionOpen) {
-		return notPermitted("another change is waiting to be confirmed; answer it, then ask again", nil)
-	}
-	if err != nil {
-		return notPermitted("acred cannot ask for a confirmation: "+err.Error(), nil)
-	}
-	defer release()
-	asking, cancel := context.WithTimeout(ctx, confirmTimeout)
-	defer cancel()
-	switch err := d.Confirmer.Confirm(asking, change); {
+	switch err := d.ask(ctx, change, confirmTimeout); {
 	case errors.Is(err, confirm.ErrUnavailable):
 		return unavailable
-	// An approval that comes after the time, or after the browser is gone, is none.
-	case err != nil || asking.Err() != nil:
+	case errors.Is(err, errDeclined), errors.Is(err, errUnanswered):
 		return notPermitted("the change was not confirmed; nothing was changed", nil)
+	case errors.Is(err, extension.ErrQuestionOpen):
+		return notPermitted("another change is waiting to be confirmed; answer it, then ask again", nil)
+	case err != nil:
+		return notPermitted("acred cannot ask for a confirmation: "+err.Error(), nil)
 	}
 	// The setting may have been changed while the person was asked.
 	file := loadConfig()
@@ -171,6 +206,69 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 		return deniedBySetting()
 	}
 	return nil
+}
+
+// approveFill asks the person before an agent uses an account set to confirm.
+func (d Dependencies) approveFill(ctx context.Context, change confirm.Change) error {
+	_, err := change.Text()
+	if err == nil {
+		err = d.ask(ctx, change, agentAskTimeout)
+	}
+	if err == nil {
+		return nil
+	}
+	var why string
+	switch {
+	case errors.Is(err, confirm.ErrUnavailable):
+		why = "acred has no way to ask the person here; the person can sign in from the popup or the terminal UI"
+		// Neither of those adds a passkey.
+		if change.Operation == confirm.AddPasskey {
+			why = "acred has no way to ask the person here, so no agent can add a passkey to it here"
+		}
+	case errors.Is(err, errDeclined), errors.Is(err, errUnanswered):
+		why = err.Error()
+	case errors.Is(err, extension.ErrQuestionOpen):
+		why = "another question is waiting for the person; try again once it is answered"
+	default:
+		why = "acred cannot ask the person: " + err.Error()
+	}
+	return notPermitted(fmt.Sprintf("account %q is set to confirm for agents, and %s; nothing was filled", change.Alias, why),
+		map[string]any{"alias": change.Alias})
+}
+
+// approveMore asks before agents are let do more with an account: outside the
+// terminal where acred can, and else with a yes at the terminal.
+func (d Dependencies) approveMore(cmd *urfave.Command) func(context.Context, confirm.Change) error {
+	return func(ctx context.Context, change confirm.Change) error {
+		refused := func(why string) error {
+			return notPermitted("letting agents do more takes your approval, and "+why+"; nothing was changed",
+				map[string]any{"alias": change.Alias})
+		}
+		text, err := change.Text()
+		if err != nil {
+			return refused("it cannot be shown: " + err.Error())
+		}
+		err = d.ask(ctx, change, confirmTimeout)
+		if !errors.Is(err, confirm.ErrUnavailable) {
+			if err != nil {
+				return refused(err.Error())
+			}
+			return nil
+		}
+		if cmd.Bool("json") || !d.Prompter.Terminal() {
+			return refused("here it is a yes at a terminal, without --json")
+		}
+		defer d.Prompter.Close()
+		yes, err := askYesNo(ctx, d.Prompter, strings.ToUpper(text[:1])+text[1:]+"? [y/N] ")
+		if err != nil {
+			return err
+		}
+		if !yes {
+			return refused(errDeclined.Error())
+		}
+		// Output needs the terminal restored.
+		return d.Prompter.Close()
+	}
 }
 
 // decodeArgs reads exactly the arguments an operation takes: anything else, such

@@ -95,6 +95,7 @@ acred fill github --only password --submit    # confirm the password
 acred doctor                                  # what is wrong with the store or browser, and the fix
 acred                                         # accounts and doctor's checks in a terminal UI; enter signs in
 acred account list                            # saved accounts and usernames, without their secrets
+acred account edit github --agents confirm    # ask you before an agent signs in with it
 acred account rm github                       # remove one, after asking
 ```
 
@@ -169,6 +170,20 @@ Its only other tool by default is `list_accounts`, and nothing reads a secret ba
 
 An agent that can run script in the page or has a shell can still get the password, so prefer dedicated
 test accounts. See [trust boundaries](docs/design.md#trust-boundaries).
+
+### Choose which accounts agents use
+
+Agents, meaning `acred mcp` and `acred fill`, may use every account unless you say otherwise:
+
+```sh
+acred account edit bank --agents deny       # agents are not told of it, and are refused
+acred account edit work --agents confirm    # you approve each fill, with Touch ID or your password
+```
+
+The popup and the terminal UI are not affected. Approving a fill needs macOS; elsewhere, and over SSH,
+`confirm` refuses agents. This guards against mistakes and a misled agent, not against one with a shell or
+one that debugs the browser. See
+[what agents may do with an account](docs/design.md#what-agents-may-do-with-an-account).
 
 For Playwright MCP, use this server in place of `chrome-devtools`:
 

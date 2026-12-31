@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,6 +26,8 @@ type accountView struct {
 	// Values holds the named fields that are not secret, if there are any.
 	Values     map[string]string `json:"values,omitempty"`
 	CreatedVia string            `json:"created_via"`
+	// Agents is the setting for agents, absent for allow.
+	Agents string `json:"agents,omitempty"`
 	// username is what a person is shown as the username. It is unexported so
 	// that no JSON document holds it: an agent is not given it.
 	username string
@@ -37,8 +40,13 @@ func viewOf(s vault.AccountSummary) accountView {
 	if s.UsernameFromCommand {
 		username = "from a command"
 	}
+	agents := s.Agents
+	if agents == vault.AgentsAllow {
+		agents = ""
+	}
 	return accountView{
-		Alias: s.Alias, Origins: s.Origins, Fields: fields, Values: s.Values, CreatedVia: s.CreatedVia,
+		Agents: agents,
+		Alias:  s.Alias, Origins: s.Origins, Fields: fields, Values: s.Values, CreatedVia: s.CreatedVia,
 		username: username,
 	}
 }
@@ -46,13 +54,14 @@ func viewOf(s vault.AccountSummary) accountView {
 func accountCommand(deps Dependencies, out, errOut io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:  "account",
-		Usage: "Add, list, check, and remove saved accounts",
+		Usage: "Add, list, check, change, and remove saved accounts",
 		Description: `An account is the sign-in details for a site, saved under a short name, with
 the sites it may be filled on.
 
    acred account add        save an account; acred asks for each detail
    acred account list       show the accounts, without their secrets
    acred account check      try the accounts' commands
+   acred account edit github --agents deny   keep agents from using one
    acred account rm github  remove one`,
 		Commands: []*urfave.Command{
 			{
@@ -91,9 +100,15 @@ A site may ask for more than a username and password. Name each further field
 as the page does, by an input's name, ID, label, or placeholder:
 
    acred account add aws --site https://signin.aws.amazon.com \
-     --field account=123456789012 --secret-field pin`,
+     --field account=123456789012 --secret-field pin
+
+--agents says what agents, meaning acred fill and acred mcp, may do with the
+account: allow, the default; confirm, which asks you before each fill; or deny.
+Replacing an account keeps the setting unless you give --agents. See acred
+account edit.`,
 				Flags: append(namedFieldFlags(),
 					storeFlag(),
+					agentsFlag(),
 					&urfave.StringSliceFlag{Name: "site", Usage: "site the account may be filled on (repeatable; asked for if left out)"},
 					&urfave.BoolFlag{Name: "allow-http", Usage: "permit an http site that is not on this machine"},
 					&urfave.BoolFlag{Name: "generate-password", Usage: "store a random password, never shown, instead of prompting for one"},
@@ -106,6 +121,28 @@ as the page does, by an input's name, ID, label, or placeholder:
 				DisableSliceFlagSeparator: true,
 				Action: func(ctx context.Context, cmd *urfave.Command) error {
 					return addAccount(ctx, cmd, deps, out)
+				},
+			},
+			{
+				Name:      "edit",
+				Usage:     "Change whether agents may use an account",
+				ArgsUsage: "<name>",
+				Description: `It asks for no secret. --agents says what agents, meaning acred fill and
+acred mcp, may do with the account:
+
+   allow    fill it without asking, the default
+   confirm  ask you before each fill, with Touch ID or your login password;
+            where acred cannot ask, as on Linux and over SSH, it is refused
+   deny     nothing: acred mcp does not list it, and no agent may fill it
+
+The popup and the terminal UI are not affected. Letting agents do more takes your
+approval, or where acred cannot ask for it, as on Linux and over SSH, your yes at
+the terminal. None of this stops an agent with a shell.
+
+   acred account edit github --agents confirm`,
+				Flags: []urfave.Flag{storeFlag(), agentsFlag()},
+				Action: func(ctx context.Context, cmd *urfave.Command) error {
+					return editAccount(ctx, cmd, deps, out)
 				},
 			},
 			{
@@ -162,6 +199,51 @@ command that opens /dev/tty itself can still write to the terminal.
 	}
 }
 
+func agentsFlag() urfave.Flag {
+	return &urfave.StringFlag{Name: "agents", Usage: "what agents may do with the account: allow, confirm, or deny"}
+}
+
+// agentsValue reads --agents, which is empty if it was not given. Its error does
+// not repeat what was.
+func agentsValue(cmd *urfave.Command) (string, error) {
+	value := cmd.String("agents")
+	if cmd.IsSet("agents") && !vault.ValidAgents(value) {
+		return "", &usageError{msg: "--agents is allow, confirm, or deny"}
+	}
+	return value, nil
+}
+
+// editAccount changes an account without asking for any of its secrets.
+func editAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
+	if cmd.Args().Len() != 1 {
+		return &usageError{msg: "expected exactly one <name> argument"}
+	}
+	agents, err := agentsValue(cmd)
+	if err != nil {
+		return err
+	}
+	if agents == "" {
+		return &usageError{msg: "account edit needs --agents allow, confirm, or deny"}
+	}
+	if deps, err = deps.selectStore(ctx, cmd); err != nil {
+		return err
+	}
+	granted := terminalGrant
+	granted.loosen = deps.approveMore(cmd)
+	saved, err := operations{deps, granted}.setAgents(ctx, cmd.Args().First(), agents)
+	if acrederr.IsCode(err, acrederr.UnknownAccount) {
+		return unknownAlias()
+	}
+	if err != nil {
+		return err
+	}
+	if cmd.Bool("json") {
+		return writeJSON(out, saved)
+	}
+	_, err = fmt.Fprintf(out, "Account %q is now %s for agents\n", saved.Alias, agents)
+	return err
+}
+
 // aliasRules says what a name may be, without repeating what was typed.
 const aliasRules = `a name cannot be empty, "." or "..", or hold spaces, control or invisible characters, or path separators`
 
@@ -189,6 +271,10 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		origins = append(origins, o)
 	}
 	account := vault.Account{CreatedVia: vault.CreatedViaCLI}
+	var err error
+	if account.Agents, err = agentsValue(cmd); err != nil {
+		return err
+	}
 	values, secretNames, err := parseNamedFields(cmd)
 	if err != nil {
 		return err
@@ -266,6 +352,7 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	// The view has the canonical origins.
 	granted := terminalGrant
 	granted.dropPasskey = dropPasskey
+	granted.loosen = deps.approveMore(cmd)
 	saved, err := operations{deps, granted}.save(ctx, account, allowHTTP)
 	if err != nil {
 		return err
@@ -273,8 +360,12 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	if cmd.Bool("json") {
 		return writeJSON(out, saved)
 	}
-	_, err = fmt.Fprintf(out, "Saved account %q for %s with %s\n",
-		alias, strings.Join(saved.Origins, ", "), strings.Join(saved.Fields, ", "))
+	setting := ""
+	if saved.Agents != "" {
+		setting = "; " + saved.Agents + " for agents"
+	}
+	_, err = fmt.Fprintf(out, "Saved account %q for %s with %s%s\n",
+		alias, strings.Join(saved.Origins, ", "), strings.Join(saved.Fields, ", "), setting)
 	return err
 }
 
@@ -472,19 +563,20 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 	// Usernames are for a person, so a pipe, such as an agent reads, gets none.
 	usernames := deps.IsTerminal != nil && deps.IsTerminal(out)
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	row := func(name, username, sites, fields, via string) {
+	row := func(name, username, sites, fields, agents, via string) {
 		if usernames {
 			name += "\t" + username
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", name, sites, fields, via)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", name, sites, fields, agents, via)
 	}
-	row("NAME", "USERNAME", "SITES", "FIELDS", "CREATED_VIA")
+	row("NAME", "USERNAME", "SITES", "FIELDS", "AGENTS", "CREATED_VIA")
 	for _, v := range views {
 		username := v.username
 		if hidesCharacters(username) {
 			username = strconv.Quote(username)
 		}
-		row(v.Alias, username, strings.Join(v.Origins, ","), listedFields(v), v.CreatedVia)
+		agents := cmp.Or(v.Agents, vault.AgentsAllow)
+		row(v.Alias, username, strings.Join(v.Origins, ","), listedFields(v), agents, v.CreatedVia)
 	}
 	return w.Flush()
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/confirm"
@@ -15,6 +16,8 @@ import (
 // nothing.
 type grant struct {
 	list, fill, remove bool
+	// edit permits changing an account's setting for agents.
+	edit bool
 	// person says that the client is a person, who sees the page, and not an
 	// agent: the popup, the shortcut, the right-click menu, and the terminal UI
 	// are, and acred fill is not.
@@ -26,16 +29,19 @@ type grant struct {
 	// approve, if set, is asked before an account is saved or removed, and the
 	// change is made only if the account is then as approve was told.
 	approve func(context.Context, confirm.Change) error
+	// loosen is asked before agents are let do more with an account that exists.
+	// Nil refuses that.
+	loosen func(context.Context, confirm.Change) error
 }
 
 // The terminal is the person at their own shell.
-var terminalGrant = grant{list: true, fill: true, remove: true, save: savePolicy{unrestricted: true}}
+var terminalGrant = grant{list: true, fill: true, remove: true, edit: true, save: savePolicy{unrestricted: true}}
 
 // mcpGrant is the MCP server's: what --allow-save permits, and no removal.
 func mcpGrant(policy savePolicy) grant { return grant{list: true, fill: true, save: policy} }
 
-// operations is what every client of acred calls: list, fill, save, and remove,
-// each refused with not_permitted outside the client's grant.
+// operations is what every client of acred calls: list, fill, save, remove, and
+// edit, each refused with not_permitted outside the client's grant.
 type operations struct {
 	deps  Dependencies
 	grant grant
@@ -79,6 +85,9 @@ func (o operations) fill(
 	if !o.grant.fill {
 		return fill.Result{}, refuse("fill")
 	}
+	if !o.grant.person {
+		opts.Deadline = time.Now().Add(agentDeadline)
+	}
 	accounts, err := o.deps.accounts()
 	if err != nil {
 		return fill.Result{}, err
@@ -95,6 +104,20 @@ func (o operations) fill(
 			return fill.Result{}, refuse("save")
 		}
 		opts.Authorize = o.grant.save.mayChange
+	}
+	opts.Approve = func(ctx context.Context, account vault.AccountSummary, page string) error {
+		change := confirm.Change{Operation: confirm.SignIn, Alias: account.Alias, Origins: []string{page}}
+		if slices.Contains(opts.Only, fill.FieldNewPasskey) {
+			change.Operation = confirm.AddPasskey
+		}
+		if err := o.deps.approveFill(ctx, change); err != nil {
+			return err
+		}
+		now, err := accounts.Current(ctx, account.Alias)
+		if err != nil {
+			return err
+		}
+		return unchanged(&account, now)
 	}
 	browser, err := connect(ctx)
 	if err != nil {
@@ -153,7 +176,19 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 		return none, err
 	}
 	mayReplace := policy.mayReplace()
+	// The account that the person approved letting agents do more with.
+	var loosened *vault.AccountSummary
 	check := func(old *vault.AccountSummary) error {
+		// Whatever --allow-overwrite says.
+		if !policy.unrestricted && old != nil && old.Agents != vault.AgentsAllow {
+			return notPermitted("the person has limited what agents do with this account, so no agent may replace it",
+				map[string]any{"alias": old.Alias})
+		}
+		if old != nil && account.Agents != "" && vault.LetsAgentsDoMore(old.Agents, account.Agents) {
+			if err := unchanged(loosened, old); err != nil {
+				return err
+			}
+		}
 		if old != nil && old.Passkey != nil && !o.grant.dropPasskey {
 			return notPermitted("the account has a passkey, which saving it again would lose; "+
 				"replace it at the terminal with acred account add", map[string]any{"alias": old.Alias})
@@ -162,6 +197,22 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 			return mayReplace(old)
 		}
 		return nil
+	}
+	if account.Agents != "" {
+		old, err := accounts.Current(ctx, account.Alias)
+		if err != nil {
+			return none, err
+		}
+		if old != nil && vault.LetsAgentsDoMore(old.Agents, account.Agents) {
+			// What is asked about is what is written.
+			if account, err = account.Validate(allowHTTP); err != nil {
+				return none, err
+			}
+			if err := o.askForMore(ctx, account.Alias, account.Origins, account.Agents); err != nil {
+				return none, err
+			}
+			loosened = old
+		}
 	}
 	if o.grant.approve != nil {
 		// What is asked about is what is written.
@@ -183,6 +234,44 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 		check = func(now *vault.AccountSummary) error { return unchanged(asked, now) }
 	}
 	saved, err := accounts.SaveIf(ctx, account, allowHTTP, check)
+	if err != nil {
+		return none, err
+	}
+	return viewOf(saved), nil
+}
+
+// askForMore has the person approve letting agents do more with an account.
+func (o operations) askForMore(ctx context.Context, alias string, origins []string, agents string) error {
+	if o.grant.loosen == nil {
+		return notPermitted("this client may not let agents do more with an account", map[string]any{"alias": alias})
+	}
+	return o.grant.loosen(ctx, confirm.Change{Operation: confirm.SetAgents, Alias: alias, Origins: origins, Agents: agents})
+}
+
+// setAgents changes an account's setting for agents and nothing else of it.
+func (o operations) setAgents(ctx context.Context, alias, agents string) (accountView, error) {
+	var none accountView
+	if !o.grant.edit {
+		return none, refuse("edit")
+	}
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return none, err
+	}
+	account, err := accounts.Lookup(ctx, alias)
+	if err != nil {
+		return none, err
+	}
+	if account.Agents == agents {
+		return viewOf(account), nil
+	}
+	if vault.LetsAgentsDoMore(account.Agents, agents) {
+		if err := o.askForMore(ctx, account.Alias, account.Origins, agents); err != nil {
+			return none, err
+		}
+	}
+	// It fails if the account was replaced while the person was asked.
+	saved, err := accounts.SetAgents(ctx, account, agents)
 	if err != nil {
 		return none, err
 	}

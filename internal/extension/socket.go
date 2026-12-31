@@ -78,12 +78,16 @@ func tryLock(path string) (*os.File, error) {
 	return lock, nil
 }
 
-// HoldQuestion makes its caller the only one of this user's hosts asking the
+// HoldQuestion makes its caller the only one of this user's acreds asking the
 // person a question, until release. No instance has a name that starts with a
 // dot. It does not wait: with a question open it is ErrQuestionOpen.
 func HoldQuestion() (release func(), err error) {
 	dir, err := SocketDir()
 	if err != nil {
+		return nil, err
+	}
+	// A computer with no extension has no directory yet.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	lock, err := tryLock(filepath.Join(dir, ".question.lock"))
