@@ -232,6 +232,63 @@ var pages = map[string]string{
 	"register-locked-again": register + newPassword + `<input type="password" name="again"
 		autocomplete="new-password" disabled><button>Sign up</button></form>`,
 
+	// The confirmation appears once the first input has a value.
+	"register-revealed": `<input name="email" type="email"><input name="pw" type="password">
+		<input name="again" type="password" hidden><script>
+		document.querySelector("[name=pw]").addEventListener("input",
+			() => queueMicrotask(() => document.querySelector("[name=again]").hidden = false));
+	</script>`,
+
+	"register-added": `<input name="email" type="email">` + newPassword + `<script>
+		document.querySelector("[name=pw]").addEventListener("input", (e) => requestAnimationFrame(() => {
+			if (!document.querySelector("[name=again]")) e.target.insertAdjacentHTML("afterend", '` +
+		`<input type="password" name="again" autocomplete="new-password">');
+		}));
+	</script>`,
+
+	// The confirmation arrives while the submit button is still disabled.
+	"register-added-late": register + newPassword + `<button disabled>Sign up</button></form><script>
+		document.querySelector("[name=pw]").addEventListener("input", (e) => setTimeout(() => {
+			e.target.insertAdjacentHTML("afterend", '<input type="password" name="again">');
+			document.querySelector("button").disabled = false;
+		}, 200));
+	</script>`,
+
+	"register-turns-shown": register + newPassword + `<button>Sign up</button></form><script>
+		document.querySelector("[name=pw]").addEventListener("input", (e) => e.target.type = "text");
+	</script>`,
+
+	// The confirmation turns into the current password's input before its turn.
+	"register-turns-current": register + newPassword + newAgain + `</form><script>
+		document.querySelector("[name=pw]").addEventListener("input",
+			() => document.querySelector("[name=again]").autocomplete = "current-password");
+		document.querySelector("[name=again]").addEventListener("input",
+			() => document.querySelector("[name=saw]").value = "written");
+	</script><input name="saw" readonly>`,
+
+	"confirmation-shown": register + `<input name="pw" type="password"><input name="confirm_password">
+		<button>Sign up</button></form>`,
+
+	"confirmation-outside": register + newPassword + `<button>Sign up</button></form>
+		<input type="password" name="c" placeholder="Re-enter password">`,
+
+	"register-beside-login": `<form><input name="u"><input name="lp" type="password"></form>` +
+		register + newPassword + `<button>Sign up</button></form>`,
+
+	"formless-two": `<input name="email" type="email"><input name="lp" type="password">
+		<input name="email2" type="email"><input name="pw" type="password">`,
+
+	"register-fullname": register + `<input name="fullname"><input name="pw" type="password">
+		<button>Sign up</button></form>`,
+
+	"change-half-marked": `<form><input type="password" autocomplete="current-password">
+		<input type="password"></form>`,
+
+	"register-short-code": register + `<input type="password" name="pw" maxlength="8">
+		<input name="otp"></form>`,
+
+	"register-shown-code": register + `<input name="pw" autocomplete="new-password"><input name="otp"></form>`,
+
 	"change-locked": `<form><input type="password"><input type="password" disabled>
 		<input type="password" disabled></form>`,
 
@@ -419,6 +476,22 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 			values: []string{username, "", ""}},
 		{page: "register-locked-again", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
 		{page: "change-locked", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "register-revealed", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "register-added", only: fresh, code: acrederr.NoField, values: []string{"", "", ""}},
+		{page: "register-added-late", only: joining, submit: &yes, code: acrederr.AmbiguousField,
+			values: []string{username, "", ""}},
+		{page: "register-turns-shown", only: fresh, code: acrederr.NoField, values: []string{"", ""}},
+		{page: "register-turns-current", only: fresh, code: acrederr.NoField, values: []string{"", "", "", ""}},
+		{page: "confirmation-shown", only: fresh, code: acrederr.AmbiguousField, values: []string{"", "", ""}},
+		{page: "confirmation-outside", only: fresh, code: acrederr.AmbiguousField, values: []string{"", "", ""}},
+		{page: "register-beside-login", only: fresh, filled: fresh, values: []string{"", "", "", password}},
+		{page: "formless-two", only: joining, code: acrederr.AmbiguousField, values: []string{"", "", "", ""}},
+		{page: "register-fullname", only: joining, filled: joining, values: []string{username, "", password}},
+		{page: "change-half-marked", only: fresh, filled: fresh, values: []string{"", password}},
+		{page: "register-short-code", only: []string{"new-password", "totp"}, code: acrederr.NoField,
+			values: []string{"", "", ""}},
+		{page: "register-shown-code", only: []string{"new-password", "totp"}, code: acrederr.NoField,
+			values: []string{"", "", ""}},
 		{page: "signup-confirm", name: "registering", only: fresh, code: acrederr.AmbiguousField,
 			values: []string{"", "", ""}},
 		{page: "confirmation-marked", only: fresh, code: acrederr.AmbiguousField, values: []string{"", "", ""}},
@@ -468,6 +541,22 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 			// An explicit target: the tab of an open dialog may outlive its subtest.
 			result, err := filler.Fill(t.Context(),
 				fill.Options{Alias: alias, Only: tc.only, TargetID: page, Submit: tc.submit})
+			if strings.HasPrefix(tc.page, "register-added") || tc.page == "register-revealed" {
+				retry := tc.page != "register-added-late"
+				if err == nil || strings.Contains(err.Error(), "retry to fill them all") != retry {
+					t.Errorf("error = %v, want a retry offered: %v", err, retry)
+				}
+				if retry {
+					again, retried := filler.Fill(t.Context(), fill.Options{Alias: alias, Only: fresh, TargetID: page})
+					if retried != nil {
+						t.Fatalf("retry = %+v, %v", again, retried)
+					}
+					if got := browser.Eval(t, id, chrometest.Values); strings.Count(got, password) != 2 {
+						t.Errorf("after the retry, values = %s", got)
+					}
+					tc.values = nil
+				}
+			}
 			submit := len(tc.only) == 0
 			if tc.submit != nil {
 				submit = *tc.submit
