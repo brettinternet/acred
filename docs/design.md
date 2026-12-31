@@ -338,7 +338,7 @@ Each check is `{"name", "status", "code", "message", "fix", "details"}`: a statu
 
 The details of `config` are the file it looked for (`path`, absent if there is nowhere to look) and whether there is one (`found`). Those of `store` are its name (`store`), how it was selected (`selected_by`, and `setting` as for the browser), whether other processes of the same user can read an item (`same_user_access`), whether a replacement is atomic (`atomic_replace`), and how what a listing reads is stored (`metadata_at_rest`). The file store adds its directory (`path`), the key file if one is named (`key_file`), and `protection`, which is that of the key file. A key that is the wrong one passes, as does metadata changed but still readable, since only opening an account would tell. When no keyring is available or answers, the fix also names the file store. Those of `browser` are how the binding was selected (`flag`, `variable`, `file`, or `default`, with the flag, variable, or key in `setting`), the profile directory or endpoint, the browser's product and version, and the number of open pages. No page URL or title appears. The product and version are text from whatever listens on the port, so only the shape browsers use is repeated: a short name of letters, digits, and spaces, a slash, and a version of digits and dots. A browser that lists its pages gets `warn` if it does not say what it is, or if its version request fails or times out.
 
-The `extension` check appears only where a host manifest or an instance's socket exists. Its details are the manifests (`browser`, `path`, the program it names in `acred`, and `foreign`) the instances (`name`, `connected`, `product`, and, when it differs, `script`, with `acred_script`), and the [`extension.save`](#changing-accounts) in effect (`save`, with `save_selected_by` as `file` or `default`). The message says when `confirm` will refuse for want of a way to ask.
+The `extension` check appears only where a host manifest or an instance's socket exists. Its details are the manifests (`browser`, `path`, the program it names in `acred`, and `foreign`) the instances (`name`, `connected`, `product`, and, when it differs, `script`, with `acred_script`), and the [`extension.save`](#changing-accounts) in effect (`save`, with `save_selected_by` as `file` or `default`). The message says when `confirm` will refuse because the platform has no way to ask.
 
 Apart from that check, `doctor` looks only at what is selected. It never reads a secret, starts a browser, scans ports, or tries another store, though a fix may name one. Unlike a fill, it writes nothing, not even `.acred/.gitignore`. Listing a locked Linux keyring asks for it to be unlocked, as every operation does. It is not an MCP tool, because tool errors already carry these facts.
 
@@ -370,18 +370,18 @@ The repository publishes the file's definition as a JSON Schema, [`schema/config
 - Accounts are not in it. Nothing in the file adds an origin or names a secret, so the store remains the only place an account's policy lives.
 - There is no file per workspace. A repository chooses its browser through the arguments of the MCP server it configures, or the environment, and so cannot change a user's file.
 
-The file is as trusted as the user's shell. An agent with a shell can edit it, which the [trust boundaries](#trust-boundaries) already assume. A client confined to a browser cannot.
+The file is as trusted as the user's shell. An agent with a shell can edit it, which the [trust boundaries](#trust-boundaries) already assume. A web page cannot, but an agent with a browser's debugging port can: it may direct downloads to any directory the user can write, this one included.
 
 ## Trust boundaries
 
 - Fill only in the one resolved browser. Require an origin match and refuse to fill if the target tab, the fields, or the submit control are ambiguous.
 - Return status and actionable errors only. Keep passwords, TOTP seeds, and codes out of arguments, logs, and tool responses.
-- Treat agents with browser debugging access as trusted. They can inspect populated fields and use authenticated sessions, and where the acred extension is, operate its pages and ask its host, from its worker, to list and fill, and to [save and remove](#changing-accounts), which by default takes a confirmation they cannot give. The origin check guards against phishing, redirects, and mistakes; it does not contain an agent that has a shell and a debugger. Prefer dedicated, least-privileged test accounts.
+- Treat agents with browser debugging access as trusted. They can inspect populated fields and use authenticated sessions, and where the acred extension is, operate its pages and ask its host, from its worker, to list and fill, and to [save and remove](#changing-accounts), which by default takes a confirmation they cannot give. That confirmation is only as firm as the [configuration file](#changing-accounts). The origin check guards against phishing, redirects, and mistakes; it does not contain an agent that has a shell and a debugger. Prefer dedicated, least-privileged test accounts.
 - Keep secrets out of the model's view by default. A fill returns only after the password or code has left the page, so a snapshot taken afterward does not contain it. What remains: the username stays visible, login request bodies are readable through network inspection, and a page can copy a value elsewhere. With submit off the values stay in the page, where Playwright MCP snapshots show a password in plaintext and Chrome DevTools MCP shows one bullet per character.
 - Any local process can attach to a debugging port. The dedicated profile limits exposure to the sessions signed in there.
 - acred never emits a TOTP seed, only codes.
 - A secret passes through the native host and the extension's worker on its way to the page, and from the extension's form to the host in a save. Neither logs it or keeps it outside the store, an error never repeats a username, password, or seed, and the host sends a stored secret nowhere but into a realm whose origin acred checked.
-- A debugger in the browser can also read what a person types into the extension's form. The confirmation keeps such an agent from changing accounts, not from watching.
+- A debugger in the browser can also read what a person types into the extension's form. It can change what was typed before it is sent: the confirmation covers the operation, alias, and origins, never the username, password, or seed. Where an agent is attached, save at the terminal.
 - Any process of the same user can connect to the extension's socket and have the page script find, fill, and submit sign-in fields in tabs on granted sites, with values of its own. That is less than a debugging port gives, but an everyday profile had neither before.
 - A process of the same user can also take an instance's name, with a socket of its own, and be handed what acred fills there, as it can with a CDP endpoint.
 - An everyday profile holds a person's real sessions, and fills there land among them. Dedicated, least-privileged accounts matter more there, not less.
@@ -482,7 +482,14 @@ What a write path can do is delete an account, or save an attacker's credentials
 - `allow`: changes apply without asking, for a browser that no agent debugs.
 - `deny`: the extension saves and removes nothing.
 
-Any other value is a usage error. The confirmation holds against a client confined to the browser. It does not hold against an agent with a shell, which can edit the configuration.
+Any other value is a usage error.
+
+What the confirmation does not hold against:
+
+- An agent with a shell, which can edit the configuration.
+- An agent with the browser's debugging port, if it goes after the configuration: CDP's `Browser.setDownloadBehavior` lets it download a `config.yaml` with `save: allow` over the user's. It cannot answer the question, but it can stop it being asked. acred has no place for the setting that such a download cannot reach.
+- The values of a save. The person approves the operation, alias, and origins, and a debugger can replace the username, password, or seed in the page or the worker before they reach the host.
+- A hasty answer. An agent can withdraw the person's question, by ending the connection, and raise its own, so read the line before answering.
 
 #### The confirmation
 
