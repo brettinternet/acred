@@ -6,9 +6,10 @@ type: feature
 priority: high
 labels: [extension, security]
 parent: ACRED-51
+blocked_by: [ACRED-62]
 files: [internal/fill/, internal/cli/, extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:15:54Z
-updated: 2026-12-31T18:16:03Z
+updated: 2026-12-31T18:42:44Z
 ---
 
 When a person starts a fill and acred cannot safely submit, fill what is clear, put the cursor on what is left, and let the person submit.
@@ -50,7 +51,7 @@ Every page of `task extension:dev` but those under `/trap` was filled on 2026-12
 - What acred cannot tell apart is still refused, such as three unmarked password inputs. So is a secret named field whose input shows what is typed.
 - A fill is retried once at most. If the second one is refused, show that refusal.
 - For agents, the refusal of a new password says how to register, in the message and in `retry`. `docs/design.md` lists `retry` with the other details.
-- Keep the choice with the grant in `internal/cli/operations.go` and not in the extension's adapter, so that the terminal UI gets the same.
+- Keep the choice with the grant in `internal/cli/operations.go` and not in the extension's adapter, so that the terminal UI gets the same. This item puts on the grant whether its client is a person, as ACRED-51 has it, and ACRED-53, ACRED-56, and ACRED-67 use that.
 - Add a page to the test application that changes a password, with current, new, and confirmation.
 - `docs/design.md` has this as proposed under Filling as a person. Make it the description of what is built, and update `docs/extension-ui.md`.
 
@@ -63,6 +64,9 @@ From the popup, with the test application. Each looks at the values in the page 
 ### Out of scope
 Making a password and saving it (ACRED-59), going on to the next page (ACRED-55), the words of the refusals that remain, and choosing a field by hand.
 
+### Check by hand
+The check that needs a person is a `Human:` entry of ACRED-51, named for this item, so that this one does not wait for it. Reword it there if this work changes what it should do.
+
 ## Acceptance criteria
 
 - [ ] In the popup and with the shortcut, a saved account fills a sign-up form's username, new password, and confirmation, and nothing is submitted
@@ -70,7 +74,6 @@ Making a password and saving it (ACRED-59), going on to the next page (ACRED-55)
 - [ ] A form that asks for something the account does not have, such as a code or an account ID, is filled and not submitted, and an input hidden from people does not keep a sign-in from being submitted
 - [ ] After a fill that was not submitted the popup closes, the next empty input has the focus, and the toolbar button shows no ✓
 - [ ] acred fill and the MCP server refuse and submit as before, and the refusal of a new password says how to register, in its message and its details
-- [ ] Human: in Chrome on macOS, run task extension:dev, save an account for it, and choose it in the popup on /register and on /login/account. Without clicking in the page, type: the text must go into the next empty input, or into the last one filled if none is empty
 
 ## Definition of done
 

@@ -1,6 +1,6 @@
 ---
 id: ACRED-46
-title: Add, edit, and delete accounts in the terminal UI
+title: Add, edit, and remove accounts in the terminal UI
 status: todo
 type: feature
 priority: medium
@@ -16,10 +16,10 @@ files:
   - internal/cli/operations.go
   - internal/vault/
 created: 2026-12-31T16:47:20Z
-updated: 2026-12-31T18:12:06Z
+updated: 2026-12-31T18:42:41Z
 ---
 
-Add, edit, and delete accounts in the terminal UI.
+Add, edit, and remove accounts in the terminal UI.
 
 ### Intent
 `acred account add` asks one question after another, and a mistake noticed late means starting again. To change a password it asks for everything else again too. A form shows everything at once, and an edit keeps what is not touched. Design: `docs/tui.md`, section Changing accounts. The parent item holds the shared decisions and where the sibling projects are.
@@ -31,7 +31,7 @@ Add, edit, and delete accounts in the terminal UI.
 - Saving goes through `operations.save` with `CreatedVia: vault.CreatedViaCLI`, which is what permits commands.
 
 ### Editing
-ACRED-49 designs the same edit for the extension: a save of the whole account that names the version it replaces and the values to keep. Whichever is done first builds it in `operations` and `vault.Service`, and the other uses it.
+The edit is a save of the whole account that names the version it replaces and the values to keep, as `docs/extension-accounts.md` has it under Messages. This item builds it in `operations` and `vault.Service`, with nothing in it of one client, and ACRED-49 uses it for the extension.
 
 - The form opens on the answer of `view`, and never gets a stored secret. It sends every value it holds, `replaces`, which is the `saved_at` that `view` gave, and `keep`, the names of the values marked `saved`. What is neither given nor kept is removed.
 - `Service.SaveIf` gives its check a summary only. An edit must read the whole stored account, merge, and write under one lock, or a save in between is lost.

@@ -10,7 +10,7 @@ blocked_by: [ACRED-43, ACRED-68]
 refs: [docs/tui.md]
 files: [internal/tui/, internal/cli/tui.go, docs/design.md]
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T18:16:02Z
+updated: 2026-12-31T18:42:38Z
 ---
 
 Sign in from the terminal UI: `enter` fills the selected account, and `F` fills with options.
@@ -19,7 +19,7 @@ Sign in from the terminal UI: `enter` fills the selected account, and `F` fills 
 Filling is what the TUI is for. Design: `docs/tui.md`, section Filling. The parent item holds the shared decisions and where the sibling projects are.
 
 ### Found so far
-- `operations.fill` in `internal/cli/operations.go` with `terminalGrant` and `deps.bound(binding)` is the whole operation, as `runFill` in `internal/cli/fill.go` calls it. Nothing in `internal/fill` needs to change.
+- `operations.fill` in `internal/cli/operations.go` with `deps.bound(binding)` is the whole operation, as `runFill` in `internal/cli/fill.go` calls it. Call it with the terminal UI's grant from ACRED-43, marked as a person's in the way ACRED-68 built, and not with `terminalGrant`, which is an agent's. Nothing in `internal/fill` needs to change.
 - **Quitting can leave a password in the page.** When its context is cancelled, `Filler.Fill` clears the secret fields in a deferred call that outlives the context. Bubble Tea does not wait for running commands when it quits, and the process would exit under that call. So the adapter counts its running operations, and `acred` cancels them and waits for them after `program.Run` returns, however it returned. Each browser call is already bounded at 5 seconds.
 - `ambiguous_tab` has the tabs in `Details["candidates"]` as `[]fill.Page`, redacted. Retry with `Options.TargetID`.
 - `Options.Submit` nil means the default: a sign-in submits, and a fill of `Only` does not. Keep it nil until the person changes it.

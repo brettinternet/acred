@@ -8,7 +8,7 @@ labels: [cli]
 refs: [docs/tui.md]
 files: [internal/tui/, internal/cli/, docs/, README.md]
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T17:45:21Z
+updated: 2026-12-31T18:42:38Z
 ---
 
 Give acred the terminal UI designed in `docs/tui.md`, for use in a local terminal and over SSH. Read that document first: it settles the layout, the keys, showing and copying values, editing, and what changes in the contract.
@@ -16,10 +16,10 @@ Give acred the terminal UI designed in `docs/tui.md`, for use in a local termina
 This item holds what its children share. Work on the children, in the order their blockers give.
 
 ### Shared decisions
-- `internal/tui` holds the interface and imports nothing of `internal/cli`. It defines the interface it needs, and `internal/cli/tui.go` implements that over `operations` with the terminal's grant. This is one more adapter, as `docs/design.md` describes under Clients.
+- `internal/tui` holds the interface and imports nothing of `internal/cli`. It defines the interface it needs, and `internal/cli/tui.go` implements that over `operations` with a grant of its own, which ACRED-43 creates. The terminal UI is a person, as ACRED-51 has it, and `acred fill` is not, so it does not use `terminalGrant`. This is one more adapter, as `docs/design.md` describes under Clients.
 - Bubble Tea v2 with `x/ansi` and `colorprofile`, at the versions of noon's `go.mod`. No Lip Gloss, Bubbles, or Huh: noon renders without them, and acred handles secrets, so it takes few dependencies.
 - No passphrase, lock, or SSH server. No mouse. One configuration key, `tui.reveal`, which comes with showing and copying.
-- Looking at an account and editing it work as in the extension, designed in `docs/extension-accounts.md`. The operations under both, `view`, `reveal`, and a save that keeps values, have one implementation. ACRED-49 and ACRED-50 are the extension's side, and whichever item comes first builds them.
+- Looking at an account and editing it work as in the extension, designed in `docs/extension-accounts.md`. The operations under both, `view`, `reveal`, and a save that keeps values, have one implementation, with nothing in it of one client. ACRED-45 builds `view`, `reveal`, and the clipboard, and ACRED-46 the save that keeps values. ACRED-49 and ACRED-50 are the extension's side, come after them, and use them.
 - Rendering is copied from the sibling projects, not imported. They are applications with everything under `internal/`, and no shared module exists.
 
 ### Sibling projects

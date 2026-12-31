@@ -6,7 +6,7 @@ type: feature
 priority: medium
 labels: [extension]
 parent: ACRED-51
-blocked_by: [ACRED-68]
+blocked_by: [ACRED-68, ACRED-41]
 files:
   - extension/
   - internal/fill/
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:15:54Z
-updated: 2026-12-31T18:16:03Z
+updated: 2026-12-31T18:42:41Z
 ---
 
 Say in the popup what went wrong and what the person can do, without codes or advice meant for a program.
@@ -29,7 +29,7 @@ A failure in the popup is the message that an agent gets, between the account's 
 - One message for everyone where it can be right for everyone. A message says what is wrong. Advice that needs an option goes where the options are: the text of the CLI and the details of the error.
 
 ### Found so far
-- `fail` in `extension/ui.js` puts the name, message, and code together, for the list, the form, and the settings.
+- `fail` in `extension/ui.js`, as it was before ACRED-41 moved the extension to TypeScript, puts the name, message, and code together, for the list, the form, and the settings.
 - The messages come from `internal/fill/page.js`, `internal/fill/fill.go`, `internal/cli/person.go`, and `internal/vault`. `payloadOf` makes the error document that all clients share.
 - ACRED-68 removes the two that people meet most, on sign-up pages and on pages without a form.
 

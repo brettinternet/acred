@@ -6,9 +6,10 @@ type: feature
 priority: high
 labels: [cli, extension, security]
 parent: ACRED-51
+blocked_by: [ACRED-62]
 files: [internal/vault/, internal/cli/, internal/fill/, extension/, docs/]
 created: 2026-12-31T18:05:38Z
-updated: 2026-12-31T18:05:38Z
+updated: 2026-12-31T18:42:41Z
 ---
 
 Show the username of each account wherever a person picks one, without reading a secret.

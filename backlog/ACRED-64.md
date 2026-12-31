@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-45]
 files: [internal/backup/, internal/cli/, internal/vault/, docs/, README.md]
 created: 2026-12-31T18:05:40Z
-updated: 2026-12-31T18:42:35Z
+updated: 2026-12-31T18:42:43Z
 ---
 
 Write every account to one encrypted file, and bring them back from it, on this machine or another.
@@ -49,6 +49,9 @@ Accounts in the macOS keychain never leave the Mac they were saved on. That is r
 ### Out of scope
 Backups on a schedule, syncing, importing from other managers (ACRED-76), exporting for them (ACRED-77), choosing accounts, and changing a passphrase.
 
+### Check by hand
+The check that needs a person is a `Human:` entry of ACRED-51, named for this item, so that this one does not wait for it. Reword it there if this work changes what it should do.
+
 ## Acceptance criteria
 
 - [ ] acred backup writes every account to one encrypted file, and acred restore brings them all back into any store, on another machine too
@@ -57,7 +60,6 @@ Backups on a schedule, syncing, importing from other managers (ACRED-76), export
 - [ ] A wrong passphrase or a changed file writes nothing
 - [ ] A backup takes the approval for showing secrets, needs a terminal, and is not available to the MCP server or the extension
 - [ ] docs/design.md gives the format and what it protects, and README says why to make one
-- [ ] Human: on a Mac with the signed bundle, back up the keychain, restore into the file store, and sign in from there
 
 ## Definition of done
 

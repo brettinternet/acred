@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-49]
 files: [extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:05:39Z
+updated: 2026-12-31T18:42:43Z
 ---
 
 Read the QR code that a site shows when a person turns on two-factor sign-in, and put it in the account's form.
@@ -41,13 +41,15 @@ Sites show a QR code and hide the text behind "Can't scan it?", if they have it 
 ### Out of scope
 Scanning with a camera or from a file, codes that move several accounts at once (`otpauth-migration://`), a library for systems without `BarcodeDetector`, and agents.
 
+### Check by hand
+The check that needs a person is a `Human:` entry of ACRED-51, named for this item, so that this one does not wait for it. Reword it there if this work changes what it should do.
+
 ## Acceptance criteria
 
 - [ ] With the site's QR code in view, Scan fills the TOTP secret, and the saved account signs in with codes from it
 - [ ] With no code, or several, the form says so and is not changed
 - [ ] Scan is left out where the browser cannot read QR codes
 - [ ] The picture and what was read leave memory with the form, and are never sent, logged, or stored
-- [ ] Human: in Chrome on macOS, turn on two-factor sign-in on a real test account with Scan, and finish with the code that acred fills
 
 ## Definition of done
 

@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-46]
 files: [internal/tui/, internal/cli/, internal/managers/, docs/]
 created: 2026-12-31T18:05:40Z
-updated: 2026-12-31T18:05:40Z
+updated: 2026-12-31T18:42:43Z
 ---
 
 In the terminal UI, make an account from an item of 1Password or Bitwarden by choosing it from a list.
@@ -44,13 +44,15 @@ From memory, and not tried. Check each against the installed version and write d
 ### Out of scope
 Importing values, keeping accounts in step, the extension, and choosing fields other than these three.
 
+### Check by hand
+The check that needs a person is a `Human:` entry of ACRED-51, named for this item, so that this one does not wait for it. Reword it there if this work changes what it should do.
+
 ## Acceptance criteria
 
 - [ ] Choosing an item from the list makes an account that signs in with values from 1Password or Bitwarden, without typing a command
 - [ ] Nothing of the item but its name, sites, username, and ID is kept while listing, and no value is stored in acred
 - [ ] No text from an item can change what the shell runs
 - [ ] A manager that is missing is not offered, and one that is locked is explained
-- [ ] Human: with a real 1Password account, and a real Bitwarden one, pick an item with a TOTP secret and sign in with it
 
 ## Definition of done
 

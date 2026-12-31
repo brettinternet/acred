@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:16:02Z
+updated: 2026-12-31T18:42:42Z
 ---
 
 Generate a password in the popup, and fill it into a form that sets or changes one.
@@ -38,6 +38,7 @@ Signing up and changing a password are when people most want a password manager.
 ### Requirements
 - **New account:** the form has "Generate" beside the password. The input then says "Generated when saved", and typing replaces it. If the page has a form that sets a password, saving also fills the username and the new password there, and does not submit.
 - **Change:** the account's view has "Change password". One approval covers the save. Then acred fills the old password into the input for the current one, if there is one, and the new one into the others.
+- Under `extension.fill: confirm` (ACRED-67), the approval of the save covers the fill that follows it. If the save took no approval, the fill asks as any other. The owner chose this on 2026-12-31. Whichever of the two items is done second builds it.
 - Choosing a saved account on such a form goes on doing what ACRED-68 built: it fills what is stored and changes nothing. The fills here leave the focus as it does, and show no `✓`.
 - If the page limits the length to between 12 and 23, the password has that length. Under 12 it is refused, with the limit.
 - When the fill fails after the save, the message says that the new password is saved, and offers to fill again and to put the old one back.
@@ -53,6 +54,9 @@ Signing up and changing a password are when people most want a password manager.
 ### Out of scope
 Submitting, finding a site's page for changing a password, choosing the length or characters, the terminal UI, and changes by agents.
 
+### Check by hand
+The check that needs a person is a `Human:` entry of ACRED-51, named for this item, so that this one does not wait for it. Reword it there if this work changes what it should do.
+
 ## Acceptance criteria
 
 - [ ] In the popup a person can save a new account with a generated password and have it filled into the sign-up form
@@ -60,7 +64,6 @@ Submitting, finding a site's page for changing a password, choosing the length o
 - [ ] A form that is unclear, or too short for a safe password, is refused before anything is saved
 - [ ] If the fill fails, the person is told that the new password is saved, and can fill again or put the old one back
 - [ ] A generated password never enters the popup or the worker unless the person shows it
-- [ ] Human: in Chrome on macOS, sign up on a test site and then change the password there, both from the popup
 
 ## Definition of done
 

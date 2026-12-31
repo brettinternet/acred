@@ -20,7 +20,7 @@ files:
   - internal/cli/person.go
   - internal/confirm/
 created: 2026-12-31T16:47:20Z
-updated: 2026-12-31T17:45:22Z
+updated: 2026-12-31T18:42:38Z
 ---
 
 Open an account in the terminal UI to see what it holds, and show a value or copy it to the clipboard of the computer the person sits at, over SSH and in tmux too. The username, named fields that are not secret, and one-time codes need no approval. A password or a secret named field takes Touch ID each time, unless `tui.reveal` says otherwise.
@@ -28,7 +28,7 @@ Open an account in the terminal UI to see what it holds, and show a value or cop
 ### Intent
 Sometimes acred cannot reach the browser: another computer, a phone, a native application. Other password managers show and copy for this. It is also the first time the terminal hands a stored secret back, so the contract changes with it. Design: `docs/tui.md`, sections An account, with Passwords and secret fields and Where a copy goes, and Changes to the contract. The parent item holds the shared decisions and where the sibling projects are.
 
-ACRED-49 and ACRED-50 give the extension the same two operations, under `extension.reveal`. Whichever is done first builds `view`, `reveal`, the reserved code, the approval, and the macOS pasteboard, and the others use them.
+This item builds `view`, `reveal`, the reserved code, the approval, and the macOS pasteboard, with nothing in them of one client. ACRED-49 and ACRED-50 come later and give the extension the same two operations, under `extension.reveal`.
 
 ### Found so far
 Checked with tmux 3.8 and an attached client, macOS 27.2.1, and Bubble Tea 2.2.0. The results are under Checked in `docs/tui.md`.
@@ -38,7 +38,7 @@ Checked with tmux 3.8 and an attached client, macOS 27.2.1, and Bubble Tea 2.2.0
 - `NSPasteboard` works without cgo through `purego/objc`, which `internal/confirm/confirm_darwin.go` already uses. The concealed type is honored by convention, by clipboard managers.
 
 ### The operations
-In `internal/cli/operations.go`, each with a field of `grant` that only `terminalGrant` and, once ACRED-49 and ACRED-50 are done, the extension's grant have:
+In `internal/cli/operations.go`, each with a field of `grant` that only the terminal UI's grant (ACRED-43) and, once ACRED-49 and ACRED-50 are done, the extension's grant have. `terminalGrant` does not:
 
 ```go
 // view returns the username and what the metadata holds. It says which values
@@ -50,7 +50,7 @@ func (o operations) view(ctx context.Context, alias string) (accountDetail, erro
 func (o operations) reveal(ctx context.Context, alias, field string) (string, error)
 ```
 
-- `view` reads the whole item, since the username, and whether a value is a command, are in the secret.
+- `view` reads the whole item, since whether a value is a command is in the secret. The username is in the metadata since ACRED-52, unless it comes from a command.
 - The grant also carries the word of the setting. `deny`, its zero value, refuses a password or a name in `AccountSummary.SecretFields` with `not_permitted`; `confirm` asks; `allow` goes on. This is decided from the metadata: before the secret is read and before any command runs. The operation refuses, not the view alone.
 - `Lookup`, then `Service.Reveal`, which refuses if the account was replaced in between. Values come from the same places as in `Filler.Fill` in `internal/fill/fill.go`, lines 349-424: a stored value, `vault.RunCommand` for a command, or `SecretValues`. A named field that is not secret comes from the summary and reads no secret.
 - A code: `Queue.Reserve(alias, period)`, `Wait`, only then read the secret, then `TOTP.CodeAt(reservation.Step)` or the command. Move the check of a command's output, which must be exactly the digits, out of `Fill` so that both use it. Reserve with a `totp.Queue` whose `Margin` is 10 seconds and whose `CacheDir` and `Now` are those of `deps.Queue`, so that it shares the markers.

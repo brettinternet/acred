@@ -6,7 +6,7 @@ type: feature
 priority: medium
 labels: [cli, mcp, extension, totp, security]
 parent: ACRED-51
-blocked_by: [ACRED-68]
+blocked_by: [ACRED-68, ACRED-41]
 files:
   - internal/fill/
   - internal/cli/
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:16:02Z
+updated: 2026-12-31T18:42:41Z
 ---
 
 One click, key press, or call signs in all the way, when a site asks for the username, the password, and the code on pages of their own.
@@ -41,7 +41,7 @@ Such a sign-in takes three fills now. A person clicks, waits, and opens the popu
 2. Otherwise wait for the page to load, and look for a next step for up to 5 seconds after that.
 3. A next step asks for something that was not given yet. A username may be filled again beside a password. A page that asks again for a password or a code ends it, whatever else it asks for.
 4. Check the origin again, against the same account. Nothing is remembered from the last page.
-5. Stop after 50 seconds in all. A code whose turn comes later than that is not reserved.
+5. Stop 55 seconds after the call began. A code whose turn comes later than that is not reserved. For an agent the 55 seconds include the wait for an approval (ACRED-53), so a slow answer can end a sign-in with `out_of_time` after a step was submitted, and the next call asks again. The owner chose this on 2026-12-31. For a person the time starts after an approval of the fill (ACRED-67).
 
 ### Requirements
 - The result names every field that was filled, how many steps there were, and `ended`: `done`, `asked_again`, `other_site`, `unclear` when acred would have to choose between fields, `no_access`, or `out_of_time`. `submitted` keeps its meaning.

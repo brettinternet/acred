@@ -17,7 +17,7 @@ files:
   - internal/cli/operations.go
   - go.mod
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T18:05:40Z
+updated: 2026-12-31T18:42:38Z
 ---
 
 Open a terminal UI that shows the accounts, which of them fit an open tab, and what `doctor` finds. Nothing is changed or filled yet.
@@ -29,9 +29,10 @@ This is the base the other parts build on: the program, its adapter to acred's o
 - `withConfig` in `internal/cli/config.go` wraps the actions of subcommands only. The root action does not load the configuration file, so bare `acred` must, or it would ignore `store` and `browser` settings. Help, `--version`, and completion must go on without reading it.
 - The root action is set in `handleUsage` in `internal/cli/root.go`, which prints help. The browser starts acred with a `chrome-extension://` argument, which `hostArgs` handles before any of this.
 - `operations.list` returns `accountView`, which lacks `Username`, `SavedAt`, and `Matches`. Split it so that the adapter gets the `[]vault.AccountSummary` that it is made from, under the same grant check.
+- The adapter has a grant of its own, with `list` only for now, and later items add to it. Do not use `terminalGrant`: the terminal UI is a person and `acred fill` is not (ACRED-51), and the grant is what tells them apart.
 - `runDoctor` in `internal/cli/doctor.go` gathers its checks and prints them in one function. Split out the gathering. The TUI needs `name`, `status`, `code`, `message`, and `fix`.
 - For tabs use `deps.ProbeBrowser` as `checkBrowser` does, with its 5-second `connectTimeout`: `OpenBrowser` writes `.acred/.gitignore`, and a poll must write nothing. Take the browser's name through `productShape`, since the text comes from whatever listens there.
-- An account fits a tab when `origin.Normalize(page.URL)` succeeds and `summary.Matches` takes the result, as in `selectTab` in `internal/fill/fill.go`. Pass URLs through `fill.RedactURL` in the adapter, so that a full URL never reaches the TUI.
+- An account fits a tab when `origin.Normalize(page.URL)` succeeds and `summary.Matches` takes the result, as in `selectTab` in `internal/fill/fill.go`. ACRED-56 widens this for a person; if it is done, count by its rule. Pass URLs through `fill.RedactURL` in the adapter, so that a full URL never reaches the TUI.
 - Bubble Tea 2.2.0 reads `TEA_TRACE` in `NewProgram` and then logs raw input (`tea.go` lines 688 and 1095; ultraviolet `terminal_reader.go` line 200). Passwords will be typed here. `os.Unsetenv("TEA_TRACE")` before `tea.NewProgram`.
 - `cmd/acred/main.go` already turns SIGINT, SIGTERM, and SIGHUP into a cancelled context. Pass it with `tea.WithContext` and use `tea.WithoutSignalHandler`, so that there is one path. A cancelled context at the end is not an error.
 

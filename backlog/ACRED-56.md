@@ -6,7 +6,7 @@ type: feature
 priority: medium
 labels: [security, extension, cli, mcp]
 parent: ACRED-51
-blocked_by: [ACRED-52, ACRED-53]
+blocked_by: [ACRED-52, ACRED-53, ACRED-41]
 files:
   - internal/origin/
   - internal/vault/
@@ -15,8 +15,9 @@ files:
   - internal/confirm/
   - extension/
   - docs/
+  - internal/tui/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:12:18Z
+updated: 2026-12-31T18:42:42Z
 ---
 
 An account saved on `github.com` is offered to a person on `gist.github.com` too, as in other password managers. Agents stay on the exact sites of the account unless the person lets them go further, for one host or for the whole website.
@@ -49,7 +50,8 @@ On `gist.github.com` the popup says "No accounts", though `github` signs in ther
 - `Filler.pairs` and the check in `Filler.Fill` both use `Matches`. Pass which rule to use in `fill.Options`, set from the grant.
 - `Service.List` filters by the page's URL for the popup and for `list_accounts`.
 - The popup's row does not show an origin, because the heading has said which site it is (`docs/extension-ui.md`). That no longer holds when the two differ.
-- ACRED-41 moves the extension to TypeScript. The change here is one label; work on top of whichever version is there.
+- ACRED-41 has moved the extension to TypeScript. The change there is one label.
+- If ACRED-43 is done, the terminal UI's TAB column counts the tabs that an account fits. Make it count by the rule for a person.
 
 ### The rule for a whole website
 An account fits a page if its sites match exactly, or if all of these hold:
@@ -62,7 +64,7 @@ So `http`, other ports, loopback hosts, and IP addresses stay exact.
 - Accounts that match exactly come first. The shortcut fills when exactly one matches exactly, or when none does and exactly one fits the website. Otherwise it opens the popup.
 - A row whose account was saved for another host says which, such as `github.com`, where a person will see it before clicking.
 - A fill on another host of the website does not change the account, and does not let agents fill there.
-- The choice is kept in the metadata for each site. At the terminal it is `--match host`, `website`, or `website-agents`: for every site given to `acred account add`, and for one with `acred account edit <name> --site <site> --match <choice>`. ACRED-46 and ACRED-49 put it beside each site in their forms.
+- The choice is kept in the metadata for each site. At the terminal it is `--match host`, `website`, or `website-agents`: for every site given to `acred account add`, and for one with `acred account edit <name> --site <site> --match <choice>`, where `--site` names a site that the account has. It adds none: at the command line a new site still means entering the secrets again with `acred account add`, as `docs/tui.md` has it under Changes to the contract. ACRED-46 and ACRED-49 put it beside each site in their forms.
 - "Whole website, agents too" applies the rule below to agents as well, with nothing more: `https`, the default port, the same registrable domain. To an agent it is the sites `https://github.com` and `https://*.github.com`, and `list_accounts` shows it as these, so that agents have nothing new to learn.
 - Choosing it lets more happen, so it takes the approval that the parent item describes: `let agents use the account "github" anywhere on github.com`. Going back takes none. `save_account` cannot choose it.
 - It is offered only for a site that the wider rule can apply to, and so not for `http`, another port, a loopback host, an IP address, or a `*.` pattern.
@@ -81,6 +83,9 @@ So `http`, other ports, loopback hosts, and IP addresses stay exact.
 ### Out of scope
 Different domains of one company, such as `apple.com` and `icloud.com`. An account can already have both sites, and Apple's public list of them says not to release a credential from it without the person's consent. Also regular expressions and matching by path.
 
+### Check by hand
+The check that needs a person is a `Human:` entry of ACRED-51, named for this item, so that this one does not wait for it. Reword it there if this work changes what it should do.
+
 ## Acceptance criteria
 
 - [ ] An account saved on github.com is listed and fills in the popup on gist.github.com, and the other way round, with no change to the account
@@ -90,7 +95,6 @@ Different domains of one company, such as `apple.com` and `icloud.com`. An accou
 - [ ] Each site can be set to only this host, the whole website, or the whole website for agents too, when it is added and later, and the last takes an approval that names the domain
 - [ ] Saving a second account with the same username on the same website offers the first one instead
 - [ ] docs/design.md gives the rule for a person and the rule for an agent, and why they differ
-- [ ] Human: in Chrome on macOS, with an account saved on one host of a website, open the popup on another host and sign in
 
 ## Definition of done
 

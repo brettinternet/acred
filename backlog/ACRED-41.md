@@ -5,7 +5,7 @@ status: todo
 type: feature
 priority: medium
 labels: [extension]
-blocked_by: [ACRED-40]
+blocked_by: [ACRED-40, ACRED-52, ACRED-68]
 files:
   - extension/
   - internal/chrometest/
@@ -13,16 +13,16 @@ files:
   - Taskfile.dist.yaml
   - docs/development.md
 created: 2026-12-31T16:32:52Z
-updated: 2026-12-31T16:32:55Z
+updated: 2026-12-31T18:42:41Z
 ---
 
 Write the extension in strict TypeScript, bundled with Bun, and fix the weak spots that typing its messages exposes. What a person sees does not change.
 
 ### Intent
-The extension handles secrets and speaks an untyped message protocol, and nothing checks its JavaScript beyond formatting. This comes after ACRED-40, which rewrites the same files, and before ACRED-38, so that the store package and its tests use the final build.
+The extension handles secrets and speaks an untyped message protocol, and nothing checks its JavaScript beyond formatting. This comes after ACRED-40, which rewrites the same files, and before ACRED-38, so that the store package and its tests use the final build. It also comes after ACRED-52 and ACRED-68, which change a little of the JavaScript, and before every other item that changes `extension/`, so that those are written once.
 
 ### Found so far
-These describe the code before ACRED-40. Check each against what it leaves.
+These describe the code before ACRED-40, ACRED-52, and ACRED-68. Check each against what they leave.
 - A trial `tsc` run with `chrome-types` found no outright bug. In strict mode it flagged realm entries and `filling` in `worker.js`, which gain properties after they are created, and message payloads that are implicitly `any`.
 - `internal/fill/page.js` is embedded by Go, and a fill requires the extension's copy to have the same SHA-256. Generated output could change with a Bun upgrade and break fills between releases. The file passes `checkJs` in non-strict mode as it is.
 - In `worker.js`, a `fill()` that throws partway leaves `filling` set, so later fills are ignored and the popup polls without end. The message handler can also fail without answering.

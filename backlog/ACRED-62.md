@@ -3,25 +3,26 @@ id: ACRED-62
 title: Use the same words in every client
 status: todo
 type: feature
-priority: medium
+priority: high
 labels: [cli, docs]
 parent: ACRED-51
 files: [internal/cli/, docs/, README.md]
 created: 2026-12-31T18:05:40Z
-updated: 2026-12-31T18:05:40Z
+updated: 2026-12-31T18:42:41Z
 ---
 
 Call the same thing by the same word in the popup, the terminal UI, and the command line.
 
 ### Intent
-The extension says "Name" where the command line and `docs/tui.md` say "Alias", and "Remove" where the terminal UI says "Delete". Someone who uses both learns two sets of words. Doing it before the terminal UI's forms are built saves doing it twice.
+The extension says "Name" where the command line and `docs/tui.md` say "Alias", and "Remove" where the terminal UI says "Delete". Someone who uses both learns two sets of words. Doing it before the terminal UI's forms are built saves doing it twice. It goes first and alone, because it changes the messages, help, and documents that nearly every other item changes too.
 
 ### Decided
 
 | Thing | Word for people | Not |
 | --- | --- | --- |
 | What an account is called | name | alias |
-| Where it signs in | site | origin, website, URL |
+| Where it signs in | site | origin, URL |
+| All the hosts that go with a site, as ACRED-56 matches them | website | domain |
 | Taking an account away | remove | delete |
 | The current code | TOTP code | one-time code, OTP |
 | What makes the codes | TOTP secret | seed |

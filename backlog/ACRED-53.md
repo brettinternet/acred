@@ -6,7 +6,7 @@ type: feature
 priority: high
 labels: [security, mcp, cli, extension]
 parent: ACRED-51
-blocked_by: [ACRED-52]
+blocked_by: [ACRED-52, ACRED-68]
 files:
   - internal/vault/
   - internal/cli/
@@ -14,7 +14,7 @@ files:
   - internal/confirm/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:12:05Z
+updated: 2026-12-31T18:42:42Z
 ---
 
 Give each account a setting for agents: `allow`, `ask`, or `never`.
@@ -30,14 +30,14 @@ The MCP server can list and fill every saved account. That was fine while acred 
 - `acred account list` and the other `account` commands manage accounts, so they show every account and its setting.
 
 ### Found so far
-- `grant` in `internal/cli/operations.go` says what a client may do. `mcpGrant` and `terminalGrant` are the two that fill for an agent; the terminal UI needs one of its own.
+- `grant` in `internal/cli/operations.go` says what a client may do. `mcpGrant` and `terminalGrant` are the two that fill for an agent. ACRED-68 marked on the grant whether its client is a person, so use that. The terminal UI has a grant of its own from ACRED-43, if that is done.
 - `Filler.pairs` in `internal/fill/fill.go` matches tabs with every account when no alias is given. An account that is `never` must be left out there, or it makes the account that the agent may use ambiguous.
 - The question belongs inside `Filler.Fill`: after the origin and the fields were checked, and before a TOTP step is reserved or the secret is read. A hook in `fill.Options` keeps `internal/fill` free of `internal/confirm`.
-- `Dependencies.approve` in `internal/cli/person.go` asks one question at a time and waits two minutes. MCP clients built on the TypeScript SDK give up after 60 seconds, and the question is then withdrawn. For an agent, wait 45 seconds.
+- `Dependencies.approve` in `internal/cli/person.go` asks one question at a time and waits two minutes. MCP clients built on the TypeScript SDK give up after 60 seconds, and the question is then withdrawn. For an agent, wait 45 seconds at most. The wait counts against the one deadline of an agent's call, 55 seconds from its start, which ACRED-55 gives the pages of a sign-in too. The owner chose this on 2026-12-31.
 - `Service.SaveIf` writes a whole account. Changing the setting alone must read the item, change its metadata, and write it back under one lock.
 
 ### Requirements
-- `acred account add --agents ask`, and `acred account edit <name> --agents never`. The second asks for no secret.
+- `acred account add --agents ask`, and `acred account edit <name> --agents never`. The second asks for no secret. This item creates `acred account edit`, and later items add flags to it.
 - `list_accounts` gives `"agents": "ask"` for such an account, so that an agent can say that it is waiting. An account that is `never` is not listed and is in no candidates.
 - A fill that names a `never` account is refused with `not_permitted`, and the message says that the person has turned it off for agents. A declined or unanswered question is `not_permitted` too, and says which.
 - Without a way to ask, as on Linux and over SSH, `ask` is refused, and the message says that the person can sign in from the popup or the terminal UI.
@@ -55,6 +55,9 @@ The MCP server can list and fill every saved account. That was fine while acred 
 ### Out of scope
 The choice in the two forms, which ACRED-46 and ACRED-49 include; a default in the configuration file; a setting per agent or per site; approvals that last.
 
+### Check by hand
+The check that needs a person is a `Human:` entry of ACRED-51, named for this item, so that this one does not wait for it. Reword it there if this work changes what it should do.
+
 ## Acceptance criteria
 
 - [ ] An account can be set to allow, ask, or never for agents, when it is added and later, without entering a secret again
@@ -63,7 +66,6 @@ The choice in the two forms, which ACRED-46 and ACRED-49 include; a default in t
 - [ ] The popup and the shortcut fill all three without asking
 - [ ] Letting agents do more takes an approval, and save_account can neither set nor weaken the setting
 - [ ] docs/design.md says what the setting does not stop: an agent with a shell, or one that debugs the browser
-- [ ] Human: on a Mac, with acred mcp configured in an agent, set an account to ask and have the agent sign in. The dialog must name the account and the page. Approve once and decline once
 
 ## Definition of done
 

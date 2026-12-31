@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-41]
 files: [extension/, internal/e2e/, README.md, docs/]
 created: 2026-12-31T18:15:21Z
-updated: 2026-12-31T18:15:33Z
+updated: 2026-12-31T18:42:44Z
 ---
 
 Right-click a field and sign in, without going to the toolbar.
@@ -41,12 +41,14 @@ A headless browser cannot open the menu, as it cannot press the shortcut. Dispat
 ### Out of scope
 A submenu of accounts, which would need the site before the click; copying from the menu; and generating a password there.
 
+### Check by hand
+The check that needs a person is a `Human:` entry of ACRED-51, named for this item, so that this one does not wait for it. Reword it there if this work changes what it should do.
+
 ## Acceptance criteria
 
 - [ ] Right-clicking an input of a web page offers "Sign in with acred", which fills when one account fits and opens the popup otherwise
 - [ ] It needs no access to sites and adds no warning when the extension is installed
 - [ ] README and docs/extension-ui.md describe it beside the shortcut
-- [ ] Human: in Chrome on macOS, sign in to the test application from the menu on a site that agents were not allowed on, and once on a site with two accounts
 
 ## Definition of done
 

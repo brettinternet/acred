@@ -5,7 +5,7 @@ status: todo
 type: feature
 priority: medium
 labels: [extension, security, config]
-parent: ACRED-51
+parent: ACRED-47
 blocked_by: [ACRED-53]
 refs: [docs/extension-accounts.md]
 files:
@@ -15,7 +15,7 @@ files:
   - schema/config.schema.json
   - docs/
 created: 2026-12-31T18:15:21Z
-updated: 2026-12-31T18:15:33Z
+updated: 2026-12-31T18:42:44Z
 ---
 
 Let a person have each sign-in from the browser approved with Touch ID or the login password. It is off unless they turn it on.
@@ -44,6 +44,7 @@ Design: `docs/extension-accounts.md`, section Settings.
 - When it is declined, unanswered, or impossible, the fill is refused with `not_permitted`, and no secret is read, no command runs, and no code is reserved. On Linux there is no way to ask, so `confirm` refuses, and the message says so.
 - After the approval the page and its fields are checked again before anything is read.
 - One approval covers a sign-in, with the further pages of it once a fill follows them (ACRED-55).
+- A fill that follows a save in the same action (ACRED-59) is covered by the approval of that save. If the save took none, the fill asks. The owner chose this on 2026-12-31. Whichever of the two items is done second builds it.
 - A bad value is refused without being repeated, and nothing is filled until it is mended. `acred doctor` shows the setting and where it comes from.
 - The extension's settings page does not have it, because an agent that debugs the browser could turn it off there.
 
@@ -57,6 +58,9 @@ Design: `docs/extension-accounts.md`, section Settings.
 ### Out of scope
 An approval that lasts for several sign-ins, a lock after some time, a setting for each account, and asking on Linux.
 
+### Check by hand
+The check that needs a person is a `Human:` entry of ACRED-47, named for this item, so that this one does not wait for it. Reword it there if this work changes what it should do.
+
 ## Acceptance criteria
 
 - [ ] extension.fill is allow by default, which asks for nothing, and confirm asks outside the browser before each sign-in from the popup, the shortcut, or the menu of the page
@@ -64,7 +68,6 @@ An approval that lasts for several sign-ins, a lock after some time, a setting f
 - [ ] One sign-in asks once, on a page without a form or with a button that stays disabled too
 - [ ] It asks about no fill of an agent, and an agent that debugs the browser cannot turn it off from the extension
 - [ ] The published schema, acred doctor, and docs/design.md say what the setting is, that a terminal does not ask, and that confirm refuses where acred cannot ask
-- [ ] Human: with the signed bundle in Chrome on macOS and extension.fill: confirm, sign in from the popup, approving once and declining once
 
 ## Definition of done
 

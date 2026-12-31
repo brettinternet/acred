@@ -18,7 +18,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T17:33:18Z
-updated: 2026-12-31T17:45:23Z
+updated: 2026-12-31T18:42:39Z
 ---
 
 Show and copy the password, the one-time code, and the secret named fields of an account in the popup, approved outside the browser each time by default.
@@ -28,12 +28,12 @@ People expect to get at their own password, to type it into another device or a 
 
 ### Found so far
 Go code as of `61269fc`. The extension's is described before ACRED-41.
-- ACRED-45 designs the same operation for the terminal UI: `operations.reveal(ctx, alias, field)`, a grant that carries `confirm`, `allow`, or `deny`, the approval of showing and copying, the reserved TOTP code with 10 seconds left, and `internal/clipboard` with the concealed macOS pasteboard and the clear that spares a later copy. Its text has the code. Whichever is done first builds these, and the other uses them.
+- ACRED-45 built the same operation for the terminal UI: `operations.reveal(ctx, alias, field)`, a grant that carries `confirm`, `allow`, or `deny`, the approval of showing and copying, the reserved TOTP code with 10 seconds left, and `internal/clipboard` with the concealed macOS pasteboard and the clear that spares a later copy. Use them, and give the extension's grant the word of `extension.reveal`.
 - `d.approve` in `internal/cli/person.go` asks one question at a time, for two minutes, and reads the setting again after the answer. It takes a `confirm.Change`, whose `Text` knows `save` and `remove`.
 - `saveSetting` and `saveKey` are the pattern for the setting: `internal/cli/config.go`, `schema/config.schema.json`, which a test compares with it, and the line of `acred doctor` in `internal/cli/extension.go`.
 - The host ends when the browser closes its connection, which is when a copied secret must be cleared if its time has not come.
 - The worker owns a save so that it outlives the popup. It opens the popup with `chrome.action.openPopup()` for the shortcut.
-- ACRED-40 has a check by hand that notes whether the popup stays open behind Touch ID. Read its evidence before building the reopening. If the popup stays open, leave the reopening out.
+- ACRED-40's check by hand, in Chrome on macOS on 2026-12-31, found that the popup stays open behind the Touch ID dialog. So the reopening is left out. A popup can still close while the person is asked, when they click elsewhere.
 
 ### Requirements
 - `extension.reveal` is `confirm`, the default, `allow`, or `deny`. It resolves and is reported as `extension.save` is, with no flag or variable, and is read for each request and again after an approval.
@@ -43,7 +43,7 @@ Go code as of `61269fc`. The extension's is described before ACRED-41.
 - A code comes from the TOTP queue, with at least 10 seconds left. The seed is in no answer, and asking for one is refused.
 - A copied secret is cleared after 45 seconds and when the host ends, unless something else was copied since.
 - A shown value hides after 45 seconds, or when its code ends, when the view is left, and when "Hide" is pressed. The page then no longer holds it.
-- If the popup closed meanwhile, the worker opens it on the account and hands the value over once, to a page of the extension only. If that takes more than a few seconds, it drops the value and marks `!`. The value is never in the worker's kept state, storage, an address, a log, or an error.
+- A value to show goes once to the page that asked, and to a page of the extension only. If that page closed meanwhile, the worker drops the value and marks `!`, and does not open the popup again. Change `docs/extension-accounts.md` under When the popup closes to say so. The value is never in the worker's kept state, storage, an address, a log, or an error.
 - The socket for local processes and MCP can do neither.
 - `docs/design.md` says what the document lists under Changes to the contract, the paragraph on an agent that debugs the browser in full.
 
@@ -64,7 +64,7 @@ Copying a secret from the host on Linux, an approval on Linux, showing the TOTP 
 - [ ] extension.reveal is confirm by default and takes allow and deny; the published schema, docs/design.md, and acred doctor say what it is
 - [ ] Under confirm each one is approved outside the browser first, and without the approval no secret is read, no command runs, and no code is reserved
 - [ ] A copied secret never enters the browser, is marked concealed on the macOS pasteboard, and is cleared after 45 seconds or when the host ends unless something else was copied since
-- [ ] A shown value leaves the page after 45 seconds, when its code ends, on Hide, and when the view is left, and reaches the person even if the popup closed for the approval
+- [ ] A shown value leaves the page after 45 seconds, when its code ends, on Hide, and when the view is left, and is dropped, with ! on the toolbar button, if the popup closed before it came
 - [ ] A shown or copied code has at least 10 seconds left and is never of a period that a fill was given
 - [ ] MCP and the extension's socket are refused both operations, and no log, error, address, or kept state holds a value
 - [ ] docs/design.md says what an agent that debugs the browser can reach under each setting
