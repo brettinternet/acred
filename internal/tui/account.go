@@ -236,7 +236,7 @@ func (m *model) reveal(field string, show bool) tea.Cmd {
 		}
 		msg := revealedMsg{revealed: got}
 		if !show {
-			msg.copy, msg.err = board.Copy(ctx, got.Value, got.Secret)
+			msg.copy, msg.err = board.Copy(got.Value, got.Secret)
 			if !msg.copy.Send {
 				msg.revealed.Value = ""
 			}
@@ -253,7 +253,8 @@ func (m *model) revealed(msg revealedMsg) tea.Cmd {
 		return nil
 	}
 	ran.cancel()
-	m.revealing, m.message, m.done, m.failed = nil, "", "", nil
+	// How a fill ended meanwhile stays.
+	m.revealing, m.message = nil, ""
 	// What is already on the clipboard is reported, however late a cancel came.
 	held := !ran.show && msg.err == nil && !msg.copy.Send
 	switch {

@@ -67,16 +67,16 @@ type Copy struct {
 // Copy puts value on the clipboard, or says that the program has to. A secret
 // is kept to be cleared. Anything else stays, and ends the clearing of what it
 // replaced.
-func (c *Clipboard) Copy(ctx context.Context, value string, secret bool) (Copy, error) {
+func (c *Clipboard) Copy(value string, secret bool) (Copy, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch c.route {
 	case Tmux:
 		// A tmux too old for load-buffer -w, or gone, leaves OSC 52.
-		if tmuxCopy(ctx, value) != nil {
-			return Copy{Send: true}, ctx.Err()
+		if tmuxCopy(value) != nil {
+			return Copy{Send: true}, nil
 		}
-		clear := func() bool { return tmuxCopy(context.Background(), " ") != nil }
+		clear := func() bool { return tmuxCopy(" ") != nil }
 		return Copy{ID: c.keep(secret, clear)}, nil
 	case Pasteboard:
 		clear, err := systemCopy(value)
@@ -121,15 +121,17 @@ func (c *Clipboard) Clear(id int) (send bool) {
 }
 
 // tmuxCopy has tmux put value on its client's clipboard and keep no buffer of
-// it. The value goes in on stdin, never in an argument, which ps shows.
-func tmuxCopy(ctx context.Context, value string) error {
-	loading, cancel := context.WithTimeout(ctx, tmuxTimeout)
+// it. The value goes in on stdin, never in an argument, which ps shows. It takes
+// no context: a tmux that was stopped here may already have sent the value,
+// which then has to be cleared.
+func tmuxCopy(value string) error {
+	loading, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
 	load := exec.CommandContext(loading, "tmux", "load-buffer", "-w", "-b", "acred", "-")
 	load.Stdin = strings.NewReader(value)
 	err := load.Run()
-	// Even if ctx has ended.
-	deleting, done := context.WithTimeout(context.WithoutCancel(ctx), tmuxTimeout)
+	// Even if the load timed out.
+	deleting, done := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer done()
 	_ = exec.CommandContext(deleting, "tmux", "delete-buffer", "-b", "acred").Run()
 	return err

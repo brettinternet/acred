@@ -214,7 +214,7 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 	case errors.Is(err, errDeclined), errors.Is(err, errUnanswered):
 		return notPermitted("the change was not confirmed; nothing was changed", nil)
 	case errors.Is(err, extension.ErrQuestionOpen):
-		return notPermitted("another change is waiting to be confirmed; answer it, then ask again", nil)
+		return notPermitted("another question is waiting to be confirmed; answer it, then ask again", nil)
 	case err != nil:
 		return notPermitted("acred cannot ask for a confirmation: "+err.Error(), nil)
 	}

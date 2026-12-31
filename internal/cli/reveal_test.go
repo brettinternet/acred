@@ -181,6 +181,16 @@ func TestRevealedCodeTakesItsOwnPeriod(t *testing.T) {
 	h.deps.codes = &codes{}
 	client := tuiClient{deps: h.deps}
 
+	// With less than 10 seconds left, the code of the next period is waited for.
+	now = now.Add(21 * time.Second)
+	waiting, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if got, err := client.Reveal(waiting, "example", "totp", false); err == nil {
+		t.Fatalf("9 seconds from its end = %+v", got)
+	}
+	now = now.Add(-21 * time.Second)
+	h.deps.Queue.CacheDir = t.TempDir()
+
 	first, err := client.Reveal(t.Context(), "example", "totp", false)
 	if err != nil || len(first.Value) != 6 || first.Until.Sub(now) != 30*time.Second {
 		t.Fatalf("first = %+v, %v", first, err)

@@ -78,10 +78,10 @@ func (m *model) filled(msg fillMsg) tea.Cmd {
 		return nil
 	}
 	ran.cancel()
-	m.filling, m.message, m.done, m.failed = nil, "", "", nil
+	m.filling, m.message = nil, ""
 	switch {
 	case msg.err == nil:
-		m.done = summary(ran.options, msg.result)
+		m.done, m.failed = summary(ran.options, msg.result), nil
 	case ran.cancelled:
 		m.message = "Cancelled"
 	default:

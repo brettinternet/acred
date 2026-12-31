@@ -30,7 +30,7 @@ func (m *model) View() tea.View {
 	}
 	left := m.statusLeft()
 	// What the account says is read whole: where it was copied, and why not.
-	if m.screen == accountScreen && !m.filtering && m.filling == nil && m.revealing == nil &&
+	if m.screen == accountScreen && !m.filtering && m.revealing == nil &&
 		(m.failed != nil || m.done != "" || m.copied != nil) && spansWidth(left) > m.width-1 {
 		body, left = m.overNotice(body, m.bodyRows(), left), nil
 	}
@@ -571,12 +571,13 @@ func (m *model) statusLeft() []span {
 	switch {
 	case m.revealing != nil && m.screen == accountScreen:
 		return m.revealingSpans()
-	case m.filling != nil:
-		return m.fillingSpans()
+	// What has ended since the last key comes before a fill that still runs.
 	case m.failed != nil:
 		return m.failureSpans(m.failed)
 	case m.done != "":
 		return []span{{" ✓ ", t.success}, {m.done, t.text}}
+	case m.filling != nil:
+		return m.fillingSpans()
 	case m.message != "":
 		return []span{{" • ", t.accent}, {m.message, t.text}}
 	case m.copied != nil:

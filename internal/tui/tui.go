@@ -194,7 +194,10 @@ type model struct {
 }
 
 func newModel(ctx context.Context, options Options) *model {
-	m := &model{ctx: ctx, options: options, client: options.Client, width: 80, height: 24, dark: true, now: time.Now}
+	m := &model{ctx: ctx, options: options, client: options.Client, width: 80, height: 24, dark: true}
+	// The wall clock alone: the other one stops while the computer sleeps, and
+	// what is shown or copied must not stay that much longer.
+	m.now = func() time.Time { return time.Now().Round(0) }
 	// Until Run says where it runs: OSC 52, which touches nothing of this computer.
 	m.clipboard = clipboard.New(func(string) string { return "" }, "")
 	m.theme = newTheme(m.profile, m.dark, nil)
