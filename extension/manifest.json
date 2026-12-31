@@ -12,7 +12,9 @@
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; form-action 'none'"
   },
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
   "action": { "default_popup": "popup.html" },
+  "options_ui": { "page": "options.html" },
   "commands": {
     "fill": {
       "suggested_key": { "default": "Alt+Shift+F" },

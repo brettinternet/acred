@@ -1,0 +1,278 @@
+/* The one stylesheet of the extension's pages. docs/extension-ui.md says why. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fff, #1e1e1e);
+  --ink: light-dark(#1a1a1a, #ececec);
+  --quiet: light-dark(#666, #a3a3a3);
+  --line: light-dark(#dcdcdc, #3d3d3d);
+  --edge: light-dark(#8a8a8a, #7a7a7a);
+  --wash: light-dark(#f2f2f2, #2c2c2c);
+  --bad: light-dark(#b3261e, #f2a29b);
+  --focus: light-dark(#1a73e8, #8ab4f8);
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    13px/20px system-ui,
+    sans-serif;
+  scroll-padding: 56px;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* The popup is as large as its content, up to what the browser allows. A longer
+   one scrolls between the heading and the footer. */
+body {
+  width: 320px;
+  overflow-wrap: anywhere;
+}
+
+/* A window or a tab is not. */
+body.page {
+  width: auto;
+  max-width: 320px;
+  margin: 0 auto;
+}
+
+header,
+footer {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 8px 8px 16px;
+  background: var(--paper);
+}
+
+header:has(> button:first-child:not([hidden])) {
+  padding-left: 8px;
+}
+
+footer {
+  justify-content: end;
+  border-top: 1px solid var(--line);
+}
+
+footer label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+}
+
+h1,
+h2 {
+  font: inherit;
+}
+
+h1 {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+h2,
+small,
+main label,
+.quiet {
+  color: var(--quiet);
+  font-size: inherit;
+}
+
+main {
+  padding: 4px 16px 16px;
+}
+
+main:not(:has(form)),
+fieldset {
+  display: grid;
+  gap: 12px;
+}
+
+fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+main > p:not([hidden]) + form,
+section {
+  margin-top: 12px;
+}
+
+[role="status"] {
+  padding: 4px 16px 12px;
+}
+
+[role="status"]:empty {
+  padding: 0;
+}
+
+.bad {
+  color: var(--bad);
+}
+
+button,
+a.main {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+button.quiet {
+  color: var(--quiet);
+}
+
+button.bad {
+  color: var(--bad);
+}
+
+button:hover {
+  background: var(--wash);
+}
+
+button:disabled {
+  background: none;
+  color: var(--quiet);
+}
+
+button.main,
+a.main {
+  display: grid;
+  place-content: center;
+  min-height: 36px;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+button.main:disabled {
+  background: var(--wash);
+  color: var(--quiet);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+
+.main:focus-visible {
+  outline-offset: 1px;
+}
+
+main label {
+  display: grid;
+  gap: 4px;
+}
+
+main input,
+textarea {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+textarea {
+  max-height: 112px;
+  field-sizing: content;
+  resize: none;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--ink);
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: flex;
+  align-items: center;
+}
+
+li span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Its text, and not its edge, is in line with what is above it. */
+#sites button {
+  margin-right: -8px;
+}
+
+/* The space for one account keeps the popup from jumping when they arrive. */
+#accounts {
+  min-height: 48px;
+  padding: 0 8px 8px;
+}
+
+#accounts button {
+  min-height: 40px;
+}
+
+/* Whole inside the row, whose neighbors may cover its edge. */
+#accounts button:focus-visible {
+  outline-offset: -2px;
+}
+
+#accounts button:first-child {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  white-space: normal;
+  text-align: start;
+}
+
+#accounts button + button {
+  width: 40px;
+  color: var(--quiet);
+}
+
+b {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+[aria-busy="true"] b {
+  color: var(--ink);
+}
+
+#back {
+  font-size: 18px;
+}
+
+code {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--wash);
+  font:
+    12px/20px ui-monospace,
+    monospace;
+  user-select: all;
+}

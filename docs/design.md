@@ -443,11 +443,9 @@ acred fill ── socket ──▶ acred native-host ◀── native messaging 
 (store, origins, fill)   (started by the browser)                   (extension)        (content script)
 ```
 
-- The extension is a worker, the page script as a content script, a popup, and a page for [changing accounts](#changing-accounts). It is both a transport and a [client](#clients). It stores nothing but its name. Its ID is fixed by a public key in its manifest. `task extension:build` assembles it in `bin/extension`, to be loaded unpacked; no release archive contains it, and it is not published to a store.
+- The extension is a worker, the page script as a content script, a popup, and a settings page. [extension-ui.md](extension-ui.md) describes how they look and behave. It is both a transport and a [client](#clients). It stores nothing but its name. Its ID is fixed by a public key in its manifest. `task extension:build` assembles it in `bin/extension`, to be loaded unpacked; no release archive contains it, and it is not published to a store.
 - The native host is acred itself, started by the browser when the extension connects and stopped when the browser closes the connection. The browser passes it the caller's origin as its first argument, which is how acred knows to run as `native-host`, and it refuses any extension but acred's.
 - `acred extension install` writes the manifest that lets a browser start the host, naming the acred that ran, into the user data directory of each of Google Chrome, Chrome Beta, Chromium, Edge, and Brave that exists, or of the one `--browser` names. It writes nothing if a file of that name is not acred's. `acred extension uninstall` removes what `install` wrote. A browser started with another `--user-data-dir` reads manifests from that directory instead, which `install` does not write.
-
-A new look for the popup and its pages, with changes to how accounts are added and removed there, is proposed in [extension-ui.md](extension-ui.md) and not implemented.
 
 The open native messaging port keeps the worker running. After the host exits, the worker reconnects with a growing delay, and a browser start starts it again, as does a change of tab while no retry is pending.
 
@@ -455,11 +453,11 @@ Messages in both directions are `{"id", "op", "args"}`, answered by `{"id", "res
 
 A content script runs in an isolated world, the same kind of realm acred opens over CDP, so the fill is the same code. `Open` injects the script into the tab's main frame, where it opens a port to the worker, and `Call` is a message on that port. Each realm has its own object for the chosen elements. The browser closes the port when the document is replaced or the tab closes, which is `ErrGone`. A lost connection to the host is not: it is `browser_unavailable`, since the document may still hold what was filled. The origin is still read inside the realm and checked by acred, not by the extension.
 
-A local acred process reaches the host through a Unix socket named for the extension instance, in `~/.acred/run`, which only the user may enter. The directory depends on `HOME` alone, which is all a browser can be counted on to pass the host. Both ends check that the other belongs to the same user. An instance is named for its browser, such as `chromium`, unless the person renames it in the popup. A lock file held by the host keeps a second profile from taking a name in use, and lets the next host replace a socket that an earlier one left. A socket with no host fails to connect with `browser_unavailable`.
+A local acred process reaches the host through a Unix socket named for the extension instance, in `~/.acred/run`, which only the user may enter. The directory depends on `HOME` alone, which is all a browser can be counted on to pass the host. Both ends check that the other belongs to the same user. An instance is named for its browser, such as `chromium`, unless the person renames it in the extension's settings. A lock file held by the host keeps a second profile from taking a name in use, and lets the next host replace a socket that an earlier one left. A socket with no host fails to connect with `browser_unavailable`.
 
 The socket carries four operations and nothing else: list pages, open a realm, call it, close it. No account can be listed, saved, or removed through it. Page URLs are redacted as tab selection redacts them. A connection reaches only the realms it opened, which close when it ends.
 
-The extension has access only to the sites a person granted, one at a time with "Allow this site" in its popup, and never to all sites by default. `Pages` lists the tabs on granted sites alone. A fill on a tab of another site, or of an account none of whose origins was granted, is refused with `not_permitted`. The access a click on the toolbar button gives to a tab does not count for the socket, only for a fill the person [starts](#filling-as-a-person). The worker checks the grant again before each call, so revoking a site ends the realms open there with `not_permitted`.
+The extension has access only to the sites a person granted, one at a time with "Allow agents on this site" in its popup, and never to all sites by default. Clearing it, or removing the site in the settings, takes the access back. `Pages` lists the tabs on granted sites alone. A fill on a tab of another site, or of an account none of whose origins was granted, is refused with `not_permitted`. The access a click on the toolbar button gives to a tab does not count for the socket, only for a fill the person [starts](#filling-as-a-person). The worker checks the grant again before each call, so revoking a site ends the realms open there with `not_permitted`.
 
 ### Filling as a person
 
@@ -469,18 +467,18 @@ The fill runs in the native host over the browser's own stream and needs no sock
 
 The click or the shortcut gives the extension access to the tab, so the fill needs no grant of the site. The host marks the operations of its own fill with the tab, and the worker lets only those, for that tab and while that fill runs, use the access. Nothing from the socket carries the mark, so a socket client cannot use it. A site that was not granted stays unlisted and refused to the socket before, during, and after.
 
-One such fill runs at a time, and another asked for meanwhile is ignored. It goes on if the popup closes, as it may while a fill waits a minute or less for a code. How it ended, the alias with the fields filled and whether the form was submitted, or the failure's code and message, is shown by the popup, or if that was closed, marked on the toolbar button (`✓` or `!`) and shown when it next opens. The worker keeps it in memory only, until it is shown, and it holds no secret. A shortcut that finds several accounts or none opens the popup instead of showing a failure.
+One such fill runs at a time, and another asked for meanwhile is ignored. It goes on if the popup closes, as it may while a fill waits a minute or less for a code. One that succeeds closes the popup, which gives the keyboard back to the page, and puts `✓` on the toolbar button for a few seconds. One that fails is shown by the popup with its alias, message, and code, or if that was closed, marked `!` on the button and shown when the popup next opens. The worker keeps a failure in memory only, until it is shown, and it holds no secret. A shortcut that finds several accounts or none opens the popup instead of showing a failure.
 
 Nothing a page does can list, fill, or change an account. The content script takes messages only over the port it opens to the worker, the worker takes `list`, `fill`, `save`, and `remove` only from the extension's own pages, and the extension names no `externally_connectable` or `web_accessible_resources`. Names and messages go into the popup as text.
 
 ### Changing accounts
 
-The popup's "Add or remove account" opens a page of the extension in a tab, never markup placed in a site. It is a tab because a popup closes when it loses focus, as it does to a permission prompt or a confirmation. The page offers the origin of the tab the popup was opened on, and shows each site as the origin that will be saved. An account changes only as a whole, so nothing here can aim a stored secret at another origin, and nothing reads one back.
+The popup adds an account, or replaces or removes one that it lists, with a form of its own, never markup placed in a site. A new account is offered the origin of the tab the popup was opened on, and the form shows each site as the origin that will be saved. A popup closes when it loses focus, as it may to a confirmation, so the worker carries a change on without it and marks how it ended as it does for a [fill](#filling-as-a-person). A person who has to leave to copy something can open the form in a window of its own, whose address holds the name and the sites and nothing else that was typed. An account changes only as a whole, so nothing here can aim a stored secret at another origin, and nothing reads one back.
 
 - A save takes an alias, origins, and at least one of a username, a password, and a TOTP secret or `otpauth://` URI. It creates the account or replaces it whole. It takes no commands, no [named fields](#named-fields), and no `--allow-http`: a request that names anything else is refused, not ignored. The refusals repeat no username, password, or seed. `created_via` is `extension`.
-- Saving asks the browser for site access to the account's origins, during the click. The account is saved whether or not access is given.
-- A removal takes the alias.
-- The page empties the username, password, and TOTP inputs as soon as it has sent them, and keeps them nowhere. No form of the extension's pages can be submitted by the browser itself, which would put what was typed in the URL: each has `method="dialog"`, which outside a dialog goes nowhere, since the content security policy's `form-action` does not stop a submit to the extension's own pages.
+- Saving asks for no site access. The person's own fill needs none, and giving it to agents is a decision of its own.
+- A removal takes the alias, and a second press of its button. The popup lists only the accounts of the site in the tab, so one that fits no page the person can open is removed at the terminal.
+- The form empties the username, password, and TOTP inputs as soon as it has sent them and when the person goes back to the list, and keeps them nowhere. No form of the extension's pages can be submitted by the browser itself, which would put what was typed in the URL: each has `method="dialog"`, which outside a dialog goes nowhere, since the content security policy's `form-action` does not stop a submit to the extension's own pages.
 
 What a write path can do is delete an account, or save an attacker's credentials for a real site. An agent with a debugger in the same browser can operate the page and call the host from the worker. The person therefore chooses what a change takes, with `extension.save` in the [configuration file](#configuration). The host reads it for each request.
 
@@ -708,19 +706,23 @@ The tests of the transport grant their loopback sites in the manifest of a copy 
 
 Checked there with the [popup](#filling-as-a-person), headless, the extension granted no site:
 
-- `Extensions.triggerAction`, over `--remote-debugging-pipe` with `--enable-unsafe-extension-debugging`, clicks the toolbar button: it opens the popup and gives access to the tab, and the access stays across a same-origin navigation. The popup lists, and signs in to the test application in two steps with a code, including while closed. The socket lists and opens nothing meanwhile.
+- `Extensions.triggerAction`, over `--remote-debugging-pipe` with `--enable-unsafe-extension-debugging`, clicks the toolbar button: it opens the popup and gives access to the tab, and the access stays across a same-origin navigation. The popup lists, with the keyboard on the first account, and signs in to the test application in two steps with a code, including while closed. The socket lists and opens nothing meanwhile.
+- A popup that navigates from one page of the extension to another loses the keyboard: its document no longer has the focus. The list and the form are therefore one page.
+- With no host manifest, or one that names a missing program, the browser says "Specified native messaging host not found.", by which the popup knows to show how to set acred up. After any other failure to connect, "Retry" connects once the cause is gone.
 - `chrome.action.openPopup` opens the popup without a user gesture, and gives no access.
 - The shortcut is registered, but no key sent over CDP reaches it, so the test dispatches the command to the worker's listener. A real key press, and a fill in a headed everyday profile, are not verified.
 
 Checked with [changing accounts](#changing-accounts) in the same browser, headless, with a confirmer that the test answers in place of the system's:
 
-- The popup's button opens the page with the tab's origin. By keyboard, a save, a replacement, and a removal apply under `confirm` once approved and not before, and at once under `allow`; `deny` refuses all three. A saved account signs in.
+- The popup offers the tab's origin. By keyboard, a save, a replacement, and a removal apply under `confirm` once approved and not before, and at once under `allow`; `deny` refuses all three. No tab is opened, and a saved account signs in.
+- A save whose popup closes while the question is open applies if approved, and if not, is shown as refused when the popup next opens.
+- The form opens in a window with the name and the site, without what else was typed, and closes once it has saved.
 - A save or removal driven through the worker over CDP is not applied without the approval, a second one is refused while the first is asked about, and ending the worker's connection withdraws the question.
-- The site access is asked for during the key press. The prompt itself cannot be answered headless.
+- The site access is asked for by the checkbox, during the key press. The prompt itself cannot be answered headless, and taking access back is not verified.
 
 Checked by hand on macOS 27.2 with the signed bundle, a throwaway store, and `go run -tags handcheck ./internal/confirm/handcheck bin/acred`, after `task cli:build`: a save approved with Touch ID and a replacement approved with the login password apply; a canceled removal and a canceled save do not; and a question left alone closes after two minutes and changes nothing. Each dialog names acred and shows the operation, the alias, and every origin, a line near the limit whole.
 
-Not verified: the dialog raised by a host that a browser started, and an approval with an Apple Watch.
+Not verified: the dialog raised by a host that a browser started, whether the popup stays open behind it, the form's window beside a fullscreen browser, and an approval with an Apple Watch.
 
 Checked by hand on the published v0.1.0 for Apple silicon: the signature, the stapled ticket, and `spctl`, which accepts the bundle as notarized with the quarantine attribute set by hand.
 

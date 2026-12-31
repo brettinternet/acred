@@ -1,8 +1,8 @@
 # Extension interface
 
-Proposed, and not implemented. [design.md](design.md#browser-extension) describes how the extension behaves today and stays the design of record for its security. Where this document changes that behavior, it says so under [Changes to the contract](#changes-to-the-contract).
+How the extension looks and behaves, and why. [design.md](design.md#browser-extension) is the design of record for what it may do.
 
-![The proposed popup, form, and settings in light and dark](extension-ui.png)
+![The popup, its form, and the settings, in light and dark](extension-ui.png)
 
 ## Principles
 
@@ -25,20 +25,22 @@ Left out on purpose: icons injected into pages, prompts to save a login, a passw
 
 ## Views
 
+The popup is one page, whose list gives way to the form. It does not go from page to page, because a popup that navigates loses the keyboard. The settings are the extension's options page.
+
 ### Accounts
 
 The heading is the tab's host, with `http://` in front when the page is not HTTPS. Each row is the alias, and `TOTP` if it has one. Origins are not repeated in the rows, because the heading has already said which site this is; the form shows them.
 
 - `↑` and `↓` move between accounts, `Enter` fills, `Tab` reaches the rest.
 - While a fill runs, its row says "Filling…" and the others are disabled.
-- On success the popup closes, which gives the keyboard back to the page.
+- On success the popup closes, which gives the keyboard back to the page, and the toolbar button shows `✓` for a few seconds.
 - On failure the message is above the list, followed by its code in the quiet color.
 - With no accounts, "Add account" is the main button and has the focus. On a page that is not a website, the popup says "No site to fill" and offers only Settings.
 - "Allow agents on this site" is the browser's site access for the tab's site, as a checkbox: checking asks the browser, and clearing revokes.
 
 ### Setup
 
-When the browser finds no native host, the popup shows only how to install acred, the command `acred extension install`, which one click selects, and a link to acred. Any other failure to connect shows its reason and "Retry".
+When the browser finds no native host, the popup shows only how to install acred, the command `acred extension install`, which one click selects, and a link to acred. Any other failure to connect shows its reason and "Retry", and keeps "Settings", since the reason may be that another browser has this one's name.
 
 ### Add, replace, and remove
 
@@ -52,21 +54,21 @@ When the browser finds no native host, the popup shows only how to install acred
 
 A popup closes when it loses the focus, as it may to the system's confirmation. The worker therefore owns a save or a removal, as it already owns a fill:
 
-| The change | Popup or window still open                         | Popup closed                                            |
-| ---------- | -------------------------------------------------- | ------------------------------------------------------- |
-| waits      | "Waiting for approval…", with the form disabled    | the same when the popup is opened again                 |
-| succeeds   | the popup returns to the list, and a window closes | `✓` on the toolbar button for a few seconds             |
-| fails      | the message is above the form                      | `!` on the toolbar button, and the message at next open |
+| The change | Popup or window still open                                    | Popup closed                                            |
+| ---------- | ------------------------------------------------------------- | ------------------------------------------------------- |
+| waits      | "Waiting for approval…" on the button, with the form disabled | the same above the list, when the popup is opened again |
+| succeeds   | the popup returns to the list, and a window closes            | `✓` on the toolbar button for a few seconds             |
+| fails      | the message is above the form                                 | `!` on the toolbar button, and the message at next open |
 
-A form that failed has lost its username, password, and TOTP secret, because they are emptied when they are sent. That stays.
+A form that failed has lost its username, password, and TOTP secret, because they are emptied when they are sent.
 
 ### Settings
 
-The extension's options page, which the browser also opens from its own menu: the browser name that `--extension` takes, and the sites agents may use, each with "Remove". Both are rare, and leave the popup.
+What the browser also opens from its own menu: the browser name that `--extension` takes, and the sites agents may use, each with "Remove". Both are rarely changed, so they are not in the popup.
 
 ## Visual language
 
-One stylesheet, shared by the three pages. No framework, web font, or image but the extension's icon.
+One stylesheet, [`extension/style.css`](../extension/style.css), shared by both pages. No framework, web font, or image but the extension's icon.
 
 | Token   | Light     | Dark      | Use                                              |
 | ------- | --------- | --------- | ------------------------------------------------ |
@@ -80,39 +82,12 @@ One stylesheet, shared by the three pages. No framework, web font, or image but 
 | `focus` | `#1a73e8` | `#8ab4f8` | the 2px focus ring, the only hue in ordinary use |
 
 - **Type:** `system-ui` at 13px on a 20px line, in two weights: 400, and 600 for the heading, aliases, and the main button. Color, not size, sets the hierarchy. The command alone is `ui-monospace`.
-- **Space:** multiples of 4px, with 16px at the sides. The popup is 320px wide and as tall as its content; a long list scrolls between the heading and the footer.
+- **Space:** multiples of 4px, with 16px at the sides. The popup is 320px wide and as tall as its content; a list too long for the browser scrolls between the heading and the footer.
 - **Shape:** 6px corners, 1px borders.
 - **Targets:** rows 40px high, the main button 36px, everything else 32px.
 - **Buttons:** at most one filled button in a view. The others are plain text with a wash on hover.
-- **Accessibility:** text at 4.5:1 or better, input borders and the focus ring at 3:1 or better, a visible label on every input, results announced by `role="status"`, and nothing said by color alone. It works in forced colors and at 200% zoom, and long aliases and hosts wrap.
+- **Accessibility:** text at 4.5:1 or better, input borders and the focus ring at 3:1 or better, a visible label on every input, results announced by `role="status"`, and nothing said by color alone. Long aliases and hosts wrap, and at 200% zoom nothing scrolls sideways.
 
 ### Icon
 
-A white keyhole in an ink tile with a white edge. Without the edge the tile disappears into a dark toolbar. The manifest takes PNG only, at 16, 32, 48, and 128 pixels; the 128 has 16 pixels of transparent padding on each side, as the [store asks](https://developer.chrome.com/docs/webstore/images).
-
-```svg
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect x="1" y="1" width="30" height="30" rx="8" fill="#fff" />
-  <rect x="3" y="3" width="26" height="26" rx="6" fill="#1a1a1a" />
-  <path d="M14 15h4l1.5 9h-7z" fill="#fff" />
-  <circle cx="16" cy="13" r="4.5" fill="#fff" />
-</svg>
-```
-
-## Changes to the contract
-
-These change what [design.md](design.md#changing-accounts) says today, which is to be updated with the implementation:
-
-- The form opens in the popup, or in a window from there, and no longer in a tab.
-- Saving no longer asks for site access. The person's own fill never needed it, the prompt would close the popup, and granting a site to agents is a decision of its own, made with the checkbox.
-- An account is removed from its row. One that fits no page the person can open is removed at the terminal.
-- A fill that succeeds is not reported in words. A failure is, as today.
-- The worker keeps how a change ended, in memory and with no secret, until it is shown.
-
-Unchanged: what the host lists and accepts, `extension.save` and the confirmation, that only the extension's own pages can ask for anything, that inputs are emptied when sent and kept nowhere, that no form can be submitted by the browser itself, and that text goes in as text.
-
-## Checked
-
-In ungoogled Chromium 159 on macOS, headless, with a throwaway test: the toolbar popup can go from the list to `account.html` and still read the tab's address, a save completes after the popup that sent it has closed, and `chrome.windows.create` opens the form as a popup window of the size asked for.
-
-Not checked: whether the popup stays open behind the Touch ID dialog, and how the window opens beside a fullscreen browser. The design works either way for the first. The second needs a look by hand.
+A white keyhole in an ink tile with a white edge. Without the edge the tile disappears into a dark toolbar. The manifest takes PNG only, so [`extension/icon.svg`](../extension/icon.svg) is rendered at 16, 32, 48, and 128 pixels; the 128 has 16 pixels of transparent padding on each side, as the [store asks](https://developer.chrome.com/docs/webstore/images).

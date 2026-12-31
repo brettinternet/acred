@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>acred settings</title>
+  <link rel="stylesheet" href="style.css" />
+  <body class="page">
+    <header><h1>Settings</h1></header>
+    <p role="status"></p>
+    <main>
+      <form id="rename" method="dialog">
+        <label>
+          Browser name
+          <input
+            id="name"
+            required
+            maxlength="32"
+            pattern="[a-z0-9][a-z0-9_\-]*"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </label>
+      </form>
+      <section id="access" hidden>
+        <h2 id="heading">Sites agents may use</h2>
+        <ul id="sites" aria-labelledby="heading"></ul>
+      </section>
+    </main>
+    <script src="ui.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

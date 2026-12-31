@@ -113,10 +113,15 @@ func (x Extension) Click(t *testing.T, url string) {
 	x.pipe.call(t, "", "Extensions.triggerAction", map[string]any{"id": extension.ID, "targetId": tab})
 }
 
-// Popup returns the target ID of the open popup.
+// isPopup accepts the page of the popup, which has a fragment in the form's window.
+func isPopup(url string) bool {
+	return strings.HasPrefix(url, extension.Origin+"popup.html")
+}
+
+// Popup returns the target ID of the open popup, or of the form's window.
 func (x Extension) Popup(t *testing.T) string {
 	t.Helper()
-	return x.pipe.target(t, "page", func(u string) bool { return u == extension.Origin+"popup.html" })
+	return x.pipe.target(t, "page", isPopup)
 }
 
 // ClosePopup closes the popup, if it is open, and waits for that.
@@ -130,7 +135,7 @@ func (x Extension) ClosePopup(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, info := range found.TargetInfos {
-		if strings.HasPrefix(info.URL, extension.Origin+"popup.html") {
+		if isPopup(info.URL) {
 			x.pipe.call(t, "", "Target.closeTarget", map[string]any{"targetId": info.TargetID})
 		}
 	}
@@ -143,7 +148,7 @@ func (x Extension) ClosePopup(t *testing.T) {
 	}
 }
 
-// PopupOpen reports whether a popup is open.
+// PopupOpen reports whether a popup, or the form's window, is open.
 func (x Extension) PopupOpen(t *testing.T) bool {
 	t.Helper()
 	var found struct {
@@ -154,7 +159,7 @@ func (x Extension) PopupOpen(t *testing.T) bool {
 		t.Fatal(err)
 	}
 	for _, info := range found.TargetInfos {
-		if info.URL == extension.Origin+"popup.html" {
+		if isPopup(info.URL) {
 			return true
 		}
 	}

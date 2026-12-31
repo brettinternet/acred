@@ -189,7 +189,7 @@ See [registration](docs/design.md#registration).
 A browser with no debugging port takes the [acred extension](docs/design.md#browser-extension). Releases
 do not include it: build it from a checkout and load `bin/extension` unpacked. Its button lists the accounts for the page and
 fills the one you choose (`Alt+Shift+F` fills the only one). For `acred` and agents to fill there
-too, allow the site in the popup. It also adds and removes accounts, which you confirm with Touch ID
+too, check "Allow agents on this site" in the popup. It also adds, replaces, and removes accounts, which you confirm with Touch ID
 or your password (by default, and macOS only; see [`extension.save`](docs/design.md#changing-accounts)):
 
 ```sh

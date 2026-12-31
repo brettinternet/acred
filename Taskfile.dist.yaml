@@ -86,7 +86,7 @@ tasks:
     desc: Assemble the browser extension in bin/extension, to load unpacked
     cmds:
       - mkdir -p bin/extension
-      - cp extension/manifest.json extension/*.js extension/*.html internal/fill/page.js bin/extension/
+      - cp extension/*.json extension/*.js extension/*.html extension/*.css extension/*.png internal/fill/page.js bin/extension/
 
   extension:dev:
     desc: Build acred and the extension, then serve the sign-in test application

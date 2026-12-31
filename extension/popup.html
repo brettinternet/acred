@@ -2,74 +2,62 @@
 <html lang="en">
   <meta charset="utf-8" />
   <title>acred</title>
-  <style>
-    :root {
-      color-scheme: light dark;
-    }
-    body {
-      width: 18rem;
-      margin: 0.75rem;
-      font:
-        13px system-ui,
-        sans-serif;
-    }
-    #edit {
-      display: block;
-      margin-bottom: 0.75rem;
-    }
-    form,
-    li {
-      display: flex;
-      gap: 0.5rem;
-      align-items: center;
-    }
-    input,
-    li span {
-      flex: 1;
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-    ul {
-      list-style: none;
-      padding: 0;
-    }
-    #accounts button {
-      flex: 1;
-      display: flex;
-      gap: 0.5rem;
-      align-items: baseline;
-      text-align: start;
-    }
-    small {
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-    b + small {
-      flex: 1;
-    }
-    p:empty {
-      display: none;
-    }
-    li {
-      margin-block: 0.25rem;
-    }
-  </style>
-  <ul id="accounts" aria-label="Accounts"></ul>
-  <p id="result" role="status"></p>
-  <button id="edit">Add or remove account</button>
-  <form id="rename" method="dialog">
-    <input
-      id="name"
-      aria-label="Name"
-      required
-      maxlength="32"
-      pattern="[a-z0-9][a-z0-9_\-]*"
-      autocomplete="off"
-    />
-    <button>Rename</button>
-  </form>
-  <p id="state" role="status"></p>
-  <ul id="sites" aria-label="Allowed sites"></ul>
-  <button id="allow" disabled>Allow this site</button>
+  <link rel="stylesheet" href="style.css" />
+  <div id="list">
+    <header>
+      <h1 id="site">acred</h1>
+      <button id="add" hidden>Add</button>
+    </header>
+    <p role="status"></p>
+    <ul id="accounts" aria-label="Accounts"></ul>
+    <main id="empty" hidden>
+      <p class="quiet">No accounts</p>
+      <button id="first" class="main">Add account</button>
+    </main>
+    <main id="setup" hidden>
+      <p>Install acred on this computer, then run:</p>
+      <code>acred extension install</code>
+      <a class="main" href="https://github.com/brettinternet/acred#install" target="_blank"
+        >Get acred</a
+      >
+    </main>
+    <main id="lost" hidden>
+      <button id="retry" class="main">Retry</button>
+    </main>
+    <footer>
+      <label id="access" hidden
+        ><input id="allowed" type="checkbox" /> Allow agents on this site</label
+      >
+      <button id="settings" class="quiet">Settings</button>
+    </footer>
+  </div>
+  <div id="form" hidden>
+    <header>
+      <button id="back" aria-label="Back">‹</button>
+      <h1 id="title"></h1>
+      <button id="window" class="quiet">Open in window</button>
+    </header>
+    <p role="status"></p>
+    <main>
+      <p id="whole">Enter everything again. What is left empty is removed.</p>
+      <form id="save" method="dialog">
+        <fieldset>
+          <label id="named"
+            >Name <input name="alias" required autocomplete="off" spellcheck="false"
+          /></label>
+          <label
+            >Sites <textarea name="origins" required rows="1" spellcheck="false"></textarea>
+          </label>
+          <label>Username <input name="username" autocomplete="off" spellcheck="false" /></label>
+          <label>Password <input name="password" type="password" autocomplete="off" /></label>
+          <label>TOTP secret <input name="totp" type="password" autocomplete="off" /></label>
+          <button id="submit" class="main"></button>
+          <button id="remove" type="button" class="bad"></button>
+        </fieldset>
+      </form>
+    </main>
+  </div>
+  <script src="ui.js"></script>
+  <script src="form.js"></script>
   <script src="popup.js"></script>
 </html>

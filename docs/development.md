@@ -54,7 +54,8 @@ which on macOS reports `store_unavailable` when it opens the store.
 - `cmd/acred`: process entry point, signal handling, and `-ldflags` build metadata.
 - `internal/e2e`: the end-to-end tests and their test application (`testapp` serves it).
 - `internal/chrometest`: headless Chrome or Chromium for tests, over each transport.
-- `extension/`: the browser extension. Its content script is `internal/fill/page.js`, copied at build.
+- `extension/`: the browser extension, whose interface [extension-ui.md](extension-ui.md) describes. Its
+  content script is `internal/fill/page.js`, copied at build.
 - `internal/e2e/demo`: the shell that `docs/demo.tape` records.
 - `internal/cli`: `urfave/cli/v3` command tree, flags, human/JSON output, and exit codes (`0` ok,
   `1` runtime error, `2` usage error).

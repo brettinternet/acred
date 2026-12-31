@@ -6,6 +6,8 @@ package e2e_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -54,7 +56,9 @@ func (p person) shows(t *testing.T, texts ...string) (shown string) {
 	t.Helper()
 	popup := p.x.Popup(t)
 	eventually(t, "the popup to show "+strings.Join(texts, ", "), func() bool {
-		shown = p.x.Eval(t, popup, `function () { return document.body.innerText }`)
+		if json.Unmarshal([]byte(p.x.Eval(t, popup, `function () { return document.body.innerText }`)), &shown) != nil {
+			return false // between two pages
+		}
 		for _, text := range texts {
 			if !strings.Contains(shown, text) {
 				return false
@@ -70,11 +74,39 @@ func (p person) choose(t *testing.T, name string) {
 	popup := p.x.Popup(t)
 	eventually(t, "the account "+name, func() bool {
 		return p.x.Eval(t, popup, fmt.Sprintf(`function () {
-			const button = [...document.querySelectorAll("#accounts button")].find((b) => b.querySelector("b").textContent === %q);
-			button?.click();
-			return !!button;
+			const name = [...document.querySelectorAll("#accounts b")].find((b) => b.textContent === %q);
+			name?.closest("button").click();
+			return !!name;
 		}`, name)) == "true"
 	})
+}
+
+// press sends a key to a page of the extension, as the person's keyboard does.
+func (p person) press(t *testing.T, page, key string) {
+	t.Helper()
+	codes := map[string]int{"Enter": 13, " ": 32, "ArrowUp": 38, "ArrowDown": 40}
+	text := map[string]string{"Enter": "\r", " ": " "}[key]
+	for _, kind := range []string{"keyDown", "keyUp"} {
+		p.x.Command(t, page, "Input.dispatchKeyEvent", map[string]any{
+			"type": kind, "key": key, "windowsVirtualKeyCode": codes[key], "text": text,
+		})
+	}
+}
+
+// focused waits for the popup's keyboard focus to be on an account.
+func (p person) focused(t *testing.T, name string) {
+	t.Helper()
+	popup := p.x.Popup(t)
+	eventually(t, "the focus on "+name, func() bool {
+		return p.x.Eval(t, popup, `function () { return document.activeElement.querySelector("b")?.textContent }`) ==
+			fmt.Sprintf("%q", name)
+	})
+}
+
+// closes waits for the popup to close by itself.
+func (p person) closes(t *testing.T) {
+	t.Helper()
+	eventually(t, "the popup to close", func() bool { return !p.x.PopupOpen(t) })
 }
 
 func (p person) goTo(t *testing.T, id, address string) {
@@ -136,7 +168,7 @@ func (p person) activeTab(t *testing.T) string {
 	return id
 }
 
-// TestPersonFillsFromThePopup signs in over two steps with a click and a choice.
+// TestPersonFillsFromThePopup signs in over two steps, with Enter and with a click.
 func TestPersonFillsFromThePopup(t *testing.T) {
 	p := newPerson(t)
 	login, totpPage := p.approved+"/login", p.approved+"/totp"
@@ -153,36 +185,51 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 	tab := p.activeTab(t)
 	p.socketRefused(t, tab)
 
-	p.choose(t, alias)
-	p.shows(t, "site: filled username, password, submitted")
-	// The keyboard is where it was.
-	eventually(t, "the focus on the account", func() bool {
-		return p.x.Eval(t, p.x.Popup(t), `function () { return document.activeElement.querySelector("b")?.textContent }`) == `"site"`
+	// Site access is asked for by the checkbox, during the key press. The prompt
+	// itself cannot be answered headless.
+	popup := p.x.Popup(t)
+	p.x.EvalMain(t, popup, `(() => {
+		chrome.permissions.request = async ({ origins }) => {
+			document.title = JSON.stringify([origins, navigator.userActivation.isActive]);
+			return false;
+		};
+		document.getElementById("allowed").focus();
+	})()`)
+	p.press(t, popup, " ")
+	eventually(t, "the site access asked for", func() bool {
+		return p.x.Eval(t, popup, `function () { return [document.title, document.getElementById("allowed").checked] }`) ==
+			fmt.Sprintf("[%q,false]", fmt.Sprintf("[[%q],true]", p.approved+"/*"))
 	})
-	p.at(t, id, totpPage)
 	p.x.ClosePopup(t)
+
+	// Enter fills the first account, and a fill that succeeds closes the popup.
+	p.x.Click(t, login)
+	p.focused(t, alias)
+	p.press(t, p.x.Popup(t), "Enter")
+	p.closes(t)
+	p.at(t, id, totpPage)
 	p.x.Click(t, totpPage)
 	p.choose(t, alias)
-	p.shows(t, "site: filled totp, submitted")
+	p.closes(t)
 	p.at(t, id, p.approved+"/home")
 	if len(accepted(p.app, "/login")) != 1 || len(accepted(p.app, "/totp")) != 1 {
 		t.Fatalf("posts = %v", p.app.Posts())
 	}
 
 	// A code has been used, so this fill waits for the next: the popup may close,
-	// the fill goes on, and its result is there when it is opened again.
+	// the fill goes on, and the button says that it succeeded, for a moment.
 	p.x.ClosePopup(t)
 	p.goTo(t, id, totpPage)
 	p.x.Click(t, totpPage)
 	p.choose(t, alias)
-	p.shows(t, "Filling site")
+	p.shows(t, "Filling…")
 	p.socketRefused(t, tab)
 	p.x.ClosePopup(t)
 	p.badge(t, "✓")
 	p.at(t, id, p.approved+"/home")
-	p.x.Click(t, p.approved+"/home")
-	p.shows(t, "site: filled totp, submitted")
 	p.badge(t, "")
+	p.x.Click(t, p.approved+"/home")
+	p.shows(t, alias)
 	// The access ended with the fill, and the socket never had it.
 	p.socketRefused(t, tab)
 	p.noSecrets(t, p.x.Eval(t, p.x.Popup(t), `function () { return document.body.innerHTML }`))
@@ -216,6 +263,12 @@ func TestPersonShortcutAndRefusal(t *testing.T) {
 	posts := len(p.app.Posts())
 	p.shortcut(t)
 	p.shows(t, alias, "second")
+	popup := p.x.Popup(t)
+	p.focused(t, "second")
+	p.press(t, popup, "ArrowDown")
+	p.focused(t, alias)
+	p.press(t, popup, "ArrowUp")
+	p.focused(t, "second")
 	if got := p.x.Eval(t, id, chrometest.Values); got != `["",""]` || len(p.app.Posts()) != posts {
 		t.Fatalf("values = %s, posts = %v", got, p.app.Posts())
 	}
@@ -227,7 +280,7 @@ func TestPersonShortcutAndRefusal(t *testing.T) {
 	p.x.Click(t, other)
 	p.shows(t, "No accounts")
 	// Only the extension's own page can ask for an account that was not listed.
-	popup := p.x.Popup(t)
+	popup = p.x.Popup(t)
 	p.x.EvalMain(t, popup, fmt.Sprintf(`chrome.runtime.sendMessage({op: "fill", alias: %q})`, alias))
 	p.badge(t, "!")
 	p.x.ClosePopup(t)
@@ -244,7 +297,8 @@ func TestPersonShortcutAndRefusal(t *testing.T) {
 	p.shows(t, alias)
 	p.goTo(t, id, other)
 	p.choose(t, alias)
-	p.shows(t, acrederr.Navigated+": the tab left")
+	p.shows(t, acrederr.Navigated, "the tab left")
+	p.focused(t, alias)
 	p.badge(t, "")
 	if got := p.x.Eval(t, id, chrometest.Values); strings.Trim(got, `[]",`) != "" || len(p.app.Posts()) != posts {
 		t.Fatalf("values = %s, posts = %v", got, p.app.Posts())
@@ -256,6 +310,45 @@ func TestPersonShortcutAndRefusal(t *testing.T) {
 	chrometest.BreakHostStore(t)
 	p.x.Click(t, other)
 	p.shows(t, acrederr.StoreDenied)
+}
+
+// TestPopupWithoutAHost opens the popup in a browser that finds no acred, then one
+// whose acred ends at once, and then one with it back. The first is known only by the
+// browser's words for it.
+func TestPopupWithoutAHost(t *testing.T) {
+	p := newPerson(t)
+	login := p.approved + "/login"
+	p.x.OpenTab(t, login)
+	manifest := filepath.Join(p.x.Dir, "NativeMessagingHosts", extension.HostName+".json")
+	installed, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := func(content []byte) {
+		t.Helper()
+		if err := os.WriteFile(manifest, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := os.Remove(manifest); err != nil {
+		t.Fatal(err)
+	}
+	p.x.Worker(t, `settled().then(() => { const old = host; drop(); old.disconnect(); })`)
+	p.x.Click(t, login)
+	if shown := p.shows(t, "Set up acred", "acred extension install"); strings.Contains(shown, "Retry") {
+		t.Fatalf("shown = %s", shown)
+	}
+	p.x.ClosePopup(t)
+
+	names(extension.HostManifest("/usr/bin/true"))
+	p.x.Click(t, login)
+	if shown := p.shows(t, "Not connected: ", "Retry", "Settings"); strings.Contains(shown, "Set up acred") {
+		t.Fatalf("shown = %s", shown)
+	}
+	names(installed)
+	p.x.Eval(t, p.x.Popup(t), `function () { document.getElementById("retry").click() }`)
+	p.focused(t, alias)
 }
 
 // TestPageCannotFillOrList has a page do all it can against the extension after
@@ -281,7 +374,7 @@ func TestPageCannotFillOrList(t *testing.T) {
 			try { heard.push(JSON.stringify(await chrome.runtime.sendMessage(%[2]q, message))); } catch {}
 			try { chrome.runtime.connect(%[2]q).postMessage(message); } catch {}
 		}
-		for (const file of ["popup.html", "popup.js", "worker.js"]) {
+		for (const file of ["popup.html", "popup.js", "ui.js", "worker.js"]) {
 			try { heard.push(await (await fetch(%[3]q + file)).text()); } catch {}
 		}
 		await new Promise((resolve) => setTimeout(resolve, 500));
@@ -313,13 +406,13 @@ func TestContentScriptAsksNothing(t *testing.T) {
 		args: [%q],
 		func: async (alias) => {
 			const answers = [];
-			for (const message of [{ op: "list" }, { op: "fill", alias }, { name: "taken" }]) {
+			for (const message of [{ op: "list" }, { op: "fill", alias }, { op: "rename", name: "taken" }, { op: "state" }]) {
 				answers.push((await chrome.runtime.sendMessage(message)) ?? null);
 			}
 			return answers;
 		},
 	}).then(([ran]) => ran.result)`, p.activeTab(t), alias))
-	if answers != `[null,null,null]` {
+	if answers != `[null,null,null,null]` {
 		t.Fatalf("answers = %s", answers)
 	}
 	if got := p.x.Worker(t, `chrome.storage.local.get("name").then((kept) => kept.name ?? "")`); got != `""` {

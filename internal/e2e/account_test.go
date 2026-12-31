@@ -83,80 +83,77 @@ func (p person) stored(t *testing.T, name string) *vault.Account {
 // firstPassword is made up.
 const firstPassword = "first-password" // gitleaks:allow
 
-// form is the extension's account page, driven by the keyboard.
+// form is the extension's account form, in the popup, a window, or a tab, driven
+// by the keyboard.
 type form struct {
 	person
-	tab string
+	page string
+}
+
+// change opens the form from the popup's list, on an account or, with no name, on
+// a new one.
+func (p person) change(t *testing.T, name string) form {
+	t.Helper()
+	f := form{p, p.x.Popup(t)}
+	button := "main:not([hidden]) #first, #add:not([hidden])"
+	if name != "" {
+		button = fmt.Sprintf("[aria-label=%q]", "Change "+name)
+	}
+	eventually(t, "the form", func() bool {
+		return p.x.Eval(t, f.page, fmt.Sprintf(`function () {
+			if (document.getElementById("form").hidden) document.querySelector(%q)?.click();
+			return !document.getElementById("form").hidden && document.hasFocus() && document.activeElement.name;
+		}`, button)) == `"username"`
+	})
+	return f
+}
+
+// offers returns the name and the sites the form was opened with.
+func (f form) offers(t *testing.T) string {
+	t.Helper()
+	return f.x.Eval(t, f.page, `function () {
+		const { alias, origins } = document.getElementById("save").elements;
+		return alias.value + " " + origins.value;
+	}`)
 }
 
 func (f form) focus(t *testing.T, selector string) {
 	t.Helper()
 	eventually(t, "the input "+selector, func() bool {
-		return f.x.Eval(t, f.tab, fmt.Sprintf(`function () {
+		return f.x.Eval(t, f.page, fmt.Sprintf(`function () {
 			const input = document.querySelector(%q);
 			if (!input || input.matches(":disabled")) return false;
 			input.focus();
 			input.select?.();
-			return true;
+			return document.activeElement === input;
 		}`, selector)) == "true"
 	})
 }
 
-func (f form) typed(t *testing.T, selector, text string) {
+func (f form) typed(t *testing.T, name, text string) {
 	t.Helper()
-	f.focus(t, selector)
-	f.x.Command(t, f.tab, "Input.insertText", map[string]any{"text": text})
+	f.focus(t, "[name="+name+"]")
+	f.x.Command(t, f.page, "Input.insertText", map[string]any{"text": text})
 }
 
-func (f form) enter(t *testing.T) {
+// save fills the form in and sends it with Enter.
+func (f form) save(t *testing.T, origin, user, secret string) {
 	t.Helper()
-	for _, kind := range []string{"keyDown", "keyUp"} {
-		f.x.Command(t, f.tab, "Input.dispatchKeyEvent", map[string]any{
-			"type": kind, "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "text": "\r",
-		})
-	}
-}
-
-// save fills the form and sends it with Enter.
-func (f form) save(t *testing.T, name, origin, user, secret string) {
-	t.Helper()
-	f.typed(t, "#save [name=alias]", name)
-	f.typed(t, "#save [name=origins]", origin)
-	f.typed(t, "#save [name=username]", user)
-	f.typed(t, "#save [name=password]", secret)
-	f.typed(t, "#save [name=totp]", seed)
-	f.focus(t, "#save [name=totp]")
-	f.enter(t)
-}
-
-func (f form) remove(t *testing.T, name string) {
-	t.Helper()
-	f.typed(t, "#remove [name=alias]", name)
-	f.enter(t)
-}
-
-func (f form) shows(t *testing.T, text string) {
-	t.Helper()
-	var got string
-	defer func() {
-		if t.Failed() {
-			t.Logf("the form shows %s", got)
-		}
-	}()
-	eventually(t, "the form to show "+text, func() bool {
-		got = f.x.Eval(t, f.tab, `function () { return document.getElementById("result").textContent }`)
-		return strings.Contains(got, text)
-	})
+	f.typed(t, "origins", origin)
+	f.typed(t, "username", user)
+	f.typed(t, "password", secret)
+	f.typed(t, "totp", seed)
+	f.press(t, f.page, "Enter")
 }
 
 // emptied requires that nothing typed as a secret is left in the page, its
 // address, or what the extension keeps.
 func (f form) emptied(t *testing.T, secrets ...string) {
 	t.Helper()
-	left := f.x.Eval(t, f.tab, `function () {
-		const inputs = ["username", "password", "totp"].map((n) => document.querySelector("#save [name=" + n + "]").value);
-		return [inputs.join(""), location.href, document.body.innerHTML];
-	}`) + f.x.Worker(t, `chrome.storage.local.get()`)
+	left := f.x.Eval(t, f.page, `function () {
+		const { username, password, totp } = document.getElementById("save").elements;
+		return [username.value + password.value + totp.value, location.href, document.body.innerHTML];
+	}`) + f.keeps(t)
 	if !strings.HasPrefix(left, `["",`) {
 		t.Fatalf("inputs are not empty: %s", left)
 	}
@@ -167,62 +164,39 @@ func (f form) emptied(t *testing.T, secrets ...string) {
 	}
 }
 
-// TestPersonChangesAccounts saves, replaces, and removes under each setting, and
-// signs in with what was saved.
+// keeps returns what the worker knows of a change and what the extension stores.
+func (p person) keeps(t *testing.T) string {
+	t.Helper()
+	return p.x.Worker(t, `Promise.all([chrome.storage.local.get(), chrome.storage.session.get(), changing ?? null, failure ?? null])`)
+}
+
+// TestPersonChangesAccounts saves, replaces, and removes in the popup under each
+// setting, and signs in with what was saved.
 func TestPersonChangesAccounts(t *testing.T) {
-	p := newPerson(t, "127.0.0.1")
+	p := newPerson(t)
 	login := p.approved + "/login"
 	id := p.x.OpenTab(t, login)
-
-	// The popup's button opens the form with the tab's origin.
-	p.x.Click(t, login)
-	p.shows(t, "Add or remove account")
-	p.x.Eval(t, p.x.Popup(t), `function () { document.getElementById("edit").click() }`)
-	var opened string
-	eventually(t, "the account page", func() bool {
-		opened = p.x.Worker(t, `chrome.tabs.query({}).then((tabs) => tabs.map((t) => t.url).find((u) => u?.includes("account.html")) ?? "")`)
-		return opened != `""`
-	})
-	var address string
-	if err := json.Unmarshal([]byte(opened), &address); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(address, extension.Origin+"account.html#") {
-		t.Fatalf("opened %s", address)
-	}
-	p.x.Worker(t, `chrome.tabs.query({}).then((tabs) => chrome.tabs.remove(tabs.filter((t) => t.url?.includes("account.html")).map((t) => t.id)))`)
-
-	f := form{p, p.x.OpenTab(t, address)}
-	offered := f.x.Eval(t, f.tab, `function () { return document.querySelector("#save [name=origins]").value }`)
-	if offered != fmt.Sprintf("%q", p.approved) {
-		t.Fatalf("offered %s", offered)
-	}
-	// Records the site access asked for, and whether the key press still counted.
-	f.x.EvalMain(t, f.tab, `(() => {
-		window.name = "";
-		const request = chrome.permissions.request.bind(chrome.permissions);
-		chrome.permissions.request = (asked) => {
-			window.name += JSON.stringify([asked.origins, navigator.userActivation.isActive]);
-			return request(asked);
-		};
-	})()`)
+	tabs := p.x.Worker(t, `chrome.tabs.query({}).then((tabs) => tabs.length)`)
 
 	for _, setting := range []string{"confirm", "allow", "deny"} {
 		t.Run(setting, func(t *testing.T) {
-			f := form{f.person, f.tab}
+			p := p
 			saving(t, setting)
+			p.x.ClosePopup(t)
+			p.x.Click(t, login)
 			name := "made-" + setting
 			// decided waits for the question under confirm, checks it, and answers.
-			decided := func(want confirm.Change, yes bool, unchanged func()) {
+			decided := func(f form, want confirm.Change, yes bool, unchanged func()) {
 				t.Helper()
 				if setting != "confirm" {
 					return
 				}
-				f.shows(t, "Waiting for confirmation")
+				p.shows(t, "Waiting for approval…")
 				got := question(t)
 				if fmt.Sprint(got) != fmt.Sprint(want) {
 					t.Fatalf("asked %+v, want %+v", got, want)
 				}
+				f.emptied(t, firstPassword, password, seed)
 				unchanged()
 				answer(t, yes)
 			}
@@ -234,18 +208,24 @@ func TestPersonChangesAccounts(t *testing.T) {
 			}
 			change := confirm.Change{Operation: confirm.Save, Alias: name, Origins: []string{p.approved}}
 
-			// The site is typed as a page's address, and saved as its origin.
-			f.save(t, name, p.approved+"/login?next=1", username, firstPassword)
-			decided(change, true, absent)
+			// The tab's site is offered, and its host as a name. The site is typed as a
+			// page's address, and saved as its origin.
+			f := p.change(t, "")
+			if got := f.offers(t); got != fmt.Sprintf("%q", "127.0.0.1 "+p.approved) {
+				t.Fatalf("offered %s", got)
+			}
+			f.typed(t, "alias", name)
+			f.save(t, p.approved+"/login?next=1", username, firstPassword)
+			decided(f, change, true, absent)
 			if setting == "deny" {
-				f.shows(t, "not_permitted: extension.save")
+				p.shows(t, "not_permitted", "extension.save")
 				absent()
 				f.emptied(t, firstPassword, seed)
 				p.save(t, vault.Account{Alias: name, Origins: []string{p.approved}, Password: firstPassword})
-			} else {
-				f.shows(t, "Saved "+name+" for "+p.approved)
-				f.emptied(t, firstPassword, seed)
+				p.x.Eval(t, f.page, `function () { document.getElementById("back").click() }`)
 			}
+			// It is listed, in the same popup.
+			p.shows(t, name, "Settings")
 			first := p.stored(t, name)
 			if first == nil || first.Password != firstPassword {
 				t.Fatalf("stored = %v", first)
@@ -261,61 +241,145 @@ func TestPersonChangesAccounts(t *testing.T) {
 			}
 
 			change.Replaces = true
-			f.save(t, name, p.approved, username, password)
+			f = p.change(t, name)
+			if got := f.offers(t); got != fmt.Sprintf("%q", name+" "+p.approved) {
+				t.Fatalf("offered %s", got)
+			}
+			f.save(t, p.approved, username, password)
 			switch setting {
 			case "confirm":
-				decided(change, false, kept)
-				f.shows(t, "not_permitted: the change was not confirmed")
+				decided(f, change, false, kept)
+				p.shows(t, "not_permitted", "the change was not confirmed")
 				kept()
-				f.save(t, name, p.approved, username, password)
-				decided(change, true, kept)
+				f.save(t, p.approved, username, password)
+				decided(f, change, true, kept)
 				fallthrough
 			case "allow":
-				f.shows(t, "Saved "+name)
+				p.shows(t, name, "Settings")
 				if got := p.stored(t, name); got.Password != password {
 					t.Fatal("not replaced")
 				}
+				f = p.change(t, name)
 			case "deny":
-				f.shows(t, "not_permitted")
+				p.shows(t, "not_permitted")
 				kept()
+				f.emptied(t, password, seed)
 			}
-			f.emptied(t, password, seed)
 
+			// The first press only asks.
 			change.Operation, change.Replaces = confirm.Remove, false
-			f.remove(t, name)
-			decided(change, true, func() {
+			f.focus(t, "#remove")
+			f.press(t, f.page, "Enter")
+			p.shows(t, "Remove "+name+"?")
+			present := func() {
+				t.Helper()
 				if p.stored(t, name) == nil {
 					t.Fatal("removed before the answer")
 				}
-			})
+			}
+			present()
+			f.press(t, f.page, "Enter")
+			decided(f, change, true, present)
 			if setting == "deny" {
-				f.shows(t, "not_permitted")
-				if p.stored(t, name) == nil {
-					t.Fatal("removed")
-				}
+				p.shows(t, "not_permitted")
+				present()
 				return
 			}
-			f.shows(t, "Removed "+name)
+			if shown := p.shows(t, alias, "Settings"); strings.Contains(shown, name) {
+				t.Fatalf("still listed: %s", shown)
+			}
 			if p.stored(t, name) != nil {
 				t.Fatal("not removed")
 			}
 		})
 	}
-	asked := f.x.Eval(t, f.tab, `function () { return window.name }`)
-	if !strings.Contains(asked, p.approved+`/*\"],true]`) || strings.Contains(asked, "false") {
-		t.Fatalf("site access asked for = %s", asked)
+	if got := p.x.Worker(t, `chrome.tabs.query({}).then((tabs) => tabs.length)`); got != tabs {
+		t.Fatalf("%s tabs, want %s", got, tabs)
 	}
 
 	// What the form saved signs in.
 	saving(t, "allow")
-	p.save(t, vault.Account{Alias: alias, Origins: []string{"https://example.com"}, Password: "x"})
-	f.save(t, alias, p.approved, username, password)
-	f.shows(t, "Saved "+alias)
-	p.x.Command(t, id, "Page.bringToFront", nil)
+	p.x.ClosePopup(t)
 	p.x.Click(t, login)
-	p.choose(t, alias)
-	p.shows(t, "site: filled username, password, submitted")
+	f := p.change(t, "")
+	f.typed(t, "alias", "made")
+	f.save(t, p.approved, username, password)
+	p.choose(t, "made")
+	p.closes(t)
 	p.at(t, id, p.approved+"/totp")
+}
+
+// TestChangeOutlivesItsPopup: the system's dialog takes the focus, which closes
+// the popup that asked.
+func TestChangeOutlivesItsPopup(t *testing.T) {
+	p := newPerson(t)
+	login := p.approved + "/login"
+	p.x.OpenTab(t, login)
+	for _, yes := range []bool{false, true} {
+		p.x.Click(t, login)
+		f := p.change(t, "")
+		f.typed(t, "alias", "made")
+		f.save(t, p.approved, username, password)
+		question(t)
+		p.x.ClosePopup(t)
+		// Opened again meanwhile, it says so, and changes nothing else.
+		p.x.Click(t, login)
+		p.shows(t, "Waiting for approval…", alias)
+		p.x.ClosePopup(t)
+		if kept := p.keeps(t); strings.Contains(kept, password) || strings.Contains(kept, seed) || strings.Contains(kept, username) {
+			t.Fatalf("kept %s", kept)
+		}
+		answer(t, yes)
+		if yes {
+			p.badge(t, "✓")
+			break
+		}
+		p.badge(t, "!")
+		p.x.Click(t, login)
+		p.shows(t, "made: ", "not_permitted", "the change was not confirmed")
+		p.badge(t, "")
+		p.x.ClosePopup(t)
+	}
+	if got := p.stored(t, "made"); got == nil || got.Password != password {
+		t.Fatalf("stored = %v", got)
+	}
+}
+
+// TestFormInAWindow opens the form beside the browser, which takes only the name
+// and the sites along.
+func TestFormInAWindow(t *testing.T) {
+	p := newPerson(t)
+	saving(t, "allow")
+	login := p.approved + "/login"
+	p.x.OpenTab(t, login)
+	p.x.Click(t, login)
+	f := p.change(t, "")
+	f.typed(t, "password", firstPassword)
+	// Going back to the list leaves nothing in the form.
+	p.x.Eval(t, f.page, `function () { document.getElementById("back").click() }`)
+	f.emptied(t, firstPassword)
+	f = p.change(t, "")
+	f.typed(t, "alias", "made")
+	f.typed(t, "username", username)
+	f.typed(t, "password", firstPassword)
+	f.typed(t, "totp", seed)
+	p.x.Eval(t, f.page, `function () { document.getElementById("window").click() }`)
+	windows := func() string {
+		return p.x.Worker(t, `chrome.windows.getAll({ windowTypes: ["popup"] }).then((all) => all.length)`)
+	}
+	eventually(t, "the window", func() bool { return windows() == "1" })
+	eventually(t, "the popup to give way", func() bool { return p.x.Popup(t) != f.page })
+
+	f.page = p.x.Popup(t)
+	eventually(t, "the name and the site", func() bool {
+		return f.offers(t) == fmt.Sprintf("%q", "made "+p.approved)
+	})
+	f.emptied(t, username, firstPassword, seed)
+	f.save(t, p.approved, username, password)
+	eventually(t, "the window to close", func() bool { return windows() == "0" })
+	if got := p.stored(t, "made"); got == nil || got.Password != password {
+		t.Fatalf("stored = %v", got)
+	}
 }
 
 // TestWorkerChangesNothingUnconfirmed drives the worker over CDP, as an agent
@@ -390,34 +454,35 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 // TestFormNeverSubmitsNatively: a submit that no handler of the page stops would
 // put what was typed in the URL.
 func TestFormNeverSubmitsNatively(t *testing.T) {
-	p := newPerson(t, "127.0.0.1")
-	saving(t, "allow")
-	address := extension.Origin + "account.html#%"
+	p := newPerson(t)
+	saving(t, "deny") // which leaves the form open
+	address := extension.Origin + "popup.html#%"
 	f := form{p, p.x.OpenTab(t, address)}
 	location := func() (got string) {
 		eventually(t, "the page", func() bool {
-			got = f.x.Eval(t, f.tab, `function () { return document.readyState === "complete" && location.href }`)
+			got = f.x.Eval(t, f.page, `function () { return document.readyState === "complete" && location.href }`)
 			return got != "" && got != "false"
 		})
 		return got
 	}
 
 	// A hash that does not decode offers no site, and the page works.
-	f.save(t, "typed", p.approved, username, password)
-	f.shows(t, "Saved typed")
+	f.typed(t, "alias", "typed")
+	f.save(t, p.approved, username, password)
+	p.shows(t, "not_permitted")
 	if got := location(); got != fmt.Sprintf("%q", address) {
 		t.Fatalf("at %s", got)
 	}
 
 	// With no handler, as before the script has run, the browser sends nothing.
-	f.x.EvalMain(t, f.tab, `(() => {
+	f.x.EvalMain(t, f.page, `(() => {
 		const form = document.getElementById("save");
 		form.onsubmit = null;
 		form.addEventListener("submit", () => (document.title = "submitted"));
 	})()`)
-	f.save(t, "typed", p.approved, username, password)
+	f.save(t, p.approved, username, password)
 	eventually(t, "the submit", func() bool {
-		return f.x.Eval(t, f.tab, `function () { return document.title }`) == `"submitted"`
+		return f.x.Eval(t, f.page, `function () { return document.title }`) == `"submitted"`
 	})
 	// A navigation would have replaced the document well within this.
 	time.Sleep(500 * time.Millisecond)

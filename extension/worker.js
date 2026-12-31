@@ -24,7 +24,8 @@ const realms = new Map(); // realm ID -> the realm
 let asked = 1; // the hello is 1
 const waiting = new Map(); // request number -> {op, resolve}
 let filling; // {tab, alias} while a fill the person started runs
-let outcome; // how the last one ended, {alias, result} or {alias, error}, until shown
+let changing; // {op, alias} while a save or removal does, which may wait for the person
+let failure; // how the last of either failed, {alias, code, message}, until shown
 
 const brand = () => {
   const brands = (navigator.userAgentData?.brands ?? []).map((b) => b.brand);
@@ -326,24 +327,56 @@ async function ask(op, args) {
   });
 }
 
-// The accounts that may be filled on the page at url, or else on the active tab,
-// by the address the browser gives for it.
-async function list(url) {
-  const address = url ?? (await activeTab())?.url;
+// The accounts that may be filled on the active tab, by the address the browser
+// gives for it.
+async function list() {
+  const address = (await activeTab())?.url;
   if (!pattern(address)) return { result: { accounts: [] } };
   return ask("list", { url: new URL(address).origin });
 }
 
-const badge = (text) => chrome.action.setBadgeText({ text });
+let marked; // the timer that takes a ✓ off the toolbar button
+
+function badge(text) {
+  clearTimeout(marked);
+  if (text === "✓") marked = setTimeout(badge, 4000, "");
+  return chrome.action.setBadgeText({ text });
+}
+
+// Marks how a fill, a save, or a removal ended. A success is marked for a moment
+// and a failure, which holds no secret, until a page has shown it.
+function ended(alias, error) {
+  failure = error && { alias, code: error.code, message: error.message };
+  return badge(error ? "!" : "✓");
+}
+
+// Saves or removes an account. It goes on if the page that asked closes, as a
+// popup may when the host asks the person.
+async function change(op, account) {
+  if (changing) {
+    const message = `the change of ${changing.alias} is still waiting to be confirmed`;
+    return { error: { code: "not_permitted", message } };
+  }
+  // Of what was sent, only the name is kept.
+  changing = { op, alias: String(account?.alias ?? "") };
+  failure = undefined;
+  await badge("");
+  // As it came: the host takes or refuses the whole of it.
+  const answered = await ask(op, account);
+  const { alias } = changing;
+  changing = undefined;
+  await ended(alias, answered.error);
+  return answered;
+}
 
 // Fills in the active tab: the account named, or else the one that fits. It goes
-// on if the popup closes; how it ended is kept, with no secret, until the popup
-// shows it. At once is the shortcut, which opens the list if no one account fits.
+// on if the popup closes. At once is the shortcut, which opens the list if no one
+// account fits.
 async function fill(alias, atOnce) {
   if (filling) return;
   // Before anything is awaited, so that the popup's next question finds it.
   filling = { alias };
-  outcome = undefined;
+  failure = undefined;
   const tab = await activeTab();
   if (!pattern(tab?.url)) {
     filling = undefined;
@@ -354,8 +387,7 @@ async function fill(alias, atOnce) {
     // Chosen from a list of a page the tab has since left: the click's access
     // ended with it.
     const message = "the tab left the page the accounts were listed for; nothing was filled";
-    outcome = { alias, error: { code: "navigated", message } };
-    await badge("!");
+    await ended(alias, { code: "navigated", message });
     return;
   }
   filling.tab = String(tab.id);
@@ -366,10 +398,7 @@ async function fill(alias, atOnce) {
     await popup();
     return;
   }
-  outcome = error
-    ? { alias, error: { code: error.code, message: error.message } }
-    : { alias: result.alias, result };
-  await badge(error ? "!" : "✓");
+  await ended(result?.alias ?? alias, error);
 }
 
 // Fails when there is no window to open it in.
@@ -381,42 +410,56 @@ chrome.commands.onCommand.addListener((command) => {
   else fill("", true);
 });
 
-// The extension's own pages, and no web page or content script, ask for the
-// state, the list, a fill, a save, and a removal, and rename.
+// What the browser says when no manifest names the host, as before acred is
+// installed.
+const NO_HOST = "Specified native messaging host not found.";
+
+// The connection, and what runs or failed.
+async function status() {
+  await settled();
+  const name = await instanceName();
+  // Read together, so that what ends meanwhile is in one of them.
+  const running = filling
+    ? { op: "fill", alias: filling.alias }
+    : changing && { op: changing.op, alias: changing.alias };
+  return { name, ...state, missing: state.error === NO_HOST, running, failure };
+}
+
+async function rename(name) {
+  if (NAME.test(name)) {
+    await chrome.storage.local.set({ name });
+    const old = host;
+    drop();
+    old?.disconnect();
+    delay = 1000;
+  }
+  return status();
+}
+
+// The extension's own pages, and no web page or content script, ask for these.
+const requests = {
+  state: status,
+  // The failure was shown.
+  seen: async () => {
+    failure = undefined;
+    await badge("");
+    return {};
+  },
+  list,
+  // Answered before it ends: the popup asks for the state until then.
+  fill: async ({ alias }) => {
+    fill(String(alias), false);
+    return {};
+  },
+  save: ({ account }) => change("save", account),
+  remove: ({ account }) => change("remove", account),
+  rename: ({ name }) => rename(name),
+};
+
 chrome.runtime.onMessage.addListener((message, sender, answer) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(""))) return;
-  (async () => {
-    if (message.op === "list") {
-      answer(await list(message.url));
-      return;
-    }
-    if (message.op === "save" || message.op === "remove") {
-      // As it came: the host takes or refuses the whole of it.
-      answer(await ask(message.op, message.account));
-      return;
-    }
-    if (message.op === "fill") {
-      // Answered before it ends: the popup asks for the state until then.
-      fill(String(message.alias), false);
-      answer({});
-      return;
-    }
-    if (message.name !== undefined && NAME.test(message.name)) {
-      await chrome.storage.local.set({ name: message.name });
-      const old = host;
-      drop();
-      old?.disconnect();
-      delay = 1000;
-    }
-    await settled();
-    const name = await instanceName();
-    // Read together, so that a fill that ends meanwhile is in one of them.
-    const shown = outcome;
-    const running = filling && { alias: filling.alias };
-    outcome = undefined;
-    if (shown) await badge("");
-    answer({ name, ...state, filling: running, outcome: shown });
-  })();
+  if (!Object.hasOwn(requests, message.op)) return;
+  requests[message.op](message).then(answer);
   return true;
 });
 

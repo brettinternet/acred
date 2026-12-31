@@ -111,21 +111,14 @@ func TestExtensionSiteAccessAndName(t *testing.T) {
 		t.Fatalf("values = %s, posts = %v", got, e.app.Posts())
 	}
 
-	// The popup renames the instance.
-	popup := x.OpenTab(t, extension.Origin+"popup.html")
-	x.Eval(t, popup, `function () {
-		const name = document.getElementById("name");
-		if (!name.value) return false;
-		name.value = "work";
-		document.getElementById("rename").requestSubmit();
-		return true;
-	}`)
+	// The settings rename the instance.
+	settings := x.OpenTab(t, extension.Origin+"options.html")
 	eventually(t, "the new name", func() bool {
-		x.Eval(t, popup, `function () {
+		x.Eval(t, settings, `function () {
 			const name = document.getElementById("name");
 			if (!name.value) return;
 			name.value = "work";
-			document.getElementById("rename").requestSubmit();
+			name.dispatchEvent(new Event("change"));
 		}`)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
