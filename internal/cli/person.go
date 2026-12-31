@@ -141,7 +141,7 @@ func (d Dependencies) extensionGrant(setting string) grant {
 }
 
 func deniedBySetting() error {
-	return notPermitted("extension.save in the configuration file is deny, so the extension saves and removes nothing", nil)
+	return notPermitted("the configuration file sets extension.save to deny, so nothing is saved or removed", nil)
 }
 
 // The refusals of ask that are about the answer.
@@ -200,8 +200,8 @@ func (d Dependencies) ask(ctx context.Context, change confirm.Change, wait time.
 
 // approve asks the person about one change from the extension.
 func (d Dependencies) approve(ctx context.Context, change confirm.Change) error {
-	unavailable := notPermitted("acred has no way to ask you for a confirmation here, so nothing was changed; "+
-		"extension.save in the configuration file is confirm", nil)
+	unavailable := notPermitted("acred cannot ask you to confirm here, so nothing changed; "+
+		"extension.save is confirm", nil)
 	if d.Confirmer == nil {
 		return unavailable
 	}
@@ -356,8 +356,8 @@ func checkSites(name string, sites []string) error {
 	}
 	rules, bad, err := parseAccountOrigins(sites, false)
 	if err != nil {
-		return &usageError{msg: fmt.Sprintf("site %d: want scheme://host[:port] with no path, query, or user info; "+
-			"http on a host that is not this machine is added with acred account add --allow-http", bad+1)}
+		return &usageError{msg: fmt.Sprintf("site %d: want https://host with no path; "+
+			"for http on another computer use acred account add", bad+1)}
 	}
 	for i, r := range rules {
 		if r.ValidateNew() != nil {

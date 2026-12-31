@@ -161,7 +161,7 @@ func (s AccountSummary) Matches(serializedOrigin string) bool {
 // which the page is checked against before the secret is read.
 func (s AccountSummary) CheckFillable() error {
 	if len(s.Fields) == 0 {
-		return fmt.Errorf("account %q was saved by an earlier version of acred; add it again", s.Alias)
+		return errors.New("this account was saved by an earlier version of acred; add it again")
 	}
 	return nil
 }
@@ -469,14 +469,14 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 	if err := decodeStrict(sec, &s); err != nil {
 		// A syntax error can quote a byte of the secret, so report only unknown keys.
 		if strings.HasPrefix(err.Error(), "json: unknown field ") {
-			return Account{}, AccountSummary{}, fmt.Errorf("secret of account %q is not readable by this version of acred: %w", alias, err)
+			return Account{}, AccountSummary{}, fmt.Errorf("this account's secret is not readable by this version of acred: %w", err)
 		}
-		return Account{}, AccountSummary{}, fmt.Errorf("secret of account %q is malformed", alias)
+		return Account{}, AccountSummary{}, errors.New("this account's secret is malformed")
 	}
 	// The username is in one place: the metadata, or the secret of an account
 	// saved before that.
 	disagree := func() (Account, AccountSummary, error) {
-		return Account{}, AccountSummary{}, fmt.Errorf("account %q: metadata and secret disagree", alias)
+		return Account{}, AccountSummary{}, errors.New("this account's metadata and secret disagree")
 	}
 	if sum.Username != "" {
 		if s.Username != "" || s.UsernameCommand != "" {
@@ -504,7 +504,7 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 	if s.TOTP != nil {
 		c, err := totp.New(s.TOTP.Seed, s.TOTP.Algorithm, sum.TOTPDigits, sum.TOTPPeriod)
 		if err != nil {
-			return Account{}, AccountSummary{}, fmt.Errorf("account %q: %w", alias, err)
+			return Account{}, AccountSummary{}, err
 		}
 		a.TOTP = &c
 	}

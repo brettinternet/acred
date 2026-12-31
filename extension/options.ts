@@ -30,7 +30,7 @@ name.onchange = async () => {
   say("");
   const { connected, error } = await send({ op: "rename", name: name.value });
   if (connected) say("Saved");
-  else fail({ message: `Not connected: ${error || "no answer"}`, code: "" });
+  else fail(`Not connected: ${error || "no answer"}`);
 };
 
 void (async () => {

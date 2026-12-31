@@ -30,11 +30,11 @@ function edit(account?: Listed): void {
 }
 
 // What keeps the accounts from being listed takes their place, until it is gone.
-function stuck(error?: { code: string; message: string }): void {
+function stuck(error?: { message: string }): void {
   $("stuck").hidden = !error;
   if (!error) return;
   $("accounts").hidden = $("empty").hidden = $("add").hidden = true;
-  fail(error, $("reason"));
+  fail(error.message, $("reason"));
   retry.focus();
 }
 
@@ -63,7 +63,7 @@ async function list(): Promise<void> {
         say("");
         const { error } = await send({ op: "fill", alias });
         // With no answer, what runs would not tell whether this fill did.
-        if (error) await showFailure({ alias, ...error });
+        if (error) await showFailure({ alias, message: error.message });
         else await follow({ op: "fill", alias });
       };
       const more = element("button", "⋯", {
@@ -91,8 +91,10 @@ const disable = (running: boolean) => {
 };
 
 async function showFailure(failure: Failure): Promise<void> {
-  fail(failure);
-  row(failure.alias)?.focus();
+  const { alias, message } = failure;
+  const shown = row(alias);
+  fail(message, undefined, shown ? "" : alias);
+  shown?.focus();
   await send({ op: "seen" });
 }
 
@@ -108,7 +110,7 @@ const ended = (alias: string) =>
     });
     port.onDisconnect.addListener(() => {
       const message = "the extension stopped before it said how this ended";
-      resolve({ failure: { alias, code: "browser_unavailable", message } });
+      resolve({ failure: { alias, message } });
     });
   });
 
@@ -147,7 +149,7 @@ async function load(): Promise<void> {
   document.querySelector("footer")!.hidden = missing;
   $("nowhere").hidden = !connected || !!site;
   if (missing) $("site").textContent = "Set up acred";
-  else if (!connected) stuck({ message: `Not connected: ${error || "no answer"}`, code: "" });
+  else if (!connected) stuck({ message: `Not connected: ${error || "no answer"}` });
   if (!connected) return;
   if (site) await list();
   else stuck();

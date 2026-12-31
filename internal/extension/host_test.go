@@ -204,9 +204,10 @@ func TestFillRefusesAnotherPageScript(t *testing.T) {
 	defer c.Close()
 	// The refusal comes before anything is asked of the browser or the store.
 	_, err = (&fill.Filler{Browser: c}).Fill(ctx, fill.Options{Alias: "site"})
-	if !acrederr.IsCode(err, acrederr.BrowserUnavailable) ||
-		!strings.Contains(err.Error(), other) || !strings.Contains(err.Error(), fill.ScriptDigest()) {
-		t.Fatalf("Fill = %v, want %s naming both digests", err, acrederr.BrowserUnavailable)
+	refusal, ok := errors.AsType[*acrederr.Error](err)
+	if !ok || refusal.Code != acrederr.BrowserUnavailable ||
+		refusal.Details["browser_script"] != other || refusal.Details["acred_script"] != fill.ScriptDigest() {
+		t.Fatalf("Fill = %v, want %s with both digests", err, acrederr.BrowserUnavailable)
 	}
 }
 

@@ -170,7 +170,7 @@ func (s *Service) Reveal(ctx context.Context, summary AccountSummary) (Account, 
 	// The origins are compared too: a store may check its metadata against the
 	// secret only in this read.
 	if !cur.SavedAt.Equal(summary.SavedAt) || !slices.Equal(cur.Origins, summary.Origins) {
-		return Account{}, fmt.Errorf("account %q was replaced after it was checked; retry", summary.Alias)
+		return Account{}, errors.New("the account was replaced after it was checked; retry")
 	}
 	return a, nil
 }
@@ -246,7 +246,7 @@ func mapNotFound(alias string, err error) error {
 func unknownAccount(alias string, err error) error {
 	return &acrederr.Error{
 		Code:    acrederr.UnknownAccount,
-		Message: fmt.Sprintf("no account %q", alias),
+		Message: "no account has this name",
 		Details: map[string]any{"alias": alias},
 		Err:     err,
 	}

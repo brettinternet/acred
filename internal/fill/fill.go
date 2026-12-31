@@ -149,9 +149,8 @@ func checkScript(digest string) error {
 		return nil
 	}
 	return &acrederr.Error{
-		Code: acrederr.BrowserUnavailable,
-		Message: fmt.Sprintf("the browser runs the page script with SHA-256 %q, and acred was built with %q; "+
-			"update the acred extension and acred to the same version, then reload the extension", digest, want),
+		Code:    acrederr.BrowserUnavailable,
+		Message: "acred and its extension are different versions; update both, then reload the extension",
 		Details: map[string]any{"browser_script": digest, "acred_script": want},
 	}
 }
@@ -214,9 +213,8 @@ func resolveOnly(account vault.AccountSummary, only []string) ([]string, error) 
 		j := slices.IndexFunc(account.Fields, func(f string) bool { return strings.EqualFold(f, name) })
 		if j < 0 {
 			return nil, &acrederr.Error{
-				Code: acrederr.NoValue,
-				Message: fmt.Sprintf("account %q has no field of a name listed; it has %s",
-					account.Alias, strings.Join(account.Fields, ", ")),
+				Code:    acrederr.NoValue,
+				Message: "this account has no field of a name listed; it has " + strings.Join(account.Fields, ", "),
 				Details: map[string]any{"alias": account.Alias, "fields": account.Fields},
 			}
 		}
@@ -274,6 +272,8 @@ type scriptReply struct {
 	Left      bool                `json:"left"`
 	More      bool                `json:"more"` // the form asks for more than is filled
 	Retry     *Retry              `json:"retry"`
+	// Advice is about the options of a fill, for a caller that has them.
+	Advice string `json:"advice"`
 }
 
 // session is one fill's realm and how far the fill has come, which decides what
@@ -305,6 +305,9 @@ func (s *session) call(ctx context.Context, op string, args scriptArgs) (scriptR
 		if reply.Retry != nil {
 			details["retry"] = reply.Retry
 		}
+		if reply.Advice != "" {
+			details["advice"] = reply.Advice
+		}
 		return reply, &acrederr.Error{Code: reply.Code, Message: reply.Message, Details: details}
 	}
 	return reply, nil
@@ -318,7 +321,7 @@ func (s *session) fail(ctx context.Context, err error) error {
 	case errors.Is(err, ErrGone):
 		return &acrederr.Error{
 			Code:    acrederr.Navigated,
-			Message: "the page navigated or closed before the fill finished",
+			Message: "the page changed. Try again",
 			Details: map[string]any{"submitted": false},
 			Err:     err,
 		}
@@ -410,8 +413,8 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	if !account.Matches(reply.Origin) {
 		return Result{}, &acrederr.Error{
 			Code:    acrederr.OriginNotAllowed,
-			Message: fmt.Sprintf("account %q may not be filled on %s", alias, reply.Origin),
-			Details: map[string]any{"origin": reply.Origin, "allowed": account.Origins},
+			Message: "this account is not for this site",
+			Details: map[string]any{"alias": alias, "origin": reply.Origin, "allowed": account.Origins},
 		}
 	}
 	if err := account.CheckFillable(); err != nil {
@@ -658,9 +661,13 @@ func (f *Filler) awaitSubmit(ctx context.Context, s *session) error {
 func checkValues(account vault.AccountSummary, fields []string) error {
 	for _, field := range fields {
 		if !slices.Contains(account.Fields, valueOf(field)) {
+			missing := valueOf(field)
+			if missing == vault.FieldTOTP {
+				missing = "TOTP secret"
+			}
 			return &acrederr.Error{
 				Code:    acrederr.NoValue,
-				Message: fmt.Sprintf("account %q has no %s", account.Alias, valueOf(field)),
+				Message: "this account has no " + missing,
 				Details: map[string]any{"alias": account.Alias, "field": field},
 			}
 		}

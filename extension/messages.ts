@@ -36,7 +36,6 @@ export interface Running {
 // How the last fill, save, or removal failed.
 export interface Failure {
   alias: string;
-  code: string;
   message: string;
 }
 

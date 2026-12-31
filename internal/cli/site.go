@@ -17,7 +17,7 @@ var (
 	errSiteUserInfo = errors.New(`a site cannot hold user info, the part before "@"`)
 	errSiteASCII    = errors.New("write the host in its xn-- (punycode) form")
 	errSiteHTTP     = errors.New("http on a host that is not this machine needs --allow-http")
-	errSiteSuffix   = errors.New("that wildcard is at a public suffix, so it would cover strangers' names or nothing; name a narrower host")
+	errSiteSuffix   = errors.New("that wildcard is at a public suffix, which is too wide; name a narrower host")
 )
 
 // siteOrigin turns a site as a person types it into the origin to save: a bare

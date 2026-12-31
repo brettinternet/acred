@@ -62,13 +62,16 @@ export function say(text: string): void {
   result().textContent = text;
 }
 
-// Says what went wrong, with the code that acred gives it.
-export function fail(
-  { alias, code, message }: { alias?: string; code: string; message: string },
-  place = result(),
-): void {
+// Says what went wrong, as a sentence, after the account's name where nothing else
+// shows it. acred stays as it is written, and a message that ends in a path is
+// left open, to be copied whole.
+export function fail(message: string, place = result(), name = ""): void {
+  // The lines and tabs of one, as of errors joined, read as spaces.
+  let text = message.replace(/[\t\n\r]+/g, " ");
+  if (!name && !text.startsWith("acred ")) text = text.charAt(0).toUpperCase() + text.slice(1);
+  const end = /[.?!]$|\/\S*$/.test(text) ? "" : ".";
   place.className = "bad";
-  const named = alias ? [isolated(alias), ": "] : [];
+  const named = name ? [isolated(name), ": "] : [];
   // A message may repeat a name.
-  place.replaceChildren(...named, ...visible(message), " ", element("small", code));
+  place.replaceChildren(...named, ...visible(text), end);
 }

@@ -22,8 +22,7 @@ const gone = () => new Refusal("navigated", "the page navigated or closed");
 const revoked = () =>
   new Refusal(
     "not_permitted",
-    "the acred extension has no access to the tab's site; " +
-      "open it in the browser, click the acred button, and allow the site",
+    "acred has no access to this site; click the acred button there and allow the site",
   );
 
 // Whether an operation is one of the fill the person is waiting for, in its tab.
@@ -82,8 +81,7 @@ async function open({ page, realm, tab: asking }: Parameters<Operations["open"]>
     if (found !== toldDigest()) {
       throw new Refusal(
         "browser_unavailable",
-        `the extension's page script changed from SHA-256 ${toldDigest()} to ${found}; ` +
-          "reload the extension",
+        "the extension's page script changed; reload the extension",
       );
     }
     stillOpen();

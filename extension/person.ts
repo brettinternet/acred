@@ -84,7 +84,7 @@ export async function seen(): Promise<void> {
 // marked for a moment, a fill left to the person to send is not, and a failure,
 // which holds no secret, is until a page shows it.
 async function ended(alias: string, error: WireError | undefined, done = true): Promise<void> {
-  failure = error && { alias, code: error.code, message: error.message };
+  failure = error && { alias, message: error.message };
   changed();
   // The mark only repeats what the pages show.
   await badge(error ? "!" : done ? "✓" : "").catch(() => {});
@@ -97,7 +97,7 @@ export async function change<Op extends "save" | "remove">(
   account: Op extends "save" ? Account : { alias: string },
 ): Promise<Replies[Op]> {
   if (changing) {
-    const message = `the change of ${changing.alias} is still waiting to be confirmed`;
+    const message = "another change is still waiting to be confirmed";
     return { error: { code: "not_permitted", message } };
   }
   // Of what was sent, only the name is kept.
@@ -148,7 +148,9 @@ export async function fill(alias: string, atOnce: boolean): Promise<void> {
       error = answered.error;
       choose =
         atOnce && ["ambiguous_account", "no_matching_account"].includes(error?.code as string);
-      running.alias = answered.result?.alias ?? alias;
+      // A refusal that says "this account" also says which, for the shortcut and
+      // the menu, which named none.
+      running.alias = answered.result?.alias ?? (alias || String(error?.details?.alias ?? ""));
       done = !!answered.result?.submitted;
     }
   } catch {

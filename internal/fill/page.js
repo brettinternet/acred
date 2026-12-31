@@ -61,10 +61,17 @@ function acred(op, arg) {
     label: label(el, words).slice(0, 80),
   });
 
-  const refuse = (code, message, found = []) => ({ code, message, found: found.map(describe) });
+  // A message is read by a person too, so what it would take to set the options
+  // of a fill is in advice, for a caller that has them.
+  const refuse = (code, message, found = [], advice = undefined) => ({
+    code,
+    message,
+    found: found.map(describe),
+    advice,
+  });
   const none = (what) => refuse("no_field", `no ${what} field on the page`);
   const several = (what, found) =>
-    refuse("ambiguous_field", `more than one ${what} field on the page`, found);
+    refuse("ambiguous_field", `acred cannot tell which ${what} field to fill`, found);
 
   // A field that takes one character of a code.
   const single = (el) => el.getAttribute("maxlength") === "1";
@@ -151,8 +158,8 @@ function acred(op, arg) {
     const why = "the page asks for a new password";
     if (!only?.length) return refuse("no_field", why, found);
     const what = only.includes("new-password") ? "to register" : "to fill the rest";
-    const message = `${why}; ${what}, fill only ${only.join(",")}, with submit off`;
-    return { ...refuse("no_field", message, found), retry: { only, submit: false } };
+    const advice = `${what}, fill only ${only.join(",")}, with submit off`;
+    return { ...refuse("no_field", why, found, advice), retry: { only, submit: false } };
   }
 
   // Whether a name, ID, label, or placeholder of el says it repeats a password:
@@ -482,8 +489,9 @@ function acred(op, arg) {
     ) {
       return refuse(
         "ambiguous_field",
-        "the field may take a username or a TOTP code; name the field to fill",
+        "acred cannot tell whether the field takes a username or a TOTP code",
         [username],
+        "name the field to fill",
       );
     }
     // In a form of its own, a field that only says code or token may be the one
@@ -496,8 +504,9 @@ function acred(op, arg) {
       if (codes.length) {
         return refuse(
           "ambiguous_field",
-          "the username and TOTP code fields are in different forms; name the field to fill",
+          "the username and TOTP code fields are in different forms",
           [username, ...codes],
+          "name the field to fill",
         );
       }
     }
@@ -509,19 +518,23 @@ function acred(op, arg) {
     if (!password && !otp && username && !named.length && claimed.size) {
       return refuse(
         "ambiguous_field",
-        "the username and further fields are in different forms; name the field to fill",
+        "the username and further fields are in different forms",
         [username, ...claimed],
+        "name the field to fill",
       );
     }
     if (!anchored && new Set(named.map((n) => n.el.form)).size > 1) {
       return refuse(
         "ambiguous_field",
-        "the further fields are in different forms; name the fields to fill",
+        "the further fields are in different forms",
         named.map((n) => n.el),
+        "name the fields to fill",
       );
     }
     const present = [username && "username", password && "password", otp && "totp"].filter(Boolean);
-    if (!present.length && !named.length) return none("password, username, or TOTP code");
+    if (!present.length && !named.length) {
+      return refuse("no_field", "no sign-in form on this page");
+    }
     // A field without a value is left out if another can be filled. A password
     // never is: submitting without it would not sign in.
     const held = present.filter((name) => name === "password" || have(name));
@@ -543,8 +556,9 @@ function acred(op, arg) {
       if (others.length) {
         return refuse(
           "no_field",
-          "the form shows more than further fields, so it is not signed in to; name the fields to fill",
+          "the form asks for more than further fields, so nothing was filled",
           others,
+          "name the fields to fill",
         );
       }
     }
@@ -606,15 +620,17 @@ function acred(op, arg) {
     if (!submit && exposed.length) {
       return refuse(
         "no_field",
-        "a secret field's input shows what is typed, so it is filled only with submit on",
+        "a secret field's input shows what is typed, so it was not filled",
         exposed,
+        "fill it with submit on",
       );
     }
     if (submit && (!got.form || all.some((el) => el.form !== got.form))) {
       return refuse(
         "no_submit_control",
-        "the fields are not in one form, so there is no submit control; retry with submit off",
+        "the fields are not in one form, so acred cannot submit",
         all,
+        "retry with submit off",
       );
     }
     return got;
@@ -762,7 +778,7 @@ function acred(op, arg) {
     if (!short.length) return;
     return refuse(
       "no_field",
-      `the site takes at most ${Math.min(...short)} characters in the new password field; ` +
+      `the site takes at most ${Math.min(...short)} characters; ` +
         "save the account with a shorter password",
     );
   }
@@ -787,11 +803,11 @@ function acred(op, arg) {
     if (now.code) {
       return {
         ...now,
-        message: `${now.message}, after the new password was written; ${cleared()}`,
+        message: `${now.message}; ${cleared()}`,
       };
     }
     if (unchanged) {
-      return refuse("no_field", `the page changed the new password as it was filled; ${cleared()}`);
+      return refuse("no_field", `the new password changed; ${cleared()}`);
     }
     // A retry fills them all only if the page keeps them once emptied.
     const again = detect();
@@ -799,10 +815,10 @@ function acred(op, arg) {
       !again.code &&
       !same(again) &&
       realm.chosen.passwords.every((el) => again.passwords.includes(el));
-    const retry = more ? "; retry to fill them all" : "";
+    const retry = more ? "; try again to fill them all" : "";
     return refuse(
       "no_field",
-      `the page changed the password fields as the new password was written; ${cleared()}${retry}`,
+      `the password fields changed; ${cleared()}${retry}`,
     );
   }
 
@@ -862,7 +878,7 @@ function acred(op, arg) {
     const back = holding();
     if (!back.length) return "the secret fields were cleared";
     const fresh = back.every((el) => value.get.call(el) === realm.chosen.fresh);
-    let what = "the value of a secret field";
+    let what = "a secret value";
     if (fresh) what = "the new password";
     return `the page put ${what} back, so it is still in the page`;
   };
@@ -904,7 +920,7 @@ function acred(op, arg) {
     const moved = () => {
       clear();
       return settle().then(() =>
-        refuse("no_field", `a further field changed while filling; ${cleared()}; retry`),
+        refuse("no_field", `a field changed; ${cleared()}; try again`),
       );
     };
     if (chosen.form) listen(chosen.form, "submit", () => (chosen.submitted = true), true);
@@ -917,7 +933,7 @@ function acred(op, arg) {
         if (!created) return refuse("no_field", "the password field changed while filling; retry");
         clear();
         return settle().then(() =>
-          refuse("no_field", `the new password field changed while filling; ${cleared()}`),
+          refuse("no_field", `the new password changed; ${cleared()}`),
         );
       }
       set(el, arg.password);
@@ -937,7 +953,7 @@ function acred(op, arg) {
       await settle();
       return refuse(
         "no_field",
-        `the page replaced the password field as it was filled; ${cleared()}`,
+        `the password field changed; ${cleared()}`,
       );
     };
     if (!checked) return swapped().then((refusal) => refusal ?? { submitted: false });
@@ -961,7 +977,7 @@ function acred(op, arg) {
       await settle();
       return refuse(
         "no_field",
-        `the page changed a further field as it was filled; ${cleared()}`,
+        `the page changed a field; ${cleared()}`,
         gone.map((n) => n.el),
       );
     };
@@ -1015,8 +1031,9 @@ function acred(op, arg) {
       if (wasBlocked) {
         return refuse(
           "submit_blocked",
-          "the form does not pass browser validation and no submit was seen; " +
-            (back ? cleared() : "any secret fields were cleared"),
+          back
+            ? `the form is not complete; ${cleared()}`
+            : "the form is not complete. Finish it, then fill again",
         );
       }
       return back ? refuse("no_field", `the form was submitted, but ${cleared()}`) : {};
