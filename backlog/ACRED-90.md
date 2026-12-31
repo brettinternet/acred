@@ -1,14 +1,14 @@
 ---
 id: ACRED-90
 title: Keep the terminal UI usable after a bad paste or a crash
-status: todo
+status: done
 type: bug
 priority: low
 labels: [cli]
 parent: ACRED-42
 blocked_by: [ACRED-43]
 created: 2026-12-31T21:15:11Z
-updated: 2026-12-31T21:15:11Z
+updated: 2026-12-31T21:45:57Z
 ---
 
 Seen by the verifier of ACRED-43, in a pseudo-terminal.
@@ -21,12 +21,18 @@ Seen by the verifier of ACRED-43, in a pseudo-terminal.
 
 ## Acceptance criteria
 
-- [ ] After a paste that holds an unterminated escape sequence, ctrl+c still quits
-- [ ] At 80x24 the fields of the selected account can be seen whatever the usernames are
-- [ ] The test for --store fails if the flag is ignored, and the count of store reads includes the checks
+- [x] After a paste that holds an unterminated escape sequence, ctrl+c still quits
+  Evidence: ran 7746291cb0c6: mise exec -- go test -count=1 ./internal/tui -run '^TestCtrlCQuitsAfterAPasteThatLeavesASequenceOpen$'
+- [x] At 80x24 the fields of the selected account can be seen whatever the usernames are
+  Evidence: ran 7746291cb0c6: mise exec -- go test -count=1 ./internal/tui -run '^TestDetailNamesTheFields$'
+- [x] The test for --store fails if the flag is ignored, and the count of store reads includes the checks
+  Evidence: ran 7746291cb0c6: mise exec -- go test -count=1 ./internal/cli ./internal/tui -run '^(TestTUIStarts|TestStoreIsReadOnlyAtTheStartAndOnR)$'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 7746291cb0c6: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 7746291cb0c6: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip(f|Now)?\("'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 7746291cb0c6: Independent verifier compared docs/tui.md, README, and design.md with the frames at ab7966e and passed. The rebase to 7746291 left the patch identical (git range-diff).
