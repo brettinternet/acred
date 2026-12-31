@@ -311,8 +311,9 @@ func TestPersonChangesAccounts(t *testing.T) {
 }
 
 // TestUnexpectedFailure fails a fill, a save, and a removal inside the worker, by
-// breaking once a browser function that each calls. The open popup says so, and
-// the next of each works with the same worker.
+// breaking once a browser function that each calls, and a fill whose worker gives
+// the popup no answer. The open popup says so, and the next of each works with the
+// same worker.
 func TestUnexpectedFailure(t *testing.T) {
 	p := newPerson(t)
 	saving(t, "allow")
@@ -332,7 +333,19 @@ func TestUnexpectedFailure(t *testing.T) {
 	p.shows(t, alias)
 	breakOnce("chrome.tabs", "query")
 	p.choose(t, alias)
-	p.shows(t, alias+": the extension failed", acrederr.BrowserUnavailable)
+	shown := p.shows(t, alias+": the extension failed; nothing was filled", acrederr.BrowserUnavailable)
+	if strings.Contains(shown, "in the page") {
+		t.Fatalf("a fill that acred was not asked for says: %s", shown)
+	}
+	// As when the worker stops before it answers, which fills nothing here.
+	p.x.EvalMain(t, p.x.Popup(t), `void ((real) => {
+		chrome.runtime.sendMessage = () => {
+			chrome.runtime.sendMessage = real;
+			return Promise.reject(new Error("stopped"));
+		};
+	})(chrome.runtime.sendMessage)`)
+	p.choose(t, alias)
+	p.shows(t, alias+": the extension stopped before it answered", acrederr.BrowserUnavailable)
 	p.choose(t, alias)
 	p.closes(t)
 	p.at(t, id, p.approved+"/totp")

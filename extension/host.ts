@@ -201,7 +201,11 @@ export async function ask<Op extends keyof PersonResults>(
   op: Op,
   args: Extract<ExtensionRequest, { op: Op }>["args"],
 ): Promise<Answer<PersonResults[Op]>> {
-  await settled();
+  try {
+    await settled();
+  } catch {
+    return unavailable("the extension failed before it asked acred");
+  }
   if (!state.connected) {
     return unavailable(`acred is not connected: ${state.error || "no answer"}`);
   }
@@ -211,7 +215,10 @@ export async function ask<Op extends keyof PersonResults>(
     try {
       host!.postMessage({ id, op, args });
     } catch {
-      drop(); // a port that closed and has not said so yet
+      // A port that closed and has not said so yet: this was never asked.
+      waiting.delete(id);
+      resolve(unavailable("the connection to acred was lost before it was asked"));
+      drop();
     }
   });
 }
