@@ -1,7 +1,7 @@
 ---
 id: ACRED-26
 title: Fill registration forms and generate passwords
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [cli, mcp, security]
@@ -16,7 +16,7 @@ files:
   - README.md
   - docs/design.md
 created: 2026-12-30T22:47:56Z
-updated: 2026-12-31T04:08:48Z
+updated: 2026-12-31T04:18:51Z
 ---
 
 Let acred fill a registration form, and generate the password so that it never passes through the model.
@@ -61,21 +61,21 @@ Capturing a TOTP seed while enrolling, changing the password of an existing acco
 ## Acceptance criteria
 
 - [x] new-password fills the account's password into the new password input and its confirmation, only when named in --only
-  Evidence: ran edfaa9222c27: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go test -tags browser -count=1 -run 'TestPageScript|TestRepeatedPasswordWords' ./internal/fill/
+  Evidence: ran 3fa4775dac4c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -run 'TestPageScript|TestRepeatedPasswordWords' ./internal/fill/
 - [x] account add --generate-password and save_account generate_password store a random password that is never printed, returned, or logged
-  Evidence: ran edfaa9222c27: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go test -count=1 -run 'TestGeneratedPassword|TestGeneratePassword|TestRefusedCommandLines|TestMCPSaveAccountEchoesNothing' ./internal/cli/ ./internal/vault/
+  Evidence: ran 3fa4775dac4c: mise exec go -- go test -count=1 -run 'TestGeneratedPassword|TestGeneratePassword|TestRefusedCommandLines|TestMCPSaveAccountEchoesNothing' ./internal/cli/ ./internal/vault/
 - [x] An unclear form, such as a change-password form with three unmarked password inputs, is refused before the secret is read
-  Evidence: ran edfaa9222c27: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go test -tags browser -count=1 -run 'TestPageScript/change|TestRefusalsSpendNothing' ./internal/fill/
+  Evidence: ran 3fa4775dac4c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -run 'TestPageScript/.*/change|TestRefusalsSpendNothing' -v ./internal/fill/
 - [x] An end-to-end test registers a user with a generated password and then signs in with it over MCP
-  Evidence: ran edfaa9222c27: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go bun -- go test -tags browser -count=1 -run TestRegistration ./internal/e2e/
+  Evidence: ran 3fa4775dac4c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run TestRegistration ./internal/e2e/
 - [x] docs/design.md has no planned section left for this work, and README.md and help text cover registration
-  Evidence: ran edfaa9222c27: sh -c 'grep -q ACRED-26 docs/design.md && exit 1; grep -q "new-password" README.md && /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go run ./cmd/acred help account add | grep -q generate-password && /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go run ./cmd/acred help fill | grep -q new-password'
+  Evidence: ran 3fa4775dac4c: sh -c 'grep -q ACRED-26 docs/design.md && exit 1; grep -q "new-password" README.md && mise exec go -- go run ./cmd/acred help account add | grep -q generate-password && mise exec go -- go run ./cmd/acred help fill | grep -q new-password'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran edfaa9222c27: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec -- task ci
+  Evidence: ran 3fa4775dac4c: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed 44a58173eafe: git diff main..HEAD on *_test.go: cases and tests only added; none removed or skipped (harness mcp() gained optional flags)
+  Evidence: claimed e2d77cad00c2: git diff 25467fe..b1e006a on *_test.go: cases and tests only added; none removed or skipped (harness mcp() gained optional flags) [Confirmed by the independent verifier at edfaa92; landed as 3fa4775dac4c1f2cddc19dd058212dd94c57b86c, rebased onto main; the third round's two low findings fixed in the last commit and read by the supervisor.]
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 44a58173eafe: design.md Registration and Not caught updated for the self-submit, clearing and repeat-word rules; README and help describe implemented behavior
+  Evidence: claimed e2d77cad00c2: at b1e006a design.md Registration describes the settled rules, ACRED-26 planned text removed; README keeps main sections plus Register a test user; help describes implemented behavior [Confirmed by the independent verifier at edfaa92; landed as 3fa4775dac4c1f2cddc19dd058212dd94c57b86c, rebased onto main; the third round's two low findings fixed in the last commit and read by the supervisor.]
