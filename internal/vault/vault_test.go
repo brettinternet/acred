@@ -637,3 +637,53 @@ func TestGeneratePassword(t *testing.T) {
 		seen[p] = true
 	}
 }
+
+func TestNamedFields(t *testing.T) {
+	service, reads := newService(t)
+	a := Account{
+		Alias: "aws", Origins: []string{"https://example.com"}, CreatedVia: CreatedViaCLI,
+		Values:       map[string]string{"account": "123456789012"},
+		SecretValues: map[string]string{"pin": "4321-secret"},
+	}
+	saved, err := service.SaveIf(t.Context(), a, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := service.List(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads.gets != 0 || !slices.Equal(listed[0].Fields, []string{"account", "pin"}) ||
+		listed[0].Values["account"] != "123456789012" || !slices.Equal(listed[0].SecretFields, []string{"pin"}) {
+		t.Fatalf("listed = %+v after %d secret reads", listed[0], reads.gets)
+	}
+	revealed, err := service.Reveal(t.Context(), saved)
+	if err != nil || revealed.SecretValues["pin"] != "4321-secret" {
+		t.Fatalf("revealed %d secret fields, %v", len(revealed.SecretValues), err)
+	}
+	meta, err := reads.Metadata(t.Context(), "aws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, shown := range []string{string(meta), fmt.Sprintf("%v %+v %#v %v", revealed, revealed, revealed, listed)} {
+		if strings.Contains(shown, "4321-secret") {
+			t.Fatalf("a secret field shows: %s", shown)
+		}
+	}
+
+	for name, values := range map[string]map[string]string{
+		"reserved":  {"New-Password": "v"},
+		"comma":     {"a,b": "v"},
+		"equals":    {"pin=4321-secret": "v"},
+		"invisible": {"pin\u200b": "v"},
+		"newline":   {"a": "v\nw"},
+		"long":      {"a": strings.Repeat("v", 513)},
+		"clash":     {"PIN": "v"},
+	} {
+		bad := a
+		bad.Values = values
+		if err := service.Save(t.Context(), bad, false); err == nil || strings.Contains(err.Error(), "4321") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

@@ -56,10 +56,11 @@ func fillCommand(deps Dependencies, out io.Writer) *urfave.Command {
 		Usage:     "Fill a saved account into the browser",
 		ArgsUsage: "[alias]",
 		Description: `Without --only, a fill signs in: it fills the sign-in fields the page shows
-(username, password, and verification code) and submits. With --only it fills
-exactly the named fields and does not submit, so their values stay in the page.
---submit and --no-submit override either default. Without an alias, exactly one
-open tab must be on an origin of exactly one saved account.
+(username, password, verification code, and the account's named fields) and
+submits. With --only it fills exactly the named fields and does not submit, so
+their values stay in the page. --submit and --no-submit override either default.
+Without an alias, exactly one open tab must be on an origin of exactly one saved
+account.
 
 To register, list new-password: it writes the account's password into the new
 password field and its confirmation, which signing in never does.
@@ -68,12 +69,13 @@ password field and its confirmation, which signing in never does.
    acred fill github                             the same, naming the account
    acred fill github --only password --submit    confirm the password
    acred fill github --only username,password    fill two fields of a larger form
+   acred fill aws --only account                 fill a named field
    acred fill dev-user --only username,new-password --submit    register
 
 Defaults for the browser and the secret store can be set in the configuration
 file, ~/.config/acred/config.yaml.`,
 		Flags: append(append(bindingFlags(), storeFlag()),
-			&urfave.StringSliceFlag{Name: "only", Usage: "fill only these fields: " + strings.Join(fill.OnlyNames(), ", ") + " (repeatable)"},
+			&urfave.StringSliceFlag{Name: "only", Usage: "fill only these fields: " + strings.Join(fill.OnlyNames(), ", ") + ", or named fields (repeatable)"},
 			&urfave.StringFlag{Name: "target", Usage: "page or tab target ID (default: the one tab on an allowed origin)"},
 			&urfave.BoolFlag{Name: "submit", Usage: "submit the form, as a fill without --only does"},
 			&urfave.BoolFlag{Name: "no-submit", Usage: "fill without submitting; the values stay in the page"},

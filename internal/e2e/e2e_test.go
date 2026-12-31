@@ -71,6 +71,32 @@ func TestTwoStepLogin(t *testing.T) {
 	}
 }
 
+// A sign-in form with a third input, filled from a named field.
+func TestThreeFieldLogin(t *testing.T) {
+	e := newEnv(t)
+	dir := workspace(t)
+	t.Chdir(dir)
+	browser := startTool(t, devTools, dir)
+	server := e.mcp(t, "--allow-save", e.approved)
+	const iam = "iam"
+
+	server.call(t, "", "save_account", map[string]any{
+		"alias": iam, "origins": []string{e.approved}, "username": username, "password": password,
+		"fields": map[string]any{"account": e2e.AccountID},
+	})
+	browser.open(t, e.approved+"/login/account")
+	browser.await(t, e, "Sign in to an account")
+	got := server.call(t, "", "fill", map[string]any{"alias": iam})
+	if !slices.Equal(got.Filled, []string{"username", "password", "account"}) || !got.Submitted {
+		t.Fatalf("fill = %s", got.raw)
+	}
+	e.noSecrets(t, browser.snapshot(t))
+	browser.await(t, e, "Welcome to the account")
+	if logins := accepted(e.app, "/login/account"); len(logins) != 1 {
+		t.Fatalf("sign-ins = %v", e.app.Posts())
+	}
+}
+
 // An agent registers a user with a password it never sees, then signs in.
 func TestRegistration(t *testing.T) {
 	e := newEnv(t)

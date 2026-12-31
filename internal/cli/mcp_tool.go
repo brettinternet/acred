@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -35,7 +36,8 @@ func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, takes string, run 
 		}
 		var value map[string]any
 		var err error = invalid
-		if json.Unmarshal(args, &value) == nil && resolved.Validate(value) == nil && json.Unmarshal(args, &in) == nil {
+		if json.Unmarshal(args, &value) == nil && uniqueKeys(args) && resolved.Validate(value) == nil &&
+			json.Unmarshal(args, &in) == nil {
 			out, err = run(ctx, in)
 		}
 		res := &mcp.CallToolResult{}
@@ -51,6 +53,39 @@ func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, takes string, run 
 		res.StructuredContent = json.RawMessage(data)
 		return res, nil
 	})
+}
+
+// uniqueKeys reports whether no object in data, which is JSON, has a key twice.
+// Decoding would keep the last and drop the other unnoticed.
+func uniqueKeys(data []byte) bool {
+	d := json.NewDecoder(bytes.NewReader(data))
+	var walk func() bool
+	walk = func() bool {
+		token, err := d.Token()
+		if err != nil {
+			return false
+		}
+		open, ok := token.(json.Delim)
+		if !ok {
+			return true
+		}
+		seen := map[any]bool{}
+		for d.More() {
+			if open == '{' {
+				key, err := d.Token()
+				if err != nil || seen[key] {
+					return false
+				}
+				seen[key] = true
+			}
+			if !walk() {
+				return false
+			}
+		}
+		_, err = d.Token() // the closing delimiter
+		return err == nil
+	}
+	return walk()
 }
 
 func schemaFor[T any]() *jsonschema.Schema {

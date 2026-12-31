@@ -166,7 +166,7 @@ function acred(op, arg) {
   // The inputs a new password goes into: the one or two marked for it, else the
   // one or two password inputs of a form that are not marked for the current
   // one, the second being the confirmation.
-  function newInputs(inputs, every, isCode) {
+  function newInputs(inputs, every, isCode, shownInputs) {
     const open = inputs.filter(
       (el) =>
         el.type === "password" && !isCode(el) && !autocomplete(el).includes("current-password"),
@@ -214,7 +214,10 @@ function acred(op, arg) {
     // Unmarked inputs with a name or address between them belong to two forms in
     // all but markup.
     if (!marked.length && found.length === 2) {
-      const between = inputs.slice(inputs.indexOf(found[0]) + 1, inputs.indexOf(found[1]));
+      const between = shownInputs.slice(
+        shownInputs.indexOf(found[0]) + 1,
+        shownInputs.indexOf(found[1]),
+      );
       if (between.some((el) => el.type === "text" || el.type === "email")) {
         return several(what, found);
       }
@@ -222,28 +225,101 @@ function acred(op, arg) {
     return { fields: found };
   }
 
+  const norm = (text) => (text || "").replace(/\s+/g, " ").trim().toLowerCase();
+
+  // The texts a named field's name may equal.
+  function names(el) {
+    const ids = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
+    return [
+      el.name,
+      el.id,
+      el.getAttribute("aria-label"),
+      el.placeholder,
+      ...[...(el.labels || [])].map((l) => l.textContent),
+      ids.map((id) => el.getRootNode().getElementById(id)?.textContent).join(" "),
+    ].map(norm);
+  }
+
+  const searches = (el) =>
+    el.type === "search" ||
+    /search/i.test(`${ownText(el)} ${el.getAttribute("role")}`) ||
+    Element.prototype.closest.call(el, 'search, [role="search"]') !== null;
+
+  const textTypes = ["text", "email", "tel", "number", "url", "search", "password"];
+
+  // Whether a named field may take el, which is not a one-time code. An input
+  // marked for a password acred knows is never taken, and a value that is not
+  // secret never goes where typing is hidden. Signing in also leaves searches.
+  const takes = (field, el) =>
+    textTypes.includes(el.type) &&
+    !autocomplete(el).some((t) => t === "current-password" || t === "new-password") &&
+    (field.secret || el.type !== "password") &&
+    (arg.only || !searches(el)) &&
+    names(el).includes(norm(field.name));
+
+  // Gives each named field its one input among those that count.
+  function assign(matched, counts) {
+    const named = [];
+    for (const { field, found } of matched) {
+      const here = found.filter(counts);
+      if (here.length > 1) return several(field.name, here);
+      if (!here.length) continue;
+      if (named.some((n) => n.el === here[0])) {
+        return refuse("ambiguous_field", "an input matches more than one named field", here);
+      }
+      named.push({ field, el: here[0], type: here[0].type });
+    }
+    return { named };
+  }
+
   // Chooses the elements to fill: those of the fields in arg.only, or, to sign
-  // in, of whichever sign-in fields the page shows.
-  function choose(inputs, every) {
+  // in, of whichever sign-in fields the page shows. `boxes` are the page's
+  // other controls that take text or a choice.
+  function choose(inputs, every, boxes) {
     const unmistakable = findCode(inputs, arg.digits, false);
     const isCode = (el) =>
       unmistakable.all.includes(el) || autocomplete(el).includes("one-time-code") || maskedCode(el);
     const isNew = (el) => autocomplete(el).includes("new-password");
-    const passwords = inputs.filter((el) => el.type === "password" && !isCode(el) && !isNew(el));
-    const created = inputs.filter((el) => asksForNew(el) && !isCode(el));
+    const have = (name) => arg.have.includes(name);
+    const isPassword = (el) => el.type === "password" && !isCode(el) && !isNew(el);
+    const isUser = (el) => !isCode(el) && isUsername(el);
+    // What signing in would take as the code on its wording alone stays the
+    // code's, whatever a named field is called.
+    const reserved =
+      !arg.only &&
+      have("totp") &&
+      !unmistakable.all.length &&
+      !inputs.some((el) => isPassword(el) || isUser(el))
+        ? findCode(inputs, arg.digits, true).all
+        : [];
+    // Named matches are claimed first, and the rest is detected among the
+    // inputs they leave.
+    const matched = (arg.named ?? []).map((field) => ({
+      field,
+      found: inputs.filter((el) => !isCode(el) && !reserved.includes(el) && takes(field, el)),
+    }));
+    const claimed = new Set(matched.flatMap((m) => m.found));
+    const free = inputs.filter((el) => !claimed.has(el));
+    const passwords = free.filter(isPassword);
+    const created = free.filter((el) => asksForNew(el) && !isCode(el));
     const asksNew = passwords.length === 0 && created.length > 0;
-    const users = inputs.filter((el) => !isCode(el) && isUsername(el));
+    const users = free.filter(isUser);
     const password = passwords.length === 1 ? passwords[0] : undefined;
     let fresh;
     if (arg.only?.includes("new-password")) {
-      fresh = newInputs(inputs, every, isCode);
+      fresh = newInputs(
+        free,
+        every.filter((el) => !claimed.has(el)),
+        isCode,
+        inputs,
+      );
       if (fresh.code) return fresh;
     }
     // Beside a password the username is the field before it, marked or not.
     const anchor = fresh ? fresh.fields[0] : password;
     const before = anchor
-      ? inputs
-          .slice(0, inputs.indexOf(anchor))
+      ? free
+          .slice(0, free.indexOf(anchor))
           .filter(
             (el) =>
               (el.type === "text" || el.type === "email") && el.form === anchor.form && !isCode(el),
@@ -267,13 +343,19 @@ function acred(op, arg) {
       if (wanted("username") && !username) {
         return severalUsers ? several("username", users) : none("username");
       }
+      for (const { field, found } of matched) {
+        if (!found.length) return none(field.name);
+      }
+      const assigned = assign(matched, () => true);
+      if (assigned.code) return assigned;
       const got = {
+        named: assigned.named,
         username: wanted("username") ? username : undefined,
         passwords: fresh?.fields ?? (wanted("password") ? [password] : []),
         filled: arg.only,
       };
       if (wanted("totp")) {
-        const rest = inputs.filter((el) => el !== got.username && !got.passwords.includes(el));
+        const rest = free.filter((el) => el !== got.username && !got.passwords.includes(el));
         const code = unmistakable.all.length ? unmistakable : findCode(rest, arg.digits, true);
         if (!code.fields) return several(what, code.all);
         if (code.fields.length === 0) return none(what);
@@ -287,8 +369,7 @@ function acred(op, arg) {
     if (passwords.length > 1) return several("password", passwords);
     // Beside a sign-in field, an invite or company code is not a verification code.
     const broad = !unmistakable.all.length && !passwords.length && !users.length;
-    const code = broad ? findCode(inputs, arg.digits, true) : unmistakable;
-    const have = (name) => arg.have.includes(name);
+    const code = broad ? findCode(free, arg.digits, true) : unmistakable;
     if (severalUsers && (have("username") || !code.all.length)) return several("username", users);
     if (!code.fields && (have("totp") || (!password && !username))) return several(what, code.all);
     let otp = code.fields?.length ? code.fields : undefined;
@@ -311,7 +392,7 @@ function acred(op, arg) {
     // In a form of its own, a field that only says code or token may be the one
     // the page is asking for.
     if (!password && username) {
-      const apart = inputs.filter((el) => el.form !== username.form);
+      const apart = free.filter((el) => el.form !== username.form);
       const codes = unmistakable.all.length
         ? (otp ?? []).filter((el) => apart.includes(el))
         : findCode(apart, arg.digits, true).all;
@@ -323,29 +404,85 @@ function acred(op, arg) {
         );
       }
     }
+    // A named field is part of this sign-in only in its form.
+    const anchored = password ?? otp?.[0] ?? username;
+    const assigned = assign(matched, (el) => !anchored || el.form === anchored.form);
+    if (assigned.code) return assigned;
+    const { named } = assigned;
+    if (!password && !otp && username && !named.length && claimed.size) {
+      return refuse(
+        "ambiguous_field",
+        "the username and named fields are in different forms; name the field to fill",
+        [username, ...claimed],
+      );
+    }
+    if (!anchored && new Set(named.map((n) => n.el.form)).size > 1) {
+      return refuse(
+        "ambiguous_field",
+        "the named fields are in different forms; name the fields to fill",
+        named.map((n) => n.el),
+      );
+    }
     const shown = [username && "username", password && "password", otp && "totp"].filter(Boolean);
-    if (!shown.length) return none("password, username, or verification code");
+    if (!shown.length && !named.length) return none("password, username, or verification code");
     // A field without a value is left out if another can be filled. A password
     // never is: submitting without it would not sign in.
     const held = shown.filter((name) => name === "password" || have(name));
-    const filled = held.length ? held : shown;
+    const filled = held.length || named.length ? held : shown;
+    // With named fields alone, their form must show nothing else: a settings
+    // page has inputs that happen to match, and submitting it would save it.
+    if (!filled.length) {
+      const chosen = named.map((n) => n.el);
+      const others = [...inputs, ...boxes].filter(
+        (el) =>
+          el.form === chosen[0].form &&
+          !chosen.includes(el) &&
+          !["checkbox", "radio", "button", "submit", "reset", "image"].includes(el.type) &&
+          !searches(el),
+      );
+      if (others.length) {
+        return refuse(
+          "no_field",
+          "the form shows more than named fields, so it is not signed in to; name the fields to fill",
+          others,
+        );
+      }
+    }
     return {
       username: filled.includes("username") ? username : undefined,
       passwords: password ? [password] : [],
       otp: filled.includes("totp") ? otp : undefined,
-      filled,
+      named,
+      filled: [...filled, ...named.map((n) => n.field.name)],
     };
   }
 
   const allInputs = () => [...walk(document)].filter((el) => el instanceof HTMLInputElement);
 
   function detect() {
-    const every = allInputs();
-    const got = choose(every.filter(usable), every);
+    const controls = [...walk(document)];
+    const every = controls.filter((el) => el instanceof HTMLInputElement);
+    const boxes = controls.filter(
+      (el) => el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement,
+    );
+    const got = choose(every.filter(usable), every, boxes.filter(usable));
     if (got.code) return got;
     got.otp ??= [];
-    got.secrets = [...got.passwords, ...got.otp];
-    const all = got.username ? [got.username, ...got.secrets] : got.secrets;
+    const secret = got.named.filter((n) => n.field.secret);
+    // A secret shown as typed would be in every snapshot of the page, so it
+    // goes into such an input only for a submit to take it away.
+    const exposed = secret.map((n) => n.el).filter((el) => el.type !== "password");
+    if (!arg.submit && exposed.length) {
+      return refuse(
+        "no_field",
+        "a secret field's input shows what is typed, so it is filled only with submit on",
+        exposed,
+      );
+    }
+    got.secrets = [...got.passwords, ...secret.map((n) => n.el), ...got.otp];
+    const plain = got.named.filter((n) => !n.field.secret).map((n) => n.el);
+    const all = [got.username, ...plain, ...got.secrets].filter(Boolean);
+    got.all = all;
     got.form = all[0].form;
     // Signing in never submits a form that asks for a new password, shown or
     // not. Outside forms only a shown one counts: a single-page app may keep a
@@ -381,7 +518,9 @@ function acred(op, arg) {
       got.username === chosen.username &&
       got.passwords.length === chosen.passwords.length &&
       got.secrets.length === chosen.secrets.length &&
-      got.secrets.every((el, i) => el === chosen.secrets[i])
+      got.secrets.every((el, i) => el === chosen.secrets[i]) &&
+      got.named.length === chosen.named.length &&
+      got.named.every((n, i) => n.el === chosen.named[i].el && n.type === chosen.named[i].type)
     );
   }
 
@@ -445,8 +584,9 @@ function acred(op, arg) {
 
   const left = (els) => els.every((el) => !el.isConnected || value.get.call(el) === "");
 
-  // What shows that the page took the values: the secrets, else the username.
-  const sent = () => (realm.chosen.secrets.length ? realm.chosen.secrets : [realm.chosen.username]);
+  // What shows that the page took the values: the secrets, else what else was
+  // filled.
+  const sent = () => (realm.chosen.secrets.length ? realm.chosen.secrets : realm.chosen.all);
 
   // The inputs that hold a new password, whichever they are; none when the fill
   // writes no new password.
@@ -491,8 +631,39 @@ function acred(op, arg) {
     const long = tooShort();
     if (long) return long;
     if (created) chosen.written = arg.password;
+    const values = new Map((arg.named ?? []).map((f) => [f.name, f.value]));
+    // Such as a word in a number input, which would keep none of it.
+    const holds = ({ field, type }) => {
+      const probe = document.createElement("input");
+      probe.type = type;
+      value.set.call(probe, values.get(field.name));
+      return value.get.call(probe) === values.get(field.name);
+    };
+    const unfit = chosen.named.filter((n) => !holds(n));
+    if (unfit.length) {
+      return refuse(
+        "no_field",
+        "an input cannot hold its named field's value",
+        unfit.map((n) => n.el),
+      );
+    }
+    // A handler for an earlier field may have changed a later one, so each
+    // named field's type is checked again as it is set.
+    const setNamed = (secret) =>
+      chosen.named
+        .filter((n) => n.field.secret === secret)
+        .every(({ field, el, type }) => {
+          if (el.type !== type) return false;
+          set(el, values.get(field.name));
+          return true;
+        });
+    const moved = () => {
+      clear();
+      return refuse("no_field", "a named field changed while filling; retry");
+    };
     if (chosen.form) listen(chosen.form, "submit", () => (chosen.submitted = true), true);
     if (chosen.username && arg.username !== undefined) set(chosen.username, arg.username);
+    if (!setNamed(false)) return moved();
     for (const el of chosen.passwords) {
       // A handler for an earlier field may have changed this one.
       const current = created && autocomplete(el).includes("current-password");
@@ -505,6 +676,7 @@ function acred(op, arg) {
       }
       set(el, arg.password);
     }
+    if (!setNamed(true)) return moved();
     if (arg.code !== undefined) {
       const split = chosen.otp.length > 1;
       chosen.otp.forEach((el, i) => set(el, split ? arg.code[i] : arg.code));

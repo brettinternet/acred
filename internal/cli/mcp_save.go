@@ -61,6 +61,9 @@ type saveInput struct {
 	Password  string   `json:"password,omitempty"`
 	Generate  bool     `json:"generate_password,omitempty" jsonschema:"store a random password, never returned, in place of password"`
 	TOTP      string   `json:"totp,omitempty" jsonschema:"otpauth:// URI or base32 secret"`
+
+	Fields       map[string]string `json:"fields,omitempty" jsonschema:"further fields that are not secret, by the name the page gives each input"`
+	SecretFields map[string]string `json:"secret_fields,omitempty" jsonschema:"further fields that are secret, by name"`
 }
 
 // addSaveTool registers save_account.
@@ -68,15 +71,19 @@ func addSaveTool(server *mcp.Server, deps Dependencies, policy savePolicy) {
 	input := schemaFor[saveInput]()
 	origins := input.Properties["origins"]
 	origins.Type, origins.Types, origins.MinItems = "array", nil, jsonschema.Ptr(1)
+	for _, name := range []string{"fields", "secret_fields"} {
+		input.Properties[name].Type, input.Properties[name].Types = "object", nil // not null
+	}
 
 	addTool(server, &mcp.Tool{
 		Name: "save_account",
 		Description: "Create or replace a whole saved account, for credentials you already hold. " +
-			"It needs at least one of username, password or generate_password, and totp. " +
+			"It needs at least one of username, password or generate_password, totp, fields, and secret_fields. " +
 			"To register a user, save with generate_password, then call fill with new-password. " +
 			"The server's policy limits which origins and aliases may be saved.",
 		InputSchema: input,
-	}, "alias, origins (at least one), and optionally allow_http, username, password, generate_password, and totp",
+	}, "alias, origins (at least one), and optionally allow_http, username, password, generate_password, totp, "+
+		"fields, and secret_fields",
 		func(ctx context.Context, in saveInput) (accountView, error) {
 			return saveAccount(ctx, deps, policy, in)
 		})
@@ -118,9 +125,27 @@ func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in s
 	if in.Generate && in.Password != "" {
 		return none, &usageError{msg: "give password or generate_password, not both"}
 	}
+	// Names are trimmed as --field's are. Two that then agree are refused.
+	var names []string
+	trimmed := func(fields map[string]string) map[string]string {
+		out := map[string]string{}
+		for name, value := range fields {
+			name = strings.TrimSpace(name)
+			names = append(names, name)
+			out[name] = value
+		}
+		return out
+	}
 	account := vault.Account{
 		Alias: in.Alias, Origins: in.Origins, Username: in.Username, Password: in.Password,
+		Values: trimmed(in.Fields), SecretValues: trimmed(in.SecretFields),
 		CreatedVia: vault.CreatedViaMCP,
+	}
+	if err := vault.CheckFieldNames(names); err != nil {
+		return none, &usageError{msg: "fields and secret_fields: " + err.Error()}
+	}
+	if err := vault.CheckFields(account.Values, account.SecretValues); err != nil {
+		return none, &usageError{msg: "fields and secret_fields: " + err.Error()}
 	}
 	if account.TOTP, err = parseSeed(in.TOTP); err != nil {
 		return none, err
