@@ -1,0 +1,113 @@
+---
+id: ACRED-43
+title: Show accounts, open tabs, and status in a terminal UI
+status: todo
+type: feature
+priority: medium
+labels: [cli]
+parent: ACRED-42
+refs: [docs/tui.md]
+files:
+  - internal/tui/
+  - internal/cli/tui.go
+  - internal/cli/root.go
+  - internal/cli/config.go
+  - internal/cli/doctor.go
+  - internal/cli/operations.go
+  - go.mod
+created: 2026-12-31T16:47:19Z
+updated: 2026-12-31T16:47:19Z
+---
+
+Open a terminal UI that shows the accounts, which of them fit an open tab, and what `doctor` finds. Nothing is changed or filled yet.
+
+### Intent
+This is the base the other parts build on: the program, its adapter to acred's operations, and the rendering. Design: `docs/tui.md`, sections Starting it, Accounts, Status, and Handling secrets. The parent item holds the shared decisions and where the sibling projects are.
+
+### Found so far
+- `withConfig` in `internal/cli/config.go` wraps the actions of subcommands only. The root action does not load the configuration file, so bare `acred` must, or it would ignore `store` and `browser` settings. Help, `--version`, and completion must go on without reading it.
+- The root action is set in `handleUsage` in `internal/cli/root.go`, which prints help. The browser starts acred with a `chrome-extension://` argument, which `hostArgs` handles before any of this.
+- `operations.list` returns `accountView`, which lacks `SavedAt` and `Matches`. Split it so that the adapter gets the `[]vault.AccountSummary` that it is made from, under the same grant check.
+- `runDoctor` in `internal/cli/doctor.go` gathers its checks and prints them in one function. Split out the gathering. The TUI needs `name`, `status`, `code`, `message`, and `fix`.
+- For tabs use `deps.ProbeBrowser` as `checkBrowser` does, with its 5-second `connectTimeout`: `OpenBrowser` writes `.acred/.gitignore`, and a poll must write nothing. Take the browser's name through `productShape`, since the text comes from whatever listens there.
+- An account fits a tab when `origin.Normalize(page.URL)` succeeds and `summary.Matches` takes the result, as in `selectTab` in `internal/fill/fill.go`. Pass URLs through `fill.RedactURL` in the adapter, so that a full URL never reaches the TUI.
+- Bubble Tea 2.2.0 reads `TEA_TRACE` in `NewProgram` and then logs raw input (`tea.go` lines 688 and 1095; ultraviolet `terminal_reader.go` line 200). Passwords will be typed here. `os.Unsetenv("TEA_TRACE")` before `tea.NewProgram`.
+- `cmd/acred/main.go` already turns SIGINT, SIGTERM, and SIGHUP into a cancelled context. Pass it with `tea.WithContext` and use `tea.WithoutSignalHandler`, so that there is one path. A cancelled context at the end is not an error.
+
+### Copy from noon, `internal/tui`
+| What | Where | Change |
+| --- | --- | --- |
+| `style`, `span`, `clipSpans`, `fitSpans`, `justify`, `truncateLeft`, palettes, `newTheme`, `mix`, `displayText` | `style.go` 14-272 | Leave out the log functions below. `displayText` must also escape Unicode category Cf, which noon does not: an account stored by an earlier build may have such an alias |
+| `column`, `newTable`, `header`, `row`, `tableRows`, `emptyRow` | `view.go` 327-447 | A ranked column gives up room first: rank FIELDS above SITE |
+| `listLayout`, `frame` | `view.go` 120-170 | Hides the detail and gap rows in short windows |
+| `helpColumns`, `helpRows`, `helpBody` | `view.go` 877-1003 | Keys of `docs/tui.md`, only those that work |
+| `statusRow`, `messageSpans`, `positionItems` | `view.go` 1005-1129 | |
+| `keyName`, `listMove`, `scrollOffset`, `clamp`, `flash` | `tui.go` 302, 365, 948, 1616, 580 | |
+| `programResume` | `view.go` 74-118, and `internal/cli/resume.go` 22-42 | `acred tui` with the `--store` and binding flags that were given. Bubble Tea sends it only when the terminal asks |
+| Color profile and background messages | `tui.go` 235-246 | |
+
+And `lineInput` for the filter from backlog, `internal/tui/line.go`, whole (125 lines). Replace its `textutil.Line` with `displayText`.
+
+noon's `Update` calls its store directly. **Do not copy that.** A Linux keyring can wait two minutes for a person. Every call to the adapter is a `tea.Cmd`, and an answer that is out of date is dropped:
+
+```go
+type accountsMsg struct {
+	generation int
+	accounts   []vault.AccountSummary
+	err        error
+}
+
+func (m *Model) loadAccounts() tea.Cmd {
+	m.generation++
+	generation, client, ctx := m.generation, m.client, m.ctx
+	return func() tea.Msg {
+		accounts, err := client.Accounts(ctx)
+		return accountsMsg{generation, accounts, err}
+	}
+}
+```
+
+The view that Bubble Tea v2 wants, from noon:
+
+```go
+view := tea.NewView(strings.Join(rows, "\n"))
+view.AltScreen = true
+view.ProgramResume = m.programResume() // not while quitting
+```
+
+A start for the adapter's interface. Later items extend it:
+
+```go
+// Client is acred's operations, as the person at the terminal may use them.
+type Client interface {
+	Accounts(ctx context.Context) ([]vault.AccountSummary, error) // no secret is read
+	Tabs(ctx context.Context) (Browser, error)                    // name, and pages with redacted URLs
+	Checks(ctx context.Context) []Check                           // doctor's
+}
+```
+
+### Requirements
+- Everything in the named sections of `docs/tui.md`, except keys of the later items.
+- The store is never polled. Tabs are, every 5 seconds, one request at a time.
+- The selection stays on the same alias when the list is read again.
+- An error of the store or browser is shown with its code and leaves the last list visible, marked in the title.
+
+### Out of scope
+Filling, copying, changing accounts, mouse support.
+
+## Acceptance criteria
+
+- [ ] acred with no arguments opens the TUI when stdin and stdout are terminals and prints help otherwise, and acred tui takes --store and the browser binding flags; both follow the configuration file
+- [ ] The list shows each account with its sites, fields, and the number of open tabs it fits, over CDP and through the extension
+- [ ] With a store call that does not return, moving, help, and quitting still work, and the store is read only at the start, on r, and after a change
+- [ ] Status shows the checks of acred doctor with their codes and fixes, and opens first when the store fails
+- [ ] With TEA_TRACE set, the TUI writes no such file
+- [ ] Text of an account that holds escape sequences or invisible format characters is drawn escaped
+- [ ] Every row fits at 80x24 and 40x12, with NO_COLOR too
+- [ ] Opening the TUI and reading tabs writes nothing in the working directory
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
