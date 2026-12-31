@@ -167,9 +167,13 @@ The fields must still be the same ones when the secret is about to be filled, or
 
 ## TOTP queue
 
-A code is accepted once, and there is one code per period, so concurrent sign-ins to one account have to take turns. acred queues them without a daemon. A caller reserves the earliest unreserved time step, starting from the current one, by exclusively creating a marker file for that account and step in the user cache directory. It then waits for the step to begin, generates the code, and fills. Callers are served one per period in the order they arrived. A step with too little time left is skipped, and a caller that dies wastes only its own step.
+A code is accepted once, and there is one code per period, so concurrent sign-ins to one account have to take turns. acred queues them without a daemon. A caller reserves the earliest unreserved time step, starting from the current one, by exclusively creating a marker file for that account and step in the [user cache directory](#cache-directory). It then waits for the step to begin, generates the code, and fills. Callers are served one per period in the order they arrived. A step with too little time left is skipped, and a caller that dies wastes only its own step.
 
 The reservation is made after the origin and the fields have been checked, so a refusal does not consume a step. A caller whose turn is more than 40 seconds away gets `totp_busy` and the time to retry. That is long enough to serve a second caller at the usual 30-second period, and keeps a fill within the 60-second request timeout that MCP clients built on the TypeScript SDK have by default.
+
+### Cache directory
+
+The queue and the save lock live in `acred` under `XDG_CACHE_HOME` when it is an absolute path, on macOS as on Linux, and else under the system's user cache directory, `~/Library/Caches` or `~/.cache`. A relative one is ignored on macOS and an error on Linux. Processes that do not share it share neither.
 
 ## Accounts and secrets
 
@@ -283,6 +287,7 @@ acred account add [<name>] [--site <site>]... [--allow-http] [--generate-passwor
 acred account list|ls [--url <url>]
 acred account check [<name>]
 acred account rm|remove <name> [--yes]
+acred example-site [--port <n>] [--lookalike-port <n>]
 acred extension install|uninstall [--browser <name>]
 acred fill [<name>] [--only <field>[,<field>...]] [--target <id>] [--submit | --no-submit]
 acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-overwrite]
@@ -299,6 +304,8 @@ acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-ov
 | Register a user                | `acred fill dev-user --only new-password`      |
 
 `--only` may be repeated, and a name given twice counts once.
+
+`example-site` is for the [examples](../examples/README.md), and serves what they sign in to: the sign-in, code, and sign-up pages of the [end-to-end test](#end-to-end-tests) application, and its look-alike origin, without the pages that try to misdirect a fill. It listens on `127.0.0.1` only, prints the site as `http://localhost:8765`, which `http://localhost:*` matches, and the look-alike as `http://127.0.0.1:8766`, which it does not, and prints the fake account, the same each time. It opens no store and reads no configuration. With `--json` it prints `{"url", "lookalike_url", "username", "password", "totp_secret"}`; port 0 takes a free port. SIGINT or SIGTERM stops it.
 
 The MCP server exposes `fill` and `list_accounts` (`alias`, `origins`, the names of the fields the account can fill, the values of further fields that are not secret, and where the account was created). `list_accounts` takes an optional `url` and then returns only the accounts that may be filled on that page, so the agent does not have to interpret origin patterns. Every input of `fill` is optional: `alias`, `only`, a list of field names, `target` ID, and `submit`. An empty `only` is the same as none. `fill` returns the same object as the CLI; `list_accounts` returns `{"accounts":[…]}`. A failed call is a tool error whose text is the same `{"error":…}` document that the CLI prints with `--json`, described below. The store is opened and the browser connected on each call, so the server starts without either and follows a browser that restarts.
 
@@ -318,7 +325,7 @@ By default the MCP server cannot create or change accounts. The user grants that
 
 An invalid pattern or glob is a usage error at startup. The tool takes `alias`, `origins`, and at least one of `username`, `password`, `totp`, `fields`, and `secret_fields`, and optionally `allow_http`; it takes no commands. `fields` and `secret_fields` are objects of names to string values, under the [rules for further fields](#further-fields). An argument object with a key given twice is refused, as are two names that differ only in case or surrounding space. `generate_password: true` stores a [generated password](#accounts-and-secrets) in place of `password`; giving both is a usage error. It returns `{"alias", "origins", "fields", "values", "created_via"}` as `account add` does, and a refusal by policy is `not_permitted`. Its errors never repeat passwords, usernames, TOTP secrets, or field names and values; a policy refusal names the origin or name it refused. acred therefore validates the arguments of every tool itself instead of leaving that to the SDK, whose schema errors quote what they reject. For the same reason a JSON-RPC protocol error, and the error that stops the server on unreadable input, carry fixed text in place of the SDK's, which can quote the whole request. Each `--allow-save` and `--allow-save-alias` is one pattern or glob; a comma does not separate two.
 
-The check of the account being replaced and the write happen under a lock that every save and removal takes, `account add` and `account rm` included: a file lock in the user cache directory, since no secret store offers a conditional write. It orders the acred processes of one user that share that directory. A save waits 10 seconds for the lock and then fails with `store_unavailable`, to be retried; the holder may be waiting at a keyring prompt. The lock does not cover a process given another `HOME` or, on Linux, `XDG_CACHE_HOME`, or anything else that writes to the store.
+The check of the account being replaced and the write happen under a lock that every save and removal takes, `account add` and `account rm` included: a file lock in the [user cache directory](#cache-directory), since no secret store offers a conditional write. It orders the acred processes of one user that share that directory. A save waits 10 seconds for the lock and then fails with `store_unavailable`, to be retried; the holder may be waiting at a keyring prompt. The lock does not cover a process given another `HOME` or `XDG_CACHE_HOME`, or anything else that writes to the store.
 
 A sandbox that should allow everything says so explicitly: `--allow-save '*' --allow-overwrite`.
 

@@ -28,7 +28,7 @@ const DefaultMargin = 5 * time.Second
 // by exclusively creating a marker file per step. It needs no daemon or lock.
 // The zero value is ready to use.
 type Queue struct {
-	// CacheDir is the user cache directory. Empty means os.UserCacheDir().
+	// CacheDir is the user cache directory. Empty means CacheDir().
 	CacheDir string
 	// Now is the clock. Nil means time.Now.
 	Now func() time.Time
@@ -124,7 +124,7 @@ func (q *Queue) dir(alias string) (string, error) {
 	base := q.CacheDir
 	if base == "" {
 		var err error
-		if base, err = os.UserCacheDir(); err != nil {
+		if base, err = CacheDir(); err != nil {
 			return "", fmt.Errorf("totp queue: %w", err)
 		}
 	}

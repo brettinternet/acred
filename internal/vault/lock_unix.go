@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/totp"
 )
 
 // lockFile holds an exclusive lock on a file in the user cache directory, which
@@ -24,7 +25,7 @@ func lockFile(ctx context.Context, wait time.Duration) (func(), error) {
 	failOS := func(err error) (func(), error) {
 		return fail("cannot lock accounts for saving: "+err.Error(), err)
 	}
-	base, err := os.UserCacheDir()
+	base, err := totp.CacheDir()
 	if err != nil {
 		return failOS(err)
 	}

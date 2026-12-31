@@ -102,8 +102,8 @@ func withConfig(cmd *urfave.Command) {
 		}
 		action, reports := sub.Action, sub.Name == "doctor"
 		// The browser's host reads the file for each request, and must serve the
-		// socket whatever it says.
-		if sub.Name == "version" || sub.Name == nativeHost {
+		// socket whatever it says. The example site reads no configuration.
+		if sub.Name == "version" || sub.Name == nativeHost || sub.Name == exampleSite {
 			continue
 		}
 		sub.Action = func(ctx context.Context, c *urfave.Command) error {
