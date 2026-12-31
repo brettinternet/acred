@@ -1,5 +1,5 @@
 // What the extension's pages share. Text from accounts, sites, and errors goes in
-// as textContent only, never as markup.
+// as text only, never as markup, and with nothing of a name left unseen.
 
 import type { Replies, Request, Status } from "./messages";
 
@@ -32,6 +32,28 @@ export const element = <Tag extends keyof HTMLElementTagNameMap>(
 ): HTMLElementTagNameMap[Tag] =>
   Object.assign(document.createElement(tag), { textContent: text }, properties);
 
+// A character that would not be seen, or would move those beside it, as
+// hidesCharacters in internal/cli counts them.
+const HIDDEN = /([^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}])/gu;
+
+const code = (hidden: string) =>
+  `U+${hidden.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
+
+// Text to draw, with each hidden character as its code, highlighted as nothing
+// that was typed is, and read in its own direction.
+const visible = (text: string) =>
+  text.split(HIDDEN).map((part, i) => (i % 2 ? element("mark", code(part), { dir: "ltr" }) : part));
+
+// The same where only a string goes, as in a title or an accessible name.
+export const spelled = (text: string) => text.replace(HIDDEN, (hidden) => `⟨${code(hidden)}⟩`);
+
+// A name or a username, which never reorders what is beside it.
+export function isolated(text: string): HTMLElement {
+  const own = element("bdi", "");
+  own.append(...visible(text));
+  return own;
+}
+
 const result = () => document.querySelector<HTMLElement>("[role=status]:not([hidden] *)")!;
 
 // Says something in the place kept for it, or nothing.
@@ -46,5 +68,7 @@ export function fail(
   place = result(),
 ): void {
   place.className = "bad";
-  place.replaceChildren(alias ? `${alias}: ${message} ` : `${message} `, element("small", code));
+  const named = alias ? [isolated(alias), ": "] : [];
+  // A message may repeat a name.
+  place.replaceChildren(...named, ...visible(message), " ", element("small", code));
 }

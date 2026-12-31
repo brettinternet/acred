@@ -35,6 +35,7 @@ The heading is the tab's host, with `http://` in front when the page is not HTTP
 - A username that is the same as the name is shown once, and one that a command prints is `from a command`. A long username is cut with an ellipsis, so it makes no row taller, and hovering it shows the whole. A long name wraps.
 - `↑` and `↓` move between accounts, `Enter` fills, `Tab` reaches the rest.
 - The account that `Enter` fills is on a gray background with `↵` at its end. The focus ring waits for the first key: the browser would otherwise draw one as the popup opens, for a person who has only clicked. An input always has it, to show where typing goes.
+- A character of a name or username that would not be seen, or would reorder its neighbors, such as `U+202E` or a zero width space, is drawn as its code, highlighted; in a title or accessible name it is `⟨U+202E⟩`. It is what `acred account list` counts as hidden. Right-to-left text is drawn as it reads.
 - While a fill runs, its row says "Filling…" and the others are disabled.
 - On success the popup closes, which gives the keyboard back to the page. If the form was submitted, the toolbar button shows `✓` for a few seconds.
 - Where acred [cannot safely submit](design.md#filling-as-a-person), as on a sign-up page or a form that asks for more, it fills what it can, and the next empty input of the page has the focus, so the person types on and presses the button. That counts as success, without the `✓`.
