@@ -15,6 +15,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"slices"
 )
@@ -69,6 +70,14 @@ type Registration struct {
 	AuthenticatorData []byte
 	AttestationObject []byte // with no attestation
 }
+
+func (r Registration) String() string { return "passkey.Registration{PrivateKey: [redacted]}" }
+
+// GoString redacts the private key under %#v.
+func (r Registration) GoString() string { return r.String() }
+
+// Format redacts the private key under every verb, including %x and %+v.
+func (r Registration) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(r.String())) }
 
 // The flags of authenticator data.
 const (

@@ -79,7 +79,7 @@ func (s *Service) CheckKey() error {
 // means says so.
 func (s *Service) summary(alias string, metadata []byte) (AccountSummary, error) {
 	summary, err := decodeSummary(alias, metadata)
-	if store, ok := s.Store.(interface{ undecodable(string) error }); ok && err != nil {
+	if store, ok := s.Store.(interface{ undecodable(string) error }); ok && err != nil && !errors.Is(err, errPasskeyFieldName) {
 		err = store.undecodable(alias)
 	}
 	return summary, err

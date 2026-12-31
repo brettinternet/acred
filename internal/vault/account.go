@@ -356,6 +356,10 @@ func decodeStrict(b []byte, v any) error {
 	return nil
 }
 
+// errPasskeyFieldName is an account with a further field whose name now belongs
+// to passkeys.
+var errPasskeyFieldName = errors.New("a further field is named passkey or new-passkey, which are now reserved")
+
 // decodeSummary reads an item's metadata. Stored origins were checked against
 // --allow-http when saved, so they are read back with http allowed.
 func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
@@ -383,6 +387,12 @@ func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 		}
 	}
 	named := namedFields(m.Values, m.SecretFields)
+	for _, name := range named {
+		if strings.EqualFold(name, FieldPasskey) || strings.EqualFold(name, "new-passkey") {
+			return fail(fmt.Errorf("%w: remove it with acred account rm %s, then add it again with acred account add "+
+				"and another name for that field", errPasskeyFieldName, ShellQuote(alias)))
+		}
+	}
 	if err := CheckFieldNames(named); err != nil {
 		return fail(err)
 	}

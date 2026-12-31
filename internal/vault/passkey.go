@@ -2,6 +2,7 @@ package vault
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -20,6 +21,9 @@ func (k Passkey) String() string {
 
 // GoString redacts the private key under %#v.
 func (k Passkey) GoString() string { return k.String() }
+
+// Format redacts the private key under every verb, including %x and %d.
+func (k Passkey) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(k.String())) }
 
 // PasskeyInfo is what may be known about a passkey without the secret.
 type PasskeyInfo struct {
