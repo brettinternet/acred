@@ -8,7 +8,7 @@ labels: [cli]
 refs: [docs/tui.md]
 files: [internal/tui/, internal/cli/, docs/, README.md]
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T16:47:19Z
+updated: 2026-12-31T16:58:42Z
 ---
 
 Give acred the terminal UI designed in `docs/tui.md`, for use in a local terminal and over SSH. Read that document first: it settles the layout, the keys, copying, and what changes in the contract.
@@ -18,7 +18,7 @@ This item holds what its children share. Work on the children, in the order thei
 ### Shared decisions
 - `internal/tui` holds the interface and imports nothing of `internal/cli`. It defines the interface it needs, and `internal/cli/tui.go` implements that over `operations` with the terminal's grant. This is one more adapter, as `docs/design.md` describes under Clients.
 - Bubble Tea v2 with `x/ansi` and `colorprofile`, at the versions of noon's `go.mod`. No Lip Gloss, Bubbles, or Huh: noon renders without them, and acred handles secrets, so it takes few dependencies.
-- No passphrase, lock, or SSH server. No mouse. No configuration keys.
+- No passphrase, lock, or SSH server. No mouse. One configuration key, `tui.copy-secrets`, which comes with copying.
 - Rendering is copied from the sibling projects, not imported. They are applications with everything under `internal/`, and no shared module exists.
 
 ### Sibling projects
@@ -39,7 +39,7 @@ Implement first. Add only the tests a child names, through the model's `Update` 
 
 - [ ] Every child is done, and docs/tui.md reads as a description of what exists, without its Proposed notice
 - [ ] README shows how to open the TUI and names what it does over SSH and in tmux
-- [ ] Human: over SSH from Ghostty, with and without tmux, copy a password in the TUI and paste it locally, then see that it is gone after 45 seconds
+- [ ] Human: over SSH from Ghostty, with and without tmux, run acred tui --copy-secrets allow, copy a password and paste it locally, then see that it is gone after 45 seconds
 
 ## Definition of done
 
