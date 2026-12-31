@@ -10,7 +10,8 @@ How the extension looks and behaves, and why. [design.md](design.md#browser-exte
 2. **One site, one list.** The popup is about the page in front of the person. It has no vault to browse, so it has no search, folders, or tabs.
 3. **Success is quiet, failure speaks.** Success closes the popup. A failure stays until it is read.
 4. **Look like the browser.** System font, system light and dark, native controls. No brand color, shadow, gradient, or animation, so nothing goes out of date.
-5. **Words before icons, layout before words.** A control is labeled with a verb. Helper text appears only where a person could lose something.
+5. **Nothing moves by itself.** What a person is looking at or about to press stays where it is while something loads, waits, or fails.
+6. **Words before icons, layout before words.** A control is labeled with a verb. Helper text appears only where a person could lose something.
 
 ## What other password managers teach
 
@@ -34,7 +35,8 @@ The heading is the tab's host, with `http://` in front when the page is not HTTP
 - `↑` and `↓` move between accounts, `Enter` fills, `Tab` reaches the rest.
 - While a fill runs, its row says "Filling…" and the others are disabled.
 - On success the popup closes, which gives the keyboard back to the page, and the toolbar button shows `✓` for a few seconds.
-- On failure the message is above the list, followed by its code in the quiet color.
+- On failure the message is between the list and the footer, followed by its code in the quiet color.
+- If the accounts cannot be listed, the reason and "Retry" take their place.
 - With no accounts, "Add account" is the main button and has the focus. On a page that is not a website, the popup says "No site to fill" and offers only Settings.
 - "Allow agents on this site" is the browser's site access for the tab's site, as a checkbox: checking asks the browser, and clearing revokes.
 
@@ -56,15 +58,26 @@ A popup closes when it loses the focus, as it may to the system's confirmation. 
 
 | The change | Popup or window still open                                    | Popup closed                                            |
 | ---------- | ------------------------------------------------------------- | ------------------------------------------------------- |
-| waits      | "Waiting for approval…" on the button, with the form disabled | the same above the list, when the popup is opened again |
+| waits      | "Waiting for approval…" on the button, with the form disabled | the same below the list, when the popup is opened again |
 | succeeds   | the popup returns to the list, and a window closes            | `✓` on the toolbar button for a few seconds             |
-| fails      | the message is above the form                                 | `!` on the toolbar button, and the message at next open |
+| fails      | the message is below the form                                 | `!` on the toolbar button, and the message at next open |
 
 A form that failed has lost its username, password, and TOTP secret, because they are emptied when they are sent.
 
 ### Settings
 
 What the browser also opens from its own menu: the browser name that `--extension` takes, and the sites agents may use, each with "Remove". Both are rarely changed, so they are not in the popup.
+
+## Keeping still
+
+A message has a place of its own, kept while it is empty, so it pushes nothing away.
+
+- **Size:** the popup is always 380px wide. The list is at least 288px tall, which holds three accounts and a message, so loading, waiting, failing, and having no accounts are all the same size. More accounts make it taller. The form is as tall as its fields; only going between the two resizes the popup.
+- **Messages:** two lines are kept at the bottom of the list and of the form, and under the browser name in the settings. In a list that scrolls, the message stays in sight above the footer. A longer one uses the free space of the list, or makes the form taller below its last button.
+- **Buttons and rows** keep their size when their words change: "Filling…" has the room of `TOTP`, and "Remove _name_?" is cut short if the name is long.
+- **After a change** the list keeps its size, unseen, until the new one replaces it.
+
+One fixed size for the whole popup was considered. It would have to fit the form, and would leave the usual list of one or two accounts mostly empty.
 
 ## Visual language
 
@@ -81,8 +94,8 @@ One stylesheet, [`extension/style.css`](../extension/style.css), shared by both 
 | `bad`   | `#b3261e` | `#f2a29b` | failures, and removing                           |
 | `focus` | `#1a73e8` | `#8ab4f8` | the 2px focus ring, the only hue in ordinary use |
 
-- **Type:** `system-ui` at 13px on a 20px line, in two weights: 400, and 600 for the heading, aliases, and the main button. Color, not size, sets the hierarchy. The command alone is `ui-monospace`.
-- **Space:** multiples of 4px, with 16px at the sides. The popup is 320px wide and as tall as its content; a list too long for the browser scrolls between the heading and the footer.
+- **Type:** `system-ui` at 14px on a 20px line, in two weights: 400, and 600 for the heading, aliases, and the main button. Color, not size, sets the hierarchy. The command alone is `ui-monospace`.
+- **Space:** multiples of 4px, with 16px at the sides. A list too long for the browser scrolls between the heading and the footer.
 - **Shape:** 6px corners, 1px borders.
 - **Targets:** rows 40px high, the main button 36px, everything else 32px.
 - **Buttons:** at most one filled button in a view. The others are plain text with a wash on hover.

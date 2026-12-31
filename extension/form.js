@@ -62,8 +62,8 @@ $("window").onclick = async () => {
   await chrome.windows.create({
     url: `popup.html#${fields}`,
     type: "popup",
-    width: 340,
-    height: 560,
+    width: 400,
+    height: 600,
     left: Math.round(screenX),
     top: Math.round(screenY),
   });

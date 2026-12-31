@@ -15,18 +15,26 @@ function edit(account) {
     fields.set("site", site.origin);
   }
   openForm(fields, (changed) => {
-    if (changed) $("accounts").replaceChildren(); // not the list as it was
+    if (changed) $("accounts").ariaBusy = "true"; // not the list as it was
     load();
   });
 }
 
+// What keeps the accounts from being listed takes their place, until it is gone.
+function stuck(error) {
+  $("stuck").hidden = !error;
+  if (!error) return;
+  $("accounts").hidden = $("empty").hidden = $("add").hidden = true;
+  fail(error, $("reason"));
+  $("retry").focus();
+}
+
 async function list() {
   const { result, error } = await send({ op: "list" });
-  $("accounts").hidden = !result?.accounts.length;
-  if (error) {
-    fail(error);
-    return;
-  }
+  $("accounts").ariaBusy = null;
+  stuck(error);
+  if (error) return;
+  $("accounts").hidden = !result.accounts.length;
   $("accounts").replaceChildren(
     ...result.accounts.map((account) => {
       const { alias, totp } = account;
@@ -93,16 +101,17 @@ async function follow({ op, alias }) {
 
 async function load() {
   say("");
+  $("retry").disabled = true;
   const { connected, error, missing, running, failure } = await send({ op: "state" });
+  $("retry").disabled = false;
   $("setup").hidden = !missing;
-  $("lost").hidden = connected || missing;
   document.querySelector("footer").hidden = missing;
+  $("nowhere").hidden = !connected || !!site;
   if (missing) $("site").textContent = "Set up acred";
-  else if (!connected) fail({ message: `Not connected: ${error || "no answer"}`, code: "" });
-  $("accounts").hidden = !connected || !site;
+  else if (!connected) stuck({ message: `Not connected: ${error || "no answer"}`, code: "" });
   if (!connected) return;
   if (site) await list();
-  else say("No site to fill");
+  else stuck();
   if (running) await follow(running);
   else if (failure) await showFailure(failure);
 }

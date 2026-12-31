@@ -12,9 +12,9 @@
   background: var(--paper);
   color: var(--ink);
   font:
-    13px/20px system-ui,
+    14px/20px system-ui,
     sans-serif;
-  scroll-padding: 56px;
+  scroll-padding: 56px 0 112px;
 }
 
 * {
@@ -29,14 +29,21 @@
 /* The popup is as large as its content, up to what the browser allows. A longer
    one scrolls between the heading and the footer. */
 body {
-  width: 320px;
+  width: 380px;
   overflow-wrap: anywhere;
+}
+
+/* At least the room for three accounts, so that no state of the list resizes it. */
+#list {
+  display: flex;
+  flex-direction: column;
+  min-height: 288px;
 }
 
 /* A window or a tab is not. */
 body.page {
   width: auto;
-  max-width: 320px;
+  max-width: 380px;
   margin: 0 auto;
 }
 
@@ -100,22 +107,45 @@ fieldset {
 }
 
 fieldset {
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   padding: 0;
   border: 0;
 }
 
-main > p:not([hidden]) + form,
-section {
+main > p:not([hidden]) + form {
   margin-top: 12px;
 }
 
+/* Two lines are kept for a message, so that nothing moves when there is one. In a
+   view that scrolls it stays in sight, over the content, and is not there when empty. */
 [role="status"] {
-  padding: 4px 16px 12px;
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  min-height: 56px;
+  padding: 8px 16px;
+  background: var(--paper);
 }
 
 [role="status"]:empty {
-  padding: 0;
+  background: none;
+  pointer-events: none;
+}
+
+#list [role="status"] {
+  bottom: 48px;
+  margin-top: auto;
+  align-content: end;
+}
+
+#form main {
+  padding-bottom: 0;
+}
+
+#rename + [role="status"] {
+  position: static;
+  padding: 4px 0;
 }
 
 .bad {
@@ -139,7 +169,9 @@ button.quiet {
 }
 
 button.bad {
+  overflow: hidden;
   color: var(--bad);
+  text-overflow: ellipsis;
 }
 
 button:hover {
@@ -223,10 +255,19 @@ li span {
   margin-right: -8px;
 }
 
-/* The space for one account keeps the popup from jumping when they arrive. */
 #accounts {
-  min-height: 48px;
-  padding: 0 8px 8px;
+  padding: 0 8px;
+}
+
+/* Out of date, but its size is still the best guess. */
+#accounts[aria-busy="true"] {
+  visibility: hidden;
+}
+
+/* As wide as "Filling…", so that a long name does not wrap anew. */
+#accounts small {
+  min-width: 52px;
+  text-align: end;
 }
 
 #accounts button {
@@ -272,7 +313,7 @@ code {
   border-radius: 6px;
   background: var(--wash);
   font:
-    12px/20px ui-monospace,
+    13px/20px ui-monospace,
     monospace;
   user-select: all;
 }

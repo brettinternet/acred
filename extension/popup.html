@@ -8,11 +8,13 @@
       <h1 id="site">acred</h1>
       <button id="add" hidden>Add</button>
     </header>
-    <p role="status"></p>
     <ul id="accounts" aria-label="Accounts"></ul>
     <main id="empty" hidden>
       <p class="quiet">No accounts</p>
       <button id="first" class="main">Add account</button>
+    </main>
+    <main id="nowhere" hidden>
+      <p class="quiet">No site to fill</p>
     </main>
     <main id="setup" hidden>
       <p>Install acred on this computer, then run:</p>
@@ -21,9 +23,11 @@
         >Get acred</a
       >
     </main>
-    <main id="lost" hidden>
+    <main id="stuck" hidden>
+      <p id="reason" role="alert"></p>
       <button id="retry" class="main">Retry</button>
     </main>
+    <p role="status"></p>
     <footer>
       <label id="access" hidden
         ><input id="allowed" type="checkbox" /> Allow agents on this site</label
@@ -37,7 +41,6 @@
       <h1 id="title"></h1>
       <button id="window" class="quiet">Open in window</button>
     </header>
-    <p role="status"></p>
     <main>
       <p id="whole">Enter everything again. What is left empty is removed.</p>
       <form id="save" method="dialog">
@@ -56,6 +59,7 @@
         </fieldset>
       </form>
     </main>
+    <p role="status"></p>
   </div>
   <script src="ui.js"></script>
   <script src="form.js"></script>

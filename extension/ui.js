@@ -8,14 +8,14 @@ const element = (tag, text, properties) =>
 
 const result = () => document.querySelector("[role=status]:not([hidden] *)");
 
-// Says something above the content, or nothing.
+// Says something in the place kept for it, or nothing.
 function say(text) {
   result().className = "";
   result().textContent = text;
 }
 
 // Says what went wrong, with the code that acred gives it.
-function fail({ alias, code, message }) {
-  result().className = "bad";
-  result().replaceChildren(alias ? `${alias}: ${message} ` : `${message} `, element("small", code));
+function fail({ alias, code, message }, place = result()) {
+  place.className = "bad";
+  place.replaceChildren(alias ? `${alias}: ${message} ` : `${message} `, element("small", code));
 }
