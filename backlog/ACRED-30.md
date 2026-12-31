@@ -15,7 +15,7 @@ files:
   - README.md
   - docs/design.md
 created: 2026-12-31T00:03:52Z
-updated: 2026-12-31T01:34:16Z
+updated: 2026-12-31T02:14:24Z
 ---
 
 Add `acred doctor`, which reports whether the selected store and browser are usable, why not, and what to do next.
@@ -46,19 +46,19 @@ Fixing anything, and an interactive setup wizard.
 ## Acceptance criteria
 
 - [x] acred doctor reports the selected store and the browser binding, how each was selected, and ok, warn, or fail for each
-  Evidence: ran dae3a2505473: task test PKG=./internal/cli -- -count=1 -run Doctor
+  Evidence: ran f6b363dcd340: task test PKG=./internal/cli -- -count=1 -run Doctor
 - [x] Every failing check carries a stable code and a fix the user can act on as written, for each cause the task lists
-  Evidence: ran dae3a2505473: sh -c 'task test PKG="./internal/cli ./internal/vault" -- -count=1 && sh scripts/test-linux-keyring.sh' # Also run by hand: Linux causes against real gnome-keyring in a container; macOS unsigned build, signed bundle, stale profile.
+  Evidence: ran f6b363dcd340: sh -c 'task test PKG="./internal/cli ./internal/cdp ./internal/vault" -- -count=1 && sh scripts/test-linux-keyring.sh' # By hand: changed fixes run as printed in sh and zsh (keyring ones against real gnome-keyring in a container, browser restart with headless Chrome).
 - [x] The exit status is 0 only when no check failed, and --json prints the checks document
-  Evidence: ran dae3a2505473: task test PKG=./internal/cli -- -count=1 -run Doctor
+  Evidence: ran f6b363dcd340: task test PKG=./internal/cli -- -count=1 -run Doctor
 - [x] doctor never reads a secret, starts a browser, scans ports, or probes a store or browser other than the selected one
-  Evidence: ran dae3a2505473: task test PKG=./internal/cli -- -count=1 -run Doctor
+  Evidence: ran f6b363dcd340: task test PKG=./internal/cli -- -count=1 -run Doctor
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran dae3a2505473: task ci
+  Evidence: ran f6b363dcd340: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran dae3a2505473: sh -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func Test|^[+].*[.]Skip"'
+  Evidence: ran f6b363dcd340: sh -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func Test|^[+].*[.]Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed dae3a2505473: Read the diff: README and docs/design.md "Doctor" describe what ships; only ACRED-31/32/34 checks are marked not implemented; command help is one usage line.
+  Evidence: claimed f6b363dcd340: Read the diff: docs/design.md Doctor table and text match the changed causes and warnings; README and help describe only what ships.
