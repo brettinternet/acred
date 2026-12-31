@@ -401,6 +401,8 @@ The terminal, the MCP server, and the [extension](#browser-extension) are the cl
 
 No grant reads a secret back, and there is no operation for it. A client that shows secrets would need a new operation and belongs outside the browser. A further client, such as a desktop application, is one more adapter and one more column. It can also run the CLI with `--json`, which prints these documents already.
 
+A terminal UI, with an operation of its own for copying a stored value, is proposed in [tui.md](tui.md) and not implemented.
+
 Each account records the client that saved it. Its `created_via` is `cli`, `mcp`, or `extension`, and `--allow-overwrite` is what lets the MCP server replace an account saved by another. An earlier build refuses to read an account saved by the extension.
 
 ## Transport
@@ -595,7 +597,7 @@ This has consequences:
 - The executable must stay inside its bundle. Copied out, macOS refuses to run it, so installers link to it.
 - A build without the project's signature and profile, such as a plain `go build`, has no store on macOS and reports `store_unavailable`. It does not fall back to the login keychain, which would quietly store secrets under weaker protection. `task cli:build` assembles and signs the bundle when the signing identity is present.
 - The Developer ID profile is valid for 18 years but is tied to the signing certificate, which is valid for five, so renewing the certificate means issuing a new profile. A bundle whose profile has expired does not launch.
-- The keychain belongs to a logged-in user. It is unavailable to launch daemons and can be locked in a session opened over SSH alone.
+- The keychain belongs to a logged-in user. It is unavailable to launch daemons. A session opened over SSH can use it while the same user is logged in at the desktop, and may find it locked otherwise.
 - Tests never touch the real keychain.
 
 ## Cryptography
@@ -679,6 +681,8 @@ Checked against the live Data Protection keychain on macOS 27.2.1 (arm64), with 
 - A plain `go build`, which carries only the linker's ad-hoc signature, reports `store_unavailable` (OSStatus -34018) for `account add`, `account list`, `account rm`, a password fill, and a TOTP fill, and leaves no item in the file-based keychains.
 - The executable copied out of the bundle is killed at launch with SIGKILL (`Killed: 9`, shell status 137) and prints nothing; `amfid` logs `AppleMobileFileIntegrityError` -420, "The signature on the file is invalid".
 
+Checked over SSH to the same Mac, with its user logged in at the desktop and a temporary account with made-up credentials: `account list`, a password fill into headless Chrome 159, and `account rm` work against the keychain with no prompt.
+
 Checked with ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 (arm64):
 
 - With `CHROME_PATH` naming it, `task test:browser` passes: the page script tests, and the end-to-end sign-ins through Chrome DevTools MCP 1.17.0 and Playwright MCP 0.0.88, both headless.
@@ -720,7 +724,7 @@ Not verified: the dialog raised by a host that a browser started, and an approva
 
 Checked by hand on the published v0.1.0 for Apple silicon: the signature, the stapled ticket, and `spctl`, which accepts the bundle as notarized with the quarantine attribute set by hand.
 
-Not verified: opening a release that a browser downloaded; the keychain with the screen locked, after a restart, or over SSH; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
+Not verified: opening a release that a browser downloaded; the keychain with the screen locked, after a restart, or over SSH with nobody logged in at the desktop; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
 
 ## Deferred
 
