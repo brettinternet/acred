@@ -1,7 +1,7 @@
 ---
 id: ACRED-34
 title: Add the extension transport with a native host, a socket, and a Chromium extension
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [extension, security, cli]
@@ -19,7 +19,7 @@ files:
   - docs/design.md
   - docs/development.md
 created: 2026-12-31T00:04:09Z
-updated: 2026-12-31T03:00:18Z
+updated: 2026-12-31T04:09:38Z
 ---
 
 Add a second transport that reaches a browser through an extension, so that acred can fill where there is no debugging port: a person's everyday profile now, and browsers outside the Chromium family later.
@@ -64,17 +64,28 @@ The extension's account list and fills started by a person (ACRED-35), account c
 
 ## Acceptance criteria
 
-- [ ] acred fill --extension NAME completes a two-step sign-in in a Chromium profile through the extension, with no call over CDP
-- [ ] The page script is part of the transport contract, and one suite of page script and sign-in tests passes for the CDP transport and the extension transport
-- [ ] A navigation between the origin check and the fill stops the fill through the extension, as it does over CDP
-- [ ] The socket refuses another user and any operation outside the transport's, a stale socket is browser_unavailable, and two instances cannot share a name
-- [ ] The host refuses an extension ID other than the pinned one, and a page script digest that differs is browser_unavailable naming both
-- [ ] A fill on an origin the extension has no site access to refuses with not_permitted
-- [ ] acred extension install and uninstall manage the host manifests for the installed Chromium-family browsers, and doctor reports manifests and connected instances
-- [ ] No secret appears in the host's output, the extension's storage, or anything returned over the socket
+- [x] acred fill --extension NAME completes a two-step sign-in in a Chromium profile through the extension, with no call over CDP
+  Evidence: ran 5f878e264c9e: mise exec -- env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 -tags browser -run TestExtensionWithoutCDP ./internal/e2e/
+- [x] The page script is part of the transport contract, and one suite of page script and sign-in tests passes for the CDP transport and the extension transport
+  Evidence: ran 5f878e264c9e: mise exec -- env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 -tags browser -run 'TestPageScript|TestTransports' ./internal/fill/ ./internal/e2e/
+- [x] A navigation between the origin check and the fill stops the fill through the extension, as it does over CDP
+  Evidence: ran 5f878e264c9e: mise exec -- env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 -tags browser -run 'TestTransports/.*/navigation' ./internal/e2e/
+- [x] The socket refuses another user and any operation outside the transport's, a stale socket is browser_unavailable, and two instances cannot share a name
+  Evidence: ran 5f878e264c9e: mise exec -- env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 -tags browser -run 'TestSocket|TestInstanceNames' ./internal/extension/
+- [x] The host refuses an extension ID other than the pinned one, and a page script digest that differs is browser_unavailable naming both
+  Evidence: ran 5f878e264c9e: mise exec -- env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 -tags browser -run 'TestHostRefusesAnotherExtension|TestFillRefusesAnotherPageScript' ./internal/extension/
+- [x] A fill on an origin the extension has no site access to refuses with not_permitted
+  Evidence: ran 5f878e264c9e: mise exec -- env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 -tags browser -run TestExtensionSiteAccessAndName ./internal/e2e/
+- [x] acred extension install and uninstall manage the host manifests for the installed Chromium-family browsers, and doctor reports manifests and connected instances
+  Evidence: ran 5f878e264c9e: mise exec -- env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 -tags browser -run 'TestInstall|TestExtensionSiteAccessAndName' ./internal/extension/ ./internal/e2e/
+- [x] No secret appears in the host's output, the extension's storage, or anything returned over the socket
+  Evidence: ran 5f878e264c9e: mise exec -- env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 -tags browser -run 'TestExtensionWithoutCDP|TestHost|TestSocket' ./internal/e2e/ ./internal/extension/
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 5f878e264c9e: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: claimed 5f878e264c9e: git diff main -- *_test.go at 5f878e2: Call/Binding/OpenStore signature updates, the page suite wrapped per transport, TestConfigRefused unknown-key samples changed to plugin and browser.profile because extension and browser.extension are unknown or known differently now. New extension tests skip in Google Chrome, which ignores --load-extension; no existing test is skipped.
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 5f878e264c9e: At 5f878e2: README (one section, Fill your everyday browser), docs/design.md (Transport, Browser extension, binding, doctor, trust boundaries), docs/development.md, and command help describe what is built; ACRED-35/36 stay in planned sections.
