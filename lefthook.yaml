@@ -17,7 +17,7 @@ pre-commit:
       glob: "**/*.sh"
       run: mise exec shellcheck -- shellcheck {staged_files}
     - name: Check for secret leaks
-      run: git diff --cached --no-ext-diff | mise exec betterleaks -- betterleaks stdin --git-diff --redact --no-banner
+      run: git diff --cached --no-ext-diff | mise exec betterleaks -- betterleaks stdin --ignore-file .betterleaksignore --git-diff --redact --no-banner
 
 commit-msg:
   jobs:
