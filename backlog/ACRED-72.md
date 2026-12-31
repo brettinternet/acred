@@ -4,12 +4,12 @@ title: Test an account's commands without a browser
 status: todo
 type: feature
 priority: low
-labels: [cli]
+labels: [cli, needs-human]
 blocked_by: [ACRED-62]
 related: [ACRED-63]
 files: [internal/cli/, internal/vault/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2026-12-31T19:06:30Z
+updated: 2026-12-31T19:49:10Z
 ---
 
 Run an account's commands once at the terminal and say for each whether it gave a value, without showing it.
@@ -46,12 +46,19 @@ When everything else is done, add this as an acceptance criterion and park the i
 
 ## Acceptance criteria
 
-- [ ] acred account check says for each command of an account whether it gave a value, with the status a fill would report, and never shows a value or what a command printed
-- [ ] It exits with status 1 when a command failed, and --json gives the alias, field, and status of each
-- [ ] A TOTP command passes only with a code of 6 digits, and no step of the queue is reserved
+- [x] acred account check says for each command of an account whether it gave a value, with the status a fill would report, and never shows a value or what a command printed
+  Evidence: ran 0f72003af1b4: mise exec -- go test ./internal/cli -run '^TestAccountCheck$' -count=1 -v # verifier re-run; also probed bin/acred at a pty
+- [x] It exits with status 1 when a command failed, and --json gives the alias, field, and status of each
+  Evidence: ran 0f72003af1b4: mise exec -- go test ./internal/cli -run '^TestAccountCheck$' -count=1 -v # verifier re-run; also probed bin/acred at a pty
+- [x] A TOTP command passes only with a code of 6 digits, and no step of the queue is reserved
+  Evidence: ran 0f72003af1b4: mise exec -- go test ./internal/cli -run '^TestAccountCheck$' -count=1 -v # verifier re-run; also probed bin/acred at a pty
+- [ ] Human: check an account whose commands read a real 1Password item and one that reads a real Bitwarden item, locked and unlocked, and record the results under Verified in docs/design.md
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 0f72003af1b4: task ci # verifier re-run
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 0f72003af1b4: sh -c 'test -z "$(git diff --numstat "$(git merge-base main HEAD)" HEAD -- "*_test.go" | awk "\$2 != 0")" && mise exec -- go test -count=1 ./...' # verifier re-run
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 0f72003af1b4: sh -c 'mise exec -- go test ./internal/cli -run "^TestAccountCheck$" -count=1 && mise exec -- go run ./cmd/acred account check --help && ! mise exec -- go run ./cmd/acred account check </dev/null && mise exec -- task check:format'
