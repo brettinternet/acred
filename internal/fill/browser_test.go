@@ -149,6 +149,12 @@ var pages = map[string]string{
 	"code-and-email": `<form method="post" action="/done"><input name="otp"><button>Verify</button></form>
 		<form method="post" action="/done"><input name="email" type="email"><button>Subscribe</button></form>`,
 
+	"plain-code-and-email": `<form method="post" action="/done"><input name="code"><button>Verify</button></form>
+		<form method="post" action="/done"><input name="email" type="email"><button>Subscribe</button></form>`,
+
+	"signin-and-promo": `<form method="post" action="/done">` + creds + `<button>Sign in</button></form>
+		<form><input name="code"></form>`,
+
 	"confirm": `<form method="post" action="/done"><input name="pw" type="password"><button>Confirm</button></form>`,
 
 	"login-code": `<form method="post" action="/done"><input name="login_code"><button>Verify</button></form>`,
@@ -161,6 +167,11 @@ var pages = map[string]string{
 
 	"marked-username": `<form method="post" action="/done"><input name="mfa-username" autocomplete="username">
 		<input name="pw" type="password"><button>Sign in</button></form>`,
+
+	"masked-code": `<form method="post" action="/done"><input name="loginOTP" type="password"><button>Verify</button></form>`,
+
+	"rootpassword": `<form method="post" action="/done"><input name="email" type="email">
+		<input name="rootpassword" type="password"><button>Sign in</button></form>`,
 
 	// The confirmation is not marked, or the new password is not yet usable.
 	"signup-confirm": `<form method="post" action="/done"><input name="email" type="email">
@@ -255,6 +266,8 @@ func TestPageScript(t *testing.T) {
 		{page: "new-password", code: acrederr.NoField, values: []string{"", "", ""}},
 		{page: "new-password", name: "named", only: []string{"password"}, submit: &yes,
 			filled: []string{"password"}, post: form("email", "", "pw", password, "next", "")},
+		{page: "masked-code", filled: totpOnly, post: form("loginOTP", code)},
+		{page: "rootpassword", filled: both, post: form("email", username, "rootpassword", password)},
 		{page: "signup-confirm", code: acrederr.NoField, values: []string{"", "", ""}},
 		{page: "signup-locked", code: acrederr.NoField, values: []string{"", ""}},
 		{page: "signin-and-signup", filled: both, post: login},
@@ -288,6 +301,8 @@ func TestPageScript(t *testing.T) {
 		{page: "confirm", only: []string{"password"}, filled: []string{"password"}, values: []string{password}},
 		{page: "confirm", name: "submitted", only: []string{"password"}, submit: &yes,
 			filled: []string{"password"}, post: form("pw", password)},
+		{page: "plain-code-and-email", code: acrederr.AmbiguousField, values: []string{"", ""}},
+		{page: "signin-and-promo", filled: both, post: login},
 		{page: "login-code", code: acrederr.AmbiguousField, values: []string{""}},
 		{page: "login-code", name: "named", only: totpOnly, submit: &yes, filled: totpOnly,
 			post: form("login_code", code)},

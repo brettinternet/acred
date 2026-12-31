@@ -59,6 +59,16 @@ function acred(op, arg) {
   // A field that takes one character of a code.
   const single = (el) => el.getAttribute("maxlength") === "1";
 
+  // A masked code: a password input that says otp, 2fa, or mfa as a word of its
+  // own, as "rootpassword" does not.
+  function maskedCode(el) {
+    if (el.type !== "password" || autocomplete(el).includes("current-password")) return false;
+    const text = `${el.name} ${el.id} ${label(el)} ${el.placeholder}`
+      .replace(/([a-z])([A-Z]|2fa)/g, "$1 $2")
+      .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
+    return text.split(/[^a-z0-9]+/i).some((word) => /^(t?otp|2fa|mfa)$/i.test(word));
+  }
+
   // The verification code inputs: `fields` is the one field or row to fill,
   // empty for none and null for more than one, and `all` is every match. Unless
   // broad, a field that only mentions a code or token does not count.
@@ -67,9 +77,8 @@ function acred(op, arg) {
     if (found.length === 0) {
       const names = broad ? /otp|code|2fa|mfa|token/i : /otp|2fa|mfa/i;
       found = inputs.filter((el) => {
-        if (!["text", "tel", "number"].includes(el.type) || single(el) || markedUsername(el)) {
-          return false;
-        }
+        const typed = ["text", "tel", "number"].includes(el.type) || maskedCode(el);
+        if (!typed || single(el) || markedUsername(el)) return false;
         const max = el.maxLength;
         if (max >= 0 && (max < digits || max > 10)) return false;
         const text = `${el.name} ${el.id} ${label(el)} ${el.placeholder}`;
@@ -112,7 +121,7 @@ function acred(op, arg) {
   function choose(inputs) {
     const unmistakable = findCode(inputs, arg.digits, false);
     const isCode = (el) =>
-      unmistakable.all.includes(el) || autocomplete(el).includes("one-time-code");
+      unmistakable.all.includes(el) || autocomplete(el).includes("one-time-code") || maskedCode(el);
     const isNew = (el) => autocomplete(el).includes("new-password");
     const passwords = inputs.filter((el) => el.type === "password" && !isCode(el) && !isNew(el));
     const created = inputs.filter((el) => asksForNew(el) && !isCode(el));
@@ -185,12 +194,20 @@ function acred(op, arg) {
         [username],
       );
     }
-    if (!password && username && otp && username.form !== otp[0].form) {
-      return refuse(
-        "ambiguous_field",
-        "the username and verification code fields are in different forms; name the field to fill",
-        [username, ...otp],
-      );
+    // In a form of its own, a field that only says code or token may be the one
+    // the page is asking for.
+    if (!password && username) {
+      const apart = inputs.filter((el) => el.form !== username.form);
+      const codes = unmistakable.all.length
+        ? (otp ?? []).filter((el) => apart.includes(el))
+        : findCode(apart, arg.digits, true).all;
+      if (codes.length) {
+        return refuse(
+          "ambiguous_field",
+          "the username and verification code fields are in different forms; name the field to fill",
+          [username, ...codes],
+        );
+      }
     }
     const shown = [username && "username", password && "password", otp && "totp"].filter(Boolean);
     if (!shown.length) return none("password, username, or verification code");
