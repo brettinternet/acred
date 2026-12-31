@@ -7,9 +7,9 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"regexp"
 	"strings"
 	"syscall"
-	"unicode"
 
 	urfave "github.com/urfave/cli/v3"
 
@@ -23,10 +23,11 @@ const (
 	statusOK   = "ok"
 	statusWarn = "warn"
 	statusFail = "fail"
-
-	// productLimit bounds the product and version a browser reports.
-	productLimit = 64
 )
+
+// productShape is how a browser names itself, such as "Chrome/159.0.0.0". The
+// text comes from whatever listens at the port, so nothing else is repeated.
+var productShape = regexp.MustCompile(`^([A-Za-z0-9 ]{1,32})/([0-9.]{1,32})$`)
 
 // errReported is returned by a command that failed and has already said why on
 // stdout.
@@ -154,10 +155,13 @@ func checkStore(ctx context.Context, deps Dependencies) check {
 	return result
 }
 
-// unlockKeyring unlocks GNOME Keyring without a display, creating the default
-// keyring if there is none. It names bash, whose read it needs, so that it can
-// be pasted into any shell.
+// unlockKeyring unlocks GNOME Keyring's keyring named login without a display,
+// creating it if there is none. It names bash, whose read it needs, so that it
+// can be pasted into any shell.
 const unlockKeyring = "`bash -c 'IFS= read -rsp \"Keyring password: \" p && printf %s \"$p\" | gnome-keyring-daemon --replace --daemonize --unlock --components=secrets'`"
+
+// loginOnly is what unlockKeyring cannot do.
+const loginOnly = "; that opens only the keyring named login, so unlock another default keyring, or make login the default, in your keyring manager"
 
 // storeFix says what to do about a store failure.
 func storeFix(info vault.StoreInfo, err error) string {
@@ -168,15 +172,16 @@ func storeFix(info vault.StoreInfo, err error) string {
 	case errors.Is(err, vault.ErrNoKeychain), errors.Is(err, vault.ErrLocked), errors.Is(err, vault.ErrAccessDenied):
 		return desktop
 	case errors.Is(err, vault.ErrNoBus):
-		return "run acred in a desktop session; on a headless machine, run `dbus-run-session -- bash`, then in that shell " + unlockKeyring
+		return "run acred in a desktop session; on a headless machine, run `dbus-run-session -- bash`, then in that shell " + unlockKeyring + loginOnly
 	case errors.Is(err, vault.ErrNoProvider):
 		return "install GNOME Keyring and run `gnome-keyring-daemon --start --components=secrets`, or enable the Secret Service in KWallet"
 	case errors.Is(err, vault.ErrNoCollection):
-		return "create a password keyring in your keyring manager and set it as the default; without a display, run " + unlockKeyring
+		return "create a password keyring in your keyring manager and set it as the default; without a display, run " + unlockKeyring + loginOnly
 	case errors.Is(err, vault.ErrNotUnlocked):
-		return "run `acred doctor` again and enter the keyring password at its prompt; without a display, run " + unlockKeyring
+		return "run `acred doctor` again and enter the keyring password at its prompt; without a display, run " + unlockKeyring + loginOnly
 	case info.Name == "secret-service":
-		return "restart the keyring service, for GNOME Keyring with `gnome-keyring-daemon --replace --daemonize --components=secrets`, then run `acred doctor` again"
+		// A hung daemon answers no request to make way, so it has to be ended.
+		return "end the keyring service, for GNOME Keyring with `pkill -KILL -u \"$(id -u)\" gnome-keyring-d`, then run `acred doctor` again, which starts it anew or says how"
 	case info.Name == "keychain":
 		return desktop
 	default:
@@ -216,7 +221,7 @@ func checkBrowser(ctx context.Context, deps Dependencies, binding cdp.Binding, b
 
 	if bindingErr != nil {
 		return fail("the host is not loopback",
-			"set "+binding.Setting+" to a loopback endpoint such as http://127.0.0.1:9222; for a browser on another machine, forward its port first with `ssh -L 9222:127.0.0.1:9222 <host>`")
+			"set "+binding.Setting+" to a loopback endpoint such as http://127.0.0.1:9222; the port of a browser on another machine can be forwarded to this one with SSH")
 	}
 
 	probeCtx, cancel := context.WithTimeout(ctx, connectTimeout)
@@ -236,24 +241,22 @@ func checkBrowser(ctx context.Context, deps Dependencies, binding cdp.Binding, b
 	if len(pages) == 1 {
 		open = "1 open page"
 	}
-	var name, version string
 	raw, err := browser.Product(probeCtx)
-	if err == nil {
-		name, version, _ = strings.Cut(raw, "/")
-		name, version = printable(name), printable(version)
+	product := productShape.FindStringSubmatch(raw)
+	if err != nil {
+		// A busy browser can fail this, which says nothing against it.
+		result.Status = statusWarn
+		say("answers, but its version request failed or timed out, " + open)
+		return result
 	}
-	if name == "" {
+	if product == nil {
 		result.Status = statusWarn
 		result.Fix = "if fills fail, bind acred to a Chromium-based browser with --" + userDataDirFlag + " or --" + endpointFlag
 		say("answers but does not say what browser it is, " + open)
 		return result
 	}
-	result.Details["product"] = name
-	if version != "" {
-		result.Details["version"] = version
-		name += " " + version
-	}
-	say(name + ", " + open)
+	result.Details["product"], result.Details["version"] = product[1], product[2]
+	say(product[1] + " " + product[2] + ", " + open)
 	return result
 }
 
@@ -263,7 +266,16 @@ func browserFailure(binding cdp.Binding, err error) (string, string) {
 		flags := "--user-data-dir=" + shellQuote(binding.Profile.Dir) + " --remote-debugging-port=0"
 		start := "start the browser with " + flags
 		restart := "quit any browser using this profile, then " + start
+		setting := binding.Setting
+		if setting == "" {
+			setting = "--" + userDataDirFlag
+		}
+		elsewhere := "choose another directory with " + setting
 		switch {
+		case errors.Is(err, cdp.ErrNotDirectory):
+			return "the profile path is not a directory", elsewhere
+		case errors.Is(err, cdp.ErrNoAccess):
+			return "acred may not read the profile", "give your user permission to read that path, or " + elsewhere
 		case errors.Is(err, cdp.ErrNoProfile):
 			return "there is no profile directory, so no browser was started with it", start
 		case errors.Is(err, cdp.ErrNoActivePort):
@@ -271,7 +283,9 @@ func browserFailure(binding cdp.Binding, err error) (string, string) {
 		case errors.Is(err, cdp.ErrBadActivePort):
 			return "DevToolsActivePort cannot be read", restart
 		case errors.Is(err, cdp.ErrStaleBrowser):
-			return "DevToolsActivePort is left from a browser that is gone", restart
+			return "nothing listens at the port in DevToolsActivePort", restart
+		case errors.Is(err, cdp.ErrOtherListener):
+			return "what listens at the port in DevToolsActivePort is not the browser that wrote it", restart
 		case isDialError(err):
 			return "the connection to the browser's debugging port could not be made", "allow acred to connect to loopback, which a sandbox or firewall may block"
 		default:
@@ -292,7 +306,11 @@ func browserFailure(binding cdp.Binding, err error) (string, string) {
 	case isDialError(err):
 		return "the connection could not be made", "allow acred to connect to loopback port " + port + ", which a sandbox or firewall may block"
 	default:
-		return "no browser answered there",
+		message := "no browser answered there"
+		if strings.HasPrefix(address, "ws:") {
+			message += "; the WebSocket URL may be from an earlier launch"
+		}
+		return message,
 			"set " + binding.Setting + " to the http:// address of a browser's debugging port, or " + start
 	}
 }
@@ -309,21 +327,6 @@ func endpointPort(e *cdp.Endpoint) string {
 		return u.Port()
 	}
 	return "80"
-}
-
-// printable bounds text from a browser and drops what a terminal would not show
-// as itself, such as escape sequences and direction overrides.
-func printable(s string) string {
-	kept := make([]rune, 0, productLimit)
-	for _, r := range s {
-		if len(kept) == productLimit {
-			break
-		}
-		if unicode.IsPrint(r) && r != unicode.ReplacementChar {
-			kept = append(kept, r)
-		}
-	}
-	return strings.TrimSpace(string(kept))
 }
 
 // shellQuote writes s as one word of a POSIX shell command.

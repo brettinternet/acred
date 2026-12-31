@@ -137,13 +137,16 @@ func TestDoctorBrowserCauses(t *testing.T) {
 		args               []string
 	}{
 		{name: "no directory", message: "no profile directory", fix: "--remote-debugging-port=0"},
+		// The fix is pasted into a shell.
+		{name: "quoted path", message: "no profile directory", fix: `it'\''s $(here)' --remote-debugging-port=0`,
+			args: []string{"--user-data-dir", "it's $(here)"}},
 		{name: "no port file", message: "no DevToolsActivePort", fix: "quit any browser", setup: func(t *testing.T) {
 			write(t, filepath.Join(".acred", "profile", "Local State"), "{}")
 		}},
 		{name: "bad port file", message: "cannot be read", fix: "quit any browser", setup: func(t *testing.T) {
 			write(t, activePort, "half")
 		}},
-		{name: "browser gone", message: "a browser that is gone", fix: "--remote-debugging-port=0", setup: func(t *testing.T) {
+		{name: "browser gone", message: "nothing listens", fix: "--remote-debugging-port=0", setup: func(t *testing.T) {
 			write(t, activePort, port+"\n/devtools/browser/abc\n")
 		}},
 		{name: "refused", message: "refused", fix: "--remote-debugging-port=" + port,
@@ -173,10 +176,8 @@ func TestDoctorBrowserCauses(t *testing.T) {
 func TestDoctorReport(t *testing.T) {
 	h := doctorHarness(t)
 	var probed []cdp.Binding
-	// The browser's own words are hostile: an escape sequence, a direction
-	// override, and far too much of it.
 	browser := fakeProbed{
-		product: "Chrome\x1b[2J\u202e/1.2\n" + strings.Repeat("9", 500),
+		product: "Chrome/1.2",
 		pages:   []fill.Page{{ID: "P1", URL: "https://private.example/reset?token=abc"}},
 	}
 	h.deps.ProbeBrowser = func(_ context.Context, b cdp.Binding) (ProbedBrowser, error) {
@@ -190,15 +191,40 @@ func TestDoctorReport(t *testing.T) {
 		t.Fatalf("probed %v", probed)
 	}
 	if got.Status != statusOK || got.Details["selected_by"] != "variable" || got.Details["setting"] != "ACRED_USER_DATA_DIR" ||
-		got.Details["product"] != "Chrome[2J" || got.Details["version"] != "1.2"+strings.Repeat("9", productLimit-3) ||
+		got.Details["product"] != "Chrome" || got.Details["version"] != "1.2" ||
 		got.Details["pages"] != 1.0 {
 		t.Fatalf("browser = %+v", got)
 	}
 	out, _ := h.run(t, ExitOK, "doctor", "--user-data-dir", "from-flag")
-	if strings.Contains(out, "private.example") || strings.ContainsAny(out, "\x1b\u202e") ||
-		!strings.Contains(out, "from-flag (--user-data-dir): Chrome") || !strings.HasPrefix(out, "ok ") {
+	if strings.Contains(out, "private.example") || !strings.Contains(out, "from-flag (--user-data-dir): Chrome") || !strings.HasPrefix(out, "ok ") {
 		t.Fatalf("human = %q", out)
 	}
+
+	// Only the shape a browser uses is repeated, since a listener can echo the
+	// request it was sent.
+	for _, hostile := range []string{
+		"Chrome/GET /json/version?token=abc", "Chrome\x1b[2J/1.2", "Chrome/1.2\n", strings.Repeat("a", 33) + "/1",
+	} {
+		browser = fakeProbed{product: hostile}
+		if _, got = h.doctor(t, ExitOK); got.Status != statusWarn || got.Details["product"] != nil || strings.Contains(got.Message, "token") {
+			t.Fatalf("%q = %+v", hostile, got)
+		}
+	}
+
+	// No page reaches the JSON either.
+	out, _ = h.run(t, ExitOK, "--json", "doctor")
+	if strings.Contains(out, "private.example") {
+		t.Fatalf("json = %q", out)
+	}
+
+	// The text of a failed connection can echo what the listener was sent.
+	working := h.deps.ProbeBrowser
+	h.deps.ProbeBrowser = func(context.Context, cdp.Binding) (ProbedBrowser, error) {
+		return nil, errors.New("answered " + testPassword) // run fails on it
+	}
+	_, got = h.doctor(t, ExitError)
+	checkFailed(t, got, acrederr.BrowserUnavailable, "remote-debugging-port")
+	h.deps.ProbeBrowser = working
 
 	// A warning is not a failure.
 	browser = fakeProbed{err: errors.New("no such method")}

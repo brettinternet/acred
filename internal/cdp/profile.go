@@ -31,9 +31,12 @@ const readLimit = 64 << 20
 // Why Connect could not use a profile, wrapped by its browser_unavailable error.
 var (
 	ErrNoProfile     = errors.New("no profile directory")
+	ErrNotDirectory  = errors.New("the profile path is not a directory")
+	ErrNoAccess      = errors.New("no permission to read the profile")
 	ErrNoActivePort  = errors.New("no DevToolsActivePort")
 	ErrBadActivePort = errors.New("unreadable DevToolsActivePort")
-	ErrStaleBrowser  = errors.New("DevToolsActivePort names a browser that is gone")
+	ErrStaleBrowser  = errors.New("nothing listens at the port in DevToolsActivePort")
+	ErrOtherListener = errors.New("what listens at the port is not the browser that wrote DevToolsActivePort")
 )
 
 var browserPath = regexp.MustCompile(`^/devtools/browser/[A-Za-z0-9-]+$`)
@@ -109,10 +112,8 @@ func connectProfile(ctx context.Context, p Profile) (*Client, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		// Only a refusal or a wrong answer shows that the browser is gone: a
-		// sandbox can block the connection to one that is running.
-		if op, ok := errors.AsType[*net.OpError](err); !ok || op.Op != "dial" || errors.Is(err, syscall.ECONNREFUSED) {
-			err = fmt.Errorf("%w: %w", ErrStaleBrowser, err)
+		if cause := dialCause(err); cause != nil {
+			err = fmt.Errorf("%w: %w", cause, err)
 		}
 		return nil, unavailable(p.Dir, "the browser for profile %s did not accept a connection at %s; DevToolsActivePort may be left from a browser that exited: start one with --user-data-dir=%s --remote-debugging-port=0", err, p.Dir, addr, p.Dir)
 	}
@@ -121,13 +122,32 @@ func connectProfile(ctx context.Context, p Profile) (*Client, error) {
 
 // activePortCause says why reading dir/DevToolsActivePort failed.
 func activePortCause(dir string, err error) error {
-	if info, statErr := os.Stat(dir); errors.Is(statErr, fs.ErrNotExist) || statErr == nil && !info.IsDir() {
+	info, statErr := os.Stat(dir)
+	switch {
+	// ENOTDIR is a path that goes through a file.
+	case errors.Is(statErr, syscall.ENOTDIR), statErr == nil && !info.IsDir():
+		return ErrNotDirectory
+	case errors.Is(statErr, fs.ErrPermission), errors.Is(err, fs.ErrPermission):
+		return ErrNoAccess
+	case errors.Is(statErr, fs.ErrNotExist):
 		return ErrNoProfile
-	}
-	if errors.Is(err, fs.ErrNotExist) {
+	case errors.Is(err, fs.ErrNotExist):
 		return ErrNoActivePort
 	}
 	return ErrBadActivePort
+}
+
+// dialCause says what a failed connection shows about the browser a port file
+// names. It is nil when no connection was made and none was refused, as when a
+// sandbox blocks it, which shows nothing.
+func dialCause(err error) error {
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return ErrStaleBrowser
+	}
+	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {
+		return nil
+	}
+	return ErrOtherListener
 }
 
 // dial opens a CDP connection to a loopback WebSocket URL.
