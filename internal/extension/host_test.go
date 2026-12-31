@@ -311,3 +311,27 @@ func TestOnlyThePersonsFillCarriesTheTab(t *testing.T) {
 		t.Fatalf("answer to the extension = %+v, %v", reply, err)
 	}
 }
+
+// A fill can be waiting for a code when the browser goes. The host must end it,
+// not wait it out.
+func TestHostEndsAWaitingFill(t *testing.T) {
+	dir := testHome(t)
+	waiting := make(chan struct{})
+	person := func(ctx context.Context, _ Request, _ func(context.Context) (*Client, error)) (any, error) {
+		close(waiting)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	e, _ := startHost(t, Host{Dir: dir, UID: os.Getuid(), Person: person}, Origin, "chromium")
+	if err := writeFrame(e.in, message{ID: 2, Op: opFill, Args: json.RawMessage(`{"tab":"7"}`)}, fromBrowserLimit); err != nil {
+		t.Fatal(err)
+	}
+	<-waiting
+	go func() { _, _ = io.Copy(io.Discard, e.out) }()
+	_ = e.in.Close()
+	select {
+	case <-e.served:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the host waits for the fill")
+	}
+}

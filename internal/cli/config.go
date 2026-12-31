@@ -95,7 +95,8 @@ func withConfig(cmd *urfave.Command) {
 			continue
 		}
 		action, reports := sub.Action, sub.Name == "doctor"
-		// The browser's host fills nothing, so no setting is its concern.
+		// The browser's host reads the file for each request, and must serve the
+		// socket whatever it says.
 		if sub.Name == "version" || sub.Name == nativeHost {
 			continue
 		}

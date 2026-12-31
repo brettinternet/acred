@@ -35,6 +35,7 @@ func newPerson(t *testing.T) person {
 	p := person{env: e, x: x, store: &vault.Service{Store: store}}
 	p.save(t, vault.Account{
 		Alias: alias, Origins: []string{e.approved}, Username: username, Password: password, TOTP: &e.totp,
+		Values: map[string]string{"tenantid": "acme-corp"}, SecretValues: map[string]string{"badgecode": "4711-4711"},
 	})
 	p.save(t, vault.Account{Alias: "elsewhere", Origins: []string{"https://example.com"}, Password: password})
 	return p
@@ -143,7 +144,7 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 
 	p.x.Click(t, login)
 	shown := p.shows(t, alias, p.approved, "TOTP")
-	for _, hidden := range []string{username, password, seed, "elsewhere"} {
+	for _, hidden := range []string{username, password, seed, "elsewhere", "tenantid", "acme-corp", "badgecode", "4711"} {
 		if strings.Contains(shown, hidden) {
 			t.Fatalf("the popup shows %q: %s", hidden, shown)
 		}
@@ -154,6 +155,10 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 
 	p.choose(t, alias)
 	p.shows(t, "site: filled username, password, submitted")
+	// The keyboard is where it was.
+	eventually(t, "the focus on the account", func() bool {
+		return p.x.Eval(t, p.x.Popup(t), `function () { return document.activeElement.querySelector("b")?.textContent }`) == `"site"`
+	})
 	p.at(t, id, totpPage)
 	p.x.ClosePopup(t)
 	p.x.Click(t, totpPage)
@@ -232,6 +237,19 @@ func TestPersonShortcutAndRefusal(t *testing.T) {
 		t.Fatalf("posts = %v", p.app.Posts())
 	}
 
+	// The tab leaves the listed page before the choice.
+	p.x.ClosePopup(t)
+	p.goTo(t, id, login)
+	p.x.Click(t, login)
+	p.shows(t, alias)
+	p.goTo(t, id, other)
+	p.choose(t, alias)
+	p.shows(t, acrederr.Navigated+": the tab left")
+	p.badge(t, "")
+	if got := p.x.Eval(t, id, chrometest.Values); strings.Trim(got, `[]",`) != "" || len(p.app.Posts()) != posts {
+		t.Fatalf("values = %s, posts = %v", got, p.app.Posts())
+	}
+
 	// A store the host cannot use is reported with its code and message.
 	p.x.ClosePopup(t)
 	p.save(t, vault.Account{Alias: "third", Origins: []string{p.unapproved}, Password: password})
@@ -277,5 +295,41 @@ func TestPageCannotFillOrList(t *testing.T) {
 	}
 	if got := p.x.Worker(t, `chrome.action.getBadgeText({})`); got != `""` {
 		t.Fatalf("badge = %s", got)
+	}
+}
+
+// TestContentScriptAsksNothing sends what the popup sends from the isolated world
+// of a page, where the extension's own content script runs.
+func TestContentScriptAsksNothing(t *testing.T) {
+	p := newPerson(t)
+	login := p.approved + "/login"
+	id := p.x.OpenTab(t, login)
+	p.x.Click(t, login)
+	p.shows(t, alias)
+	p.x.ClosePopup(t)
+
+	answers := p.x.Worker(t, fmt.Sprintf(`chrome.scripting.executeScript({
+		target: { tabId: %s },
+		args: [%q],
+		func: async (alias) => {
+			const answers = [];
+			for (const message of [{ op: "list" }, { op: "fill", alias }, { name: "taken" }]) {
+				answers.push((await chrome.runtime.sendMessage(message)) ?? null);
+			}
+			return answers;
+		},
+	}).then(([ran]) => ran.result)`, p.activeTab(t), alias))
+	if answers != `[null,null,null]` {
+		t.Fatalf("answers = %s", answers)
+	}
+	if got := p.x.Worker(t, `chrome.storage.local.get("name").then((kept) => kept.name ?? "")`); got != `""` {
+		t.Fatalf("name = %s", got)
+	}
+	// A fill that had started would be running, or have marked how it ended.
+	if got := p.x.Worker(t, `chrome.action.getBadgeText({}).then((text) => [text, filling ?? null])`); got != `["",null]` {
+		t.Fatalf("badge and fill = %s", got)
+	}
+	if got := p.x.Eval(t, id, chrometest.Values); got != `["",""]` || len(p.app.Posts()) != 0 {
+		t.Fatalf("values = %s, posts = %v", got, p.app.Posts())
 	}
 }

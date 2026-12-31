@@ -347,7 +347,15 @@ async function fill(alias, atOnce) {
   const tab = await activeTab();
   if (!pattern(tab?.url)) {
     filling = undefined;
-    if (atOnce) await popup();
+    if (atOnce) {
+      await popup();
+      return;
+    }
+    // Chosen from a list of a page the tab has since left: the click's access
+    // ended with it.
+    const message = "the tab left the page the accounts were listed for; nothing was filled";
+    outcome = { alias, error: { code: "navigated", message } };
+    await badge("!");
     return;
   }
   filling.tab = String(tab.id);
@@ -396,17 +404,13 @@ chrome.runtime.onMessage.addListener((message, sender, answer) => {
       delay = 1000;
     }
     await settled();
+    const name = await instanceName();
+    // Read together, so that a fill that ends meanwhile is in one of them.
     const shown = outcome;
-    if (shown) {
-      outcome = undefined;
-      await badge("");
-    }
-    answer({
-      name: await instanceName(),
-      ...state,
-      filling: filling && { alias: filling.alias },
-      outcome: shown,
-    });
+    const running = filling && { alias: filling.alias };
+    outcome = undefined;
+    if (shown) await badge("");
+    answer({ name, ...state, filling: running, outcome: shown });
   })();
   return true;
 });

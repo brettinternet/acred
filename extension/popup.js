@@ -46,6 +46,7 @@ async function accounts() {
         busy(true);
         await send({ op: "fill", alias });
         await show();
+        button.focus(); // lost while it was disabled
       };
       const item = document.createElement("li");
       item.append(button);
