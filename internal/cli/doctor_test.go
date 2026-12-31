@@ -58,13 +58,14 @@ func (h *harness) doctor(t *testing.T, wantCode int, args ...string) (store, bro
 	var report struct{ Checks []check }
 	// One document and nothing else.
 	if err := json.Unmarshal([]byte(out), &report); err != nil || errOut != "" ||
-		len(report.Checks) != 2 || report.Checks[0].Name != "store" || report.Checks[1].Name != "browser" {
+		len(report.Checks) != 3 || report.Checks[0].Name != "config" || report.Checks[0].Status != statusOK ||
+		report.Checks[1].Name != "store" || report.Checks[2].Name != "browser" {
 		t.Fatalf("doctor = %q %q (%v)", out, errOut, err)
 	}
 	if len(h.bound) != 0 {
 		t.Fatalf("doctor opened a browser for filling: %v", h.bound)
 	}
-	return report.Checks[0], report.Checks[1]
+	return report.Checks[1], report.Checks[2]
 }
 
 func checkFailed(t *testing.T, c check, code, fix string) {

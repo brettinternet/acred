@@ -41,7 +41,7 @@ example, to allow only apps on this machine:
 			if err != nil {
 				return err
 			}
-			binding, err := resolveBinding(cmd)
+			binding, err := resolveBinding(ctx, cmd)
 			if err != nil {
 				return err
 			}

@@ -113,6 +113,7 @@ be a Chromium-based one started for debugging.
 		},
 	}
 	handleUsage(root)
+	withConfig(root)
 	return root
 }
 
@@ -165,6 +166,9 @@ func RunWithDeps(ctx context.Context, args []string, build BuildInfo, deps Depen
 		return ExitOK
 	}
 	// The command's own output has already said what failed.
+	if errors.Is(err, errReportedUsage) {
+		return ExitUsage
+	}
 	if errors.Is(err, errReported) {
 		return ExitError
 	}

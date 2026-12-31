@@ -55,6 +55,9 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	t.Setenv("ACRED_CDP_ENDPOINT", "")
 	t.Setenv("ACRED_USER_DATA_DIR", "")
+	// Never the user's own configuration file.
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("ACRED_CONFIG", "")
 	config, err := totp.Parse(fmt.Sprintf("otpauth://totp/test?secret=%s&period=%d", seed, period/time.Second))
 	if err != nil {
 		t.Fatal(err)
