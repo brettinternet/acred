@@ -6,7 +6,7 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1JZpCVm9nAW0CicJesz4Tkkf1qe/lDueL6s6Ql9SysOdn7BJxlNS8+5505Y2gA2R2tyZQXOAnmWfgpP0IVrPNycaCm+rwjlQWhrfAhiKSkJSp/dW6TFJFBGMBFf7XCiWdtGiWgRQP3XJOM3jfXmcoVwElXklBBZauRRowwxT8ugl6691cClw7koBv18spBl23xXkaU8FnNymN+Oum3trUWxjpSnqJMjA26GzIAgF/ecZWkeB1t06myIGwUEFAtbM300iZ+8I/yjcn6OWz/Bh4KEtJsOIywN8ufBiV3K/GBvMsDWGGFod0lS24l2qkrMHSaEOA/QqV3tFmZF9PDR3sQIDAQAB",
   "minimum_chrome_version": "127",
   "incognito": "not_allowed",
-  "permissions": ["activeTab", "nativeMessaging", "scripting", "storage"],
+  "permissions": ["activeTab", "contextMenus", "nativeMessaging", "scripting", "storage"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "worker.js" },
   "content_security_policy": {

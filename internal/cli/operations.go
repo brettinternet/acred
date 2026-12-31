@@ -16,7 +16,8 @@ import (
 type grant struct {
 	list, fill, remove bool
 	// person says that the client is a person, who sees the page, and not an
-	// agent: the popup and the shortcut are, and acred fill is not.
+	// agent: the popup, the shortcut, the right-click menu, and the terminal UI
+	// are, and acred fill is not.
 	person bool
 	save   savePolicy
 	// dropPasskey permits a save or removal that loses an account's passkey.

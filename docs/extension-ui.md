@@ -43,6 +43,10 @@ The heading is the tab's host, with `http://` in front when the page is not HTTP
 - With no accounts, "Add account" is the main button and has the focus. On a page that is not a website, the popup says "No site to fill" and offers only Settings.
 - "Allow agents on this site" is the browser's site access for the tab's site, as a checkbox: checking asks the browser, and clearing revokes.
 
+### Without the popup
+
+`Alt+Shift+F`, and "Sign in with acred" in the right-click menu of an input, fill at once when one account fits, and open the popup otherwise. The menu has that one item, and only where text can be typed on a web page, so that it is not in the way elsewhere. It has no submenu of accounts, which would need the site before the click.
+
 ### Setup
 
 When the browser finds no native host, the popup shows only how to install acred, the command `acred extension install`, which one click selects, and a link to acred. Any other failure to connect shows its reason and "Retry", and keeps "Settings", since the reason may be that another browser has this one's name.

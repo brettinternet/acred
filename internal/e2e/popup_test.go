@@ -18,7 +18,7 @@ import (
 )
 
 // person is a test browser whose extension has access to no site unless given
-// one, so that only the person's click or shortcut can reach a tab.
+// one, so that only the person's click, shortcut, or menu item can reach a tab.
 type person struct {
 	*env
 	x     chrometest.Extension
@@ -362,6 +362,71 @@ func TestPersonShortcutAndRefusal(t *testing.T) {
 	chrometest.BreakHostStore(t)
 	p.x.Click(t, other)
 	p.shows(t, acrederr.StoreDenied)
+}
+
+// menu chooses "Sign in with acred" of the right-click menu. No headless browser
+// opens that menu, so as for the shortcut the worker's listener is dispatched to.
+func (p person) menu(t *testing.T) {
+	t.Helper()
+	p.x.Worker(t, `chrome.contextMenus.onClicked.dispatch({ menuItemId: "fill", editable: true })`)
+}
+
+// TestPersonSignsInFromTheMenu covers what the menu does not share with the
+// shortcut: its item, what it asks of the browser, and the listener of a click.
+func TestPersonSignsInFromTheMenu(t *testing.T) {
+	p := newPerson(t)
+	// Made again, as at an update, when the browser may still have it.
+	item := p.x.Worker(t, `new Promise((resolve) => {
+		const create = chrome.contextMenus.create;
+		chrome.contextMenus.create = (item) => {
+			chrome.contextMenus.create = create;
+			return create.call(chrome.contextMenus, item, () => resolve([
+				item.title, item.contexts, item.documentUrlPatterns, chrome.runtime.lastError?.message ?? "",
+			]));
+		};
+		chrome.runtime.onInstalled.dispatch({ reason: "update" });
+	})`)
+	if want := `["Sign in with acred",["editable"],["http://*/*","https://*/*"],""]`; item != want {
+		t.Fatalf("item = %s, want %s", item, want)
+	}
+	// The permission of the menu is no site's, and warns of nothing at install.
+	warnings := p.x.Worker(t, `(async () => {
+		const manifest = chrome.runtime.getManifest();
+		const warnings = (permissions) => chrome.management.getPermissionWarningsByManifest(
+			JSON.stringify({ ...manifest, permissions }));
+		const all = await warnings(manifest.permissions);
+		const without = await warnings(manifest.permissions.filter((p) => p !== "contextMenus"));
+		return [manifest.permissions.includes("contextMenus"), JSON.stringify(all) === JSON.stringify(without),
+			(await chrome.permissions.getAll()).origins];
+	})()`)
+	if warnings != `[true,true,[]]` {
+		t.Fatalf("permission, same warnings, sites = %s", warnings)
+	}
+
+	login := p.approved + "/login"
+	id := p.x.OpenTab(t, login)
+	p.x.Click(t, login)
+	p.x.Popup(t)
+	p.x.ClosePopup(t)
+	p.menu(t)
+	p.badge(t, "✓")
+	p.at(t, id, p.approved+"/totp")
+	if p.x.PopupOpen(t) {
+		t.Fatal("the menu opened the popup for one account")
+	}
+
+	// Several: the popup it opens lists them, and fills the one chosen.
+	p.save(t, vault.Account{Alias: "second", Origins: []string{p.approved}, Username: "bob", Password: password})
+	p.goTo(t, id, login)
+	posts := len(p.app.Posts())
+	p.menu(t)
+	p.shows(t, alias, "second")
+	if got := p.x.Eval(t, id, chrometest.Values); got != `["",""]` || len(p.app.Posts()) != posts {
+		t.Fatalf("values = %s, posts = %v", got, p.app.Posts())
+	}
+	p.choose(t, alias)
+	p.closes(t)
+	p.at(t, id, p.approved+"/totp")
 }
 
 // TestPopupWithoutAHost opens the popup in a browser that finds no acred, then one
