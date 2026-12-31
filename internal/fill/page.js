@@ -1034,6 +1034,8 @@ function acred(op, arg) {
           back
             ? `the form is not complete; ${cleared()}`
             : "the form is not complete. Finish it, then fill again",
+          [],
+          back ? undefined : "no submit was seen, and any secret fields were cleared",
         );
       }
       return back ? refuse("no_field", `the form was submitted, but ${cleared()}`) : {};

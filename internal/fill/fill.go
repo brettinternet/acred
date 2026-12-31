@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -340,6 +341,19 @@ func (s *session) fail(ctx context.Context, err error) error {
 	return err
 }
 
+// ofAccount adds to err's details which account it is about, for a caller that
+// named none or shows several: its message says only "this account".
+func ofAccount(alias string, err error) error {
+	refusal := acrederr.Error{Code: "error", Message: err.Error(), Err: err}
+	if coded, ok := errors.AsType[*acrederr.Error](err); ok {
+		refusal = *coded
+	}
+	details := map[string]any{"alias": alias}
+	maps.Copy(details, refusal.Details)
+	refusal.Details = details
+	return &refusal
+}
+
 // Fill fills an account's values into one tab and, unless told not to, submits.
 func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err error) {
 	s := &session{timeout: f.CallTimeout}
@@ -418,7 +432,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		}
 	}
 	if err := account.CheckFillable(); err != nil {
-		return Result{}, err
+		return Result{}, ofAccount(alias, err)
 	}
 	if slices.Equal(opts.Only, []string{FieldNewPasskey}) {
 		return f.register(ctx, s, account, Result{Alias: alias, Target: targetID, Origin: reply.Origin}, opts)
@@ -499,7 +513,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	reveal := func() error {
 		account, err := f.Accounts.Reveal(ctx, account)
 		if err != nil {
-			return err
+			return ofAccount(alias, err)
 		}
 		secret = &account
 		for i, field := range args.Named {

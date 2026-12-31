@@ -84,7 +84,7 @@ The list, the form, and the settings show a failure the same way, as a sentence 
 - **No code.** Codes are for programs: the CLI, MCP, and the host's answers carry them, and the popup drops them.
 - **What is wrong, then what to do**, if there is something a person can do here: "The form is not complete. Finish it, then fill again."
 - **One message for everyone.** acred words it once, for the popup, the terminal UI, the CLI, and MCP. Advice that needs an option, such as which fields to list or to turn submit off, is not in the message but in `details.advice`, which the CLI and the terminal UI print after it.
-- **The name only where no row has it**, as after a removal or on another site: "work: this account has no TOTP secret." A message says "this account", not the name, and no message repeats a value of an account or text from the page. Where acred cannot open a damaged or outdated account, the file it names is as it is stored.
+- **The name only where no row has it**, as after a removal or on another site: "work: this account has no TOTP secret." A message says "this account", not the name, and no message repeats a value of an account or text from the page.
 - **What may be left behind is said:** that a password may still be in the page, or that a change may not have been made.
 - **Two lines**, unless it carries a path or a command that the person needs.
 - The popup starts it with a capital, unless it starts with "acred", and ends it with a period, unless it ends in a path. A line break or tab reads as a space. A failure that acred has no words of its own for, such as one of the operating system, is shown as acred gave it.

@@ -18,6 +18,7 @@ import (
 	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/origin"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -100,6 +101,10 @@ func (d Dependencies) answer(
 		// No page means no accounts, never all of them.
 		if request.URL == "" {
 			return nil, &usageError{msg: "list names no page"}
+		}
+		// The refusal of an address repeats it.
+		if _, err := origin.Normalize(request.URL); err != nil {
+			return nil, &usageError{msg: "acred cannot use the address of this site"}
 		}
 		views, err := ops.list(ctx, request.URL)
 		if err != nil {

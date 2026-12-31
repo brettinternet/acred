@@ -102,7 +102,12 @@ func passkeyKept(err error, format string, args ...any) error {
 	if !ok {
 		return fmt.Errorf("%s: %w", message, err)
 	}
-	return &acrederr.Error{Code: coded.Code, Message: message + ": " + coded.Error(), Details: coded.Details, Err: err}
+	cause := coded.Error()
+	// Not "try again", which could register a second passkey.
+	if coded.Code == acrederr.Navigated {
+		cause = "the page changed"
+	}
+	return &acrederr.Error{Code: coded.Code, Message: message + ": " + cause, Details: coded.Details, Err: err}
 }
 
 // unconfirmed is the failure of a registration whose key is in the account saved

@@ -59,7 +59,7 @@ func checkAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 		// The commands are in the secret.
 		account, err := accounts.Reveal(ctx, summary)
 		if err != nil {
-			return err
+			return ofAccount(summary.Alias, err)
 		}
 		for _, c := range []struct{ field, command string }{
 			{vault.FieldUsername, account.UsernameCommand},
@@ -103,4 +103,15 @@ func checkAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 		return errReported
 	}
 	return err
+}
+
+// ofAccount says which of the checked accounts err is about, which a message
+// about one account does not.
+func ofAccount(alias string, err error) error {
+	if coded, ok := errors.AsType[*acrederr.Error](err); ok {
+		named := *coded
+		named.Message = fmt.Sprintf("account %q: %s", alias, coded.Error())
+		return &named
+	}
+	return fmt.Errorf("account %q: %w", alias, err)
 }

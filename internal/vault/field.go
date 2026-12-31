@@ -44,8 +44,8 @@ func CheckFieldNames(names []string) error {
 	}
 	for i, name := range names {
 		if !ValidFieldName(name) {
-			return fmt.Errorf("a field name is up to %d bytes, with no comma or \"=\", "+
-				"and is not one like password", maxFieldName)
+			return fmt.Errorf("a field name is reserved, over %d bytes, or holds a comma, \"=\", or hidden character",
+				maxFieldName)
 		}
 		if slices.ContainsFunc(names[:i], func(other string) bool { return strings.EqualFold(name, other) }) {
 			return errors.New("two fields have the same name, ignoring case")

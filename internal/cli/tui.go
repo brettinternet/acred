@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	urfave "github.com/urfave/cli/v3"
@@ -194,7 +195,8 @@ func (c tuiClient) Tabs(ctx context.Context) (tui.Browser, error) {
 	return found, nil
 }
 
-// Fill answers with the code and message the CLI would print.
+// Fill answers with the code, and the message and advice, that the CLI would
+// print, after the name of the account where the message says only "this account".
 func (c tuiClient) Fill(ctx context.Context, opts fill.Options) (fill.Result, error) {
 	err := c.bindingErr
 	var result fill.Result
@@ -202,15 +204,21 @@ func (c tuiClient) Fill(ctx context.Context, opts fill.Options) (fill.Result, er
 		result, err = c.operations().fill(ctx, c.deps.bound(c.binding), opts)
 	}
 	if err != nil {
-		return fill.Result{}, drawable(err)
+		shown := drawable(err)
+		// After the name of the account, where the message does not have it.
+		if alias, ok := payloadOf(err).Details["alias"].(string); ok && !strings.Contains(shown.Message, strconv.Quote(alias)) {
+			shown.Message = alias + ": " + shown.Message
+		}
+		return fill.Result{}, shown
 	}
 	return result, nil
 }
 
-// drawable is err with the code and message the CLI would print.
-func drawable(err error) error {
+// drawable is err with the code, and the message and advice, that the CLI would
+// print.
+func drawable(err error) *acrederr.Error {
 	p := payloadOf(err)
-	return &acrederr.Error{Code: p.Code, Message: p.Message, Details: p.Details}
+	return &acrederr.Error{Code: p.Code, Message: advised(p), Details: p.Details}
 }
 
 func (c tuiClient) View(ctx context.Context, alias string) ([]tui.Value, error) {
