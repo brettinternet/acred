@@ -43,6 +43,21 @@ A fill signs in: it fills the username, password, and code fields the page shows
 `--only` it fills exactly those fields and does not submit unless told to. See
 [field detection](docs/design.md#field-detection).
 
+## Configuration
+
+Preferences that should persist go in `~/.config/acred/config.yaml` (`$XDG_CONFIG_HOME`), or the file
+named by `ACRED_CONFIG`. Today that is which browser to fill; flags and variables override it. The
+first line gives editors completion and validation from the
+[published schema](https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json):
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json
+browser:
+    cdp-endpoint: http://127.0.0.1:9222 # or user-data-dir, not both
+```
+
+See [configuration](docs/design.md#configuration).
+
 ## MCP
 
 `acred mcp [--user-data-dir <dir> | --cdp-endpoint <url>]` serves `list_accounts` and `fill` over stdio:

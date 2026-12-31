@@ -110,7 +110,7 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 	if err != nil {
 		return err
 	}
-	binding, err := resolveBinding(cmd)
+	binding, err := resolveBinding(ctx, cmd)
 	if err != nil {
 		return err
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"os"
 
 	urfave "github.com/urfave/cli/v3"
@@ -30,9 +31,10 @@ func bindingFlags() []urfave.Flag {
 }
 
 // resolveBinding returns the browser every command binds to: the one a flag
-// names, or else the one a variable names, or else the default profile's. A
+// names, or else the one a variable names, or else the one the configuration file
+// names, or else the default profile's. A
 // binding that is refused as browser_unavailable still says how it was chosen.
-func resolveBinding(cmd *urfave.Command) (cdp.Binding, error) {
+func resolveBinding(ctx context.Context, cmd *urfave.Command) (cdp.Binding, error) {
 	endpoint, dir := cmd.String(endpointFlag), cmd.String(userDataDirFlag)
 	selectedBy, endpointName, dirName := "flag", "--"+endpointFlag, "--"+userDataDirFlag
 	switch hasEndpoint, hasDir := cmd.IsSet(endpointFlag), cmd.IsSet(userDataDirFlag); {
@@ -48,6 +50,11 @@ func resolveBinding(cmd *urfave.Command) (cdp.Binding, error) {
 		selectedBy, endpointName, dirName = "variable", endpointEnv, userDataDirEnv
 		if endpoint != "" && dir != "" {
 			return cdp.Binding{}, &usageError{msg: "set " + endpointEnv + " or " + userDataDirEnv + ", not both"}
+		}
+		if endpoint == "" && dir == "" {
+			values := configFrom(ctx).values
+			endpoint, dir = values[endpointKey], values[userDataDirKey]
+			selectedBy, endpointName, dirName = "file", endpointKey, userDataDirKey
 		}
 	}
 	if endpoint != "" {

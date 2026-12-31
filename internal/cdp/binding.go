@@ -25,9 +25,10 @@ const versionLimit = 64 << 10
 type Binding struct {
 	Profile  Profile // zero with an endpoint, so there is nothing to Git-ignore
 	Endpoint *Endpoint
-	// SelectedBy says how the browser was chosen: "flag", "variable", or "default".
+	// SelectedBy says how the browser was chosen: "flag", "variable", "file", or
+	// "default".
 	SelectedBy string
-	Setting    string // the flag or variable that chose it, empty by default
+	Setting    string // the flag, variable, or key that chose it, empty by default
 }
 
 // Connect connects to the bound browser and never to another.

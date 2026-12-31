@@ -101,6 +101,10 @@ func newHarness(t *testing.T) *harness {
 	// A developer's own binding must not reach the tests.
 	t.Setenv("ACRED_CDP_ENDPOINT", "")
 	t.Setenv("ACRED_USER_DATA_DIR", "")
+	// Never the user's own configuration file.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("ACRED_CONFIG", "")
 	h := &harness{
 		store:   &vault.MemoryStore{},
 		prompt:  &fakePrompter{},
@@ -497,8 +501,8 @@ func TestFill(t *testing.T) {
 	}
 }
 
-// A flag beats both variables, a variable beats the default, and two of a kind
-// are refused before any browser is opened.
+// A flag beats both variables, a variable beats the file, the file beats the
+// default, and two of a kind are refused before any browser is opened.
 func TestBindingPrecedence(t *testing.T) {
 	t.Chdir(t.TempDir())
 	h := newHarness(t)
@@ -517,10 +521,19 @@ func TestBindingPrecedence(t *testing.T) {
 		name        string
 		envEndpoint string
 		envDir      string
+		file        string // under browser: in the configuration file
 		args        []string
 		want        string // the bound browser; empty for a usage error
 	}{
 		{name: "default", want: dir(".acred/profile")},
+		{name: "endpoint key", file: "{cdp-endpoint: '" + endpoint + "'}", want: at(endpoint)},
+		{name: "directory key", file: "{user-data-dir: file}", want: dir("file")},
+		{name: "endpoint variable over directory key", envEndpoint: endpoint, file: "{user-data-dir: file}", want: at(endpoint)},
+		{name: "directory variable over endpoint key", envDir: "env", file: "{cdp-endpoint: '" + other + "'}", want: dir("env")},
+		{name: "directory flag over endpoint key", file: "{cdp-endpoint: '" + other + "'}", args: []string{"--user-data-dir", "flag"}, want: dir("flag")},
+		{name: "endpoint flag over directory key", file: "{user-data-dir: file}", args: []string{"--cdp-endpoint", endpoint}, want: at(endpoint)},
+		{name: "two keys", file: "{user-data-dir: file, cdp-endpoint: '" + endpoint + "'}"},
+		{name: "two keys under a flag", file: "{user-data-dir: file, cdp-endpoint: '" + endpoint + "'}", args: []string{"--user-data-dir", "flag"}},
 		{name: "endpoint variable", envEndpoint: endpoint, want: at(endpoint)},
 		{name: "directory variable", envDir: "env", want: dir("env")},
 		{name: "endpoint flag", args: []string{"--cdp-endpoint", endpoint}, want: at(endpoint)},
@@ -540,6 +553,11 @@ func TestBindingPrecedence(t *testing.T) {
 			for _, only := range []string{"", "totp"} {
 				t.Setenv("ACRED_CDP_ENDPOINT", tc.envEndpoint)
 				t.Setenv("ACRED_USER_DATA_DIR", tc.envDir)
+				if tc.file != "" {
+					writeConfig(t, "browser: "+tc.file+"\n")
+				} else {
+					t.Setenv("ACRED_CONFIG", "")
+				}
 				h.bound = nil
 				args := append([]string{"fill", "site", "--no-submit"}, tc.args...)
 				if only != "" {

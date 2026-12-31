@@ -33,6 +33,9 @@ var productShape = regexp.MustCompile(`^([A-Za-z0-9 ]{1,32})/([0-9.]{1,32})$`)
 // stdout.
 var errReported = errors.New("checks failed")
 
+// errReportedUsage is errReported for a usage error.
+var errReportedUsage = errors.New("usage error reported")
+
 // check is one finding of doctor.
 type check struct {
 	Name    string         `json:"name"`
@@ -61,7 +64,7 @@ func probeBrowser(ctx context.Context, binding cdp.Binding) (ProbedBrowser, erro
 func doctorCommand(deps Dependencies, out io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:  "doctor",
-		Usage: "Check the secret store and browser, and say how to fix what is wrong",
+		Usage: "Check the configuration file, secret store, and browser, and say how to fix what is wrong",
 		Flags: bindingFlags(),
 		Action: func(ctx context.Context, cmd *urfave.Command) error {
 			return runDoctor(ctx, cmd, deps, out)
@@ -69,18 +72,23 @@ func doctorCommand(deps Dependencies, out io.Writer) *urfave.Command {
 	}
 }
 
-// runDoctor checks the selected store and the bound browser, and nothing else.
-// It reads no secret and writes nothing.
+// runDoctor checks the configuration file, the selected store, and the bound
+// browser, and nothing else. It reads no secret and writes nothing.
 func runDoctor(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
 	if cmd.Args().Present() {
 		return &usageError{msg: "doctor takes no arguments"}
 	}
 	// A bad command line is refused before the store is asked anything.
-	binding, bindingErr := resolveBinding(cmd)
+	binding, bindingErr := resolveBinding(ctx, cmd)
 	if bindingErr != nil && acrederr.CodeOf(bindingErr) == "" {
 		return bindingErr
 	}
-	checks := []check{checkStore(ctx, deps), checkBrowser(ctx, deps, binding, bindingErr)}
+	file := configFrom(ctx)
+	checks := []check{checkConfig(file)}
+	// A broken file settles no setting, and none may fall back to its default.
+	if file.problem == nil {
+		checks = append(checks, checkStore(ctx, deps), checkBrowser(ctx, deps, binding, bindingErr))
+	}
 	// An interrupted run has found nothing out.
 	if err := ctx.Err(); err != nil {
 		return err
@@ -94,6 +102,9 @@ func runDoctor(ctx context.Context, cmd *urfave.Command, deps Dependencies, out 
 	}
 	if err != nil {
 		return err
+	}
+	if file.problem != nil {
+		return errReportedUsage
 	}
 	for _, c := range checks {
 		if c.Status == statusFail {

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json",
+  "title": "acred configuration",
+  "description": "$XDG_CONFIG_HOME/acred/config.yaml, by default ~/.config/acred/config.yaml, or the file named by ACRED_CONFIG. A flag or variable overrides it.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "browser": {
+      "description": "The browser acred fills, at most one key. A --user-data-dir or --cdp-endpoint flag, or else ACRED_USER_DATA_DIR or ACRED_CDP_ENDPOINT, replaces it whole.",
+      "type": "object",
+      "additionalProperties": false,
+      "maxProperties": 1,
+      "properties": {
+        "user-data-dir": {
+          "description": "Profile directory of the browser to fill. A relative path resolves against the working directory; ~ and variables are not expanded.",
+          "type": "string",
+          "minLength": 1,
+          "default": ".acred/profile"
+        },
+        "cdp-endpoint": {
+          "description": "CDP endpoint of the browser to fill: an http:// or ws:// URL on localhost, 127.0.0.0/8, or [::1], without user info. No default: without it acred uses the profile directory.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

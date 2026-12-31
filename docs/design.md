@@ -18,12 +18,12 @@ Keeping each step separate lets the agent handle redirects and multi-page forms 
 
 ## Browser binding
 
-acred fills in exactly one browser. By default that is the one using the profile directory `.acred/profile` under the working directory. Either of these selects another:
+acred fills in exactly one browser. By default that is the one using the profile directory `.acred/profile` under the working directory. Either of these, or the same key in the [configuration file](#configuration), selects another:
 
 - `--cdp-endpoint` or `ACRED_CDP_ENDPOINT`: a loopback endpoint such as `http://127.0.0.1:9222`.
 - `--user-data-dir` or `ACRED_USER_DATA_DIR`: a browser profile directory.
 
-A flag overrides both variables, so a checked-in `--user-data-dir` still holds in a shell that exports an endpoint. Two flags, or two variables with no flag, is a usage error. An empty variable counts as unset; an empty flag is a usage error. acred never scans ports and never falls back to another browser.
+A flag overrides both variables, so a checked-in `--user-data-dir` still holds in a shell that exports an endpoint, and either variable overrides both keys of the file. Two flags, two variables with no flag, or two keys in the file is a usage error. An empty variable counts as unset; an empty flag is a usage error. acred never scans ports and never falls back to another browser.
 
 An endpoint is an `http` URL, or a `ws` WebSocket debugger URL, without user info. Its host must be `localhost`, an address in `127.0.0.0/8`, or `[::1]` (or one of these mapped into IPv6), in the standard spelling; anything else is refused before a connection is made. `localhost` is not resolved but dialled as `127.0.0.1`, then `::1`. For an `http` endpoint acred reads `webSocketDebuggerUrl` from `<endpoint>/json/version`, following no redirect and using no proxy, and holds that URL to the same rules. `acred mcp` checks the endpoint's form and host at startup and connects on each call.
 
@@ -154,7 +154,7 @@ The reservation is made after the origin and the fields have been checked, so a 
 
 ## Accounts and secrets
 
-Each account is one item in the secret store, so policy and secret cannot drift apart, and there is no config file. The item has two parts:
+Each account is one item in the secret store, so policy and secret cannot drift apart, and the [configuration file](#configuration) holds no account data. The item has two parts:
 
 - Its metadata holds what acred needs before it may fill: the origins, the names of the fields it can fill, the TOTP digits and period, where the account was created, when it was saved, and any named fields that are not secret. It is kept in the item's attributes.
 - Its secret holds the username, the password, the TOTP seed, and the values of secret named fields.
@@ -271,27 +271,52 @@ A sandbox that should allow everything says so explicitly: `--allow-save '*' --a
 
 ### Doctor
 
-acred depends on a store and a browser that it does not start. `acred doctor` says which of them is missing and what to do about it. It takes the browser binding flags of a fill.
+acred depends on a store and a browser that it does not start. `acred doctor` says which of them is missing, or what is wrong with the [configuration file](#configuration), and what to do about it. It takes the browser binding flags of a fill.
 
 ```
 $ acred doctor
+ok    config   no file at /home/ann/.config/acred/config.yaml, so it sets nothing
 ok    store    keychain (default): answers a metadata listing
 fail  browser  /work/app/.acred/profile (default): there is no profile directory, so no browser was started with it  [browser_unavailable]
       fix: start the browser with --user-data-dir=/work/app/.acred/profile --remote-debugging-port=0
 ```
 
-Each check is `{"name", "status", "code", "message", "fix", "details"}`: a status of `ok`, `warn`, or `fail`, the stable failure code where one applies, and a fix the user can act on as written. `--json` prints `{"checks":[…]}`. The exit status is 1 if any check failed, with the report still on stdout and no error document after it. A bad command line is a usage error, as elsewhere.
+Each check is `{"name", "status", "code", "message", "fix", "details"}`: a status of `ok`, `warn`, or `fail`, the stable failure code where one applies, and a fix the user can act on as written. `--json` prints `{"checks":[…]}`. The exit status is 1 if any check failed, with the report still on stdout and no error document after it. A bad command line is a usage error, as elsewhere. So is a broken configuration file, but `doctor` still reports it: the report holds the `config` check alone, failed with code `usage`, a message naming the file and key, and a fix, and the exit status is 2. The other checks do not run, since no setting can be trusted and none may fall back to its default.
 
 | Check     | Passes when                                         | Failures it tells apart                                                                                                                                                                                                                                                                         |
 | --------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`  | the file is read, or there is none                  | warns for a missing file that `ACRED_CONFIG` names; fails for any file that is refused                                                                                                                                                                                                          |
 | `store`   | the platform's store answers a metadata listing     | on macOS, an unsigned or unprofiled build, no keychain, a locked one, and denied access; on Linux, no session bus, no Secret Service provider, no default collection, and a dismissed prompt                                                                                                    |
 | `browser` | the bound browser takes a connection and lists tabs | for a profile directory, no directory, a path that is not one or may not be read, no `DevToolsActivePort`, an unreadable one, one naming a port where nothing listens, and one naming a port that something else answers; for an endpoint, a host that is not loopback and a refused connection |
 
-The details of `store` are its name, how it was selected, whether other processes of the same user can read an item (`same_user_access`), and whether a replacement is atomic (`atomic_replace`). Those of `browser` are how the binding was selected (`flag`, `variable`, or `default`, with the flag or variable in `setting`), the profile directory or endpoint, the browser's product and version, and the number of open pages. No page URL or title appears. The product and version are text from whatever listens on the port, so only the shape browsers use is repeated: a short name of letters, digits, and spaces, a slash, and a version of digits and dots. A browser that lists its pages gets `warn` if it does not say what it is, or if its version request fails or times out.
+The details of `store` are its name, how it was selected, whether other processes of the same user can read an item (`same_user_access`), and whether a replacement is atomic (`atomic_replace`). Those of `browser` are how the binding was selected (`flag`, `variable`, `file`, or `default`, with the flag, variable, or key in `setting`), the profile directory or endpoint, the browser's product and version, and the number of open pages. No page URL or title appears. The product and version are text from whatever listens on the port, so only the shape browsers use is repeated: a short name of letters, digits, and spaces, a slash, and a version of digits and dots. A browser that lists its pages gets `warn` if it does not say what it is, or if its version request fails or times out.
 
 `doctor` looks only at what is selected. It never reads a secret, starts a browser, scans ports, or tries another store, though a fix may name one. Unlike a fill, it writes nothing, not even `.acred/.gitignore`. Listing a locked Linux keyring asks for it to be unlocked, as every operation does. It is not an MCP tool, because tool errors already carry these facts.
 
-Not implemented yet: checks of the configuration file (ACRED-31), the file store (ACRED-32), and the extension, with the host manifests installed and the instances connected (ACRED-34).
+Not implemented yet: checks of the file store (ACRED-32), and the extension, with the host manifests installed and the instances connected (ACRED-34).
+
+## Configuration
+
+One optional file holds preferences: `$XDG_CONFIG_HOME/acred/config.yaml`, by default `~/.config/acred/config.yaml` on macOS and Linux, or the file named by `ACRED_CONFIG`.
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json
+browser: # at most one key
+    user-data-dir: /home/ann/.cache/acred/profile # or cdp-endpoint
+```
+
+The repository publishes the file's definition as a JSON Schema, [`schema/config.schema.json`](../schema/config.schema.json), which names every key, its values, and its default. The first line of the example points an editor at it for completion and validation. A test fails when the schema and the settings acred reads differ, so a key cannot be added to one and not the other.
+
+- Every setting resolves the same way: a flag, then a variable, then the file, then the default. The keys carry the names of the flags, and a higher level replaces the browser binding whole.
+- A relative `user-data-dir` resolves against the working directory, as the flag does. `~` and variables are not expanded, since no shell reads the file. A `cdp-endpoint` follows the [rules of the flag](#browser-binding), and one that is not loopback is a usage error like any other bad value.
+- The file is read strictly. An unknown key, a key given twice, a value of the wrong type, alias, merge key, or second document is refused, and so is a file that cannot be read, is not a regular file, is larger than 64 KiB, or that its group or others may write to, since whoever writes it chooses the browser that receives passwords. Each is a usage error naming the file and, where there is one, the key and line, but no value, which may be a secret put in the wrong place. A value is never converted: `user-data-dir: 9222` is refused. Words such as `yes` and `on` are strings, as in YAML 1.2.
+- An empty file, or one with only comments, sets nothing. So does a missing file, including one that `ACRED_CONFIG` names, which `doctor` warns about. A link to a missing file is an error.
+- An empty `ACRED_CONFIG` counts as unset. A relative `XDG_CONFIG_HOME` is ignored, as the XDG specification says, and so is a relative `HOME`, so the default never depends on the working directory.
+- `account add`, `list`, and `rm`, `fill`, and `mcp` load it first, `mcp` at startup only. `--help`, `--version`, `version`, and shell completion do not read it, so they work while it is being repaired.
+- Accounts are not in it. Nothing in the file adds an origin or names a secret, so the store remains the only place an account's policy lives.
+- There is no file per workspace. A repository chooses its browser through the arguments of the MCP server it configures, or the environment, and so cannot change a user's file.
+
+The file is as trusted as the user's shell. An agent with a shell can edit it, which the [trust boundaries](#trust-boundaries) already assume. A client confined to a browser cannot.
 
 ## Trust boundaries
 
@@ -481,7 +506,7 @@ stores        keychain | secret-service | file    transports    cdp | extension
 
 The same rules hold at each seam:
 
-- An implementation is compiled into acred and has a name. Which one runs is decided by a flag, a variable, or the [configuration file](#planned-configuration), with a default per platform. acred never moves from the selected one to another when it fails.
+- An implementation is compiled into acred and has a name. Which one runs is decided by a flag, a variable, or the [configuration file](#configuration), with a default per platform. acred never moves from the selected one to another when it fails.
 - An implementation says what it guarantees and [`doctor`](#doctor) reports it, so the rest of acred assumes nothing beyond the contract.
 - Adding one is a package, a name, and a pass through the suite.
 
@@ -542,29 +567,20 @@ Each account records the client that saved it. `--allow-overwrite` is what lets 
 
 ## Planned: configuration
 
-Not implemented yet (ACRED-31). One optional file holds preferences: `$XDG_CONFIG_HOME/acred/config.yaml`, by default `~/.config/acred/config.yaml` on macOS and Linux, or the file named by `ACRED_CONFIG`.
+Not implemented yet (ACRED-32, ACRED-34, ACRED-36). These keys join the [configuration file](#configuration) and its schema:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/brettinternet/acred/main/schema/config.schema.json
-store:
+store: # ACRED-32
     type: file # keychain, secret-service, or file
     path: /var/lib/agent/vault # file store only
     key-file: /run/secrets/acred # file store only
-browser: # at most one key
-    extension: chromium # or user-data-dir, or cdp-endpoint
-extension:
+browser:
+    extension: chromium # ACRED-34; instead of user-data-dir or cdp-endpoint
+extension: # ACRED-36
     save: confirm # confirm, allow, or deny
 ```
 
-The repository publishes the file's definition as a JSON Schema, `schema/config.schema.json`, which names every key, its values, and its default. The first line of the example points an editor at it for completion and validation. A test fails when the schema and the settings acred reads differ, so a key cannot be added to one and not the other.
-
-- Every setting resolves the same way: a flag, then a variable, then the file, then the default. The keys carry the names of the flags.
-- The file is read strictly. An unknown key, a key given twice, a value outside its set, or a file that cannot be read is a usage error naming the file and the key. A value of the wrong type is refused and never converted. A setting that fails to parse never silently becomes its default.
-- Accounts are not in it. Nothing in the file adds an origin or names a secret, so the store remains the only place an account's policy lives.
-- There is no file per workspace. A repository chooses its browser through the arguments of the MCP server it configures, or the environment, as it does now, and so cannot change a user's store or what a client may do.
-- `doctor` prints the settings in effect and where each came from.
-
-The file is as trusted as the user's shell. An agent with a shell can edit it, which the [trust boundaries](#trust-boundaries) already assume. A client confined to a browser cannot.
+`doctor` will print these too, and where each came from.
 
 ## Planned: file store
 
