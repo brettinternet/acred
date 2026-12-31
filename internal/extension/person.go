@@ -10,13 +10,20 @@ import (
 	"github.com/brettinternet/acred/internal/acrederr"
 )
 
+// ErrQuestionOpen is HoldQuestion while the person is being asked already.
+var ErrQuestionOpen = errors.New("a question to the person is open")
+
 // Request is what a person asks from the extension's own pages: list the
-// accounts that may be filled on their tab, or fill one there.
+// accounts that may be filled on their tab, fill one there, or save or remove
+// an account.
 type Request struct {
 	Op    string `json:"-"`
 	Tab   string `json:"tab"`             // fill: the tab the person is on
 	URL   string `json:"url,omitempty"`   // list: that tab's origin, as the browser says
 	Alias string `json:"alias,omitempty"` // fill: empty takes the one that fits
+	// Args is the whole of what was sent, which a save and a removal decode for
+	// themselves so as to refuse what they do not take. It may hold secrets.
+	Args json.RawMessage `json:"-"`
 }
 
 var tabID = regexp.MustCompile(`^[0-9]{1,15}$`)
@@ -43,8 +50,10 @@ func (r *relay) answerPerson(ctx context.Context, h Host, m message) {
 }
 
 func (r *relay) ask(ctx context.Context, h Host, m message) (any, error) {
-	request := Request{Op: m.Op}
-	if h.Person == nil || json.Unmarshal(m.Args, &request) != nil {
+	request := Request{Op: m.Op, Args: m.Args}
+	// The others decode Args strictly; here only a fill and a list are read.
+	read := m.Op == opFill || m.Op == opList
+	if h.Person == nil || read && json.Unmarshal(m.Args, &request) != nil {
 		return nil, errors.New("this host cannot answer the extension")
 	}
 	// The tab is what a fill's calls are marked with, so it must be one.

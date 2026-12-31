@@ -1,0 +1,457 @@
+package cli
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/extension"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+const (
+	fakeUser     = "attacker-user-7c1"
+	fakePassword = "attacker-password-9d2" // gitleaks:allow (made up)
+	fakeSeed     = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+	answerWithin = 10 * time.Second
+)
+
+// asked is one question the host put to the person, open until it is answered
+// or withdrawn.
+type asked struct {
+	change   confirm.Change
+	deadline time.Time
+	answer   chan bool
+	gone     chan struct{}
+}
+
+type fakeConfirmer chan asked
+
+func (f fakeConfirmer) Confirm(ctx context.Context, change confirm.Change) error {
+	deadline, _ := ctx.Deadline()
+	q := asked{change, deadline, make(chan bool), make(chan struct{})}
+	f <- q
+	select {
+	case yes := <-q.answer:
+		if yes {
+			return nil
+		}
+		return errors.New("denied")
+	case <-ctx.Done():
+		close(q.gone)
+		return ctx.Err()
+	}
+}
+
+type reply struct {
+	ID     int64           `json:"id"`
+	Result json.RawMessage `json:"result"`
+	Error  *struct {
+		Code    string         `json:"code"`
+		Message string         `json:"message"`
+		Details map[string]any `json:"details"`
+	} `json:"error"`
+	raw string
+}
+
+// browserHost is acred run as the browser runs it, asked what the extension asks.
+type browserHost struct {
+	t       *testing.T
+	store   *vault.MemoryStore
+	asks    fakeConfirmer
+	config  string
+	in      io.WriteCloser
+	replies chan reply
+	exit    chan int
+	next    int64
+}
+
+func startBrowserHost(t *testing.T, setting string, confirmer bool) *browserHost {
+	t.Helper()
+	// A socket's path is short, which t.TempDir is not on macOS.
+	home, err := os.MkdirTemp("/tmp", "acred-h-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	h := &browserHost{
+		t: t, store: &vault.MemoryStore{}, asks: make(fakeConfirmer, 8),
+		config: filepath.Join(home, "config.yaml"), replies: make(chan reply, 8), exit: make(chan int, 1),
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("ACRED_CONFIG", h.config)
+	for _, name := range []string{"ACRED_STORE", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"} {
+		t.Setenv(name, "")
+	}
+	h.setting(setting)
+	deps := Dependencies{OpenStore: func(vault.Options) (vault.Store, error) { return h.store, nil }}
+	if confirmer {
+		deps.Confirmer = h.asks
+	}
+	stdin, in := io.Pipe()
+	out, stdout := io.Pipe()
+	deps.Stdin, h.in = stdin, in
+	go func() {
+		h.exit <- RunWithDeps(context.Background(), []string{"acred", extension.Origin},
+			BuildInfo{}, deps, stdout, io.Discard)
+		_ = stdout.Close()
+	}()
+	go func() {
+		defer close(h.replies)
+		for {
+			var size [4]byte
+			if _, err := io.ReadFull(out, size[:]); err != nil {
+				return
+			}
+			data := make([]byte, binary.NativeEndian.Uint32(size[:]))
+			if _, err := io.ReadFull(out, data); err != nil {
+				return
+			}
+			r := reply{raw: string(data)}
+			if json.Unmarshal(data, &r) != nil {
+				return
+			}
+			h.replies <- r
+		}
+	}()
+	t.Cleanup(h.close)
+	h.send("hello", map[string]any{"protocol": 2, "script": "x", "name": "test", "product": "Chromium/1.0"})
+	if r := h.reply(); r.Error != nil {
+		t.Fatalf("hello = %s", r.raw)
+	}
+	return h
+}
+
+// close ends the browser's end of the stream, and with it the host.
+func (h *browserHost) close() {
+	_ = h.in.Close()
+	select {
+	case code := <-h.exit:
+		h.exit <- code
+	case <-time.After(answerWithin):
+		h.t.Error("the host did not end")
+	}
+}
+
+func (h *browserHost) setting(value string) {
+	h.t.Helper()
+	content := ""
+	if value != "" {
+		content = "extension:\n  save: " + value + "\n"
+	}
+	if err := os.WriteFile(h.config, []byte(content), 0o600); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func (h *browserHost) send(op string, args any) int64 {
+	h.t.Helper()
+	h.next++
+	data, err := json.Marshal(map[string]any{"id": h.next, "op": op, "args": args})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	frame := binary.NativeEndian.AppendUint32(nil, uint32(len(data)))
+	if _, err := h.in.Write(append(frame, data...)); err != nil {
+		h.t.Fatal(err)
+	}
+	return h.next
+}
+
+// reply is the next message of the host, which never holds a secret.
+func (h *browserHost) reply() reply {
+	h.t.Helper()
+	select {
+	case r := <-h.replies:
+		for _, secret := range []string{fakeUser, fakePassword, fakeSeed, "kept-password"} {
+			if strings.Contains(r.raw, secret) {
+				h.t.Fatalf("a reply holds %q: %s", secret, r.raw)
+			}
+		}
+		return r
+	case <-time.After(answerWithin):
+		h.t.Fatal("no reply")
+		return reply{}
+	}
+}
+
+func (h *browserHost) question() asked {
+	h.t.Helper()
+	select {
+	case q := <-h.asks:
+		return q
+	case r := <-h.replies:
+		h.t.Fatalf("answered without asking: %s", r.raw)
+	case <-time.After(answerWithin):
+		h.t.Fatal("not asked")
+	}
+	return asked{}
+}
+
+// wants requires the reply to id to fail with code, or succeed if code is empty.
+func (h *browserHost) wants(id int64, code string) reply {
+	h.t.Helper()
+	r := h.reply()
+	got := ""
+	if r.Error != nil {
+		got = r.Error.Code
+	}
+	if r.ID != id || got != code {
+		h.t.Fatalf("reply = %s, want %d %q", r.raw, id, code)
+	}
+	return r
+}
+
+// account is what the store holds under alias, or nil.
+func (h *browserHost) account(alias string) *vault.Account {
+	h.t.Helper()
+	service := &vault.Service{Store: h.store}
+	summary, err := service.Current(h.t.Context(), alias)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if summary == nil {
+		return nil
+	}
+	account, err := service.Reveal(h.t.Context(), *summary)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return &account
+}
+
+func (h *browserHost) keep(alias, password string) {
+	h.t.Helper()
+	err := (&vault.Service{Store: h.store}).Save(h.t.Context(), vault.Account{
+		Alias: alias, Origins: []string{"https://bank.example"}, Password: password, CreatedVia: vault.CreatedViaCLI,
+	}, false)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func extensionArgs(alias string) map[string]any {
+	return map[string]any{
+		"alias": alias, "origins": []string{"https://bank.example/"},
+		"username": fakeUser, "password": fakePassword, "totp": fakeSeed,
+	}
+}
+
+func TestExtensionSaveSettings(t *testing.T) {
+	for _, setting := range []string{"", "confirm", "allow", "deny", "yes"} {
+		t.Run(setting, func(t *testing.T) {
+			h := startBrowserHost(t, setting, true)
+			h.keep("old", "kept-password")
+			for _, step := range []struct {
+				op   string
+				args any
+			}{{"save", extensionArgs("new")}, {"save", extensionArgs("old")}, {"remove", map[string]any{"alias": "new"}}} {
+				id := h.send(step.op, step.args)
+				switch setting {
+				case "allow":
+					h.wants(id, "")
+				case "deny":
+					h.wants(id, acrederr.NotPermitted)
+				case "yes":
+					h.wants(id, "usage")
+				default:
+					q := h.question()
+					if h.account("new") != nil && step.op == "save" && !q.change.Replaces {
+						t.Fatal("saved before the answer")
+					}
+					if left := time.Until(q.deadline); left > 2*time.Minute || left < time.Minute {
+						t.Fatalf("%v to answer", left)
+					}
+					want := confirm.Change{
+						Operation: step.op, Alias: "new", Origins: []string{"https://bank.example"},
+					}
+					if step.args.(map[string]any)["alias"] == "old" {
+						want.Alias, want.Replaces = "old", true
+					}
+					if !reflect.DeepEqual(q.change, want) {
+						t.Fatalf("asked %+v, want %+v", q.change, want)
+					}
+					q.answer <- true
+					h.wants(id, "")
+				}
+			}
+			added, old := h.account("new"), h.account("old")
+			applied := setting != "deny" && setting != "yes"
+			if added != nil || applied != (old.Password == fakePassword) {
+				t.Fatalf("new = %v, old = %v", added, old)
+			}
+			if applied && (old.CreatedVia != vault.CreatedViaExtension || old.Username != fakeUser || old.TOTP == nil) {
+				t.Fatalf("old = %v", old)
+			}
+		})
+	}
+}
+
+func TestExtensionSaveNotConfirmed(t *testing.T) {
+	h := startBrowserHost(t, "", true)
+	h.keep("old", "kept-password")
+	unchanged := func() {
+		t.Helper()
+		if h.account("new") != nil || h.account("old").Password != "kept-password" {
+			t.Fatal("changed")
+		}
+	}
+
+	for _, step := range []struct {
+		op   string
+		args any
+	}{{"save", extensionArgs("new")}, {"save", extensionArgs("old")}, {"remove", map[string]any{"alias": "old"}}} {
+		id := h.send(step.op, step.args)
+		h.question().answer <- false
+		h.wants(id, acrederr.NotPermitted)
+		unchanged()
+	}
+
+	// A second request, for another account, while the first is asked about.
+	first := h.send("save", extensionArgs("new"))
+	q := h.question()
+	for _, args := range []any{extensionArgs("other"), extensionArgs("new")} {
+		second := h.send("save", args)
+		h.wants(second, acrederr.NotPermitted)
+	}
+	h.wants(h.send("remove", map[string]any{"alias": "old"}), acrederr.NotPermitted)
+	if len(h.asks) != 0 {
+		t.Fatal("a second question was lined up")
+	}
+	q.answer <- true
+	h.wants(first, "")
+	if h.account("other") != nil || h.account("old") == nil {
+		t.Fatal("a refused request changed something")
+	}
+
+	// The account changes between the question and the answer: absent to
+	// saved, one saved to another, and one removed.
+	for _, step := range []struct {
+		op, alias string
+		args      any
+		change    func()
+	}{
+		{"save", "late", extensionArgs("late"), func() { h.keep("late", "kept-password") }},
+		{"save", "old", extensionArgs("old"), func() { h.keep("old", "kept-password") }},
+		{"remove", "old", map[string]any{"alias": "old"}, func() { h.keep("old", "kept-password") }},
+		{"save", "old", extensionArgs("old"), func() {
+			if err := h.store.Delete(t.Context(), "old"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		id := h.send(step.op, step.args)
+		q := h.question()
+		step.change()
+		q.answer <- true
+		h.wants(id, acrederr.NotPermitted)
+		if a := h.account(step.alias); a != nil && a.Password != "kept-password" {
+			t.Fatalf("%s %s was applied to an account the person was not told of", step.op, step.alias)
+		}
+	}
+
+	// The setting is turned to deny while the person is asked.
+	id := h.send("save", extensionArgs("denied"))
+	q = h.question()
+	h.setting("deny")
+	q.answer <- true
+	h.wants(id, acrederr.NotPermitted)
+	if h.account("denied") != nil {
+		t.Fatal("saved against deny")
+	}
+
+	// The browser goes away while the person is asked: the question does too.
+	h.setting("confirm")
+	h.send("save", extensionArgs("gone"))
+	q = h.question()
+	h.close()
+	select {
+	case <-q.gone:
+	case <-time.After(answerWithin):
+		t.Fatal("the question stayed")
+	}
+	if h.account("gone") != nil {
+		t.Fatal("saved with the browser gone")
+	}
+}
+
+func TestExtensionSaveWithoutConfirmer(t *testing.T) {
+	h := startBrowserHost(t, "", false)
+	h.keep("old", "kept-password")
+	for _, id := range []int64{h.send("save", extensionArgs("old")), h.send("remove", map[string]any{"alias": "old"})} {
+		r := h.reply()
+		if r.Error == nil || r.Error.Code != acrederr.NotPermitted || !strings.Contains(r.Error.Message, "extension.save") {
+			t.Fatalf("reply to %d = %s", id, r.raw)
+		}
+	}
+	if h.account("old").Password != "kept-password" {
+		t.Fatal("changed with no way to ask")
+	}
+}
+
+// What the extension may not send is refused whole, and no refusal repeats a
+// value: reply checks that of every message.
+func TestExtensionSaveRefusesArguments(t *testing.T) {
+	h := startBrowserHost(t, "allow", false)
+	with := func(change map[string]any) map[string]any {
+		args := extensionArgs("new")
+		for k, v := range change {
+			args[k] = v
+		}
+		return args
+	}
+	for _, args := range []any{
+		with(map[string]any{"password_command": "echo hi"}),
+		with(map[string]any{"username_command": "echo hi"}),
+		with(map[string]any{"totp_command": "echo hi"}),
+		with(map[string]any{"fields": map[string]string{"a": fakePassword}}),
+		with(map[string]any{"secret_fields": map[string]string{"a": fakePassword}}),
+		with(map[string]any{"created_via": "cli"}),
+		with(map[string]any{"allow_http": true}),
+		with(map[string]any{"alias": fakeUser + " " + fakePassword}),
+		with(map[string]any{"origins": []string{"https://" + fakeUser + ":" + fakePassword + "@bank.example"}}),
+		with(map[string]any{"origins": []string{"http://bank.example"}}),
+		with(map[string]any{"origins": []string{}}),
+		with(map[string]any{"password": 5, "username": fakeUser}),
+		[]any{fakePassword},
+		fakePassword,
+	} {
+		r := h.wants(h.send("save", args), "usage")
+		if h.account("new") != nil {
+			t.Fatalf("saved despite %s", r.raw)
+		}
+	}
+	// A seed that does not parse, and no value at all, are errors as elsewhere.
+	h.wants(h.send("save", with(map[string]any{"totp": fakeSeed + "!"})), "error")
+	h.wants(h.send("save", map[string]any{"alias": "new", "origins": []string{"https://bank.example"}}), "error")
+	h.wants(h.send("remove", map[string]any{"alias": "new", "password": fakePassword}), "usage")
+	h.wants(h.send("remove", map[string]any{"alias": "new"}), acrederr.UnknownAccount)
+	for _, op := range []string{"get", "reveal", "export"} {
+		h.wants(h.send(op, map[string]any{"alias": "new"}), "error")
+	}
+}
+
+// An account saved in the browser is not one save_account may replace.
+func TestExtensionAccountNeedsOverwriteOverMCP(t *testing.T) {
+	h := startBrowserHost(t, "allow", false)
+	h.wants(h.send("save", extensionArgs("new")), "")
+	listed := h.wants(h.send("list", map[string]any{"url": "https://bank.example"}), "")
+	if string(listed.Result) != `{"accounts":[{"alias":"new","origins":["https://bank.example"],"totp":true}]}` {
+		t.Fatalf("list = %s", listed.Result)
+	}
+	deps := Dependencies{OpenStore: func(vault.Options) (vault.Store, error) { return h.store, nil }}
+	s := serveMCP(t, deps, "--allow-save", "*")
+	if e := s.fail(t, "save_account", saveArgs("new", "https://bank.example")); e.Code != acrederr.NotPermitted {
+		t.Fatalf("save_account = %+v", e)
+	}
+}

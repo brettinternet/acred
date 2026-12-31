@@ -19,3 +19,6 @@ func socketPath(string, string) (string, error)                { return "", errU
 func checkDir(string, int) error                               { return errUnsupported }
 func listen(string, string, int) (net.Listener, func(), error) { return nil, nil, errUnsupported }
 func checkPeer(net.Conn, int) error                            { return errUnsupported }
+
+// HoldQuestion has no host to hold one for.
+func HoldQuestion() (func(), error) { return nil, errUnsupported }

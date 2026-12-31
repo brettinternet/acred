@@ -34,6 +34,9 @@ const (
 	storePathKey   = storeKey + ".path"
 	storeKeyKey    = storeKey + ".key-file"
 	extensionKey   = browserKey + "." + extensionFlag
+	// The top-level extension is what the extension may do; browser.extension
+	// names an instance to fill.
+	saveKey = extensionFlag + ".save"
 )
 
 // setting is one key of the configuration file: a mapping of keys, or, without
@@ -61,6 +64,9 @@ var configSettings = setting{keys: map[string]setting{
 			return err
 		}},
 		extensionFlag: {check: extension.CheckName},
+	}},
+	extensionFlag: {keys: map[string]setting{
+		"save": {def: saveConfirm, oneOf: []string{saveConfirm, saveAllow, saveDeny}},
 	}},
 }}
 

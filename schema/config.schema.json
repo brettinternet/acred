@@ -52,6 +52,20 @@
           "minLength": 1
         }
       }
+    },
+    "extension": {
+      "description": "What the acred extension may do. Not the instance to fill, which is browser.extension.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "save": {
+          "description": "What a save or removal from the extension takes: confirm asks outside the browser first, allow applies it without asking, deny refuses it. No flag or variable overrides it.",
+          "type": "string",
+          "minLength": 1,
+          "enum": ["confirm", "allow", "deny"],
+          "default": "confirm"
+        }
+      }
     }
   }
 }

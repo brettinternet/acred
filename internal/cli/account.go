@@ -300,15 +300,15 @@ func confirmReplace(ctx context.Context, prompter Prompter, accounts *vault.Serv
 	case err != nil:
 		return err
 	}
-	yes, err := confirm(ctx, prompter, fmt.Sprintf("Account %q exists. Replace it? [y/N] ", alias))
+	yes, err := askYesNo(ctx, prompter, fmt.Sprintf("Account %q exists. Replace it? [y/N] ", alias))
 	if err == nil && !yes {
 		err = fmt.Errorf("account %q was not changed", alias)
 	}
 	return err
 }
 
-// confirm asks a question whose default answer is no.
-func confirm(ctx context.Context, prompter Prompter, question string) (bool, error) {
+// askYesNo asks a question whose default answer is no.
+func askYesNo(ctx context.Context, prompter Prompter, question string) (bool, error) {
 	answer, err := prompter.Line(ctx, question)
 	a := strings.TrimSpace(answer)
 	return strings.EqualFold(a, "y") || strings.EqualFold(a, "yes"), err
@@ -456,7 +456,7 @@ func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 			return &usageError{msg: "account rm needs --yes without a terminal or with --json"}
 		}
 		defer deps.Prompter.Close()
-		yes, err := confirm(ctx, deps.Prompter, fmt.Sprintf("Delete account %q? [y/N] ", alias))
+		yes, err := askYesNo(ctx, deps.Prompter, fmt.Sprintf("Delete account %q? [y/N] ", alias))
 		if err != nil {
 			return err
 		}

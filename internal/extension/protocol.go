@@ -39,6 +39,7 @@ const (
 const (
 	opHello = "hello"
 	opFill  = "fill"
+	opList  = "list"
 	opPages = "pages"
 	opOpen  = "open"
 	opCall  = "call"

@@ -17,7 +17,7 @@ func TestOperationsOutsideTheGrant(t *testing.T) {
 		Alias: "site", Origins: []string{"https://example.com"}, Password: "fake",
 		CreatedVia: vault.CreatedViaMCP,
 	}
-	for name, g := range map[string]grant{"extension": extensionGrant, "mcp": mcpGrant(savePolicy{}), "none": {}} {
+	for name, g := range map[string]grant{"extension that denies": Dependencies{}.extensionGrant(saveDeny), "mcp": mcpGrant(savePolicy{}), "none": {}} {
 		ops := operations{deps, g}
 		if _, err := ops.save(t.Context(), account, false); !acrederr.IsCode(err, acrederr.NotPermitted) {
 			t.Errorf("%s save = %v", name, err)

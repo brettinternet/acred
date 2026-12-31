@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	urfave "github.com/urfave/cli/v3"
 
+	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/totp"
@@ -40,6 +41,9 @@ type Dependencies struct {
 	MCPTransport mcp.Transport
 	// Stdin carries the native-host command's protocol.
 	Stdin io.Reader
+	// Confirmer asks the person about a change from the extension. Nil where
+	// there is no way to ask.
+	Confirmer confirm.Confirmer
 }
 
 func (d Dependencies) accounts() (*vault.Service, error) {

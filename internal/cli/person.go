@@ -1,20 +1,40 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"slices"
+	"time"
 
 	urfave "github.com/urfave/cli/v3"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
-// The extension's grant: a person at the browser lists and fills.
-var extensionGrant = grant{list: true, fill: true}
+// The values of extension.save.
+const (
+	saveConfirm = "confirm"
+	saveAllow   = "allow"
+	saveDeny    = "deny"
+)
+
+// confirmTimeout is how long the person has to answer.
+const confirmTimeout = 2 * time.Minute
+
+// saveSetting is what a save or removal from the extension takes.
+func saveSetting(file configFile) (value, selectedBy string) {
+	if value, set := file.values[saveKey]; set {
+		return value, "file"
+	}
+	return saveConfirm, "default"
+}
 
 // listedAccount is what the extension shows of an account. Nothing else of it is
 // sent to the browser.
@@ -22,6 +42,12 @@ type listedAccount struct {
 	Alias   string   `json:"alias"`
 	Origins []string `json:"origins"`
 	TOTP    bool     `json:"totp"`
+}
+
+// savedAccount is what the host answers a save with.
+type savedAccount struct {
+	Alias   string   `json:"alias"`
+	Origins []string `json:"origins"`
 }
 
 // person answers the extension in the native host. The browser starts the host
@@ -55,7 +81,8 @@ func (d Dependencies) answer(
 	if err != nil {
 		return nil, err
 	}
-	ops := operations{d, extensionGrant}
+	setting, _ := saveSetting(file)
+	ops := operations{d, d.extensionGrant(setting)}
 	switch request.Op {
 	case "list":
 		// No page means no accounts, never all of them.
@@ -74,11 +101,137 @@ func (d Dependencies) answer(
 	case "fill":
 		return ops.fill(ctx, func(ctx context.Context) (Browser, error) { return opened(connect(ctx)) },
 			fill.Options{Alias: request.Alias, TargetID: request.Tab})
-	case "save":
-		_, err := ops.save(ctx, vault.Account{}, false)
-		return nil, err
-	case "remove":
-		return nil, ops.remove(ctx, request.Alias)
+	case confirm.Save, confirm.Remove:
+		if setting == saveDeny {
+			return nil, deniedBySetting()
+		}
+		if request.Op == confirm.Remove {
+			return removeFromExtension(ctx, ops, request.Args)
+		}
+		return saveFromExtension(ctx, ops, request.Args)
 	}
 	return nil, errors.New("the extension asked for an operation acred does not have")
+}
+
+// extensionGrant is that of a person at the browser, who lists and fills, and
+// saves and removes as extension.save says.
+func (d Dependencies) extensionGrant(setting string) grant {
+	g := grant{list: true, fill: true}
+	if setting == saveDeny {
+		return g
+	}
+	g.remove, g.save = true, savePolicy{unrestricted: true}
+	if setting != saveAllow {
+		g.approve = d.approve
+	}
+	return g
+}
+
+func deniedBySetting() error {
+	return notPermitted("extension.save in the configuration file is deny, so the extension saves and removes nothing", nil)
+}
+
+// approve asks the person about one change, one at a time among all the hosts of
+// this user, and returns nil only if they approved it in time.
+func (d Dependencies) approve(ctx context.Context, change confirm.Change) error {
+	unavailable := notPermitted("acred has no way to ask you for a confirmation here, so nothing was changed; "+
+		"extension.save in the configuration file is confirm", nil)
+	if d.Confirmer == nil {
+		return unavailable
+	}
+	if _, err := change.Text(); err != nil {
+		return notPermitted(err.Error()+"; use a shorter alias or fewer origins, or acred at the terminal", nil)
+	}
+	release, err := extension.HoldQuestion()
+	if errors.Is(err, extension.ErrQuestionOpen) {
+		return notPermitted("another change is waiting to be confirmed; answer it, then ask again", nil)
+	}
+	if err != nil {
+		return notPermitted("acred cannot ask for a confirmation: "+err.Error(), nil)
+	}
+	defer release()
+	asking, cancel := context.WithTimeout(ctx, confirmTimeout)
+	defer cancel()
+	switch err := d.Confirmer.Confirm(asking, change); {
+	case errors.Is(err, confirm.ErrUnavailable):
+		return unavailable
+	// An approval that comes after the time, or after the browser is gone, is none.
+	case err != nil || asking.Err() != nil:
+		return notPermitted("the change was not confirmed; nothing was changed", nil)
+	}
+	// The setting may have been changed while the person was asked.
+	file := loadConfig()
+	if file.problem != nil {
+		return &usageError{msg: file.problem.message}
+	}
+	if setting, _ := saveSetting(file); setting == saveDeny {
+		return deniedBySetting()
+	}
+	return nil
+}
+
+// decodeArgs reads exactly the arguments an operation takes: anything else, such
+// as a command or a named field, is refused and not ignored. The refusal
+// repeats no part of them.
+func decodeArgs(args json.RawMessage, v any) error {
+	d := json.NewDecoder(bytes.NewReader(args))
+	d.DisallowUnknownFields()
+	err := d.Decode(v)
+	if err == nil {
+		_, err = d.Token()
+	}
+	// The end is the only thing that may follow the arguments.
+	if err != io.EOF {
+		return &usageError{msg: "the extension saves alias, origins, username, password, and totp, " +
+			"and removes by alias; it takes nothing else"}
+	}
+	return nil
+}
+
+func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage) (any, error) {
+	var in struct {
+		Alias    string   `json:"alias"`
+		Origins  []string `json:"origins"`
+		Username string   `json:"username"`
+		Password string   `json:"password"`
+		TOTP     string   `json:"totp"`
+	}
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if err := checkNewAlias(in.Alias); err != nil {
+		return nil, err
+	}
+	if len(in.Origins) == 0 {
+		return nil, &usageError{msg: "an account needs at least one origin"}
+	}
+	if _, err := checkNewOrigins(in.Origins, false, "is added with acred account add --allow-http"); err != nil {
+		return nil, err
+	}
+	account := vault.Account{
+		Alias: in.Alias, Origins: in.Origins, Username: in.Username, Password: in.Password,
+		CreatedVia: vault.CreatedViaExtension,
+	}
+	var err error
+	if account.TOTP, err = parseSeed(in.TOTP); err != nil {
+		return nil, err
+	}
+	saved, err := ops.save(ctx, account, false)
+	if err != nil {
+		return nil, err
+	}
+	return savedAccount{saved.Alias, saved.Origins}, nil
+}
+
+func removeFromExtension(ctx context.Context, ops operations, args json.RawMessage) (any, error) {
+	var in struct {
+		Alias string `json:"alias"`
+	}
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if err := ops.remove(ctx, in.Alias); err != nil {
+		return nil, err
+	}
+	return map[string]string{"removed": in.Alias}, nil
 }

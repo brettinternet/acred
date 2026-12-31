@@ -64,6 +64,38 @@ func checkDir(dir string, uid int) error {
 	return check(parent, info, 0o022)
 }
 
+// tryLock holds an exclusive lock on the file at path until it is closed. With
+// another holder it fails with EWOULDBLOCK.
+func tryLock(path string) (*os.File, error) {
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	return lock, nil
+}
+
+// HoldQuestion makes its caller the only one of this user's hosts asking the
+// person a question, until release. No instance has a name that starts with a
+// dot. It does not wait: with a question open it is ErrQuestionOpen.
+func HoldQuestion() (release func(), err error) {
+	dir, err := SocketDir()
+	if err != nil {
+		return nil, err
+	}
+	lock, err := tryLock(filepath.Join(dir, ".question.lock"))
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, ErrQuestionOpen
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func() { _ = lock.Close() }, nil
+}
+
 // listen listens on the socket of an instance. The lock file, held as long as
 // the listener and never removed, is what makes a name one instance's: whoever
 // holds it knows that a socket there is left over.
@@ -78,19 +110,16 @@ func listen(dir, name string, uid int) (net.Listener, func(), error) {
 	if err := checkDir(dir, uid); err != nil {
 		return nil, nil, err
 	}
-	lock, err := os.OpenFile(filepath.Join(dir, name+".lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+	lock, err := tryLock(filepath.Join(dir, name+".lock"))
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		err = errNameInUse
+	}
 	if err != nil {
 		return nil, nil, err
 	}
 	fail := func(err error) (net.Listener, func(), error) {
 		_ = lock.Close()
 		return nil, nil, err
-	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			err = errNameInUse
-		}
-		return fail(err)
 	}
 	if info, err := os.Lstat(path); err == nil && info.Mode().Type() == fs.ModeSocket {
 		if err := os.Remove(path); err != nil {

@@ -27,12 +27,12 @@ func (s *Service) Save(ctx context.Context, a Account, allowHTTP bool) error {
 	return err
 }
 
-// SaveIf is Save, returning the summary of what it wrote. A non-nil mayReplace
-// is given the account that would be replaced, and its error refuses the save.
-// No other save lands between that check and the write.
-func (s *Service) SaveIf(ctx context.Context, a Account, allowHTTP bool, mayReplace func(AccountSummary) error) (AccountSummary, error) {
+// SaveIf is Save, returning the summary of what it wrote. A non-nil check is
+// given the account that would be replaced, or nil if there is none, and its
+// error refuses the save. No other save lands between that check and the write.
+func (s *Service) SaveIf(ctx context.Context, a Account, allowHTTP bool, check func(old *AccountSummary) error) (AccountSummary, error) {
 	var none AccountSummary
-	a, err := a.validate(allowHTTP)
+	a, err := a.Validate(allowHTTP)
 	if err != nil {
 		return none, err
 	}
@@ -41,13 +41,12 @@ func (s *Service) SaveIf(ctx context.Context, a Account, allowHTTP bool, mayRepl
 		return none, err
 	}
 	defer unlock()
-	if mayReplace != nil {
-		switch old, err := s.Lookup(ctx, a.Alias); {
-		case err == nil:
-			if err := mayReplace(old); err != nil {
-				return none, err
-			}
-		case !acrederr.IsCode(err, acrederr.UnknownAccount):
+	if check != nil {
+		old, err := s.Current(ctx, a.Alias)
+		if err != nil {
+			return none, err
+		}
+		if err := check(old); err != nil {
 			return none, err
 		}
 	}
@@ -97,6 +96,18 @@ func (s *Service) Lookup(ctx context.Context, alias string) (AccountSummary, err
 	return s.summary(alias, meta)
 }
 
+// Current is Lookup of an alias that need not have an account, which is nil.
+func (s *Service) Current(ctx context.Context, alias string) (*AccountSummary, error) {
+	switch summary, err := s.Lookup(ctx, alias); {
+	case err == nil:
+		return &summary, nil
+	case acrederr.IsCode(err, acrederr.UnknownAccount):
+		return nil, nil
+	default:
+		return nil, err
+	}
+}
+
 // Reveal reads the whole account that summary describes. It fails if the
 // account was replaced since summary was read, so a new secret is never used
 // under origins that were checked for the old one; the caller should retry.
@@ -126,6 +137,24 @@ func (s *Service) Delete(ctx context.Context, alias string) error {
 		return unknownAccount(alias, err)
 	}
 	return mapNotFound(alias, s.Store.Delete(ctx, alias))
+}
+
+// DeleteIf is Delete of the account that check accepts. No save lands between
+// that check and the removal.
+func (s *Service) DeleteIf(ctx context.Context, alias string, check func(AccountSummary) error) error {
+	unlock, err := s.Store.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	old, err := s.Lookup(ctx, alias)
+	if err != nil {
+		return err
+	}
+	if err := check(old); err != nil {
+		return err
+	}
+	return s.Delete(ctx, alias)
 }
 
 // List returns account summaries sorted by alias without reading any secret.

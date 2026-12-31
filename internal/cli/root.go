@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/totp"
 	"github.com/brettinternet/acred/internal/vault"
 	urfave "github.com/urfave/cli/v3"
@@ -150,7 +151,12 @@ func handleUsage(cmd *urfave.Command) {
 
 // Run executes acred with owned streams and returns a process exit code.
 func Run(ctx context.Context, args []string, build BuildInfo, in io.Reader, out, errOut io.Writer) int {
-	return RunWithDeps(ctx, args, build, Dependencies{
+	return RunWithDeps(ctx, args, build, DefaultDependencies(in, errOut), out, errOut)
+}
+
+// DefaultDependencies are those of the acred program.
+func DefaultDependencies(in io.Reader, errOut io.Writer) Dependencies {
+	return Dependencies{
 		OpenStore:    vault.Open,
 		OpenBrowser:  OpenBrowser,
 		ProbeBrowser: probeBrowser,
@@ -158,7 +164,8 @@ func Run(ctx context.Context, args []string, build BuildInfo, in io.Reader, out,
 		Prompter:     &terminal{in: in, errOut: errOut},
 		MCPTransport: stdioTransport(os.Stdin, os.Stdout),
 		Stdin:        in,
-	}, out, errOut)
+		Confirmer:    confirm.Platform(),
+	}
 }
 
 // RunWithDeps is Run with its outside dependencies supplied by the caller.

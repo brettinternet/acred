@@ -268,6 +268,7 @@ func TestConfigSamples(t *testing.T) {
 		"store:\n  type: file\n  path: /var/lib/agent/vault\n  key-file: /run/secrets/acred\n",
 		"browser:\n  cdp-endpoint: http://127.0.0.1:9222\n",
 		"browser:\n  extension: chromium\n",
+		"extension:\n  save: confirm\n",
 	} {
 		var document map[string]any
 		if err := yaml.Unmarshal([]byte(sample), &document); err != nil {
