@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:15:20Z
-updated: 2027-01-01T08:45:11Z
+updated: 2027-01-01T09:15:27Z
 ---
 
 List the accounts of other sites in the popup, below those of the site in the tab, with a search once there are many.
@@ -76,25 +76,25 @@ Opening an account's site from the popup, folders, favorites, an order by last u
 ## Acceptance criteria
 
 - [x] The popup lists the accounts of the site first, with the first one filled by Enter as before, and the rest under "Other accounts" with the site of each
-  Evidence: ran eed4be1e50ee: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run '\''^(TestPersonFillsFromThePopup|TestPopupSearch|TestPopupOtherSites)$'\'' 2>&1 | awk '\''/^--- PASS/{p++} /^--- (FAIL|SKIP)|^FAIL/{f=1} /^(---|ok|FAIL)/{print} END{exit !(p==3 && !f)}'\'''
+  Evidence: ran dabbbba6a9df: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run '\''^(TestPersonFillsFromThePopup|TestPopupSearch|TestPopupOtherSites)$'\'' 2>&1 | awk '\''/^--- PASS/{p++} /^--- (FAIL|SKIP)|^FAIL/{f=1} /^(---|ok|FAIL)/{print} END{exit !(p==3 && !f)}'\'''
 - [x] A row of another site opens the account, by click and by Enter, and nothing is ever filled on a page of a site that the account may not be filled on
-  Evidence: ran eed4be1e50ee: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run '\''^(TestPopupOtherSites|TestPopupSearch|TestPersonShortcutAndRefusal)$'\'' 2>&1 | awk '\''/^--- PASS/{p++} /^--- (FAIL|SKIP)|^FAIL/{f=1} /^(---|ok|FAIL)/{print} END{exit !(p==3 && !f)}'\'''
+  Evidence: ran dabbbba6a9df: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run '\''^(TestPopupOtherSites|TestPopupSearch|TestPersonShortcutAndRefusal)$'\'' 2>&1 | awk '\''/^--- PASS/{p++} /^--- (FAIL|SKIP)|^FAIL/{f=1} /^(---|ok|FAIL)/{print} END{exit !(p==3 && !f)}'\'''
 - [x] "Add this site" on such an account adds the site of the tab once approved outside the browser, keeps every secret, and the account then fills there
-  Evidence: ran eed4be1e50ee: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run '\''^(TestPopupOtherSites)$'\'' 2>&1 | awk '\''/^--- PASS/{p++} /^--- (FAIL|SKIP)|^FAIL/{f=1} /^(---|ok|FAIL)/{print} END{exit !(p==1 && !f)}'\'''
+  Evidence: ran dabbbba6a9df: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run '\''^(TestPopupOtherSites)$'\'' 2>&1 | awk '\''/^--- PASS/{p++} /^--- (FAIL|SKIP)|^FAIL/{f=1} /^(---|ok|FAIL)/{print} END{exit !(p==1 && !f)}'\'''
 - [x] With more than eight accounts a search filters both parts by name and site as the person types, can be used with the keyboard alone, and does not resize the popup
-  Evidence: ran eed4be1e50ee: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run '\''^(TestPopupSearch)$'\'' 2>&1 | awk '\''/^--- PASS/{p++} /^--- (FAIL|SKIP)|^FAIL/{f=1} /^(---|ok|FAIL)/{print} END{exit !(p==1 && !f)}'\'''
+  Evidence: ran dabbbba6a9df: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run '\''^(TestPopupSearch)$'\'' 2>&1 | awk '\''/^--- PASS/{p++} /^--- (FAIL|SKIP)|^FAIL/{f=1} /^(---|ok|FAIL)/{print} END{exit !(p==1 && !f)}'\'''
 - [x] With no account for the site, or no website in the tab, the others are listed all the same
-  Evidence: ran eed4be1e50ee: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run '\''^(TestPopupSearch|TestPersonShortcutAndRefusal)$'\'' 2>&1 | awk '\''/^--- PASS/{p++} /^--- (FAIL|SKIP)|^FAIL/{f=1} /^(---|ok|FAIL)/{print} END{exit !(p==2 && !f)}'\'''
+  Evidence: ran dabbbba6a9df: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run '\''^(TestPopupSearch|TestPersonShortcutAndRefusal)$'\'' 2>&1 | awk '\''/^--- PASS/{p++} /^--- (FAIL|SKIP)|^FAIL/{f=1} /^(---|ok|FAIL)/{print} END{exit !(p==2 && !f)}'\'''
 - [x] The popup is given only the names and sites of the others, and MCP and the socket for local processes are given nothing more than before
-  Evidence: ran eed4be1e50ee: sh -c 'mise exec -- go test -count=1 ./internal/cli -run '\''^(TestExtensionListNamesTheOthers|TestMCPListAccounts|TestMCPTools)$'\'' && mise exec -- go test -count=1 ./internal/extension -run '\''^TestSocketCarriesOnlyTheTransport$'\'''
+  Evidence: ran dabbbba6a9df: sh -c 'mise exec -- go test -count=1 ./internal/cli -run '\''^(TestExtensionListNamesTheOthers|TestExtensionListFitsTheLimit|TestMCPListAccounts|TestMCPTools)$'\'' && mise exec -- go test -count=1 ./internal/extension -run '\''^TestSocketCarriesOnlyTheTransport$'\'''
 - [x] docs/design.md and docs/extension-ui.md describe it, and say that an agent that debugs the browser can read the name and sites of every account
-  Evidence: ran eed4be1e50ee: sh -c 'grep -q '\''read the name and sites of every account'\'' docs/design.md && grep -q '\''read the name and sites of every account'\'' docs/extension-ui.md && grep -q '\''### The other accounts'\'' docs/extension-ui.md && grep -q '\''Add this site'\'' docs/design.md'
+  Evidence: ran dabbbba6a9df: sh -c 'grep -q '\''read the name and sites of every account'\'' docs/design.md && grep -q '\''read the name and sites of every account'\'' docs/extension-ui.md && grep -q '\''### The other accounts'\'' docs/extension-ui.md && grep -q '\''Add this site'\'' docs/design.md && grep -q '\''other accounts not shown'\'' docs/extension-ui.md'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran eed4be1e50ee: mise exec -- task ci
+  Evidence: ran dabbbba6a9df: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran eed4be1e50ee: sh -c 'git diff "$(git merge-base main HEAD)" -- '\''*_test.go'\'' | awk '\''/^-func Test/||/^[+].*t[.]Skip[(]/{f=1} END{exit f}'\''' # No test removed or skipped. One assertion changed with the requirement: TestPersonFillsFromThePopup no longer requires the other site's account 'elsewhere' to be absent from the popup, which now lists it.
+  Evidence: ran dabbbba6a9df: sh -c 'git diff "$(git merge-base main HEAD)" -- '\''*_test.go'\'' | awk '\''/^-func Test/||/^[+].*t[.]Skip[(]/{f=1} END{exit f}'\''' # No test removed or skipped. One assertion changed with the requirement: TestPersonFillsFromThePopup no longer requires the other site's account 'elsewhere' to be absent from the popup, which now lists it.
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed eed4be1e50ee: README, docs/design.md, extension-ui.md, extension-accounts.md, and code comments read against the change; no command help describes the popup's list.
+  Evidence: claimed dabbbba6a9df: README, docs/design.md, extension-ui.md, extension-accounts.md, and code comments read against the change; no command help describes the popup's list.
