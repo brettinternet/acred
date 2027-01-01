@@ -335,11 +335,6 @@ function offer(viewed: Viewed, { site, origin }: Away, edit: Ways["edit"]): void
   $("away").hidden = false;
 }
 
-// The Enter that opened the account, held down, presses nothing in it.
-$("account").onkeydown = (event) => {
-  if (event.key === "Enter" && event.repeat) event.preventDefault();
-};
-
 // done says what was just done to the account.
 export async function openAccount(alias: string, ways: Ways, done = ""): Promise<void> {
   leave();

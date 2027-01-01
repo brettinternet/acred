@@ -33,7 +33,7 @@ The popup is one page, whose list gives way to an account and to the form. It do
 A popup closes when it loses the focus, as when the person leaves to copy something, and what was typed goes with it. The header of every view, the list, an account, and the form, ends in one icon button, named "Open in window", which opens the same view in a small window, about as wide as the popup, that stays open. A view added later has it too.
 
 - The window is given the account's name, or for a new one its name and sites, and which browser window the popup was on. A new account's name and sites go as the form has them, and no value, search, or other input does. So press it before typing.
-- The list and an account work as in the popup, on the active tab of that browser window: a row fills it, and "Back", "Add", and "Edit" go where they go in the popup. Where the tab has since gone to another site, a row fills nothing and says so, and the list is headed by the new site once it is read again. Where that browser window has been closed, a row fills nothing and says to open acred on the page, and "Scan" that acred cannot see it. The window has no "Open in window" of its own.
+- The list and an account work as in the popup, on the active tab of that browser window: a row fills it, and "Back", "Add", and "Edit" go where they go in the popup. Where the tab has since gone to another site, a row fills nothing and says so, and the list is headed by the new site once it is read again. Where that browser window has been closed, a row fills nothing and says to open acred on the page, and "Scan" that acred cannot see it. The window has no "Open in window" of its own, and an Enter held down as it opens presses nothing in it.
 - A window opened on the form has no "Back", and closes once it has saved or removed.
 - With the browser fullscreen on macOS, the window opens as a fullscreen window of its own and not as a small one.
 
@@ -43,7 +43,7 @@ The heading is the tab's host, with `http://` in front when the page is not HTTP
 
 - The heading and that host together say where the account is from before anything is pressed. A long host wraps and is not cut.
 - A username that is the same as the name is shown once, and one that a command prints is `from a command`. A long username is cut with an ellipsis, so it makes no row taller, and hovering it shows the whole. A long name wraps.
-- `↑` and `↓` move between accounts, `Enter` fills, `Tab` reaches the rest.
+- `↑` and `↓` move between accounts, `Enter` fills, `Tab` reaches the rest. An Enter held down presses nothing, and a list that comes late does not take the focus from the heading or the footer.
 - The account that `Enter` fills is on a gray background with `↵` at its end. The focus ring waits for the first key: the browser would otherwise draw one as the popup opens, for a person who has only clicked. An input always has it, to show where typing goes.
 - A character of a name or username that would not be seen, or would reorder its neighbors, such as `U+202E` or a zero width space, is drawn as its code, highlighted; in a title, and in the accessible name of the `⋯` button, it is `⟨U+202E⟩`. It is what `acred account list` counts as hidden. Right-to-left text is drawn as it reads.
 - While a fill runs, its row says "Filling…" and the others are disabled. Under [`extension.fill: confirm`](design.md#asking-before-a-fill) that is also while the person is asked, and the popup may close behind the question.

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The list and an account open in a window as the popup showed them, which is
@@ -39,7 +40,7 @@ func TestOpenInWindow(t *testing.T) {
 	}
 
 	p.x.Click(t, login)
-	p.shows(t, alias)
+	p.focused(t, alias) // once the list is drawn
 	popup := p.x.Popup(t)
 	p.x.Eval(t, popup, `function () {
 		document.getElementById("query").value = "typed here";
@@ -61,7 +62,7 @@ func TestOpenInWindow(t *testing.T) {
 	p.at(t, id, p.approved+"/totp")
 
 	p.x.Click(t, p.approved+"/totp")
-	p.shows(t, alias)
+	p.focused(t, alias)
 	popup = p.x.Popup(t)
 	click(popup, "#accounts button + button")
 	p.shows(t, "Username", "Sites")
@@ -96,4 +97,45 @@ func TestWindowOutlivesItsBrowserWindow(t *testing.T) {
 	p.x.Eval(t, f.page, `function () { document.getElementById("edit").click() }`)
 	f.scan(t)
 	p.says(t, "acred cannot see the page; open acred on it again.")
+}
+
+// A list that comes late takes no focus that the person has moved, so that their
+// Enter fills nothing, and a held Enter does not save the form it opened.
+func TestWindowActsOnOneEnterOnly(t *testing.T) {
+	// Holds the list back until the test lets it come.
+	p := newScanner(t, `const sent = chrome.runtime.sendMessage.bind(chrome.runtime);
+		chrome.runtime.sendMessage = async (request) => {
+			if (request.op === "list") await new Promise((come) => (globalThis.come = come));
+			return sent(request);
+		};`)
+	saving(t, "allow")
+	login := p.approved + "/login"
+	p.x.OpenTab(t, login)
+	p.x.Click(t, login)
+	popup := p.x.Popup(t)
+	eventually(t, "the list asked for", func() bool {
+		return p.x.EvalMain(t, popup, `typeof globalThis.come`) == `"function"`
+	})
+	p.x.Eval(t, popup, `function () { document.getElementById("list-window").focus() }`)
+	p.x.EvalMain(t, popup, `globalThis.come()`)
+	eventually(t, "the list", func() bool {
+		return p.x.Eval(t, popup, `function () { return !!document.querySelector("#accounts b") }`) == "true"
+	})
+	p.press(t, popup, "Enter")
+	var window string
+	eventually(t, "the window", func() bool { window = p.x.Popup(t); return window != popup })
+
+	// The form, as a window of it opens with the Enter still held.
+	eventually(t, "the held list", func() bool {
+		return p.x.EvalMain(t, window, `typeof globalThis.come`) == `"function"`
+	})
+	p.x.EvalMain(t, window, `globalThis.come()`)
+	f := p.change(t, alias)
+	p.x.Command(t, f.page, "Input.dispatchKeyEvent", map[string]any{
+		"type": "keyDown", "key": "Enter", "windowsVirtualKeyCode": 13, "text": "\r", "autoRepeat": true,
+	})
+	time.Sleep(500 * time.Millisecond) // a save would have left the form by now
+	if p.x.Eval(t, f.page, `function () { return document.getElementById("form").hidden }`) != "false" {
+		t.Fatal("the held Enter saved the form")
+	}
 }

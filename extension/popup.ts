@@ -273,6 +273,9 @@ async function list(): Promise<void> {
     (search.value ? search : rows()[0]) ||
     (offered ? $("refused").querySelector("button")! : undefined);
   wanted = undefined;
+  // Not from the heading or the footer, where the person went before the list
+  // came: the Enter meant for a button there would fill the row.
+  if (document.activeElement?.closest("#list > header, #list > footer")) return;
   (first ?? (site ? $("first") : searching() ? search : results()[0]))?.focus();
 }
 
@@ -344,9 +347,7 @@ middle.onkeydown = (event) => {
   const focused = document.activeElement as HTMLElement;
   const item = focused.closest("li");
   const { key } = event;
-  if (key === "Enter" && event.repeat) {
-    event.preventDefault();
-  } else if (key === "ArrowDown" || key === "ArrowUp") {
+  if (key === "ArrowDown" || key === "ArrowUp") {
     const targets = [...($("empty").hidden ? [] : [$("first")]), ...results()];
     const at = targets.indexOf((item?.firstElementChild as HTMLElement | null) ?? focused);
     if (at < 0) return;
