@@ -33,6 +33,10 @@ func overTransports(t *testing.T, test func(*testing.T, *env, chrometest.Transpo
 		t.Run(transport.Name, func(t *testing.T) {
 			e := newEnv(t)
 			t.Chdir(t.TempDir())
+			// The lock for questions is under it, and the user's own acred or
+			// another run of the tests may hold that of the real one. The
+			// extension's transport sets its own.
+			t.Setenv("HOME", t.TempDir())
 			browser := transport.Start(t)
 			t.Setenv(browser.Env, browser.Value)
 			test(t, e, browser)
