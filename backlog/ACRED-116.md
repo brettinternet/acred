@@ -5,7 +5,7 @@ status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T03:32:45Z
-updated: 2027-01-01T04:09:36Z
+updated: 2027-01-01T04:31:36Z
 ---
 
 Three cases on Linux in which an error does not say, or says wrongly, what the keyring holds afterward.
@@ -21,12 +21,18 @@ Three cases on Linux in which an error does not say, or says wrongly, what the k
 
 ## Acceptance criteria
 
-- [ ] A removal that is cancelled after it began to write ends, and one cancelled before says that nothing changed
-- [ ] After a save that the keyring did not answer in time, the error says which item is in use, or how to find out
-- [ ] When a put-back passkey is in use and an older item could not be removed, the error says so
+- [x] A removal that is cancelled after it began to write ends, and one cancelled before says that nothing changed
+  Evidence: ran 4ffa91da62ed: sh -c 'sh scripts/test-linux-keyring.sh | grep -e "--- PASS: TestSecretServiceCancelledDelete"'
+- [x] After a save that the keyring did not answer in time, the error says which item is in use, or how to find out
+  Evidence: ran 4ffa91da62ed: sh -c 'sh scripts/test-linux-keyring.sh | grep -e "--- PASS: TestSecretServiceUnansweredPut"'
+- [x] When a put-back passkey is in use and an older item could not be removed, the error says so
+  Evidence: ran 4ffa91da62ed: sh -c 'sh scripts/test-linux-keyring.sh | grep -e "--- PASS: TestSecretServiceInterruptedPut" && mise exec -- go test -count=1 -v ./internal/fill -run "^TestPasskeyPutBackStoreFailure$" | grep -e "--- PASS: TestPasskeyPutBackStoreFailure"'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 4ffa91da62ed: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 4ffa91da62ed: sh -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $base HEAD -- "*_test.go")" && test "$(git diff $base HEAD -- "*_test.go" | grep -c "^-[^-]")" = 2 && ! git diff $base HEAD -- "*_test.go" | grep "^+.*t\.Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 4ffa91da62ed: Read at 4ffa91d: design.md (Linux store, passkey registration) updated to the implemented behavior; README, docs, and help say nothing else about a cancelled or unanswered Linux write

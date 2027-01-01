@@ -5,7 +5,7 @@ status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T02:56:40Z
-updated: 2027-01-01T03:38:05Z
+updated: 2027-01-01T04:31:11Z
 ---
 
 Two names are taken that make trouble later. Both found by the last verifier of ACRED-64.
@@ -21,15 +21,15 @@ Two names are taken that make trouble later. Both found by the last verifier of 
 ## Acceptance criteria
 
 - [x] add, rename, save, and restore refuse a name that starts with a hyphen, saying what a name can be, and every command that acred prints for an account runs as printed
-  Evidence: ran 8d75cb43939c: mise exec -- go test -count=1 ./internal/cli -run 'TestNameThatASaveRefuses|TestRenameRefused|TestSiteOrigin' # Add, rename and restore refusals and the rename that backup prints for -work run in these tests; other printed account commands are built by the one vault.AccountCommand helper, which puts a hyphen name after --
+  Evidence: ran a8ceb463f7b8: mise exec -- go test -count=1 ./internal/cli -run 'TestNameThatASaveRefuses|TestRenameRefused|TestSiteOrigin|TestHiddenNameIsPrintedEscaped' # Add, rename and restore refusals and the rename that backup prints for -work and a hidden-character name run in these tests; other printed account commands are built by the one vault.AccountCommand helper, which puts a hyphen name after --
 - [x] A rename to a name that stops the next backup is refused, or docs/design.md says why not
-  Evidence: ran 8d75cb43939c: mise exec -- go test -count=1 ./internal/cli -run 'TestNameThatASaveRefuses|TestRestoreAsksBeforeAgentsGetAWholeWebsite|TestNoBackupHoldsACommandThatCannotBeApproved' # Refused: a name the rule rejects, and one too long for the command or whole-website question where a shorter one would fit
+  Evidence: ran a8ceb463f7b8: mise exec -- go test -count=1 ./internal/cli -run 'TestNameThatASaveRefuses|TestRestoreAsksBeforeAgentsGetAWholeWebsite|TestNoBackupHoldsACommandThatCannotBeApproved' # Refused: a name the rule rejects, and one too long for the command or whole-website question where a shorter one would fit
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 8d75cb43939c: mise exec -- task ci
+  Evidence: ran a8ceb463f7b8: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 8d75cb43939c: sh -c '! git diff "$(git merge-base main HEAD)" -- "*_test.go" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"' # No Test func removed and no Skip added. Expectations changed with the contract: [::1] suggests localhost; the long and zero-width names in backup tests are replaced by many sites and covered as refused names in TestNameThatASaveRefuses
+  Evidence: ran a8ceb463f7b8: sh -c '! git diff "$(git merge-base main HEAD)" -- "*_test.go" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip\("' # No Test func removed and no Skip added. Expectations changed with the contract: [::1] suggests localhost; long and zero-width names in backup tests are replaced by many sites and covered as refused names in TestNameThatASaveRefuses; the fill advice for a hidden-character name (ACRED-95 test) is now the rename command, since account add refuses that name
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 8d75cb43939c: sh -c 'grep -q "^### Names" docs/design.md && mise exec prettier -- prettier --check docs README.md' # Read README, docs and help for name statements; design.md gained Names and account add/edit help state the rule
+  Evidence: ran a8ceb463f7b8: sh -c 'grep -q "^### Names" docs/design.md && mise exec prettier -- prettier --check docs README.md' # Read README, docs and help for name statements after the rebase; design.md has Names, and account add and edit help state the rule

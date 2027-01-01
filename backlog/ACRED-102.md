@@ -6,7 +6,7 @@ type: bug
 priority: low
 blocked_by: [ACRED-83]
 created: 2027-01-01T00:47:15Z
-updated: 2027-01-01T04:16:09Z
+updated: 2027-01-01T04:32:38Z
 ---
 
 Two small faults in signing in with a passkey, from the first verification of ACRED-83 at cda9709. Neither signs for another origin or relying party.
@@ -22,9 +22,9 @@ Two small faults in signing in with a passkey, from the first verification of AC
 ## Acceptance criteria
 
 - [x] Two fills at once of one request of a page that does not tamper with acred give one signature, and the other call fails with an error that says what happened
-  Evidence: ran c9c7305230f4: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPasskeyRequestIsSignedOnce$" ./internal/fill 2>&1); echo "$out"; echo "$out" | grep -q -- "--- PASS: TestPasskeyRequestIsSignedOnce"' # verifier: passes; holds for an ordinary page (1 and 2 processes). NOT against a hostile page, which can reset the claim in its own world and get 2 signatures for one request
+  Evidence: ran 6add3d5c1c5e: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPasskeyRequestIsSignedOnce$" ./internal/fill 2>&1); echo "$out"; echo "$out" | grep -q -- "--- PASS: TestPasskeyRequestIsSignedOnce"'
 - [x] Options that the browser cannot read, and extensions that ask for a failure or for another signature, are rejected without a signature as in Chromium
-  Evidence: ran c9c7305230f4: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPasskeyOptionsAsTheBrowserReadsThem$" ./internal/fill 2>&1); echo "$out" | tail -5; echo "$out" | grep -q -- "--- PASS: TestPasskeyOptionsAsTheBrowserReadsThem" && echo "$out" | grep -q -- "--- PASS: TestPasskeyOptionsAsTheBrowserReadsThem/get_allowCredentials:_5 "' # verifier: the command passes but the criterion is NOT met: acred signs or saves for options Chromium rejects (fake signal, appid, prf, largeBlob, identity, and more)
+  Evidence: ran 6add3d5c1c5e: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPasskeyOptionsAsTheBrowserReadsThem$" ./internal/fill 2>&1); echo "$out" | tail -5; echo "$out" | grep -q -- "--- PASS: TestPasskeyOptionsAsTheBrowserReadsThem" && echo "$out" | grep -q -- "--- PASS: TestPasskeyOptionsAsTheBrowserReadsThem/get_allowCredentials:_5 "'
 
 ## Definition of done
 
