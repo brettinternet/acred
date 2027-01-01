@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	urfave "github.com/urfave/cli/v3"
 
@@ -269,7 +270,7 @@ func (c tuiClient) Reveal(ctx context.Context, alias, field string, show bool) (
 	if show {
 		operation = confirm.Show
 	}
-	got, err := c.operations().reveal(ctx, operation, alias, field)
+	got, err := c.operations().reveal(ctx, operation, alias, field, time.Time{})
 	if err != nil {
 		return tui.Revealed{}, drawable(err)
 	}

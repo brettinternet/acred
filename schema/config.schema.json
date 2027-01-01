@@ -76,6 +76,13 @@
           "minLength": 1,
           "enum": ["allow", "confirm"],
           "default": "allow"
+        },
+        "reveal": {
+          "description": "What showing or copying a password, TOTP code, or secret field in the extension's popup takes: confirm asks with Touch ID or the login password, and refuses over SSH and wherever acred cannot ask, as on Linux; allow does not ask; deny refuses. No flag or variable overrides it.",
+          "type": "string",
+          "minLength": 1,
+          "enum": ["confirm", "allow", "deny"],
+          "default": "confirm"
         }
       }
     },

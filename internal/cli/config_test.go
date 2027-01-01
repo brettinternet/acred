@@ -268,7 +268,7 @@ func TestConfigSamples(t *testing.T) {
 		"store:\n  type: file\n  path: /var/lib/agent/vault\n  key-file: /run/secrets/acred\n",
 		"browser:\n  cdp-endpoint: http://127.0.0.1:9222\n",
 		"browser:\n  extension: chromium\n",
-		"extension:\n  save: confirm\n  fill: allow\n",
+		"extension:\n  save: confirm\n  fill: allow\n  reveal: confirm\n",
 		"tui:\n  reveal: confirm\n",
 		"cache-dir: /var/lib/agent/cache\n",
 	} {

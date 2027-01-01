@@ -56,6 +56,11 @@ type Dependencies struct {
 	seen func(alias string, origins []string)
 	// codes keeps the TOTP codes handed out to a person. Nil keeps none.
 	codes *codes
+	// Clipboard is where the extension's host copies a secret. Nil where it
+	// cannot.
+	Clipboard Clipboard
+	// copies is the host's use of Clipboard.
+	copies *hostCopies
 }
 
 func (d Dependencies) accounts() (*vault.Service, error) {

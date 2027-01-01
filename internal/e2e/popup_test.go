@@ -593,10 +593,16 @@ func TestContentScriptAsksNothing(t *testing.T) {
 				port.onMessage.addListener(resolve);
 				port.onDisconnect.addListener(() => resolve("refused"));
 			}));
+			answers.push(await new Promise((resolve) => {
+				const port = chrome.runtime.connect({ name: "reveal" });
+				port.postMessage({ op: "show", alias, field: "password", saved_at: new Date().toISOString() });
+				port.onMessage.addListener(resolve);
+				port.onDisconnect.addListener(() => resolve("refused"));
+			}));
 			return answers;
 		},
 	}).then(([ran]) => ran.result)`, p.activeTab(t), alias))
-	if answers != `[null,null,null,null,"refused"]` {
+	if answers != `[null,null,null,null,"refused","refused"]` {
 		t.Fatalf("answers = %s", answers)
 	}
 	if got := p.x.Worker(t, `chrome.storage.local.get("name").then((kept) => kept.name ?? "")`); got != `""` {

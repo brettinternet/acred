@@ -30,6 +30,16 @@ export interface Account {
   anyway?: boolean; // save it although the website has the username already
 }
 
+// A page asks to show or copy one value over a port of this name, by which the
+// worker knows of a page that closed.
+export const REVEAL = "reveal";
+export interface Reveal {
+  op: "show" | "copy";
+  alias: string;
+  field: string;
+  saved_at: string; // of the account that was viewed
+}
+
 // What the host tells of one account: no stored secret.
 export interface Viewed {
   alias: string;
@@ -39,6 +49,8 @@ export interface Viewed {
   match?: Record<string, Match>; // of each site that is not "website"
   // The value is the username, or a further field that is not secret.
   fields: { name: string; value?: string; secret?: boolean; command?: boolean }[];
+  may: Reveal["op"][]; // what can be done with a secret
+  asks?: boolean; // the person is asked first
 }
 
 // What the host lists of an account.
@@ -55,7 +67,7 @@ export interface Running {
   alias: string;
 }
 
-// How the last fill, save, or removal failed.
+// How the last fill, save, removal, show, or copy failed.
 export interface Failure {
   alias: string;
   message: string;
@@ -120,6 +132,8 @@ export interface Replies {
   fill: Answer<null>; // answered when it starts
   save: Answer<Saved>;
   remove: Answer<Removed>;
+  show: Answer<PersonResults["show"]>; // over a REVEAL port, as copy is
+  copy: Answer<PersonResults["copy"]>;
   rename: Status;
 }
 
@@ -141,7 +155,8 @@ export type ExtensionRequest =
   | { op: "view"; args: { alias: string } }
   | { op: "fill"; args: { tab: string; alias: string } }
   | { op: "save"; args: Account }
-  | { op: "remove"; args: { alias: string } };
+  | { op: "remove"; args: { alias: string } }
+  | { op: Reveal["op"]; args: Omit<Reveal, "op"> };
 
 // The host's results of what a person asks.
 export interface PersonResults {
@@ -150,4 +165,6 @@ export interface PersonResults {
   fill: { alias: string; submitted: boolean };
   save: Saved;
   remove: Removed;
+  show: { value: string; expires_at?: string }; // when a code ends
+  copy: { copied: string }; // the field, and never its value
 }

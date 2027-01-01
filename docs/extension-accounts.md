@@ -1,6 +1,6 @@
 # Accounts in the extension
 
-How a person looks at, edits, and uses a stored account in the popup. Opening an account, copying what is not secret, and editing it are built. **Showing and copying secrets, and the accounts of other sites, are proposed and not implemented.** What exists is in [extension-ui.md](extension-ui.md) and [design.md](design.md#changing-accounts), where each part of this moves as it is built.
+How a person looks at, edits, and uses a stored account in the popup. Opening an account, showing and copying its values, and editing it are built. **The accounts of other sites are proposed and not implemented.** What exists is in [extension-ui.md](extension-ui.md) and [design.md](design.md#changing-accounts), where each part of this moves as it is built.
 
 ![An account, its secrets shown and copied, the edit form, and adding fields, in light and dark](extension-accounts.png)
 
@@ -34,13 +34,13 @@ How a person looks at, edits, and uses a stored account in the popup. Opening an
 
 - The order is username, password, TOTP code, further fields, sites. What the account does not have is left out.
 - The username and the further fields that are not secret are in view. A secret is eight bullets whatever its length, and a code six.
-- **Copy** changes to "Copied" for two seconds.
-- **Show** changes to "Hide". A shown value hides again after 45 seconds, when the person leaves the view, and when the popup closes. It is in `ui-monospace`, which tells `l` from `1`.
+- **Copy** changes to "Copied" for two seconds, which the status says too, for a screen reader.
+- **Show** changes to "Hide". A shown value hides again after 45 seconds, when the person leaves the view, and when the popup closes. It is in `ui-monospace`, which tells `l` from `1`, and draws its line breaks and tabs.
 - **TOTP** shows and copies the current code, with the seconds it has left. The TOTP secret never leaves acred.
-- A value that comes from a [command](design.md#other-credential-managers) says "From a command" in place of its value. "Show" and "Copy" run the command, and opening the account does not.
+- A value that comes from a [command](design.md#other-credential-managers) says "From a command" in place of its value. For a password or code, "Show" and "Copy" run the command, and opening the account does not. A username that a command prints has neither.
 - The focus starts on the first "Copy", and `Tab` reaches the rest in order. Each button is named for its field, such as "Copy password".
 
-While the person is asked, the view says "Waiting for approval…" and its buttons are disabled.
+While the person is asked, the view says "Waiting for approval…", or, waiting for a code without asking, "Waiting for a TOTP code…", and of its buttons only "Back" and "Hide" work. Leaving does not withdraw the question: nothing is then shown, and an approved copy is still made.
 
 ## Edit and add
 
@@ -76,12 +76,12 @@ Field names are quoted and escaped as the account's name is. A line too long to 
 
 ## Settings
 
-`extension.fill`, which asks before a fill, is built: see [asking before a fill](design.md#asking-before-a-fill). Still proposed: a fill that follows a save which the person approved in the same action, as when a password is generated or changed, is not asked about again.
+`extension.fill`, which asks before a fill, and `extension.reveal` are built: see [asking before a fill](design.md#asking-before-a-fill) and [showing and copying](design.md#showing-and-copying-in-the-popup). Still proposed: a fill that follows a save which the person approved in the same action, as when a password is generated or changed, is not asked about again.
 
 ```yaml
 extension:
     save: confirm # as today: confirm, allow, or deny
-    reveal: confirm # new: the same three
+    reveal: confirm # the same three
 ```
 
 - `reveal` covers showing and copying a password, a TOTP code, and a secret field. A username and a field that is not secret need no approval.
@@ -102,20 +102,20 @@ extension:
 A popup closes when it loses the focus. It stays open behind the system's dialog, but the person may click elsewhere while they are asked. The worker carries on, as for a [save](extension-ui.md#view-add-edit-and-remove):
 
 - A copy ends with `✓` on the toolbar button.
-- A value to show has nowhere to go. The worker drops it and marks `!`, and the person asks again. It does not open the popup again, since the approval itself does not close it.
+- A value to show has nowhere to go. The worker drops it and marks `!`, the popup says so when the person next opens it, and they ask again. It does not open the popup again, since the approval itself does not close it.
 - What was typed in the form is lost if the popup closed, unless the save succeeded. "Open in window" avoids that.
 
 ## Messages
 
-The native host answers three more operations of the extension's own pages, and `save` takes `replaces` and `keep`. The socket for local processes gets none of it.
+The native host answers `view`, `show`, and `copy` to the extension's own pages, and `save` takes `replaces` and `keep`. The socket for local processes gets none of it. `others` is proposed.
 
-| Operation | Takes                                           | Answers                                                                                              |
-| --------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `list`    | as today                                        | as today, and `others`, the `alias` and `origins` of each account that does not fit the page         |
-| `view`    | `alias`                                         | `alias`, `origins`, `saved_at`, `fields`, and `may`, the ones of `show` and `copy` that are possible |
-| `show`    | `alias`, `field`, `saved_at`                    | `value`, and `expires_at` for a code                                                                 |
-| `copy`    | `alias`, `field`, `saved_at`                    | `copied`, the name of the field                                                                      |
-| `save`    | as today, and `replaces` and `keep` for an edit | as today                                                                                             |
+| Operation | Takes                                           | Answers                                                                                      |
+| --------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `list`    | as today                                        | as today, and `others`, the `alias` and `origins` of each account that does not fit the page |
+| `view`    | `alias`                                         | `alias`, `origins`, `saved_at`, `fields`, `may` (`show`, `copy`), and `asks`                 |
+| `show`    | `alias`, `field`, `saved_at`                    | `value`, and `expires_at` for a code                                                         |
+| `copy`    | `alias`, `field`, `saved_at`                    | `copied`, the name of the field                                                              |
+| `save`    | as today, and `replaces` and `keep` for an edit | as today                                                                                     |
 
 ```json
 {
@@ -123,6 +123,7 @@ The native host answers three more operations of the extension's own pages, and 
     "origins": ["https://github.com"],
     "saved_at": "2026-12-31T17:20:01.123Z",
     "may": ["show", "copy"],
+    "asks": true,
     "fields": [
         { "name": "username", "value": "ann" },
         { "name": "password", "secret": true },
@@ -145,7 +146,7 @@ To be made in `design.md` as each part is built:
 - **An account changes only as a whole**, apart from [adding a passkey](design.md#registering), and a stored secret cannot be pointed at a new origin without supplying it again. The second part becomes: without supplying it again, or approving that origin outside the browser. MCP and `account add` keep the rule as it is, and the [terminal UI](tui.md#changing-accounts) asks in the terminal.
 - **`view` sends the username of the account that was asked for**, whatever its sites. `list` goes on sending usernames only for the site in the tab.
 - **`reveal`** is in the extension's grant too, as `extension.reveal` says, as it is in the [terminal UI](design.md#showing-and-copying)'s. MCP's does not have it.
-- **Trust boundaries.** An agent that debugs a browser with the extension can call all of this from the worker. It can read the username and plain fields of any account whose name it knows, and `list` gives the names and sites of all. Under `confirm` it can raise a question, and read the value if the person approves it. Under `allow` it can read every stored secret except TOTP secrets. It can already fill an account and read the page, so `allow` makes an existing way shorter; the default is what a person with an agent in the same browser should keep.
+- **Trust boundaries.** An agent that debugs a browser with the extension can call all of this from the worker. It can read the username, unless a command prints it, and plain fields of any account whose name it knows, and `list` gives the names and sites of all. Under `confirm` it can raise a question, and read the value if the person approves it. Under `allow` it can read every password, secret field, and current code, stored or from a command, and no TOTP secret. It can already fill an account and read the page, so `allow` makes an existing way shorter; the default is what a person with an agent in the same browser should keep.
 - **Snapshots.** A shown value is plaintext to an agent that takes a snapshot of the popup or its window at that moment. That is why it hides by itself, and why copying does not go through the browser.
 - **Deferred** no longer lists changing the password of an existing account.
 

@@ -1,8 +1,10 @@
 // What an account holds, which the host tells without any stored secret. The
-// username and the fields that are not secret are copied here, by the page.
+// username and the fields that are not secret are copied here, by the page. A
+// secret is copied by the host, and one that is shown is held by its place in the
+// page alone, until it hides. Nothing here may log a value or keep one.
 
-import type { Viewed } from "./messages";
-import { $, element, fail, isolated, say, send, spelled } from "./ui";
+import type { Reveal, Viewed } from "./messages";
+import { $, askSecret, element, fail, isolated, reveal, say, send, spelled, whole } from "./ui";
 
 const LABELS: Record<string, string> = {
   username: "Username",
@@ -10,6 +12,8 @@ const LABELS: Record<string, string> = {
   totp: "TOTP code",
   passkey: "Passkey",
 };
+
+const SHOWN_FOR = 45_000; // how long a shown value stays
 
 // Where an account view goes. In a window there is no list to go back to, and
 // the form takes its place at once.
@@ -19,12 +23,54 @@ export interface Ways {
   now?: boolean; // the form at once, over a list to go back to
 }
 
+const values = $("values");
 const edit = $<HTMLButtonElement>("edit");
 const close = $<HTMLButtonElement>("close");
 
-function copy(name: string, value: string): HTMLButtonElement {
-  const button = element("button", "Copy", { ariaLabel: `Copy ${spelled(name)}` });
-  let copied: number | undefined;
+let opened = 0; // so that a slow answer does not draw over a later one
+let hiders: (() => void)[] = []; // one for each value that may be shown
+let waiting = false; // for a value that was asked for
+
+const hideAll = () => hiders.forEach((hide) => hide());
+// A page that is kept to go back to keeps no value.
+addEventListener("pagehide", hideAll);
+
+// While a value is waited for, only "Back" and "Hide" do anything. The others
+// keep the focus, so they are not disabled.
+function mark(): void {
+  for (const button of values.querySelectorAll("button"))
+    button.ariaDisabled = waiting && button.textContent !== "Hide" ? "true" : null;
+  edit.disabled = waiting;
+}
+values.addEventListener(
+  "click",
+  (event) => {
+    if ((event.target as Element).closest('[aria-disabled="true"]')) event.stopPropagation();
+  },
+  true,
+);
+
+// Says "Copied" on the button for a moment, and in the status, which is read out.
+function copied(button: HTMLButtonElement): () => void {
+  let timer: number | undefined;
+  return () => {
+    button.textContent = "Copied";
+    say("Copied");
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      button.textContent = "Copy";
+      const status = $("account").querySelector("[role=status]")!;
+      if (status.textContent === "Copied") say("");
+    }, 2000);
+  };
+}
+
+const action = (does: string, what: string) =>
+  element("button", does, { ariaLabel: `${does} ${what}` });
+
+function copy(what: string, value: string): HTMLButtonElement {
+  const button = action("Copy", what);
+  const done = copied(button);
   button.onclick = async () => {
     say("");
     try {
@@ -33,52 +79,148 @@ function copy(name: string, value: string): HTMLButtonElement {
       fail("the browser did not let acred copy this");
       return;
     }
-    button.textContent = "Copied";
-    clearTimeout(copied);
-    copied = setTimeout(() => (button.textContent = "Copy"), 2000);
+    done();
   };
   return button;
 }
 
-// One label with what is under it, and "Copy" beside a value that is here.
-function item(label: string | Node, values: (string | Node)[], button?: HTMLButtonElement) {
+// One label with what is under it, and its buttons beside them.
+function item(label: string | Node, values: (string | Node)[], buttons: HTMLButtonElement[] = []) {
   const row = element("div", "");
   const named = element("dt", "");
   named.append(label);
   row.append(named);
   for (const value of values) {
-    const shown = element("dd", "");
-    shown.append(value);
-    row.append(shown);
+    const under = element("dd", "");
+    under.append(value);
+    row.append(under);
   }
-  if (button) row.append(button);
+  if (buttons.length) {
+    const tools = element("dd", "", { className: "tools" });
+    tools.append(...buttons);
+    row.append(tools);
+  }
+  return row;
+}
+
+// Asks the host for one value. Nothing is returned where it refused, or the view
+// was left, by which its answer is dropped.
+async function asked<Op extends Reveal["op"]>(op: Op, viewed: Viewed, field: string) {
+  const own = opened;
+  // A code may be waited for, as a fill waits.
+  say(viewed.asks ? "Waiting for approval…" : field === "totp" ? "Waiting for a TOTP code…" : "");
+  waiting = true;
+  mark();
+  const { alias, saved_at } = viewed;
+  const { result, error } = await askSecret({ op, alias, field, saved_at });
+  if (own !== opened) return;
+  waiting = false;
+  mark();
+  say("");
+  if (error) {
+    fail(error.message);
+    reveal();
+  }
+  return result;
+}
+
+// A secret: that it is there, and "Show" and "Copy" where they are possible. A
+// passkey has neither.
+function secret(viewed: Viewed, name: string, label: string | Node, command: boolean) {
+  // A code is six long, as most are.
+  const masked = command ? "From a command" : name === "totp" ? "••••••" : "••••••••";
+  const what = name === "password" ? "password" : name === "totp" ? "TOTP code" : spelled(name);
+  const can = name === "passkey" ? [] : viewed.may;
+  const named = element("span", "");
+  const left = element("span", "", { className: "left" });
+  named.append(label, left);
+  const buttons: HTMLButtonElement[] = [];
+  const show = action("Show", what);
+  if (can.includes("show")) buttons.push(show);
+  if (can.includes("copy")) {
+    const button = action("Copy", what);
+    const done = copied(button);
+    button.onclick = async () => {
+      if (await asked("copy", viewed, name)) done();
+    };
+    buttons.push(button);
+  }
+  const row = item(named, [masked], buttons);
+  const place = row.querySelector("dd")!;
+
+  let timer: number | undefined; // while the value is shown
+  const hide = () => {
+    clearInterval(timer);
+    timer = undefined;
+    place.className = "";
+    place.replaceChildren(masked);
+    left.textContent = "";
+    show.textContent = "Show";
+    show.ariaLabel = `Show ${what}`;
+    mark();
+  };
+  hiders.push(hide);
+  show.onclick = async () => {
+    if (timer !== undefined) return hide();
+    const result = await asked("show", viewed, name);
+    if (!result) return;
+    const ends = result.expires_at ? Date.parse(result.expires_at) : undefined;
+    const until = Math.min(Date.now() + SHOWN_FOR, ends ?? Infinity);
+    place.className = "shown";
+    if (ends === undefined) place.replaceChildren(whole(result.value));
+    else {
+      // In two halves, which the style keeps apart: a selection takes no space.
+      const half = Math.ceil(result.value.length / 2);
+      place.replaceChildren(
+        element("span", result.value.slice(0, half)),
+        element("span", result.value.slice(half)),
+      );
+    }
+    show.textContent = "Hide";
+    show.ariaLabel = `Hide ${what}`;
+    mark();
+    // By the clock, which a computer that slept does not lose.
+    const tick = () => {
+      if (Date.now() >= until) hide();
+      else if (ends !== undefined) left.textContent = `${Math.ceil((ends - Date.now()) / 1000)}s`;
+    };
+    timer = setInterval(tick, 250);
+    tick();
+  };
   return row;
 }
 
 function shown(viewed: Viewed): HTMLElement[] {
-  const rows = viewed.fields.map(({ name, value = "", secret, command }) => {
+  const rows = viewed.fields.map(({ name, value = "", secret: hidden, command }) => {
     const label = Object.hasOwn(LABELS, name) ? LABELS[name]! : isolated(name);
+    if (hidden) return secret(viewed, name, label, !!command);
     if (command) return item(label, ["From a command"]);
-    // Of a secret only that it is there. A code is six long, as most are.
-    if (secret) return item(label, [name === "totp" ? "••••••" : "••••••••"]);
-    return item(label, [isolated(value)], copy(name === "username" ? "username" : name, value));
+    const what = name === "username" ? "username" : spelled(name);
+    return item(label, [isolated(value)], [copy(what, value)]);
   });
   return [...rows, item("Sites", viewed.origins.map(isolated))];
 }
 
-let opened = 0; // so that a slow answer does not draw over a later one
+function leave(): void {
+  opened++;
+  hideAll();
+  hiders = [];
+  waiting = false;
+  $("account").hidden = true;
+}
 
 export async function openAccount(alias: string, ways: Ways): Promise<void> {
-  const own = ++opened;
+  leave();
+  const own = opened;
   $("account-name").replaceChildren(isolated(alias));
-  $("values").replaceChildren();
+  values.replaceChildren();
   $("form").hidden = true;
   $("account").hidden = false;
   say("");
+  close.disabled = false;
   close.hidden = !ways.back;
   close.onclick = () => {
-    opened++;
-    $("account").hidden = true;
+    leave();
     ways.back!();
   };
   edit.disabled = true;
@@ -89,12 +231,15 @@ export async function openAccount(alias: string, ways: Ways): Promise<void> {
     close.focus();
     return;
   }
-  $("values").replaceChildren(...shown(result));
+  values.replaceChildren(...shown(result));
   edit.disabled = false;
   edit.onclick = () => {
-    $("account").hidden = true;
+    leave();
     ways.edit(result);
   };
   if (!ways.back || ways.now) edit.click();
-  else ($("values").querySelector("button") ?? edit).focus();
+  else {
+    const first = [...values.querySelectorAll("button")].find((b) => b.textContent === "Copy");
+    (first ?? values.querySelector("button") ?? edit).focus();
+  }
 }

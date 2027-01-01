@@ -40,6 +40,8 @@ const (
 	fillKey     = extensionFlag + ".fill"
 	cacheDirKey = "cache-dir"
 	revealKey   = tuiName + "." + revealFlagName
+	// extensionRevealKey is what revealKey is for the extension.
+	extensionRevealKey = extensionFlag + "." + revealFlagName
 )
 
 // setting is one key of the configuration file: a mapping of keys, or, without
@@ -75,6 +77,8 @@ var configSettings = setting{keys: map[string]setting{
 	extensionFlag: {keys: map[string]setting{
 		"save": {def: saveConfirm, oneOf: []string{saveConfirm, saveAllow, saveDeny}},
 		"fill": {def: fillAllow, oneOf: []string{fillAllow, fillConfirm}},
+		// The same key as tui.reveal, for the popup.
+		revealFlagName: {def: revealConfirm, oneOf: []string{revealConfirm, revealAllow, revealDeny}},
 	}},
 }}
 

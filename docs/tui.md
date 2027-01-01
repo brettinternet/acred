@@ -128,7 +128,7 @@ There is no passphrase, and no SSH server in acred.
 
 ### Passwords and secret fields
 
-`tui.reveal` takes the values of [`extension.reveal`](extension-accounts.md#settings), and resolves as [other settings](design.md#configuration) do:
+`tui.reveal` takes the values of [`extension.reveal`](design.md#showing-and-copying-in-the-popup), and resolves as [other settings](design.md#configuration) do:
 
 | Level    | Setting                                          |
 | -------- | ------------------------------------------------ |

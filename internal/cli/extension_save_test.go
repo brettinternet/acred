@@ -12,12 +12,15 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/activity"
 	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/extension"
+	"github.com/brettinternet/acred/internal/totp"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -76,6 +79,8 @@ type browserHost struct {
 	replies chan reply
 	exit    chan int
 	next    int64
+	board   *fakeBoard
+	reads   atomic.Int32 // of a secret
 }
 
 func startBrowserHost(t *testing.T, setting string, confirmer bool) *browserHost {
@@ -89,6 +94,7 @@ func startBrowserHost(t *testing.T, setting string, confirmer bool) *browserHost
 	h := &browserHost{
 		t: t, store: &vault.MemoryStore{}, asks: make(fakeConfirmer, 8),
 		config: filepath.Join(home, "config.yaml"), replies: make(chan reply, 8), exit: make(chan int, 1),
+		board: &fakeBoard{},
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("ACRED_CONFIG", h.config)
@@ -96,7 +102,13 @@ func startBrowserHost(t *testing.T, setting string, confirmer bool) *browserHost
 		t.Setenv(name, "")
 	}
 	h.setting(setting)
-	deps := Dependencies{OpenStore: func(vault.Options) (vault.Store, error) { return h.store, nil }}
+	deps := Dependencies{
+		OpenStore: func(vault.Options) (vault.Store, error) { return readCounter{h.store, &h.reads}, nil },
+		Queue:     &totp.Queue{CacheDir: home},
+		// Never the person's pasteboard.
+		Clipboard: h.board,
+		Activity:  &activity.Log{Path: filepath.Join(home, "activity.jsonl")},
+	}
 	if confirmer {
 		deps.Confirmer = h.asks
 	}
@@ -127,7 +139,7 @@ func startBrowserHost(t *testing.T, setting string, confirmer bool) *browserHost
 		}
 	}()
 	t.Cleanup(h.close)
-	h.send("hello", map[string]any{"protocol": 6, "script": "x", "name": "test", "product": "Chromium/1.0"})
+	h.send("hello", map[string]any{"protocol": 7, "script": "x", "name": "test", "product": "Chromium/1.0"})
 	if r := h.reply(); r.Error != nil {
 		t.Fatalf("hello = %s", r.raw)
 	}

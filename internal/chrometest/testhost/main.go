@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/brettinternet/acred/internal/cli"
+	"github.com/brettinternet/acred/internal/clipboard"
 	"github.com/brettinternet/acred/internal/confirm"
 )
 
@@ -57,8 +58,26 @@ func (fileConfirmer) Confirm(ctx context.Context, change confirm.Change) error {
 	}
 }
 
+// fileClipboard holds what was copied in the file clipboard under HOME: a test
+// must never write the person's pasteboard.
+type fileClipboard struct{ copies int }
+
+func (c *fileClipboard) Copy(value string, _ bool) (clipboard.Copy, error) {
+	c.copies++
+	err := os.WriteFile(filepath.Join(os.Getenv("HOME"), "clipboard"), []byte(value), 0o600)
+	return clipboard.Copy{Known: true, ID: c.copies}, err
+}
+
+func (c *fileClipboard) Clear(id int) bool {
+	if id == 0 && c.copies > 0 || id == c.copies && id > 0 {
+		_ = os.WriteFile(filepath.Join(os.Getenv("HOME"), "clipboard"), nil, 0o600)
+	}
+	return false
+}
+
 func main() {
 	deps := cli.DefaultDependencies(os.Stdin, os.Stderr)
 	deps.Confirmer = fileConfirmer{}
+	deps.Clipboard = &fileClipboard{}
 	os.Exit(cli.RunWithDeps(context.Background(), os.Args, cli.BuildInfo{}, deps, os.Stdout, os.Stderr))
 }

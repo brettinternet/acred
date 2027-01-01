@@ -62,6 +62,12 @@ type grant struct {
 	// password or secret field: revealConfirm or revealAllow, and anything
 	// else, as the zero value, denies it.
 	secrets, secretsSetting string
+	// inBrowser is of the extension: a TOTP code takes that setting as well, and
+	// no command is run for a username, which takes no approval.
+	inBrowser bool
+	// reread, if set, is asked after an approval to reveal, and before anything is
+	// read: the setting may have been changed while the person was asked.
+	reread func() error
 	// shown, if set, refuses a save over an account that is not the one the
 	// client was shown, or nil where it was shown that there is none.
 	shown *shownAccount

@@ -54,6 +54,15 @@ func saveSetting(file configFile) (value, selectedBy string) {
 	return saveConfirm, "default"
 }
 
+// extensionRevealSetting is what showing or copying a secret in the extension
+// takes.
+func extensionRevealSetting(file configFile) (value, selectedBy string) {
+	if value, set := file.values[extensionRevealKey]; set {
+		return value, "file"
+	}
+	return revealConfirm, "default"
+}
+
 // fillSetting is what a fill that a person starts in the browser takes.
 func fillSetting(file configFile) (value, selectedBy string) {
 	if value, set := file.values[fillKey]; set {
@@ -127,8 +136,13 @@ func (d Dependencies) answer(
 	setting, _ := saveSetting(file)
 	ops := recorded{operations{d, d.extensionGrant(setting)}}
 	switch request.Op {
-	case "view":
-		return viewForExtension(ctx, ops.operations, request.Args)
+	case "view", confirm.Show, confirm.Copy:
+		secrets, _ := extensionRevealSetting(file)
+		ops.grant = d.extensionRevealGrant(setting, secrets)
+		if request.Op == "view" {
+			return viewForExtension(ctx, ops.operations, request.Args)
+		}
+		return revealForExtension(ctx, ops, request.Op, request.Args)
 	case "list":
 		// No page means no accounts, never all of them.
 		if request.URL == "" {
@@ -186,6 +200,28 @@ func (d Dependencies) extensionGrant(setting string) grant {
 	g.oneQuestion, g.loosen = true, d.approve
 	if setting != saveAllow {
 		g.approve = d.approve
+	}
+	return g
+}
+
+// extensionRevealGrant is extensionGrant with what shows and copies a value, as
+// extension.reveal says in secrets. Its approve is of that alone, so no save or
+// removal is done with it.
+func (d Dependencies) extensionRevealGrant(setting, secrets string) grant {
+	g := d.extensionGrant(setting)
+	g.reveal, g.inBrowser, g.secrets, g.secretsSetting = true, true, secrets, extensionRevealKey
+	g.approve = func(ctx context.Context, change confirm.Change) error {
+		return d.ask(ctx, change, confirmTimeout)
+	}
+	g.reread = func() error {
+		file := loadConfig()
+		if file.problem != nil {
+			return &usageError{msg: file.problem.message}
+		}
+		if now, _ := extensionRevealSetting(file); now == revealDeny {
+			return operations{d, grant{secrets: now, secretsSetting: extensionRevealKey}}.withheld()
+		}
+		return nil
 	}
 	return g
 }
@@ -461,8 +497,8 @@ func decodeArgs(args json.RawMessage, v any) error {
 	// The end is the only thing that may follow the arguments.
 	if err != io.EOF || !uniqueKeys(args) {
 		return &usageError{msg: "the extension saves alias, origins, username, password, totp, fields, " +
-			"secret_fields, agents, match, replaces, keep, and anyway, and views and removes by alias; " +
-			"it takes nothing else"}
+			"secret_fields, agents, match, replaces, keep, and anyway, views and removes by alias, " +
+			"and shows and copies by alias, field, and saved_at; it takes nothing else"}
 	}
 	return nil
 }
@@ -477,6 +513,10 @@ type viewedAccount struct {
 	// Match is the choice of each site that is not website, by site.
 	Match  map[string]string `json:"match,omitempty"`
 	Fields []viewedValue     `json:"fields"`
+	// May are those of show and copy that are possible for a secret, and Asks
+	// says that the person is asked first.
+	May  []string `json:"may"`
+	Asks bool     `json:"asks,omitempty"`
 }
 
 type viewedValue struct {
@@ -503,7 +543,14 @@ func viewForExtension(ctx context.Context, ops operations, args json.RawMessage)
 	}
 	viewed := viewedAccount{
 		Alias: detail.Alias, Origins: detail.Origins, SavedAt: detail.SavedAt, Agents: detail.Agents,
-		Match: detail.Match, Fields: make([]viewedValue, len(detail.Values)),
+		Match: detail.Match, Fields: make([]viewedValue, len(detail.Values)), May: []string{},
+	}
+	if ops.withheld() == nil {
+		viewed.May = append(viewed.May, confirm.Show)
+		if ops.deps.copies != nil {
+			viewed.May = append(viewed.May, confirm.Copy)
+		}
+		viewed.Asks = ops.grant.secrets == revealConfirm
 	}
 	for i, v := range detail.Values {
 		viewed.Fields[i] = viewedValue{v.Name, v.Value, v.Secret, v.Command}

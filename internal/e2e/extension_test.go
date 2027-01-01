@@ -185,7 +185,7 @@ func reportsAndInstalls(t *testing.T) {
 	found := false
 	for _, c := range report.Checks {
 		found = found || c.Name == "extension" && c.Status == "ok" &&
-			c.Message == "manifest for chromium; chromium is connected; extension.save confirm (default); extension.fill allow (default)"
+			c.Message == "manifest for chromium; chromium is connected; extension.save confirm (default); extension.fill allow (default); extension.reveal confirm (default)"
 	}
 	if !found {
 		t.Fatalf("doctor = %s", got)

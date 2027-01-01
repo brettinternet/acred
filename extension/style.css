@@ -205,7 +205,8 @@ button:hover {
   background: var(--wash);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   background: none;
   color: var(--quiet);
 }
@@ -337,7 +338,7 @@ dl > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 8px;
+  column-gap: 0;
   min-height: 40px;
   padding-right: 0;
 }
@@ -348,8 +349,46 @@ dd {
   margin: 0;
 }
 
-dl button {
+/* At the first line of a value of many, and in the middle of a row of one. */
+dl .tools {
+  display: flex;
   grid-area: 1 / 2 / span 2;
+  align-self: start;
+  margin-top: 4px;
+}
+
+/* As wide as the longest word it may say, at any font size, so that nothing
+   moves. */
+dl .tools button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+dl .tools button::after {
+  height: 0;
+  overflow: hidden;
+  content: "Copied" / "";
+  visibility: hidden;
+}
+
+/* The seconds a shown code has left. */
+.left:not(:empty) {
+  margin-left: 0.5em;
+}
+
+/* Tells l from 1, and keeps every space of a value. */
+dd.shown {
+  font:
+    calc(14em / 15) / calc(10 / 7) ui-monospace,
+    monospace;
+  word-break: break-all;
+  white-space: pre-wrap;
+}
+
+dd.shown > span + span {
+  margin-left: 0.5em;
 }
 
 #saved,

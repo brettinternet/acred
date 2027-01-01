@@ -196,9 +196,11 @@ func (o recorded) rename(ctx context.Context, alias, newAlias string, savedAt ti
 }
 
 // reveal records a showing or a copying, as operation says.
-func (o recorded) reveal(ctx context.Context, operation, alias, field string) (revealed, error) {
+func (o recorded) reveal(
+	ctx context.Context, operation, alias, field string, savedAt time.Time,
+) (revealed, error) {
 	ops, seen := o.watched()
-	got, err := ops.reveal(ctx, operation, alias, field)
+	got, err := ops.reveal(ctx, operation, alias, field, savedAt)
 	var fields []string
 	if err == nil || slices.Contains(fill.OnlyNames(), field) {
 		fields = []string{field}

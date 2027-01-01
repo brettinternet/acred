@@ -280,7 +280,9 @@ too, check "Allow agents on this site" in the popup. With
 [`extension.fill: confirm`](docs/design.md#asking-before-a-fill) it asks before each sign-in you start there, and refuses where it cannot ask, as on Linux.
 It also shows, adds, edits, and removes accounts, reads the TOTP QR code that a site shows
 where the browser can, and you confirm changes with Touch ID
-or your password (by default, and macOS only; see [`extension.save`](docs/design.md#changing-accounts)):
+or your password (by default, and macOS only; see [`extension.save`](docs/design.md#changing-accounts)).
+An account's view shows and copies its password, secret fields, and TOTP code, each after the same
+confirmation (see [`extension.reveal`](docs/design.md#showing-and-copying-in-the-popup)):
 
 ```sh
 mise exec -- task extension:build && acred extension install

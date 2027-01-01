@@ -69,6 +69,9 @@ func (o operations) view(ctx context.Context, alias string) (accountDetail, erro
 			value.Value, value.Command = account.Username, account.UsernameCommand != ""
 		case name == vault.FieldTOTP:
 			value.Secret, value.Command = true, account.TOTPCommand != ""
+			if o.grant.inBrowser {
+				value.Off, value.Asks = withheld, !withheld && o.grant.secrets == revealConfirm
+			}
 		case name == vault.FieldPasskey:
 			// Its private key is never shown or copied.
 			value.Secret, value.Off = true, true
@@ -93,8 +96,11 @@ type revealed struct {
 // reveal returns one value of an account, for the person who asked, who is to
 // show or copy it, as operation says. No command prints it. A refusal is
 // decided from the metadata, and comes before the secret is read, a command
-// runs, or the person is asked.
-func (o operations) reveal(ctx context.Context, operation, alias, field string) (revealed, error) {
+// runs, or the person is asked. savedAt is that of the account the client was
+// shown, and zero for a client that names none.
+func (o operations) reveal(
+	ctx context.Context, operation, alias, field string, savedAt time.Time,
+) (revealed, error) {
 	var none revealed
 	if !o.grant.reveal {
 		return none, refuse("reveal")
@@ -106,6 +112,9 @@ func (o operations) reveal(ctx context.Context, operation, alias, field string) 
 	summary, err := accounts.Lookup(ctx, alias)
 	if err != nil {
 		return none, err
+	}
+	if !savedAt.IsZero() && !summary.SavedAt.Equal(savedAt) {
+		return none, changedSinceShown()
 	}
 	noValue := func(message string) (revealed, error) {
 		return none, &acrederr.Error{
@@ -124,18 +133,21 @@ func (o operations) reveal(ctx context.Context, operation, alias, field string) 
 		if summary.Username != "" {
 			return revealed{Value: summary.Username}, nil
 		}
+		// A command prints it, which takes no approval and so does not run here.
+		if o.grant.inBrowser {
+			return none, notPermitted("a username that a command prints is not shown or copied here", nil)
+		}
 	case field == vault.FieldTOTP:
+		if o.grant.inBrowser {
+			if err := o.allowSecret(ctx, operation, accounts, summary, field); err != nil {
+				return none, err
+			}
+		}
 		return o.code(ctx, accounts, summary)
 	case field == vault.FieldPassword || slices.Contains(summary.SecretFields, field):
 		secret = true
-		if err := o.withheld(); err != nil {
+		if err := o.allowSecret(ctx, operation, accounts, summary, field); err != nil {
 			return none, err
-		}
-		if o.grant.secrets == revealConfirm {
-			change := confirm.Change{Operation: operation, Alias: summary.Alias, Field: field}
-			if err := o.askToReveal(ctx, change); err != nil {
-				return none, err
-			}
 		}
 	default:
 		return noValue("this field has no value to show or copy")
@@ -158,6 +170,35 @@ func (o operations) reveal(ctx context.Context, operation, alias, field string) 
 		}
 	}
 	return revealed{Value: value, Secret: secret}, nil
+}
+
+// allowSecret refuses a value that the setting withholds, and asks the person
+// where the setting says to.
+func (o operations) allowSecret(
+	ctx context.Context, operation string, accounts *vault.Service, summary vault.AccountSummary, field string,
+) error {
+	if err := o.withheld(); err != nil {
+		return err
+	}
+	if o.grant.secrets != revealConfirm {
+		return nil
+	}
+	if err := o.askToReveal(ctx, confirm.Change{Operation: operation, Alias: summary.Alias, Field: field}); err != nil {
+		return err
+	}
+	// The account may have been saved again while the person was asked.
+	now, err := accounts.Current(ctx, summary.Alias)
+	if err != nil {
+		return err
+	}
+	if unchanged(&summary, now) != nil {
+		return changedSinceShown()
+	}
+	return nil
+}
+
+func changedSinceShown() error {
+	return notPermitted("the account changed since it was shown; nothing was shown or copied", nil)
 }
 
 // withheld is why a password or secret field cannot be had, or nil.
@@ -193,6 +234,9 @@ func (o operations) askToReveal(ctx context.Context, change confirm.Change) erro
 	}
 	switch {
 	case err == nil:
+		if o.grant.reread != nil {
+			return o.grant.reread()
+		}
 		return nil
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -209,7 +253,7 @@ func (o operations) askToReveal(ctx context.Context, change confirm.Change) erro
 	return notPermitted("acred cannot ask for a confirmation: "+err.Error(), nil)
 }
 
-// codes keeps the code handed out for each account while it is valid, so that
+// codes keeps the code handed out for each account until it ends, so that
 // asking again takes no further period.
 type codes struct {
 	mu    sync.Mutex
@@ -221,17 +265,21 @@ type codeOf struct {
 	savedAt time.Time
 }
 
-func (c *codes) get(key codeOf, now time.Time) (revealed, bool) {
+// get returns the code of key while it is valid: its end is ahead, and no
+// further than its period, which it would be by a clock that was set back.
+func (c *codes) get(key codeOf, now time.Time, period time.Duration) (revealed, bool) {
 	if c == nil {
 		return revealed{}, false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	code, ok := c.given[key]
-	return code, ok && now.Before(code.Until)
+	left := code.Until.Sub(now)
+	return code, ok && left > 0 && left <= period
 }
 
-func (c *codes) put(key codeOf, code revealed) {
+// put keeps a code for as long as it has left.
+func (c *codes) put(key codeOf, code revealed, left time.Duration) {
 	if c == nil {
 		return
 	}
@@ -241,6 +289,14 @@ func (c *codes) put(key codeOf, code revealed) {
 		c.given = map[codeOf]revealed{}
 	}
 	c.given[key] = code
+	time.AfterFunc(left, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		// A later code of the same account stays.
+		if c.given[key].Until.Equal(code.Until) {
+			delete(c.given, key)
+		}
+	})
 }
 
 // code is the current TOTP code, of a period of the queue that no fill is given.
@@ -254,7 +310,7 @@ func (o operations) code(
 		now = o.deps.Queue.Now
 	}
 	key := codeOf{summary.Alias, summary.SavedAt}
-	if code, ok := o.deps.codes.get(key, now()); ok {
+	if code, ok := o.deps.codes.get(key, now(), summary.TOTPPeriod); ok {
 		return code, nil
 	}
 	// The queue of the fills, so that the markers are shared.
@@ -283,7 +339,7 @@ func (o operations) code(
 		}
 		// A period shorter than the margin never has that much left.
 		if code.Until.Sub(now()) >= min(codeMargin, summary.TOTPPeriod/2) {
-			o.deps.codes.put(key, code)
+			o.deps.codes.put(key, code, code.Until.Sub(now()))
 			return code, nil
 		}
 	}
