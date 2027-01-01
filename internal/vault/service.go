@@ -246,7 +246,7 @@ func (s *Service) ListOf(ctx context.Context, pageURL string, keep func(alias st
 		}
 		sum, err := s.summary(r.Alias, r.Metadata)
 		if err != nil {
-			return nil, err
+			return nil, &UnreadableError{err}
 		}
 		if pageOrigin == "" || sum.Fit(pageOrigin, false).Allowed() {
 			summaries = append(summaries, sum)

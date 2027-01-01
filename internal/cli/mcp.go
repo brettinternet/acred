@@ -158,7 +158,7 @@ func mcpListAccounts(ctx context.Context, ops operations, pageURL string) ([]acc
 	}
 	views, err := ops.list(ctx, pageURL)
 	if err != nil {
-		return nil, err
+		return nil, ops.unnamed(err)
 	}
 	for i, v := range views {
 		views[i] = v.forAgent()
