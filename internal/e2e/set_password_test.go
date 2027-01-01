@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/brettinternet/acred/internal/chrometest"
@@ -481,6 +482,15 @@ func TestPersonFillsAgainAfterAChange(t *testing.T) {
 	if p.stored(t, alias).Password == unset {
 		t.Fatal("filled the same password again, and made none")
 	}
+
+	// With the host gone, it is not known how far a change got.
+	p.visit(t, id, "/change", "")
+	p.changePassword(t, alias)
+	question(t)
+	if err := syscall.Kill(hostProcess(t, os.Getenv("HOME")), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	p.shows(t, "The connection to acred was lost", "the site may have the new password")
 }
 
 // TestPersonChangesTwoPasswordsInTurn presses "Change password" for two accounts
