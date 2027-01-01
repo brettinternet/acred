@@ -374,12 +374,13 @@ func TestRestoreSaysWhatItWroteBeforeAFailure(t *testing.T) {
 }
 
 // A backup asks of an account what reading it does, not what saving it does:
-// the public suffix list grows, and must not make a backup unrestorable.
+// the public suffix list grows, and an account saved before a save refused
+// something of it must not make a backup unrestorable.
 func TestBackupKeepsWhatASaveWouldNowRefuse(t *testing.T) {
 	h, _ := backupHarness(t)
 	const name = "zero\u200bwidth"
 	meta := `{"origins":["https://*.github.io"],"fields":["password"],"created_via":"cli","saved_at":"2026-01-02T03:04:05Z"}`
-	if err := h.store.Put(t.Context(), name, []byte(meta), []byte(`{"password":"<password>"}`)); err != nil {
+	if err := h.store.Put(t.Context(), name, []byte(meta), []byte(`{"password":"pass\tword"}`)); err != nil { // gitleaks:allow (test fixture)
 		t.Fatal(err)
 	}
 	path := h.backUp(t)

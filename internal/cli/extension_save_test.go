@@ -516,6 +516,10 @@ func TestExtensionSaveRefusesArguments(t *testing.T) {
 			t.Fatalf("saved despite %s", r.raw)
 		}
 	}
+	r := h.wants(h.send("save", with(map[string]any{"password": fakePassword + "\t"})), "error")
+	if !strings.Contains(r.Error.Message, "control characters") || h.account("new") != nil {
+		t.Fatalf("password with a tab: %s", r.raw)
+	}
 	// A seed that does not parse, and no value at all, are errors as elsewhere.
 	h.wants(h.send("save", with(map[string]any{"totp": fakeSeed + "!"})), "error")
 	h.wants(h.send("save", map[string]any{"alias": "new", "origins": []string{"https://bank.example"}}), "error")

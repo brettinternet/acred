@@ -284,6 +284,14 @@ func TestAccountAddAsks(t *testing.T) {
 		t.Fatal("the password typed before the bad TOTP secret was lost")
 	}
 
+	h.prompt.answers, h.prompt.said = []string{"x.example", "tabbed", "", testPassword + "\t", testPassword, ""}, nil
+	h.run(t, ExitOK, "account", "add")
+	if said = strings.Join(h.prompt.said, "\n"); !strings.Contains(said, "control characters") ||
+		strings.Contains(said, testPassword) || h.password(t, "tabbed") != testPassword {
+		t.Fatalf("a password with a tab: said %q", said)
+	}
+	h.run(t, ExitOK, "account", "rm", "tabbed", "--yes")
+
 	// A taken suggestion is not offered again, and a typed alias replaces it.
 	h.prompt.answers, h.prompt.prompts = []string{"localhost:3000", "mine", "", "", "", "ann", "", ""}, nil
 	h.run(t, ExitOK, "account", "add")
@@ -869,6 +877,13 @@ func TestUsernamesAreForPeople(t *testing.T) {
 	refused := saveArgs("long", "https://example.com")
 	refused["username"] = stored + "\n"
 	if got := s.call(t, true, "save_account", refused); !strings.Contains(got, "control characters") {
+		t.Fatalf("save_account = %s", got)
+	} else {
+		hidden("a refusal", got)
+	}
+	refused = saveArgs("long", "https://example.com")
+	refused["password"] = testPassword + "\n"
+	if got := s.call(t, true, "save_account", refused); !strings.Contains(got, "a password has no control characters") {
 		t.Fatalf("save_account = %s", got)
 	} else {
 		hidden("a refusal", got)

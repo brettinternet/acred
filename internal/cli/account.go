@@ -744,10 +744,10 @@ func askValues(
 				if account.Password, err = prompter.Secret(ctx, "Password (empty to skip): "); err != nil {
 					return err
 				}
-				if !strings.ContainsFunc(account.Password, unicode.IsControl) {
+				if err = vault.CheckPassword(account.Password); err == nil {
 					break
 				}
-				prompter.Say("a password has no control characters, such as a tab or a line break")
+				prompter.Say(err.Error())
 			}
 		}
 		for account.TOTPCommand == "" {

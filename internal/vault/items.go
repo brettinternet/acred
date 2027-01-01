@@ -124,10 +124,10 @@ func remedied(alias, reach string, err error) error {
 
 // read is the one rule for what a backup holds and a restore takes, so that
 // acred writes no file that it then refuses: the item must read as one of a
-// store does, under a name that no other kind of item has, with values that a
-// save could have written. What a save refuses of a new account and a later
-// build may judge otherwise, a wildcard at a public suffix or an invisible
-// character in a name, is not asked of one that is there already.
+// store does, under a name that no other kind of item has, with values of the
+// form a save requires. What a save refuses of a new account that one there may
+// hold, a wildcard at a public suffix, an invisible character in a name, or a
+// control character in a password, is not asked of it.
 func (i Item) read() (Account, AccountSummary, error) {
 	// Decoding would change what is not UTF-8 without a word.
 	if !utf8.Valid(i.Metadata) || !utf8.Valid(i.Secret) {
