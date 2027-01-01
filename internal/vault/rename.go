@@ -105,7 +105,17 @@ func bothNames(err error, old, alias string) error {
 func Explain(message string, err error) error {
 	coded, ok := errors.AsType[*acrederr.Error](err)
 	if !ok {
-		return fmt.Errorf("%s: %w", message, err)
+		return &UnfinishedRename{fmt.Errorf("%s: %w", message, err)}
 	}
-	return &acrederr.Error{Code: coded.Code, Message: message + ": " + coded.Error(), Details: coded.Details, Err: err}
+	return &UnfinishedRename{
+		&acrederr.Error{Code: coded.Code, Message: message + ": " + coded.Error(), Details: coded.Details, Err: err},
+	}
 }
+
+// UnfinishedRename is a rename that may have left the account under both names,
+// which its error says.
+type UnfinishedRename struct{ Err error }
+
+func (e *UnfinishedRename) Error() string { return e.Err.Error() }
+
+func (e *UnfinishedRename) Unwrap() error { return e.Err }

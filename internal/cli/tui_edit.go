@@ -67,7 +67,10 @@ func (c tuiClient) Save(ctx context.Context, form tui.Form, ask tui.Ask) (string
 		return ask(ctx, question)
 	})
 	saved, err := o.edit(ctx, form.Alias, form.SavedAt, edit)
+	var unfinished *vault.UnfinishedRename
 	switch {
+	case errors.As(err, &unfinished):
+		return "", &vault.UnfinishedRename{Err: drawable(err)}
 	case errors.Is(err, vault.ErrNameTaken):
 		return "", &tui.FieldError{Place: tui.PlaceName, Message: "another account has this name"}
 	// The TUI tells these apart, and their messages repeat nothing.
@@ -161,6 +164,9 @@ func (c tuiClient) edit(ctx context.Context, form tui.Form) (vault.Edit, error) 
 				return none, err
 			}
 		case text == "":
+		// A blank TOTP secret is none, which would remove the saved one unsaid.
+		case v.name == vault.FieldTOTP && v.input.Source == tui.Typed && strings.TrimSpace(text) == "":
+			return refuse(v.place, 0, "the TOTP secret is blank")
 		case v.input.Source == tui.Command:
 			if strings.TrimSpace(text) == "" {
 				return refuse(v.place, 0, "the command is empty")

@@ -71,6 +71,17 @@ func TestTUISavesAsAccountAddDoes(t *testing.T) {
 		t.Errorf("renamed = %+v", renamed)
 	}
 
+	// A blank TOTP secret does not remove the saved one unsaid.
+	blank := edit
+	blank.Alias, blank.Name, blank.SavedAt, blank.TOTP = "renamed", "renamed", renamed.SavedAt, tui.Input{Text: " "}
+	var refusal *tui.FieldError
+	if _, err := client.Save(t.Context(), blank, ask); !errors.As(err, &refusal) || refusal.Place != tui.PlaceTOTP {
+		t.Errorf("blank TOTP secret: %v", err)
+	}
+	if got := whole(t, h.store, "renamed"); got.TOTP == nil {
+		t.Error("the TOTP secret is gone")
+	}
+
 	// A refusal is of its place, and repeats nothing.
 	const typed = "zqx-1890-refused!"
 	for place, refused := range map[tui.Place]func(*tui.Form){

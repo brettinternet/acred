@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -126,4 +128,33 @@ func TestFormClearsAndRestores(t *testing.T) {
 	if strings.Contains(screenText(m), "zqxj") {
 		t.Fatalf("made a field that is not secret:\n%s", screenText(m))
 	}
+}
+
+// Nothing that happens beside an open form loses it, or ends the program.
+func TestFormStays(t *testing.T) {
+	client := formAccount(t)
+	m := start(t, client)
+	press(t, m, "o", "e")
+	// ctrl+t on every row, those with no source included.
+	for range 12 {
+		press(t, m, "ctrl+t", "tab")
+	}
+	// A fill that ends with a choice of tabs.
+	m.filling = &filling{cancel: func() {}}
+	m.Update(fillMsg{err: &acrederr.Error{Code: acrederr.AmbiguousTab, Details: map[string]any{
+		"candidates": []fill.Page{{ID: "1", URL: "https://github.example/"}},
+	}}})
+	if m.screen != formScreen || m.panel != nil {
+		t.Fatalf("the form was left: screen %d", m.screen)
+	}
+	// The account it was opened on is removed elsewhere.
+	m.Update(accountsMsg{generation: m.generation})
+	press(t, m, "esc")
+	if m.ask != nil {
+		press(t, m, "y")
+	}
+	if m.form != nil || m.screen != listScreen {
+		t.Fatalf("screen %d", m.screen)
+	}
+	screenText(m)
 }

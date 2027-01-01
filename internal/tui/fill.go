@@ -89,8 +89,9 @@ func (m *model) filled(msg fillMsg) tea.Cmd {
 	case ran.cancelled:
 		m.message = "Cancelled"
 	default:
-		// The menu of tabs is on the list, and an open account is not left for it.
-		if tabs := candidates(msg.err); len(tabs) > 0 && m.screen != accountScreen {
+		// The menu of tabs is on the list, and an open account or form is not left
+		// for it.
+		if tabs := candidates(msg.err); len(tabs) > 0 && m.screen != accountScreen && m.form == nil {
 			m.screen, m.filtering = listScreen, false
 			m.panel = &panel{options: ran.options, tabs: tabs}
 		} else {

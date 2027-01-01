@@ -201,9 +201,10 @@ type form struct {
 	suggestion string // of a name, for suggestFor
 	suggestFor string
 
-	saving   bool
-	declined bool // a question of the save was answered no
-	cancel   context.CancelFunc
+	saving    bool
+	declined  bool // a question of the save was answered no
+	cancelled bool // the save was cancelled, whatever it then says
+	cancel    context.CancelFunc
 }
 
 // question is answered with y or n.
@@ -503,6 +504,7 @@ func (m *model) formKey(key, text string) tea.Cmd {
 		case f.loading:
 			m.closeForm()
 		case f.saving:
+			f.cancelled = true
 			f.cancel()
 		case f.changed():
 			m.ask = &question{text: "Discard changes?", yes: func() tea.Cmd { m.closeForm(); return nil }}
@@ -676,11 +678,7 @@ func (m *model) cycle(r *formRow) {
 		r.choice = after([]string{vault.AgentsAllow, vault.AgentsConfirm, vault.AgentsDeny}, r.choice)
 	case rowSite:
 		if choices := m.matches(r); choices != nil {
-			now := r.choice
-			if now == "" {
-				now = vault.MatchWebsite
-			}
-			r.choice = after(choices, now)
+			r.choice = after(choices, m.choiceOf(r))
 		}
 	case rowField:
 		if !r.saved {
@@ -691,6 +689,9 @@ func (m *model) cycle(r *formRow) {
 			r.secret, r.show = !r.secret, false
 		}
 	default:
+		if sources(r.kind) == nil {
+			return
+		}
 		next := after(sources(r.kind), r.source)
 		// What was typed as one thing is not taken for, or drawn as, another.
 		r.source, r.input, r.edited, r.show, r.err = next, lineInput{}, false, false, ""
@@ -710,7 +711,7 @@ func (m *model) save() tea.Cmd {
 		r.err, r.show = "", false
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
-	f.saving, f.declined, f.cancel = true, false, cancel
+	f.saving, f.declined, f.cancelled, f.cancel = true, false, false, cancel
 	run, client, built := f.run, m.client, f.build()
 	// Room for a question and the end, so that nothing waits for a program that
 	// has quit.
@@ -737,7 +738,7 @@ func (m *model) save() tea.Cmd {
 // asked shows the question of a save, which waits for the answer.
 func (m *model) asked(msg askedMsg) tea.Cmd {
 	f := m.form
-	if f == nil || msg.run != f.run || !f.saving {
+	if f == nil || msg.run != f.run || !f.saving || m.ask != nil && m.ask.quit {
 		msg.answer <- false
 		return msg.next
 	}
@@ -759,15 +760,23 @@ func (m *model) saved(msg savedMsg) tea.Cmd {
 	}
 	f.cancel()
 	f.saving = false
-	m.ask = nil
+	// Not the question of ctrl+c, which is still open after a save that failed.
+	if m.ask != nil && !m.ask.quit {
+		m.ask = nil
+	}
 	if msg.err != nil {
 		var refused *FieldError
+		var unfinished *vault.UnfinishedRename
 		switch {
+		// It says what is in the store now, however the save was stopped.
+		case errors.As(msg.err, &unfinished):
+			m.failed = msg.err
+			return m.readAgain()
 		case f.declined:
 			m.message = "Not saved"
 		case errors.As(msg.err, &refused):
 			m.refused(refused)
-		case errors.Is(msg.err, context.Canceled):
+		case f.cancelled || errors.Is(msg.err, context.Canceled):
 			m.message = "Cancelled"
 		default:
 			m.failed = msg.err
@@ -827,6 +836,10 @@ func (m *model) refused(e *FieldError) {
 func (m *model) closeForm() {
 	m.form.cancel()
 	m.screen, m.form, m.ask = m.form.from, nil, nil
+	// The account it was opened on may be gone meanwhile.
+	if m.screen == accountScreen && m.account == nil {
+		m.screen = listScreen
+	}
 }
 
 // readAgain reads the store afresh, since a running read may be out of date.
@@ -947,17 +960,29 @@ func (m *model) noteOf(r *formRow) string {
 	}
 	switch {
 	case r.kind == rowSite && m.matches(r) != nil:
-		choice := r.choice
-		if choice == "" {
-			choice = vault.MatchWebsite
-		}
-		notes = append(notes, matchWords[choice])
+		notes = append(notes, matchWords[m.choiceOf(r)])
 	case r.kind == rowField && !r.saved && r.secret:
 		notes = append(notes, "secret")
 	case r.kind == rowField && !r.saved:
 		notes = append(notes, "not secret")
 	}
 	return strings.Join(notes, " · ")
+}
+
+// choiceOf is the choice that a save gives the site of a row. One that nobody
+// chose is that of the saved site it names, and else the whole website.
+func (m *model) choiceOf(r *formRow) string {
+	if r.choice != "" {
+		return r.choice
+	}
+	if site, err := m.client.Site(r.input.text, m.form.allowHTTP); err == nil {
+		for _, s := range m.form.sites {
+			if s.saved && s.savedText == site {
+				return s.savedChoice
+			}
+		}
+	}
+	return vault.MatchWebsite
 }
 
 // cursorMark is where what is typed goes.
