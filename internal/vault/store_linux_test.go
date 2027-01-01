@@ -39,6 +39,8 @@ type fakeSecretService struct {
 	whileDeleting                   func()
 	// unanswered makes create time out, having saved if savesUnanswered.
 	unanswered, savesUnanswered bool
+	// removesUnanswered makes a delete that fails with deleteErr remove the item.
+	removesUnanswered bool
 }
 
 // gnome-keyring's answer for a deleted item's path.
@@ -133,6 +135,9 @@ func (f *fakeSecretService) delete(ctx context.Context, path dbus.ObjectPath) er
 		return err
 	}
 	if f.deleteErr != nil {
+		if f.removesUnanswered {
+			delete(f.items, path)
+		}
 		return f.deleteErr
 	}
 	if _, ok := f.items[path]; !ok {
@@ -318,9 +323,20 @@ func TestSecretServiceUnansweredPut(t *testing.T) {
 // A restore writes an earlier saved_at, so what it saved is not in use while a
 // later item stays.
 func TestSecretServiceEarlierPut(t *testing.T) {
-	for name, fault := range map[string]func(*fakeSecretService){
-		"not removed": func(f *fakeSecretService) { f.deleteErr = errors.New("connection lost") },
-		"unanswered":  func(f *fakeSecretService) { f.unanswered, f.savesUnanswered = true, true },
+	for name, tc := range map[string]struct {
+		fault func(*fakeSecretService)
+		cause error // ErrSaved, ErrUnsettled, or neither
+		says  string
+	}{
+		"not removed": {func(f *fakeSecretService) { f.deleteErr = errors.New("connection lost") }, nil,
+			"saved later is still in use"},
+		"unanswered create": {func(f *fakeSecretService) { f.unanswered, f.savesUnanswered = true, true }, nil,
+			"saved later is in use; restart"},
+		"unanswered removal, carried out": {func(f *fakeSecretService) {
+			f.deleteErr, f.removesUnanswered = context.DeadlineExceeded, true
+		}, ErrSaved, "did not answer in time, but it holds what was saved, which is in use"},
+		"unanswered removal, not carried out": {func(f *fakeSecretService) { f.deleteErr = context.DeadlineExceeded },
+			ErrUnsettled, "saved later is in use now and may still be removed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakeSecretService{}
@@ -328,9 +344,11 @@ func TestSecretServiceEarlierPut(t *testing.T) {
 			if err := s.Put(t.Context(), "github", meta(2), []byte("later")); err != nil {
 				t.Fatal(err)
 			}
-			fault(f)
+			tc.fault(f)
 			err := s.Put(t.Context(), "github", meta(1), []byte("earlier"))
-			if err == nil || errors.Is(err, ErrSaved) || !strings.Contains(err.Error(), "saved later") {
+			if err == nil || !strings.Contains(err.Error(), tc.says) ||
+				errors.Is(err, ErrSaved) != (tc.cause == ErrSaved) ||
+				errors.Is(err, ErrUnsettled) != (tc.cause == ErrUnsettled) {
 				t.Fatalf("Put = %v", err)
 			}
 		})

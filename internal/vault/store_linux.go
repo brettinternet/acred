@@ -168,16 +168,21 @@ func (s *secretServiceStore) Put(ctx context.Context, alias string, metadata, se
 		if err != nil {
 			err = storeError(ctx, err)
 			if errors.Is(err, ErrNoAnswer) {
-				return unanswered(ctx, c, alias, string(metadata), err)
+				return unanswered(ctx, c, alias, string(metadata), false, err)
 			}
 			return err
 		}
 		old = slices.DeleteFunc(old, func(it secretItem) bool { return it.path == created })
 		if err := deleteItems(ctx, c, alias, old); err != nil {
 			const remedy = "; save again, or restart GNOME Keyring or KWallet"
-			// A restore writes an earlier saved_at. The newest of the others is
-			// removed last, so it is still there.
-			if len(old) > 0 && old[0].saved.After(savedAt(string(metadata))) {
+			// A restore writes an earlier saved_at.
+			later := len(old) > 0 && old[0].saved.After(savedAt(string(metadata)))
+			// An unanswered removal may have been carried out, or yet be.
+			if mapped := storeError(ctx, err); errors.Is(mapped, ErrNoAnswer) {
+				return unanswered(ctx, c, alias, string(metadata), later, mapped)
+			}
+			// The newest of the others is removed last, so it is still there.
+			if later {
 				return &acrederr.Error{Code: acrederr.StoreUnavailable, Err: err,
 					Message: "the item was saved, but one saved later is still in use, since it could not be " +
 						"removed from the keyring" + remedy}
@@ -193,10 +198,12 @@ func (s *secretServiceStore) Put(ctx context.Context, alias string, metadata, se
 	})
 }
 
-// unanswered is the failure err of a create that the keyring did not answer in
-// time, which may have saved the item or may yet. It says which item is in use,
-// as far as a look at the keyring tells.
-func unanswered(ctx context.Context, c secretClient, alias, metadata string, err error) error {
+// unanswered is the failure err of a save in which the keyring did not answer a
+// create, or the removal of an older item, in time. Either may have been carried
+// out, or may yet be, so it says which item is in use as far as a look at the
+// keyring tells. removingLater says that the removal was of items saved later
+// than this one.
+func unanswered(ctx context.Context, c secretClient, alias, metadata string, removingLater bool, err error) error {
 	const late = "the Secret Service did not answer in time"
 	const restart = "restart the keyring service (GNOME Keyring or KWallet)"
 	items, lookErr := findItems(ctx, c, aliasAttributes(alias))
@@ -212,11 +219,20 @@ func unanswered(ctx context.Context, c secretClient, alias, metadata string, err
 		}
 		message = late + ", so whether what was being saved is in use is not known; " + restart + ", " + then
 	case at == 0:
-		message = late + ", but it holds what was saved, which is in use; " + restart
+		message = late + ", but it holds what was saved, which is in use"
+		if len(items) > 1 {
+			message += ", and still holds an older item"
+		}
+		message += "; " + restart
 		cause = ErrSaved
 	case at > 0:
-		message = late + ", but it holds what was saved; one saved later is in use; " + restart + ", then save again"
+		later := "one saved later is in use"
 		cause = nil
+		if removingLater {
+			later += " now and may still be removed"
+			cause = ErrUnsettled
+		}
+		message = late + ", but it holds what was saved; " + later + "; " + restart + ", then save again"
 	default:
 		holds := "it holds nothing under this name"
 		if len(items) > 0 {
