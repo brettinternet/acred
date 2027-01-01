@@ -368,7 +368,6 @@ function acred(op, arg) {
       ...[...(el.labels || [])].map(reading),
       named.map(reading).join(" "),
       el.getAttribute("aria-label") ?? "",
-      el.title,
       el.placeholder,
     ];
   }
@@ -396,9 +395,19 @@ function acred(op, arg) {
     weak: word("verify|verification|verificar|verifier|check|again|re"),
   };
   const isSecret = (text) => wordKinds.secret.test(text);
-  // What else a name or ID may hold: none of it says what the password is for.
-  const nameFiller =
-    /^(?:profile|member|main|content|ctl|plain|update|change|reset|signup|register|input|field|form|item|txt|first|second|ember|mat|mui|id|ap|i|r)$/;
+  // A small word of German, French, or Spanish may say something in English, as
+  // "su" and "del", and so may "alt" and "actual": each counts only beside that
+  // language's word for a password.
+  const onlyBeside = [
+    [word("passwort|kennwort"), word("ihr(?:es|en|e)?|dein(?:es|en|e)?|das|eine?|alt")],
+    [word("motdepasse"), word("votre|ton|le|une?|du|de")],
+    [word("contrasena|clave"), word("su|tu|el|la|una|del|de|actual")],
+  ];
+  // What else a name or ID may hold, which says only how the form was built.
+  const nameFiller = word("update|change|reset|signup|register|input|field|txt|ember|mat|mui|id");
+  // The shapes of names that ASP.NET, Amazon, Microsoft, and shadcn build.
+  const unbuilt = (name) =>
+    name.replace(/^(ap_|i(?=[A-Z])|:r\w*:-form-item$|(ctl\d+[$_])?(MainContent[$_])?)/, "");
 
   // Whether a word may be part of one that is written together, as oldpassword.
   const isPart = (word) =>
@@ -437,7 +446,7 @@ function acred(op, arg) {
   // alone, "" for nothing, and undefined for anything else.
   function phrase(text, ofName) {
     // No phrase for a password is long.
-    if (text.length > 200) return;
+    if (text.replace(/\s+/g, " ").trim().length > 200) return;
     const words = wordsOf(text);
     // A name of one or two letters says nothing.
     if (words.join("").length < (ofName ? 3 : 1)) return "";
@@ -452,10 +461,11 @@ function acred(op, arg) {
       if (!kind) return;
       found.add(kind);
     }
-    // "Alt" alone is German, and "actual" Spanish: in English they say other things.
-    const beside = (re) => words.some((word) => re.test(word));
-    if (words.includes("alt") && !beside(/^(passwort|kennwort)$/)) return;
-    if (words.includes("actual") && !beside(/^(contrasena|clave)$/)) return;
+    const alone = (small) => {
+      const of = onlyBeside.filter(([, re]) => re.test(small));
+      return of.length > 0 && !of.some(([password]) => words.some((w) => password.test(w)));
+    };
+    if (words.some(alone)) return;
     const secret = found.has("secret");
     // A name such as mat-input-1 or user says nothing.
     if (ofName && found.size === 1 && found.has("filler")) return "";
@@ -475,8 +485,8 @@ function acred(op, arg) {
   // unknown word refuses: it may be a PIN's or an answer's. A description, which
   // holds hints, is not read.
   function says(el) {
-    const read = told(el);
-    const named = [el.name, el.id];
+    const read = [...told(el), el.title];
+    const named = [el.name, el.id].map(unbuilt);
     const kinds = new Set([
       ...read.map((text) => phrase(text, false)),
       ...named.map((text) => phrase(text, true)),
@@ -496,18 +506,35 @@ function acred(op, arg) {
     if (password || kind === "confirm" || ofPassword()) return kind;
   }
 
+  // Whether el is the current one of a form whose new inputs are marked, by what
+  // a person reads of it: each such text is a phrase for the current password or
+  // says "password", and one of them, or its name or ID, is such a phrase. What
+  // else its name, ID, or title holds does not matter.
+  function namesCurrent(el) {
+    const read = told(el).map((text) => phrase(text, false));
+    // A form's prefix says nothing of what the input takes.
+    const named = [el.name, el.id].map((text) =>
+      text.replace(/^.*\[([^\]]+)\]$/, "$1").replace(/^([a-z]+-\d+-|id_)/i, ""),
+    );
+    const isNamed = (text) => phrase(text, true) === "current" && wordsOf(text).some(isSecret);
+    return (
+      read.every((kind) => ["", "current", "password"].includes(kind)) &&
+      (read.includes("current") || named.some(isNamed))
+    );
+  }
+
   // Whether a text of el has a word for the current password anywhere, "old" and
   // "alt" only alone or run together with a word for a password.
   function saysCurrent(el) {
     const sign =
       /current|existing|existent|previous|aktuell|bisherig|derzeitig|jetzig|vorherig|actuel|ancien|existant|courant|precedent|actual|anterior|antigu|vigente|(?<![a-z])(old|alt(es|e|en|er|em)?|viej[oa])(?![a-z])|(old|alt(es)?)(user)?(pass|pwd|pw|psw|kennwort)|(pass(word|wd|wort)?|pwd|psw|kennwort)(old|alt)(?![a-z])/;
-    return [el.name, el.id, ...told(el)].some((text) => sign.test(plain(text)));
+    return [el.name, el.id, el.title, ...told(el)].some((text) => sign.test(plain(text)));
   }
 
   // Whether el says, in a word that is known, that it takes a new password.
   const saysNew = (el) =>
     /(?<![a-z])(new(?![a-z])|new(?=pass|pwd|pw)|neu(es|er|en|em|e)?(?![a-z])|nouveau|nouvel|nuev[oa])/.test(
-      plain(ownText(el)),
+      plain(`${ownText(el)} ${el.title}`),
     );
 
   // Whether second is the confirmation of first, where both are marked as new and
@@ -558,9 +585,13 @@ function acred(op, arg) {
       return refuse("no_field", "no form on this page changes a password", typed);
     }
     // Without a mark, an input that calls itself the current one is not one of
-    // the new, wherever it is.
+    // the new, wherever it is. It has more to say where no new one is marked.
+    const marks = (form) => inputs.some((el) => el.form === form && asksForNew(el));
     const calledCurrent = (el) =>
-      arg.sets === "change" && el.type === "password" && !asksForNew(el) && says(el) === "current";
+      arg.sets === "change" &&
+      el.type === "password" &&
+      !asksForNew(el) &&
+      (marks(el.form) ? namesCurrent(el) : says(el) === "current");
     const others = (list) => list.filter((el) => !calledCurrent(el) || isCode(el));
     const fresh = newInputs(others(inputs), others(every), isCode, others(inputs));
     if (fresh.code) return fresh;

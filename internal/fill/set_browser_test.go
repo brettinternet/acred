@@ -186,6 +186,11 @@ var setForms = []struct{ name, sets, want, html string }{
 	{"marked-current-says-new", "change", "- - -", f(l(`New password`, pw(cur)), l(`New password`, pw(nw)), l(`Confirm password`, pw(nw)))},
 	{"marked-current-confirm", "change", "n n o", f(l(`New password`, pw(nw)), l(`Repeat new password`, pw(nw)), l(`Confirm your password`, pw(cur)))},
 	{"hostile-name", "create", "- -", f(l(`Password`, pw(`name="`+strings.Repeat("dela", 40)+`x"`)), l(`Confirm password`, pw(``)))},
+	{"framework-id-current", "change", "o n n", f(l(`Current password`, pw(`id="react-aria-12"`)), l(`New password`, pw(nw)), l(`Confirm new password`, pw(nw)))},
+	{"new-main-password", "change", "- - -", f(l(`Current password`, pw(``)), l(`New password`, pw(`name="new_main_password"`)), l(`Confirm new password`, pw(``)))},
+	{"current-su-password", "change", "- - -", f(l(`Current SU password`, pw(``)), l(`New password`, pw(``)), l(`Confirm new password`, pw(``)))},
+	{"spaced-label", "change", "o n n", f(l(`Current password`+strings.Repeat(" ", 300), pw(``)), l(`New password`, pw(``)), l(`Confirm new password`, pw(``)))},
+	{"title-says-new", "change", "- - -", f(l(`Current password`, pw(cur+` title="New password"`)), l(`New password`, pw(nw)), l(`Confirm new password`, pw(nw)))},
 }
 
 // TestSetPassword fills each form, and fails where a password would go into an
