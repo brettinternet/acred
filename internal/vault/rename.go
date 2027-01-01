@@ -71,7 +71,7 @@ func (s *Service) Rename(ctx context.Context, summary AccountSummary, alias stri
 		case !errors.Is(read, ErrNotFound):
 			// Nothing is to be removed on a guess.
 			return none, renameFailed(err, fmt.Sprintf("the rename did not finish, and %q may exist beside %q; "+
-				"see acred account list before removing either", alias, old))
+				"see which the same store has before removing either", alias, old))
 		}
 		return none, err
 	}
@@ -88,8 +88,8 @@ func (s *Service) Rename(ctx context.Context, summary AccountSummary, alias stri
 // names.
 func bothNames(err error, old, alias string) error {
 	return renameFailed(err, fmt.Sprintf(
-		"the account is now saved as both %q and %q; %q has all of it, so remove %q with acred account rm %s",
-		old, alias, alias, old, ShellQuote(old)))
+		"the account is now saved as both %q and %q; %q has all of it, so remove %q from the same store",
+		old, alias, alias, old))
 }
 
 // renameFailed says what a rename left before err, whose code it keeps.

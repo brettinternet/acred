@@ -166,9 +166,9 @@ func TestRenameFailingHalfway(t *testing.T) {
 	store.put, store.delete = false, true
 	out, _ = h.run(t, ExitError, "--json", "account", "edit", "github", "--name", "work")
 	for _, want := range []string{
-		acrederr.StoreDenied, `saved as both \"github\" and \"work\"`, "acred account rm 'github'", "the keyring is locked",
+		acrederr.StoreDenied, `saved as both \"github\" and \"work\"`, `remove \"github\" from the same store`, "the keyring is locked",
 	} {
-		if !strings.Contains(out, want) && !strings.Contains(out, strings.ReplaceAll(want, "'", "")) {
+		if !strings.Contains(out, want) {
 			t.Errorf("error = %s, want %q", out, want)
 		}
 	}

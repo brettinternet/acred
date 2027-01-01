@@ -277,6 +277,10 @@ func renameAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 	if cmd.Bool("json") {
 		return writeJSON(out, renamed)
 	}
+	if renamed.Alias == alias {
+		_, err = fmt.Fprintf(out, "Account %q has that name already\n", alias)
+		return err
+	}
 	_, err = fmt.Fprintf(out, "Renamed account %q to %q\n", alias, renamed.Alias)
 	return err
 }
