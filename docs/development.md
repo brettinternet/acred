@@ -57,7 +57,8 @@ which on macOS reports `store_unavailable` when it opens the store.
 - `cmd/acred`: process entry point, signal handling, and `-ldflags` build metadata.
 - `internal/e2e`: the end-to-end tests and their test application (`testapp` serves it, and
   `acred example-site` the pages the examples use).
-- `internal/chrometest`: headless Chrome or Chromium for tests, over each transport.
+- `internal/chrometest`: headless Chrome or Chromium for tests, over each transport. A browser that
+  does not open its debugging port is started once more, and none outlives its test program.
 - `extension/`: the browser extension, whose interface [extension-ui.md](extension-ui.md) describes, in
   [TypeScript](#extension). Its content script is `internal/fill/page.js`, and it injects `internal/fill/passkey.js`, both copied at build.
 - `internal/e2e/demo`: the shell that `docs/demo.tape` records.

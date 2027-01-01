@@ -4,6 +4,8 @@ package chrometest
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -67,12 +69,31 @@ func Start(t *testing.T) Chrome {
 	return start(t, nil, nil, nil)
 }
 
+// startTime is how long a browser has to open its debugging port. Twice this is
+// what a start may take, so a test of it may shorten it.
+var startTime = 15 * time.Second
+
 // start is Start with more of a command line, and with the files to write into
 // the new profile first. prepare, if not nil, is given the command before it
-// starts, and returns what to do once it has.
+// starts, and returns what to do once it has. A browser that does not open its
+// debugging port is ended, and another started, once.
 func start(t *testing.T, more []string, files map[string][]byte, prepare func(*exec.Cmd) func()) Chrome {
 	t.Helper()
 	bin := Binary(t)
+	chrome, err := try(t, bin, more, files, prepare)
+	if err != nil {
+		t.Logf("Chrome did not start, so it is started once more: %v", err)
+		if chrome, err = try(t, bin, more, files, prepare); err != nil {
+			t.Fatalf("Chrome did not start: %v", err)
+		}
+	}
+	return chrome
+}
+
+// try is one attempt of start. An error has what the browser wrote, and leaves
+// no browser.
+func try(t *testing.T, bin string, more []string, files map[string][]byte, prepare func(*exec.Cmd) func()) (Chrome, error) {
+	t.Helper()
 	// Not t.TempDir: Chrome's children may still be writing when it is removed.
 	dir, err := os.MkdirTemp("", "acred-chrome-")
 	if err != nil {
@@ -81,7 +102,16 @@ func start(t *testing.T, more []string, files map[string][]byte, prepare func(*e
 	writeFiles(t, dir, files)
 	args := append(headless(dir), "--remote-debugging-port=0")
 	args = append(args, more...)
-	cmd := exec.Command(bin, append(args, "about:blank")...)
+	cmd := command(bin, append(args, "about:blank")...)
+	log, err := os.Create(filepath.Join(dir, "browser.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Not the file itself, so that Wait also waits for the processes that copy
+	// the browser's output, as the script that starts Google Chrome on Linux has.
+	cmd.Stdout = struct{ io.Writer }{log}
+	cmd.Stderr = cmd.Stdout
+	cmd.WaitDelay = 5 * time.Second
 	started := func() {}
 	if prepare != nil {
 		started = prepare(cmd)
@@ -90,28 +120,65 @@ func start(t *testing.T, more []string, files map[string][]byte, prepare func(*e
 		t.Fatal(err)
 	}
 	started()
-	t.Cleanup(func() {
-		interrupt(cmd)
+	exited := wait(cmd)
+	stop := func() {
+		interrupt(cmd, exited)
+		_ = log.Close()
 		_ = os.RemoveAll(dir)
-	})
+	}
 
-	deadline := time.Now().Add(30 * time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), startTime)
+	defer cancel()
 	for {
-		client, err := cdp.Connect(t.Context(), cdp.Profile{Dir: dir})
+		client, err := cdp.Connect(ctx, cdp.Profile{Dir: dir})
 		if err == nil {
+			t.Cleanup(stop)
 			t.Cleanup(func() { _ = client.Close() })
 			data, err := os.ReadFile(filepath.Join(dir, "DevToolsActivePort"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			port, _, _ := strings.Cut(string(data), "\n")
-			return Chrome{Client: client, Dir: dir, HTTP: "http://" + net.JoinHostPort("127.0.0.1", port)}
+			return Chrome{Client: client, Dir: dir, HTTP: "http://" + net.JoinHostPort("127.0.0.1", port)}, nil
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("Chrome did not start: %v", err)
+		var state string
+		select {
+		case <-time.After(50 * time.Millisecond):
+			continue
+		case <-exited:
+			state = "it ended"
+		case <-ctx.Done():
+			state = "it was still running after " + startTime.String()
+			_ = cmd.Process.Kill() // one that hangs may not heed less
 		}
-		time.Sleep(50 * time.Millisecond)
+		<-exited
+		failed := fmt.Errorf("%w\n%s (%s), and wrote:\n%s", err, state, cmd.ProcessState, written(dir))
+		stop()
+		return Chrome{}, failed
 	}
+}
+
+// written is the end of what the browser on the profile at dir wrote.
+func written(dir string) string {
+	data, err := os.ReadFile(filepath.Join(dir, "browser.log"))
+	if err != nil {
+		return err.Error()
+	}
+	return string(data[max(0, len(data)-8<<10):])
+}
+
+// Watch is a line of a shell script that goes on to exec a browser. It starts a
+// second shell, which ends that browser within a second of the end of this test
+// program, however that ends, and ends with the browser.
+func Watch() string {
+	// $$ is the browser's process, which exec keeps. Descriptors 3 and 4 are the
+	// browser's pipe, which the watcher must not hold open.
+	return fmt.Sprintf("(while kill -0 $$; do kill -0 %d || kill -9 $$; sleep 1; done) >/dev/null 2>&1 3<&- 4<&- &", os.Getpid())
+}
+
+// command is the command that runs a browser with Watch.
+func command(bin string, args ...string) *exec.Cmd {
+	return exec.Command("/bin/sh", append([]string{"-c", Watch() + "\nexec \"$0\" \"$@\"", bin}, args...)...)
 }
 
 // headless is the command line of a browser on the profile at dir.
@@ -119,6 +186,11 @@ func headless(dir string) []string {
 	args := []string{
 		"--headless=new", "--user-data-dir=" + dir,
 		"--no-first-run", "--no-default-browser-check", "--use-mock-keychain",
+		// On macOS a browser hard-links its program into a temporary copy of its
+		// app, and one started meanwhile may be killed as it starts, or look for
+		// its framework there and abort. A test browser is never updated under
+		// itself, which is what the copy is for.
+		"--disable-features=MacAppCodeSignClone",
 	}
 	if runtime.GOOS == "linux" {
 		args = append(args, "--no-sandbox")
@@ -139,11 +211,22 @@ func writeFiles(t *testing.T, dir string, files map[string][]byte) {
 	}
 }
 
+// wait waits for a browser, and returns a channel that is closed once it has
+// exited.
+func wait(cmd *exec.Cmd) <-chan struct{} {
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	return exited
+}
+
 // interrupt stops a browser and waits for it.
-func interrupt(cmd *exec.Cmd) {
+func interrupt(cmd *exec.Cmd, exited <-chan struct{}) {
 	_ = cmd.Process.Signal(os.Interrupt)
 	timer := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
-	_ = cmd.Wait()
+	<-exited
 	timer.Stop()
 }
 
