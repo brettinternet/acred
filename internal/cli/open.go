@@ -11,15 +11,17 @@ import (
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/extension"
+	"github.com/brettinternet/acred/internal/fill"
 )
 
 // extensionWait is how long a browser that was started is given to have its
 // extension connect.
 const extensionWait = 20 * time.Second
 
-// openURL opens address in the default browser with the system's command. The
-// command is never one that a setting names: the configuration file is one that
-// a page's download may overwrite.
+// openURL opens address in the default browser with the system's command, and
+// returns once that ends, with its failure. The command is never one that a
+// setting names: the configuration file is one that a page's download may
+// overwrite.
 func openURL(_ context.Context, address string) error {
 	name := "xdg-open"
 	if runtime.GOOS == "darwin" {
@@ -28,11 +30,7 @@ func openURL(_ context.Context, address string) error {
 	command := exec.Command(name, address)
 	// The browser it may start outlives acred and its terminal.
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := command.Start(); err != nil {
-		return err
-	}
-	go func() { _ = command.Wait() }()
-	return nil
+	return command.Run()
 }
 
 // connectToOpen is bound for a sign-in that may open the account's page. Where
@@ -72,23 +70,44 @@ func (c tuiClient) connectToOpen(alias string) func(context.Context) (Browser, e
 		if page == "" {
 			return nil, err
 		}
-		if openErr := c.deps.OpenURL(ctx, page); openErr != nil {
-			return nil, extension.Unavailable(c.binding.Extension, openErr, "the browser could not be started")
-		}
+		fill.AtStage(ctx, fill.StageStarting, "")
+		// The command may last as long as the browser it starts.
+		opened := make(chan error, 1)
+		go func() { opened <- c.deps.OpenURL(ctx, page) }()
 		end := time.Now().Add(extensionWait)
 		for {
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
+			case openErr := <-opened:
+				if openErr != nil {
+					return nil, notStarted(c.binding.Extension, openErr)
+				}
+				opened = nil // and the browser may still be starting
+				continue
 			case <-time.After(250 * time.Millisecond):
 			}
 			browser, err = connect(ctx)
 			if client, ok := browser.(*extension.Client); err == nil && ok {
 				client.Started = page
 			}
-			if err == nil || time.Now().After(end) {
-				return browser, err
+			switch {
+			case err == nil:
+				return browser, nil
+			case time.Now().After(end):
+				// It has none, or one under another name.
+				return nil, extension.Unavailable(c.binding.Extension, err,
+					"it did not connect from the default browser, which was opened")
 			}
 		}
 	}
+}
+
+// notStarted is the failure of the system's command that opens a page.
+func notStarted(instance string, err error) error {
+	message := "the browser could not be started"
+	if missing, ok := errors.AsType[*exec.Error](err); ok {
+		message = missing.Name + " was not found, so no browser was started"
+	}
+	return extension.Unavailable(instance, err, message)
 }

@@ -832,7 +832,7 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 	}
 	// It may have left the site since it was looked at.
 	if next == nil && s.opened != "" && !s.fitsOpened(account, reply.Origin) {
-		return Result{}, refuseOpened(account, reply.Origin, opts.Reach)
+		return Result{}, refuseOpened(account, reply.Origin)
 	}
 	// What an agent may only be let do is asked about once the page is checked.
 	if fit := account.Fit(reply.Origin, opts.Person); !fit.Allowed() && (fit != vault.FitAsk || opts.Widen == nil) {

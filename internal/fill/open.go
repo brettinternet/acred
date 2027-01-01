@@ -3,7 +3,6 @@ package fill
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -48,6 +47,7 @@ func (f *Filler) openTab(
 		page = started.StartedOn()
 	}
 	if page != "" {
+		AtStage(ctx, StageOpening, hostOf(page))
 		if targetID, err = f.startedTab(ctx, s, account, page, opts); err != nil {
 			return "", "", err
 		}
@@ -66,19 +66,29 @@ func (f *Filler) openTab(
 		if targetID, err = opener.NewTab(callCtx, page); err != nil {
 			return "", "", s.fail(ctx, err)
 		}
+		AtStage(ctx, StageOpening, hostOf(page))
 	}
 	if s.opened, err = origin.Normalize(page); err != nil {
 		return "", "", err
 	}
 	found, err := f.awaitForm(ctx, s, account, targetID, opts)
-	if err != nil || found {
+	if err != nil {
 		return targetID, "", err
 	}
+	if found {
+		AtStage(ctx, StageFilling, hostOf(page))
+		return targetID, "", nil
+	}
+	return targetID, hostOf(page), nil
+}
+
+// hostOf is the host and port of a page, as a person is told of it.
+func hostOf(page string) string {
 	u, err := url.Parse(page)
 	if err != nil {
-		return "", "", err
+		return ""
 	}
-	return targetID, u.Host, nil
+	return u.Host
 }
 
 // startedTab is the tab of a browser that was started on page. The tab is listed
@@ -124,17 +134,19 @@ func (s *session) fitsOpened(account vault.AccountSummary, site string) bool {
 	return account.Fit(site, true).Allowed() && (site == s.opened || account.Fit(site, false).Allowed())
 }
 
-// refuseOpened refuses a page that an opened one led to.
-func refuseOpened(account vault.AccountSummary, site, reach string) error {
+// refuseOpened refuses a page that an opened one led to, and names it, since
+// the person has not seen it.
+func refuseOpened(account vault.AccountSummary, site string) error {
+	host := strings.TrimPrefix(site, "https://")
+	message := "the page led to " + host + ", which is not a site of the account, so nothing was filled"
 	if account.Fit(site, true).Allowed() {
-		return &acrederr.Error{
-			Code: acrederr.OriginNotAllowed,
-			Message: fmt.Sprintf("the page led to another host of the website, %s, so nothing was filled; "+
-				"look at it, and sign in again to fill it there", site),
-			Details: map[string]any{"alias": account.Alias, "origin": site},
-		}
+		message = "the page led to another host of the website, " + host +
+			", so nothing was filled; enter again fills it there"
 	}
-	return notOnSite(account, site, account.Fit(site, true), reach)
+	return &acrederr.Error{
+		Code: acrederr.OriginNotAllowed, Message: message,
+		Details: map[string]any{"alias": account.Alias, "origin": site},
+	}
 }
 
 // awaitForm waits for the page in the tab to load, and then for it to show a
@@ -168,6 +180,7 @@ func (f *Filler) awaitForm(
 				site = reply.Origin
 				if until.IsZero() {
 					until = time.Now().Add(formWait)
+					AtStage(ctx, StageLooking, hostOf(site))
 				}
 				if s.fitsOpened(account, site) {
 					reply, err = s.call(ctx, "detect", args)
@@ -197,7 +210,7 @@ func (f *Filler) awaitForm(
 			case site == "":
 				return false, &acrederr.Error{Code: acrederr.PageUnresponsive, Message: "the page did not load"}
 			case !s.fitsOpened(account, site):
-				return false, refuseOpened(account, site, opts.Reach)
+				return false, refuseOpened(account, site)
 			}
 			return false, nil
 		}

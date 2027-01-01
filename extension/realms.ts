@@ -92,7 +92,11 @@ async function frames({ page, tab: asking }: Parameters<Operations["frames"]>[0]
 // Opens a tab, on a granted site alone, or any process of the person's could
 // open pages.
 async function create({ url }: Parameters<Operations["create"]>[0]) {
-  if (!(await granted(url))) throw revoked();
+  if (!(await granted(url))) {
+    const { host } = new URL(url);
+    const message = `acred has no access to ${host}; open it, click the acred button, and allow the site`;
+    throw new Refusal("not_permitted", message);
+  }
   // A browser that runs with no window, as on macOS, has nowhere for a tab.
   const tab = await chrome.tabs
     .create({ url })
