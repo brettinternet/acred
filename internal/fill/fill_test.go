@@ -27,6 +27,22 @@ type secretReads struct {
 	n     int
 	delay time.Duration // holds up each read, whatever its context says
 	after func()        // runs once, after the next read
+	down  error         // what reading any account's metadata then fails with
+	full  error         // what saving then fails with
+}
+
+func (s *secretReads) Put(ctx context.Context, alias string, meta, secret []byte) error {
+	if s.full != nil {
+		return s.full
+	}
+	return s.MemoryStore.Put(ctx, alias, meta, secret)
+}
+
+func (s *secretReads) Metadata(ctx context.Context, alias string) ([]byte, error) {
+	if s.down != nil {
+		return nil, s.down
+	}
+	return s.MemoryStore.Metadata(ctx, alias)
 }
 
 func (s *secretReads) Get(ctx context.Context, alias string) ([]byte, []byte, error) {
@@ -270,6 +286,7 @@ func TestAfterDetection(t *testing.T) {
 		submitted bool
 		lastOp    string
 		says      string // how the message ends, if it says what is left in the page
+		unsure    bool   // whether it was submitted is not known, so details do not say
 	}{
 		{name: "submitted", submitted: true, lastOp: "left"},
 		{name: "no submit leaves values", noSubmit: true, lastOp: "fill"},
@@ -306,7 +323,7 @@ func TestAfterDetection(t *testing.T) {
 			name: "connection lost before anything was written", steps: map[string]step{"detect": lost},
 			code: acrederr.BrowserUnavailable, lastOp: "detect", says: "; nothing secret was put in the page",
 		},
-		{name: "dialog at submit", steps: map[string]step{"submit": hang}, code: acrederr.PageUnresponsive, lastOp: "submit", says: "; the values may still be in the page"},
+		{name: "dialog at submit", steps: map[string]step{"submit": hang}, code: acrederr.PageUnresponsive, lastOp: "submit", unsure: true, says: "; the form may have been submitted; the values may still be in the page"},
 		{name: "dialog after submit", steps: map[string]step{"left": hang}, code: acrederr.PageUnresponsive, submitted: true, lastOp: "left", says: "; the values may still be in the page"},
 		{
 			name:  "blocked by validation",
@@ -338,8 +355,9 @@ func TestAfterDetection(t *testing.T) {
 				if !strings.HasSuffix(e.Message, tc.says) {
 					t.Errorf("message = %q, want it to end %q", e.Message, tc.says)
 				}
-				if tc.code == acrederr.PageUnresponsive && e.Details["submitted"] != tc.submitted {
-					t.Errorf("details = %v, want submitted %v", e.Details, tc.submitted)
+				got, ok := e.Details["submitted"]
+				if tc.code == acrederr.PageUnresponsive && (ok == tc.unsure || ok && got != tc.submitted) {
+					t.Errorf("details = %v, want submitted %v, unsure %v", e.Details, tc.submitted, tc.unsure)
 				}
 			}
 			if got := fx.browser.ops[len(fx.browser.ops)-1]; got != tc.lastOp {

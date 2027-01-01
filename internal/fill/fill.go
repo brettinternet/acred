@@ -236,7 +236,8 @@ type Retry struct {
 // Result reports what a fill did. It never holds a secret.
 type Result struct {
 	// Alias is left out, and AliasWithheld says why, for an agent that named
-	// none, once a list would no longer tell it of the account.
+	// none, once a list would no longer tell it of the account or the store cannot
+	// be read.
 	Alias     string   `json:"alias,omitempty"`
 	Target    string   `json:"target"`
 	Origin    string   `json:"origin"`
@@ -248,8 +249,11 @@ type Result struct {
 }
 
 // unlisted is why an agent that named no account is not told which one it was.
-const unlisted = "the account was turned off for agents, removed, or renamed during this call, " +
-	"or can no longer be read"
+const unlisted = "the account was turned off for agents, removed, or renamed during this call"
+
+// unread is why such an agent is not told where whether the account changed
+// cannot be told.
+const unread = "acred could not read the store%s, so it cannot tell whether the account changed"
 
 // checkScript refuses a browser that runs other scripts than those acred was
 // built with.
@@ -407,6 +411,7 @@ type session struct {
 	wrote     bool // the page was sent values to fill
 	cleared   bool // the page confirmed that it cleared it again
 	submitted bool // the form was submitted
+	pressed   bool // acred may have pressed the submit button, and does not know the outcome
 	// passkey is what became of a passkey request or key, naming no account.
 	passkey string
 }
@@ -443,6 +448,9 @@ func (s *session) call(ctx context.Context, op string, args scriptArgs) (scriptR
 // what is left in it.
 const noAnswer = "the page did not answer, possibly because a dialog is open"
 
+// mayHaveSubmitted is what is said of a press of the button that got no answer.
+const mayHaveSubmitted = "the form may have been submitted"
+
 // leaves ends the message of a failure that is to say what it leaves in the page.
 // Only once the fill has ended, with what clearing it does, is that known.
 func (s *session) leaves(err error) error {
@@ -451,6 +459,9 @@ func (s *session) leaves(err error) error {
 		return err
 	}
 	said := *e
+	if s.pressed {
+		said.Message += "; " + mayHaveSubmitted
+	}
 	said.Message += "; " + s.left()
 	return &said
 }
@@ -479,12 +490,11 @@ func (s *session) fail(ctx context.Context, err error) error {
 			Err:     err,
 		}
 	case errors.Is(err, context.DeadlineExceeded):
-		return &acrederr.Error{
-			Code:    acrederr.PageUnresponsive,
-			Message: noAnswer,
-			Details: map[string]any{"submitted": s.submitted},
-			Err:     err,
+		details := map[string]any{}
+		if !s.pressed {
+			details["submitted"] = s.submitted
 		}
+		return &acrederr.Error{Code: acrederr.PageUnresponsive, Message: noAnswer, Details: details, Err: err}
 	}
 	return err
 }
@@ -512,27 +522,44 @@ func (f *Filler) usable(ctx context.Context, alias string) (vault.AccountSummary
 	return account, refuseDenied(account, false)
 }
 
-// listed reports whether a list would still tell an agent of the account that was
-// picked.
-func (f *Filler) listed(ctx context.Context, alias string, timeout time.Duration) bool {
+// withholds returns why an agent that named no account may not be told the name
+// of the one picked, or "" if a list would still tell of it. A store that cannot
+// be read does not say, so the name stays withheld, and advice says what to do.
+// Only the code of that failure is used: its message may name an account.
+func (f *Filler) withholds(ctx context.Context, alias, reach string, timeout time.Duration) (why, advice string) {
 	// The failure may be that the call ran out.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	_, err := f.usable(ctx, alias)
-	return err == nil
+	switch {
+	case err == nil:
+		return "", ""
+	case acrederr.IsCode(err, acrederr.UnknownAccount), acrederr.IsCode(err, acrederr.NotPermitted):
+		return unlisted, ""
+	}
+	var code string
+	for _, c := range []string{acrederr.StoreUnavailable, acrederr.StoreDenied} {
+		if acrederr.IsCode(err, c) {
+			code = " (" + c + ")"
+		}
+	}
+	return fmt.Sprintf(unread, code), "run acred doctor" + reach
 }
 
 // withheld is all an agent is told of a failure once it may not be told the name
-// of the account: the code, the inputs found, and what the session knows of the
-// page and the passkey. Nothing else of err is kept, its text and cause
-// included, since any of it may name the account.
-func (s *session) withheld(err error) error {
+// of the account: why, the code, the inputs found, and what the session knows of
+// the page and the passkey, with advice that names no account. Nothing else of
+// err is kept, its text and cause included, since any of it may name the account.
+func (s *session) withheld(err error, why, advice string) error {
 	refusal := &acrederr.Error{Code: "error", Details: map[string]any{}}
 	if coded, ok := errors.AsType[*acrederr.Error](err); ok {
 		refusal.Code = coded.Code
 		if found, ok := coded.Details["found"]; ok {
 			refusal.Details["found"] = found
 		}
+	}
+	if advice != "" {
+		refusal.Details["advice"] = advice
 	}
 	var became string
 	switch {
@@ -542,15 +569,18 @@ func (s *session) withheld(err error) error {
 		became = "the browser blocked the submit"
 	case s.submitted:
 		became, refusal.Details["submitted"] = "the form was submitted", true
+	case s.pressed:
+		became = mayHaveSubmitted
 	case s.wrote:
-		became = "the form may have been submitted"
+		became, refusal.Details["submitted"] = "acred did not submit the form", false
 	default:
 		became, refusal.Details["submitted"] = "nothing was filled or submitted", false
 	}
-	if s.inPage {
+	// A page that has navigated no longer has the values.
+	if s.inPage && refusal.Code != acrederr.Navigated {
 		became += "; " + s.left()
 	}
-	refusal.Message = unlisted + "; " + became
+	refusal.Message = why + "; " + became
 	return refusal
 }
 
@@ -590,13 +620,16 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		if opts.Alias != "" || account.Alias == "" {
 			return
 		}
-		withhold := !opts.Person && !f.listed(ctx, account.Alias, s.timeout)
+		var why, advice string
+		if !opts.Person {
+			why, advice = f.withholds(ctx, account.Alias, opts.Reach, s.timeout)
+		}
 		_, coded := errors.AsType[*acrederr.Error](err)
 		switch {
-		case withhold && err == nil:
-			result.Alias, result.AliasWithheld = "", unlisted
-		case withhold:
-			err = s.withheld(err)
+		case why != "" && err == nil:
+			result.Alias, result.AliasWithheld = "", why
+		case why != "":
+			err = s.withheld(err, why, advice)
 		case coded:
 			err = ofAccount(account.Alias, err)
 		}
@@ -872,7 +905,14 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	// From here on the document holds the values, so losing it is success.
 	args = scriptArgs{}
 	result.Submitted = true
-	if _, err := s.call(ctx, "submit", args); err != nil {
+	// A page that submitted by itself is known to have.
+	s.pressed = !s.submitted
+	reply, err = s.call(ctx, "submit", args)
+	// An answer tells: a refusal comes before the click.
+	if err == nil || reply.Code != "" {
+		s.pressed = false
+	}
+	if err != nil {
 		return submittedOr(result, err)
 	}
 	s.submitted = true

@@ -707,7 +707,7 @@ func TestFillConnectionLost(t *testing.T) {
 	}
 	filler := &fill.Filler{Browser: f.connect(t), Accounts: accounts}
 	_, err = filler.Fill(testContext(t), fill.Options{Alias: "site", TargetID: "PAGE1"})
-	const want = "the browser connection closed; the values may still be in the page"
+	const want = "the browser connection closed; the form may have been submitted; the values may still be in the page"
 	if !acrederr.IsCode(err, acrederr.BrowserUnavailable) || err.Error() != want {
 		t.Fatalf("Fill = %v, want %s: %s", err, acrederr.BrowserUnavailable, want)
 	}

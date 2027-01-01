@@ -136,19 +136,26 @@ func (f *Filler) unconfirmed(
 	ctx context.Context, s *session, saved vault.AccountSummary, previous *vault.Passkey, stopped bool, cause error,
 	opts Options,
 ) error {
+	// A cancelled call puts it back too.
+	ctx = context.WithoutCancel(ctx)
+	// What to do when the store does not take that write, or the account is gone.
+	const advice = "if acred account list no longer shows %q, add it again with acred account add; " +
+		"then run %s at the terminal and press the site's button"
+	todo := func(name string) string {
+		return fmt.Sprintf(advice, name, vault.AccountCommand("acred fill", name, opts.Reach+" --only new-passkey"))
+	}
+	now, found, gone := f.holder(ctx, saved)
+	if gone {
+		return s.gone(saved.Alias, todo(saved.Alias), previous != nil, stopped, cause)
+	}
 	if previous == nil && !stopped {
 		return passkeyKept(cause, "the passkey was saved in account %q, but the page may not have received it, "+
 			"so check on the site that it was added", saved.Alias)
 	}
-	// A cancelled call puts it back too.
-	ctx = context.WithoutCancel(ctx)
-	// What to do when the store does not take that write.
-	const advice = "if acred account list no longer shows %q, add it again with acred account add; " +
-		"then run %s at the terminal and press the site's button"
 	// A rename or a setting for agents changed since the key was saved must not
 	// cost the old one. A new name the client does not reach is not told to it.
 	name := saved.Alias
-	if now, ok := f.holder(ctx, saved); ok {
+	if found {
 		saved = now
 		if opts.reaches(now.Alias) {
 			name = now.Alias
@@ -165,17 +172,16 @@ func (f *Filler) unconfirmed(
 		if !opts.reaches(saved.Alias) {
 			err = errors.New("it could not be written")
 		}
-		todo := fmt.Sprintf(advice, name, vault.AccountCommand("acred fill", name, opts.Reach+" --only new-passkey"))
 		if previous == nil {
 			s.passkey = "a passkey that the site does not have was saved and " + out + " taken out"
 			return passkeyKept(err, "the page stopped waiting, and the passkey saved in account %q, which the site "+
-				"does not have, %s taken out; %s", name, out, todo)
+				"does not have, %s taken out; %s", name, out, todo(name))
 		}
 		s.passkey = "the old passkey " + lost + ", since it " + why + "; sign in to the site by other means, " +
 			"add a passkey again, and remove the others there"
 		return passkeyKept(err, "the old passkey of account %q %s: the page did not confirm the new one, and the old "+
 			"one %s; sign in to the site by other means; %s; then remove the other passkeys "+
-			"there", name, lost, why, todo)
+			"there", name, lost, why, todo(name))
 	}
 	// What the store could not do comes after what became of the passkey.
 	if previous == nil {
@@ -198,23 +204,46 @@ func (f *Filler) unconfirmed(
 		"confirmed; the site may now list a second passkey, which can be removed there", name)
 }
 
+// gone is the failure of an unconfirmed registration whose key no account holds
+// any more, so there is nothing to keep or to take out.
+func (s *session) gone(alias, todo string, replaced, stopped bool, cause error) error {
+	s.passkey = "the passkey that was saved went with the account"
+	if stopped {
+		s.passkey += ", and the site does not have it"
+	} else {
+		s.passkey += "; check on the site whether it lists it, and remove it there"
+	}
+	if replaced {
+		s.passkey += "; the old passkey is gone too, so sign in to the site by other means and add a passkey again"
+	}
+	message := fmt.Sprintf("account %q was removed or replaced while a passkey was added; %s; %s",
+		alias, s.passkey, todo)
+	if stopped {
+		return passkeyRefused("%s", message)
+	}
+	return passkeyKept(cause, "%s", message)
+}
+
 // holder is the account that has the passkey of saved now, under its name or,
-// once renamed, another.
-func (f *Filler) holder(ctx context.Context, saved vault.AccountSummary) (vault.AccountSummary, bool) {
+// once renamed, another. gone says that no account has it, and is false where
+// that cannot be told.
+func (f *Filler) holder(
+	ctx context.Context, saved vault.AccountSummary,
+) (now vault.AccountSummary, found, gone bool) {
 	if saved.Passkey == nil {
-		return saved, false
+		return saved, false, false
 	}
 	has := func(a vault.AccountSummary) bool {
 		return a.Passkey != nil && bytes.Equal(a.Passkey.CredentialID, saved.Passkey.CredentialID)
 	}
 	if now, err := f.Accounts.Lookup(ctx, saved.Alias); err == nil && has(now) {
-		return now, true
+		return now, true, false
 	}
 	accounts, err := f.Accounts.List(ctx, "")
 	if i := slices.IndexFunc(accounts, has); err == nil && i >= 0 {
-		return accounts[i], true
+		return accounts[i], true, false
 	}
-	return saved, false
+	return saved, false, err == nil
 }
 
 // changed refuses a registration for the account, which is no longer as this
@@ -466,7 +495,8 @@ func (f *Filler) signIn(
 		return none, unconfirmedSignIn(err)
 	}
 	if answered.Gone == nil || *answered.Gone {
-		return none, passkeyRefused("the page did not take the passkey; check whether it signed in")
+		s.passkey = "the page did not take the passkey; check whether it signed in"
+		return none, passkeyRefused("%s", s.passkey)
 	}
 	return answeredWith(result, vault.FieldPasskey, PasskeySigned, rpID, own.Algorithm), nil
 }
