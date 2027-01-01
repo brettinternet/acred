@@ -114,7 +114,8 @@ tests over heavy mocking, isolate tests from real user config/keychain/browser s
 weaken or skip a test to pass CI.
 
 No test may raise an authentication dialog: the browser tests run `internal/chrometest/testhost`,
-whose confirmer the test answers. The real dialog is checked by hand, on macOS, with
+whose confirmer the test answers. A passkey request that Chrome would hand to Touch ID goes to a
+virtual authenticator. The real dialog is checked by hand, on macOS, with
 `task cli:build && go run -tags handcheck ./internal/confirm/handcheck bin/acred`.
 
 The page script (`internal/fill/page.js`) only runs in a browser. Its tests and the end-to-end tests

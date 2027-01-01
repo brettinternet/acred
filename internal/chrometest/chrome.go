@@ -271,11 +271,31 @@ func (c Chrome) OpenTab(t *testing.T, address string) string {
 // has its APIs, awaits its promise, and returns its JSON.
 func (c Chrome) EvalMain(t *testing.T, id, expression string) string {
 	t.Helper()
+	call, detach := c.attach(t, id, 5*time.Second)
+	defer detach()
+	return evalMain(t, call, expression)
+}
+
+// EvalMainWithAuthenticator is EvalMain, for up to 15 seconds, in a tab whose
+// passkey requests go to a virtual authenticator with options and to no real
+// one, so that none asks the person. The browser takes it away when any client
+// lets go of the tab, so nothing else may use the tab meanwhile.
+func (c Chrome) EvalMainWithAuthenticator(t *testing.T, id string, options map[string]any, expression string) string {
+	t.Helper()
+	call, detach := c.attach(t, id, 15*time.Second)
+	defer detach()
+	call("WebAuthn.enable", nil)
+	call("WebAuthn.addVirtualAuthenticator", map[string]any{"options": options})
+	return evalMain(t, call, expression)
+}
+
+func evalMain(t *testing.T, call caller, expression string) string {
+	t.Helper()
 	var evaluated struct {
 		Result           struct{ Value json.RawMessage }
 		ExceptionDetails any
 	}
-	raw := c.Command(t, id, "Runtime.evaluate",
+	raw := call("Runtime.evaluate",
 		map[string]any{"expression": expression, "awaitPromise": true, "returnByValue": true})
 	if err := json.Unmarshal(raw, &evaluated); err != nil || evaluated.ExceptionDetails != nil {
 		t.Fatalf("evaluate %s: %v %v", expression, err, evaluated.ExceptionDetails)
@@ -286,26 +306,45 @@ func (c Chrome) EvalMain(t *testing.T, id, expression string) string {
 // Command calls one CDP method of the page and returns its result.
 func (c Chrome) Command(t *testing.T, id, method string, params map[string]any) json.RawMessage {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
+	call, detach := c.attach(t, id, 5*time.Second)
+	defer detach()
+	return call(method, params)
+}
+
+// caller calls one CDP method over a connection and returns its result.
+type caller func(method string, params map[string]any) json.RawMessage
+
+// attach opens a connection to the page that lasts until detach, or for limit.
+func (c Chrome) attach(t *testing.T, id string, limit time.Duration) (call caller, detach func()) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), limit)
 	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(c.HTTP, "http")+"/devtools/page/"+id, nil)
 	if err != nil {
+		cancel()
 		t.Fatal(err)
 	}
-	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(16 << 20) // a screenshot
-	err = wsjson.Write(ctx, conn, map[string]any{"id": 1, "method": method, "params": params})
-	var reply struct {
-		Error  any
-		Result json.RawMessage
-	}
-	if err == nil {
-		err = wsjson.Read(ctx, conn, &reply)
-	}
-	if err != nil || reply.Error != nil {
-		t.Fatalf("%s: %v %v", method, err, reply.Error)
-	}
-	return reply.Result
+	return func(method string, params map[string]any) json.RawMessage {
+			t.Helper()
+			err := wsjson.Write(ctx, conn, map[string]any{"id": 1, "method": method, "params": params})
+			var reply struct {
+				ID     int
+				Method string // of an event, which has no ID
+				Error  any
+				Result json.RawMessage
+			}
+			// A page that the command closes says so in place of a reply.
+			for err == nil && reply.ID == 0 && reply.Method != "Inspector.detached" {
+				err = wsjson.Read(ctx, conn, &reply)
+			}
+			if err != nil || reply.Error != nil {
+				t.Fatalf("%s: %v %v", method, err, reply.Error)
+			}
+			return reply.Result
+		}, func() {
+			_ = conn.CloseNow()
+			cancel()
+		}
 }
 
 // Eval runs function in the tab and returns its JSON, or "" while it cannot run.

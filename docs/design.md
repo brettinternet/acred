@@ -1087,7 +1087,9 @@ A request whose options the browser's own `create()` cannot read, such as a `cha
 
 acred ignores the extensions it does not know, as WebAuthn allows, even where Chromium refuses a request over one. It refuses two, with Chromium's error, since the page asks for a failure or for another kind of signature: `enforceCredentialProtectionPolicy` and a `payment` that has `isPayment` in `create()`, and any `payment` in `get()`.
 
-Browsers differ on a payment passkey whose `create()` asks for what one needs: a platform authenticator, a discoverable credential, and user verification. Chromium 159 shows no dialog of its own for it and hands it to its platform authenticator. Google Chrome on a Mac has one, Touch ID, and in headless Chrome 159, where no one can answer it, the call fails at once with `NotAllowedError`. Chromium 159 on the same Mac says it has no such authenticator, and its call waits. acred refuses the request with `NotSupportedError` in either, before any authenticator sees it.
+Browsers differ on `payment`. Chromium has the extension on macOS, Windows, and Android, and there refuses it as above. On Linux and ChromeOS it is off: Chromium ignores it as one it does not know, and the call waits for an ordinary passkey. `PublicKeyCredential.getClientCapabilities()` says which, as `extension:payment`. acred refuses it in either, since the site would otherwise take an ordinary passkey for one made for payments.
+
+Where Chromium has the extension, it accepts a `create()` that asks for what a payment passkey needs: a platform authenticator, a discoverable credential, and user verification. It shows no dialog of its own for it and hands it to its platform authenticator. Google Chrome on a Mac has one, Touch ID, so macOS asks the person, and the call waits for the answer. While the screen is locked macOS refuses at once, and the call fails with `NotAllowedError`. Chromium 159 on the same Mac says it has no such authenticator, and its call waits. acred refuses the request with `NotSupportedError` in each, before any authenticator sees it.
 
 A request that fails one of the checks above fails in the page too, as a browser's refusal does, and `create()` is put back. The browser takes an empty challenge or user ID, and acred refuses both. acred writes the origin it checked into the signed data, never one the page reports. It takes hold of the page's world between two readings of the origin, and reads the request and answers only through that hold, so a navigation in between stops it.
 
@@ -1648,7 +1650,13 @@ Checked with Google Chrome 159.0.8154.113 on macOS 27.2.1 (arm64): `task test:br
 
 Checked in a Debian 13 container (linux/arm64) with Debian's Chromium 156.0.8078.159 and Google Chrome 159.0.8154.112: `task test:browser` passes with Chromium alone, with both installed (which uses Chrome), and with `CHROME_PATH` naming Chromium.
 
-Checked there with a throwaway unpacked extension, headless, before the [extension](#browser-extension) was built:
+Checked for `payment` in [registering](#registering), headless:
+
+- In an Ubuntu 26.04 container (linux/arm64), Google Chrome 159.0.8154.112 leaves `get()` with `payment`, and `create()` with `isPayment`, waiting. With `--enable-features=SecurePaymentConfirmationBrowser` it refuses both.
+- On macOS 27.2.1 (arm64) with the screen locked, Google Chrome 159.0.8154.113 fails a payment passkey with `NotAllowedError`, and macOS logs that it cancelled the request because "System authentication is running". That an unlocked Mac asks and the call waits is from Chromium's source, not tried here, since it would ask on the person's screen. On a macOS runner of GitHub, Chrome says it has a platform authenticator, and the call was still waiting after 10 seconds.
+- With a virtual authenticator that cannot verify the person, Chrome and Chromium fail the payment passkey with `NotAllowedError` on macOS, and Chrome does on Linux.
+
+Checked in the Debian container with a throwaway unpacked extension, headless, before the [extension](#browser-extension) was built:
 
 - `--load-extension` loads it. Chrome 159 ignores the flag.
 - A script injected into the isolated world with `scripting.executeScript` reads the page's `self.origin`, and state kept in its global object is invisible to the page. Evaluating a string there is refused by the content security policy.
