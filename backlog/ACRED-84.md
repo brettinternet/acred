@@ -7,7 +7,7 @@ priority: low
 labels: [security]
 blocked_by: [ACRED-83]
 created: 2026-12-31T19:42:41Z
-updated: 2027-01-01T04:02:36Z
+updated: 2027-01-01T04:08:24Z
 ---
 
 Add and use an account's passkey in a browser reached through the extension.
@@ -20,7 +20,7 @@ The design is under Passkeys in `docs/design.md`, proposed and not implemented (
 - [x] A passkey is added and signs in to the test application through the extension transport, with no new permission in the manifest
   Evidence: ran 05be868d57a0: sh -c 'git diff --quiet "$(git merge-base main HEAD)" HEAD -- extension/manifest.json && out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -v -tags browser ./internal/e2e -run "TestPasskey(Registration|SignIn)\$" 2>&1) && echo "$out" | grep -q -- "--- PASS: TestPasskeyRegistration/extension" && echo "$out" | grep -q -- "--- PASS: TestPasskeySignIn/extension"'
 - [x] The refusals of the CDP transport hold, and the extension answers only in the document that was checked
-  Evidence: ran 489cf496a314: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -v -tags browser ./internal/e2e -run "TestPasskey|TestPageWords" 2>&1) && ! echo "$out" | grep -q -- "--- SKIP" && for t in Registration/extension SignIn/extension Document/extension Successor/extension AnswerNotConfirmed/extension; do echo "$out" | grep -q -- "--- PASS: TestPasskey$t" || exit 1; done && echo "$out" | grep -q -- "--- PASS: TestPageWordsStayOutOfExtensionErrors"'
+  Evidence: ran 05be868d57a0: sh -c 'export CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium; out=$(mise exec -- go test -count=1 -v -tags browser ./internal/e2e -run "TestPasskey|TestPageWords" 2>&1 && mise exec -- go test -count=1 -v -tags browser ./internal/fill -run "TestPasskeyOptions|TestPasskeyRequestIsSignedOnce" 2>&1) && ! echo "$out" | grep -q -- "--- SKIP" && for t in Registration SignIn Document Successor AnswerNotConfirmed OptionsAsTheBrowserReadsThem RequestIsSignedOnce; do echo "$out" | grep -q -- "--- PASS: TestPasskey$t/extension" || exit 1; done && echo "$out" | grep -q -- "--- PASS: TestPageWordsStayOutOfExtensionErrors"'
 
 ## Definition of done
 
