@@ -422,12 +422,14 @@ func (r *relay) admit(c *hostConn, m message, args socketArgs) (out message, cod
 	switch m.Op {
 	case opPages:
 		forwarded = socketArgs{Origins: args.Origins}
+	case opFrames:
+		forwarded = socketArgs{Page: args.Page}
 	case opOpen:
 		if len(c.realms) >= maxRealms {
 			return out, acrederr.BrowserUnavailable, "too many realms are open on this connection"
 		}
 		r.nextID++
-		forwarded = socketArgs{Page: args.Page, Realm: strconv.FormatInt(r.nextID, 10)}
+		forwarded = socketArgs{Page: args.Page, Frame: args.Frame, Realm: strconv.FormatInt(r.nextID, 10)}
 		c.realms[forwarded.Realm] = false
 	case opCall, opClose:
 		wrote, open := c.realms[args.Realm]
@@ -443,9 +445,9 @@ func (r *relay) admit(c *hostConn, m message, args socketArgs) (out message, cod
 			delete(c.realms, args.Realm)
 		}
 	default:
-		return out, acrederr.NotPermitted, "the socket carries only pages, open, call, and close"
+		return out, acrederr.NotPermitted, "the socket carries only pages, frames, open, call, and close"
 	}
-	if m.Op == opPages || m.Op == opOpen {
+	if m.Op == opPages || m.Op == opFrames || m.Op == opOpen {
 		forwarded.Tab = c.tab
 	}
 	data, err := json.Marshal(forwarded)

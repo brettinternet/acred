@@ -50,6 +50,15 @@ type Browser interface {
 	ScriptDigest() string
 }
 
+// Framed is a Browser that reaches the frames of a page.
+type Framed interface {
+	// Frames lists the documents below the page's main frame that the browser
+	// may run the page script in.
+	Frames(ctx context.Context, pageID string) ([]string, error)
+	// OpenFrame returns a private realm, as Open does, in one that Frames listed.
+	OpenFrame(ctx context.Context, pageID, frame string) (Realm, error)
+}
+
 // Access is a Browser that lists only the pages of sites it was granted.
 type Access interface {
 	// Permitted refuses with not_permitted when none of the origins was granted.

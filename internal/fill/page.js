@@ -69,7 +69,10 @@ function acred(op, arg) {
     found: found.map(describe),
     advice,
   });
-  const none = (what) => refuse("no_field", `no ${what} field on the page`);
+  // The refusal of a document that has nothing to fill, which has acred look in
+  // the frames of the page.
+  const nothing = (message) => ({ ...refuse("no_field", message), empty: true });
+  const none = (what) => nothing(`no ${what} field on the page`);
   const several = (what, found) =>
     refuse("ambiguous_field", `acred cannot tell which ${what} field to fill`, found);
 
@@ -571,7 +574,7 @@ function acred(op, arg) {
       !code.all.length &&
       !matched.some(({ field, found }) => field.secret && found.length)
     ) {
-      return refuse("no_field", "no sign-in form on this page");
+      return nothing("no sign-in form on this page");
     }
     if (severalUsers && (have("username") || !code.all.length)) return several("username", users);
     if (!code.fields && (have("totp") || (!password && !username))) return several(what, code.all);
@@ -632,7 +635,7 @@ function acred(op, arg) {
     }
     const present = [username && "username", password && "password", otp && "totp"].filter(Boolean);
     if (!present.length && !named.length) {
-      return refuse("no_field", "no sign-in form on this page");
+      return nothing("no sign-in form on this page");
     }
     // A field without a value is left out if another can be filled. A password
     // never is: submitting without it would not sign in.
@@ -1261,9 +1264,42 @@ function acred(op, arg) {
     }
   }
 
+  // The places among this document's frames of those that a person can see, and
+  // of the remembered one while it is among them. A browser counts no frame that
+  // is in a shadow root.
+  function frames() {
+    const shown = [];
+    let at = -1;
+    for (const el of document.querySelectorAll("iframe")) {
+      for (let i = 0; i < window.length; i++) {
+        if (window[i] !== el.contentWindow) continue;
+        if (i === arg.keep) realm.kept = el;
+        if (!seen(el)) continue;
+        shown.push(i);
+        if (el === realm.kept) at = i;
+      }
+    }
+    return { shown, at };
+  }
+
+  // The place of this document's window among the frames of the main frame, or
+  // -1 if it is not directly in it.
+  function place() {
+    if (window !== window.top && window.parent === window.top) {
+      for (let i = 0; i < window.parent.length; i++) {
+        if (window.parent[i] === window) return i;
+      }
+    }
+    return -1;
+  }
+
   switch (op) {
     case "origin":
       return { origin: self.origin };
+    case "frames":
+      return frames();
+    case "place":
+      return { index: place() };
     case "detect": {
       const got = detect();
       if (got.code) return got;

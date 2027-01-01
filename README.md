@@ -278,7 +278,9 @@ do not include it: build it from a checkout and load `bin/extension` unpacked. I
 fills the one you choose; below them are your other accounts, which open and never fill. `Alt+Shift+F`, or "Sign in with acred" in the right-click menu of an input,
 fills the only one, and opens that list otherwise. On a sign-up or change-password page,
 or a form that asks for more than the account has, it fills what it can and leaves you to submit. For `acred` and agents to fill there
-too, check "Allow agents on this site" in the popup. With
+too, check "Allow agents on this site" in the popup. A sign-in form in a
+[frame of another site](docs/design.md#frames) is filled when the account has that site and the page's, and here only
+once you have allowed both. With
 [`extension.fill: confirm`](docs/design.md#asking-before-a-fill) it asks before each sign-in you start there, and refuses where it cannot ask, as on Linux.
 It also shows, adds, edits, and removes accounts, reads the TOTP QR code that a site shows
 where the browser can, and you confirm changes with Touch ID

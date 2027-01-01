@@ -181,7 +181,8 @@ export interface Replies {
 // What the host asks of the extension. A close that wants no answer has ID 0.
 export type HostRequest = { id: number } & (
   | { op: "pages"; args: { origins?: string[]; tab?: string } }
-  | { op: "open"; args: { page: string; realm: string; tab?: string } }
+  | { op: "frames"; args: { page: string; tab?: string } }
+  | { op: "open"; args: { page: string; realm: string; frame?: string; tab?: string } }
   | { op: "call"; args: { realm: string; op: string; arg?: unknown; main?: boolean } }
   | { op: "close"; args: { realm: string } }
 );

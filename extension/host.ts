@@ -1,4 +1,4 @@
-// The connection to the native host, which asks for pages, open, call, and close,
+// The connection to the native host, which asks for pages, frames, open, call, and close,
 // and is asked for what a person wants. Nothing here may log a message or keep
 // one.
 
@@ -12,7 +12,7 @@ import type {
 } from "./messages";
 
 const HOST = "io.github.brettinternet.acred";
-const PROTOCOL = 10;
+const PROTOCOL = 11;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 // Below what the host reads, past which it would end.
@@ -23,6 +23,7 @@ type Args<Op> = Extract<HostRequest, { op: Op }>["args"];
 // What answers the host, and what ends with the connection.
 export interface Operations {
   pages(args: Args<"pages">): Promise<unknown>;
+  frames(args: Args<"frames">): Promise<unknown>;
   open(args: Args<"open">): Promise<unknown>;
   call(args: Args<"call">): Promise<unknown>;
   close(args: Args<"close">): unknown;
@@ -186,6 +187,8 @@ async function perform(request: HostRequest): Promise<unknown> {
   switch (request.op) {
     case "pages":
       return operations.pages(request.args);
+    case "frames":
+      return operations.frames(request.args);
     case "open":
       return operations.open(request.args);
     case "call":

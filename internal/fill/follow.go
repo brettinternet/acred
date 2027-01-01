@@ -1,6 +1,7 @@
 package fill
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -109,6 +110,8 @@ type follow struct {
 	given   []string  // the fields that were filled
 	origins []string  // where they were filled
 	end     time.Time // no write begins after it
+	// waitLoad says that a frame that has not loaded is still waited for.
+	waitLoad bool
 }
 
 // more reports whether the account has something left that a further page could
@@ -138,6 +141,9 @@ type noStep struct {
 	// wait says that the page may yet change, and ended is why only once it has
 	// not.
 	wait bool
+	// loading says that a frame has yet to load: the wait for a next page starts
+	// once it has.
+	loading bool
 }
 
 func (e *noStep) Error() string { return "no next step: " + e.ended }
@@ -285,12 +291,13 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 			if !s.submitted {
 				break
 			}
-			step = Result{Filled: s.filled, Submitted: true}
+			step = Result{Filled: s.filled, Submitted: true, Frame: s.frame}
 		}
 		if step.Filled == nil {
 			break
 		}
 		result.Steps++
+		result.Frame = cmp.Or(step.Frame, result.Frame)
 		result.Submitted = step.Submitted
 		if step.Submitted {
 			give(step.Filled)
@@ -340,7 +347,15 @@ func (f *Filler) arrive(ctx context.Context, s *session, opts Options, next *fol
 				if !strings.HasPrefix(reply.Origin, "http") {
 					return ErrorPage()
 				}
-				return nil
+				// With a frame that was filled gone, the page around it says
+				// nothing of what came of it.
+				if s.top == nil {
+					next.waitLoad = time.Since(seen) < defaultLookWait
+					err = f.frameFilled(bounded, s, opts.TargetID, next.account, next)
+				}
+				if err == nil || !errors.Is(err, errLoading) {
+					return err
+				}
 			}
 		}
 		switch {
@@ -352,7 +367,8 @@ func (f *Filler) arrive(ctx context.Context, s *session, opts Options, next *fol
 		case acrederr.IsCode(err, acrederr.NoMatchingTab):
 			return nil
 		case errors.Is(err, ErrGone):
-			s.close()
+			s.drop()
+		case errors.Is(err, errLoading):
 		case err != nil && !acrederr.IsCode(err, acrederr.PageUnresponsive) && time.Since(seen) > defaultLookWait:
 			return err
 		}
@@ -427,7 +443,7 @@ func (f *Filler) await(ctx context.Context, s *session, opts Options, next *foll
 		return acrederr.IsCode(err, acrederr.PageUnresponsive) && time.Since(seen) < 3*look
 	}
 	gone := func() {
-		s.close()
+		s.drop()
 		seen, until = time.Time{}, time.Time{}
 	}
 	s.reset()
@@ -478,11 +494,14 @@ func (f *Filler) await(ctx context.Context, s *session, opts Options, next *foll
 		if until.IsZero() {
 			until = time.Now().Add(look)
 		}
+		next.waitLoad = time.Since(seen) < look
 		step, err := f.step(bounded, s, opts, next)
 		var none *noStep
 		switch {
 		case err == nil:
 			return step, nil
+		case errors.As(err, &none) && none.loading:
+			until = time.Time{}
 		case errors.As(err, &none) && none.wait:
 			last = none
 		case errors.Is(err, ErrGone) && !s.wrote:

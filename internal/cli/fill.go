@@ -206,8 +206,12 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 		submitted += "; " + ending
 	}
 	name, why := accountOf(result)
+	on := result.Origin
+	if result.Frame != "" {
+		on = "a frame of " + result.Frame + " on " + on
+	}
 	_, err = fmt.Fprintf(out, "Filled %s of %s on %s (target %s), %s%s\n",
-		strings.Join(result.Filled, ", "), name, result.Origin, result.Target, submitted, why)
+		strings.Join(result.Filled, ", "), name, on, result.Target, submitted, why)
 	return err
 }
 

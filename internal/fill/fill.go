@@ -247,9 +247,12 @@ type Result struct {
 	// Alias is left out, and AliasWithheld says why, for an agent that named
 	// none, once a list would no longer tell it of the account or the store cannot
 	// be read.
-	Alias     string   `json:"alias,omitempty"`
-	Target    string   `json:"target"`
-	Origin    string   `json:"origin"`
+	Alias  string `json:"alias,omitempty"`
+	Target string `json:"target"`
+	Origin string `json:"origin"`
+	// Frame is the origin of the frame that was filled, if it was not the page's
+	// main frame.
+	Frame     string   `json:"frame,omitempty"`
 	Filled    []string `json:"filled"` // field names
 	Submitted bool     `json:"submitted"`
 	// Steps is how many pages of a sign-in were filled, and Ended why it ended.
@@ -404,6 +407,8 @@ type scriptArgs struct {
 	// Tell has "clear" answer whether it left a secret, not whether the fill
 	// failed.
 	Tell bool `json:"tell,omitempty"`
+	// Keep has "frames" remember the frame element in this place.
+	Keep *int `json:"keep,omitempty"`
 }
 
 // scriptReply is what the page script returns. A Code is a refusal.
@@ -426,12 +431,20 @@ type scriptReply struct {
 	Leaving     bool `json:"leaving"` // a navigation is under way
 	// Advice is about the options of a fill, for a caller that has them.
 	Advice string `json:"advice"`
+	Empty  bool   `json:"empty"` // the document has nothing to fill
+	Shown  []int  `json:"shown"` // the places of the shown frames
+	Index  int    `json:"index"` // the place of this frame, or -1
+	At     *int   `json:"at"`    // the place of the remembered frame while shown, or -1
 }
 
 // session is one fill's realm and how far the step in it has come, which decides
 // what a failed call means.
 type session struct {
-	realm     Realm
+	realm Realm // the document being filled
+	// top is the realm of the main frame and frame the origin of the document
+	// being filled, both only while that is a frame.
+	top       Realm
+	frame     string
 	timeout   time.Duration
 	inPage    bool     // the secret may be in the page
 	wrote     bool     // the page was sent values to fill
@@ -460,10 +473,12 @@ func (s *session) reset() {
 }
 
 func (s *session) close() {
-	if s.realm != nil {
-		_ = s.realm.Close()
-		s.realm = nil
+	for _, realm := range []Realm{s.realm, s.top} {
+		if realm != nil {
+			_ = realm.Close()
+		}
 	}
+	s.realm, s.top, s.frame = nil, nil, ""
 }
 
 // call runs one operation of the page script within the call deadline.
@@ -734,6 +749,17 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 		account, targetID = found[0].account, found[0].ID
 	}
 
+	// The frame that the page before was filled in, which is looked at again once
+	// the main frame has nothing.
+	var held Realm
+	if s.top != nil {
+		held, s.realm, s.top, s.frame = s.realm, s.top, nil, ""
+		defer func() {
+			if held != nil && held != s.realm {
+				_ = held.Close()
+			}
+		}()
+	}
 	if s.realm == nil {
 		if s.realm, err = f.open(ctx, s, targetID, opts); err != nil {
 			return Result{}, err
@@ -811,6 +837,13 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 		args.Digits = totp.DefaultDigits
 	}
 	reply, err = s.call(ctx, "detect", args)
+	// What the main frame has is filled. Only with nothing there, and on a page
+	// that is the account's very site, are its frames looked at. Registration
+	// is of the main frame alone.
+	if err != nil && reply.Empty && account.Fit(result.Origin, false) == vault.FitExact &&
+		!slices.Contains(opts.Only, FieldNewPassword) {
+		reply, err = f.inFrames(ctx, s, targetID, account, next, args, &held, reply, err)
+	}
 	// A person can press what acred cannot choose, so theirs is filled all the
 	// same and left to them.
 	if opts.Person && submit && acrederr.IsCode(err, acrederr.NoSubmitControl) {
@@ -823,6 +856,7 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 		}
 		return Result{}, err
 	}
+	result.Frame = s.frame
 	if next != nil {
 		if err := next.judge(reply); err != nil {
 			return Result{}, err
@@ -863,8 +897,10 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		_, err := s.call(ctx, "check", args)
-		return err
+		if _, err := s.call(ctx, "check", args); err != nil || s.top == nil {
+			return err
+		}
+		return s.stillShown(ctx)
 	}
 	if asked {
 		// The page may have left while the person was asked.
