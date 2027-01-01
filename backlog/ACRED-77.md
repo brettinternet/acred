@@ -1,7 +1,7 @@
 ---
 id: ACRED-77
 title: Export accounts for another password manager
-status: todo
+status: in-progress
 type: feature
 priority: low
 labels: [cli, security]
@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-64, ACRED-76]
 files: [internal/importer/, internal/cli/, docs/, README.md]
 created: 2026-12-31T18:42:34Z
-updated: 2026-12-31T18:57:07Z
+updated: 2027-01-01T07:08:39Z
 ---
 
 Write every account to a file that other password managers can import.
@@ -53,14 +53,22 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 
 ## Acceptance criteria
 
-- [ ] acred export writes every account to one Bitwarden JSON file, and acred import reads it back with the same usernames, passwords, TOTP secrets, and named fields
-- [ ] It warns that the file is not encrypted and asks, and takes the approval for showing secrets; without both no secret is read and no file is written
-- [ ] Everything that the file cannot hold is listed, values from commands included, and no command runs
-- [ ] An existing file is never replaced, and the new one can be read by its owner only
-- [ ] It needs a terminal, and the terminal UI, the extension, and the MCP server do not have it
+- [x] acred export writes every account to one Bitwarden JSON file, and acred import reads it back with the same usernames, passwords, TOTP secrets, and named fields
+  Evidence: ran ac50de384c0f: go test ./internal/cli ./internal/vault ./internal/importer -count=1 -v -run '^(TestExportIsReadBackByImport|TestSaveValidation|TestEditKeepsWhatIsOverTheLimits|TestBitwardenWritesNothingThatParseRefuses)$'
+- [x] It warns that the file is not encrypted and asks, and takes the approval for showing secrets; without both no secret is read and no file is written
+  Evidence: ran ac50de384c0f: go test ./internal/cli -count=1 -v -run '^(TestExportIsReadBackByImport|TestExportRefused)$'
+- [x] Everything that the file cannot hold is listed, values from commands included, and no command runs
+  Evidence: ran ac50de384c0f: go test ./internal/cli -count=1 -v -run '^TestExportListsWhatTheFileCannotHoldAndRunsNoCommand$'
+- [x] An existing file is never replaced, and the new one can be read by its owner only
+  Evidence: ran ac50de384c0f: go test ./internal/cli -count=1 -v -run '^(TestExportIsReadBackByImport|TestExportRefused)$'
+- [x] It needs a terminal, and the terminal UI, the extension, and the MCP server do not have it
+  Evidence: ran ac50de384c0f: go test ./internal/cli -count=1 -v -run '^(TestExportRefused|TestOperationsOutsideTheGrant)$'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran ac50de384c0f: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran ac50de384c0f: bash -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-([^-]|$)|^\+.*\.Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed ac50de384c0f: Read the export's list, command help, README, and docs/design.md (Sites) against KeePassXC BrowserService::handleURL at e349781 and Bitwarden at 625c544: each now says how Bitwarden fills a site and that another manager may fill wider, KeePassXC on subdomains and other ports; the save limits are in design.md; task check:format passes. No real manager imported a file (Human entry of ACRED-51).
