@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-53, ACRED-41, ACRED-46]
 files: [internal/activity/, internal/cli/, internal/tui/, extension/, docs/]
 created: 2026-12-31T18:05:39Z
-updated: 2027-01-01T05:42:30Z
+updated: 2027-01-01T06:33:47Z
 ---
 
 Keep a short record of sign-ins, refusals, and changes, and show it to the person.
@@ -48,11 +48,16 @@ Notifications of the operating system, sending the record anywhere, and a settin
 
 ## Acceptance criteria
 
-- [ ] acred activity, the terminal UI, and the popup show recent sign-ins and refusals with the client, account, site, and result
-- [ ] A refusal leads to the form that fixes it, with the site filled in
-- [ ] The file holds no value, username, URL path, or title, is readable by its owner only, and stays at 1000 entries
-- [ ] An operation succeeds when nothing can be recorded, and acred doctor says so
-- [ ] docs/design.md says what is recorded and that an agent with a shell can change it
+- [x] acred activity, the terminal UI, and the popup show recent sign-ins and refusals with the client, account, site, and result
+  Evidence: ran 408f9a6ec14f: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run TestPopupSaysThatAnAgentWasRefused | grep -e "--- PASS: TestPopupSaysThatAnAgentWasRefused" && mise exec -- go test -count=1 ./internal/cli ./internal/tui -run "TestActivity|TestRefusedOn|TestEnterOnARefusal"'
+- [x] A refusal leads to the form that fixes it, with the site filled in
+  Evidence: ran 408f9a6ec14f: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run TestPopupSaysThatAnAgentWasRefused | grep -e "--- PASS: TestPopupSaysThatAnAgentWasRefused" && mise exec -- go test -count=1 ./internal/cli ./internal/tui -run "TestActivity|TestRefusedOn|TestEnterOnARefusal"'
+- [x] The file holds no value, username, URL path, or title, is readable by its owner only, and stays at 1000 entries
+  Evidence: ran 408f9a6ec14f: mise exec -- go test -count=1 ./internal/activity ./internal/cli -run 'TestManyWritersAtTheLimit|TestActivityHoldsNoValue'
+- [x] An operation succeeds when nothing can be recorded, and acred doctor says so
+  Evidence: ran 408f9a6ec14f: mise exec -- go test -count=1 -v ./internal/cli -run TestActivityThatCannotBeRecorded
+- [x] docs/design.md says what is recorded and that an agent with a shell can change it
+  Evidence: ran 408f9a6ec14f: sh -c 'grep -q "^## Activity" docs/design.md && grep -q "whoever can write the file, such as an agent with a shell, can change" docs/design.md && grep -q "It never has a value, a username" docs/design.md'
 
 ## Definition of done
 
