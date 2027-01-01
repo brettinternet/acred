@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,15 +36,27 @@ func root() string {
 	return filepath.Join(filepath.Dir(file), "..", "..")
 }
 
+// browserVersion asks the browser for its version once in a process, within
+// which CHROME_PATH does not change.
+var browserVersion = sync.OnceValues(func() (string, error) {
+	cmd := exec.Command(Find(), "--version")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", cmd, err)
+	}
+	return string(out), nil
+})
+
 // SkipWithoutExtensions skips a test in Google Chrome, which ignores
 // --load-extension.
 func SkipWithoutExtensions(t *testing.T) {
 	t.Helper()
-	version, err := exec.Command(Binary(t), "--version").Output()
+	Binary(t) // fails without a browser
+	version, err := browserVersion()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.HasPrefix(string(version), "Google Chrome") {
+	if strings.HasPrefix(version, "Google Chrome") {
 		t.Skip("Google Chrome loads no unpacked extension; set CHROME_PATH to a Chromium")
 	}
 }
