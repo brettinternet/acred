@@ -137,13 +137,12 @@ func (f form) signsIn(t *testing.T, tab string) {
 		return got != nil && got.TOTP != nil
 	})
 	f.x.ClosePopup(t)
-	for _, step := range []struct{ at, next string }{{"/login", "/totp"}, {"/totp", "/home"}} {
-		f.goTo(t, tab, f.approved+step.at)
-		f.x.Click(t, f.approved+step.at)
-		f.choose(t, alias)
-		f.closes(t)
-		f.at(t, tab, f.approved+step.next)
-	}
+	login := f.approved + "/login"
+	f.goTo(t, tab, login)
+	f.x.Click(t, login)
+	f.choose(t, alias)
+	f.closes(t)
+	f.at(t, tab, f.approved+"/home")
 	if got := accepted(f.app, "/totp"); len(got) != 1 {
 		t.Fatalf("accepted codes = %v", got)
 	}
