@@ -202,7 +202,8 @@ type form struct {
 	summary vault.AccountSummary
 	savedAt time.Time
 	loading bool
-	typed   *form // to add what it holds to the account, until that is read
+	typed   *form  // to add what it holds to the account, until that is read
+	site    string // to offer, or to add to the account that is edited
 
 	name, addSite, allow, username, password, totp, addField, agents *formRow
 
@@ -315,7 +316,11 @@ func (m *model) opened(msg openedMsg) tea.Cmd {
 
 	if f.alias == "" {
 		site := &formRow{kind: rowSite}
-		if offered := m.offeredSite(); offered != "" {
+		offered := f.site
+		if offered == "" {
+			offered = m.offeredSite()
+		}
+		if offered != "" {
 			site.input = lineInput{text: offered, cursor: len(offered)}
 		}
 		f.sites = []*formRow{site}
@@ -371,6 +376,10 @@ func (m *model) opened(msg openedMsg) tea.Cmd {
 	if f.typed != nil {
 		m.addTyped(f.typed)
 		f.typed = nil
+	}
+	if f.site != "" && !slices.Contains(s.Origins, f.site) {
+		added := &formRow{kind: rowSite, input: lineInput{text: f.site, cursor: len(f.site)}}
+		f.sites, f.focus = append(f.sites, added), added
 	}
 	return nil
 }

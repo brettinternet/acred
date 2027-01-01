@@ -21,6 +21,7 @@ func (s *Service) Free(ctx context.Context, alias string) error {
 	case err != nil:
 		return err
 	}
+	s.saw(alias, nil)
 	return ErrNameTaken
 }
 

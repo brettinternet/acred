@@ -46,7 +46,10 @@ may fill wider than acred does, KeePassXC on subdomains and other ports.
 // noExport is put before the refusal of an export.
 const noExport = "no file was written"
 
-func exportAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
+// errNoAccounts is that of an export with nothing to do.
+var errNoAccounts = errors.New("there are no accounts; add one with acred account add")
+
+func exportAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) (err error) {
 	if cmd.Args().Len() != 1 || cmd.Args().First() == "" {
 		return &usageError{msg: "expected exactly one <file> argument"}
 	}
@@ -70,6 +73,15 @@ func exportAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies,
 	if err := backup.CanWrite(path); err != nil {
 		return err
 	}
+	// One entry for the export, unless nothing happened: the person declined, or
+	// there was nothing to write.
+	ops := operations{deps, terminalGrant}
+	written, idle := 0, false
+	defer func() {
+		if !idle {
+			ops.recordBulk(ctx, "export", written, err)
+		}
+	}()
 	defer deps.Prompter.Close()
 	deps.Prompter.Say("The file is not encrypted: anyone who can read it has every password and TOTP secret in it.")
 	yes, err := askYesNo(ctx, deps.Prompter, "Write it? [y/N] ")
@@ -81,16 +93,20 @@ func exportAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies,
 		return fmt.Errorf("restore terminal: %w", err)
 	}
 	if !yes {
+		idle = true
 		return errors.New(noExport)
 	}
 	granted := terminalGrant
 	granted.secrets, granted.secretsSetting = reveal, revealKey
 	granted.approve = func(ctx context.Context, change confirm.Change) error {
-		return deps.ask(ctx, change, confirmTimeout)
+		err := deps.ask(ctx, change, confirmTimeout)
+		idle = errors.Is(err, errDeclined)
+		return err
 	}
-	ops := operations{deps, granted}
+	ops.grant = granted
 	approved, err := ops.approveExport(ctx)
 	if err != nil {
+		idle = idle || errors.Is(err, errNoAccounts)
 		return vault.Explain(noExport, err)
 	}
 	entries, left, err := ops.exportEntries(ctx, approved)
@@ -108,6 +124,7 @@ func exportAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies,
 		return err
 	}
 	if len(entries) == 0 {
+		idle = true
 		return errors.New("no account has anything that the file holds; " + noExport)
 	}
 	data, err := importer.Bitwarden(entries)
@@ -121,6 +138,7 @@ func exportAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies,
 	if err := backup.Write(path, data, backup.TempExport); err != nil {
 		return err
 	}
+	written = len(entries)
 	_, err = fmt.Fprintf(out, "Exported %s to %s\nDelete it once it is imported. For a copy to keep, use acred backup.\n",
 		accountCount(len(entries)), shown(path))
 	return err
@@ -145,7 +163,7 @@ func (o operations) approveExport(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	if len(names) == 0 {
-		return nil, errors.New("there are no accounts; add one with acred account add")
+		return nil, errNoAccounts
 	}
 	if o.grant.secrets == revealConfirm {
 		if err := o.askToReveal(ctx, confirm.Change{Operation: confirm.Export, Accounts: len(names)}); err != nil {

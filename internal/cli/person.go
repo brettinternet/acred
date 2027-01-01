@@ -80,6 +80,13 @@ type unreadItem struct {
 	Token bool   `json:"token,omitempty"`
 }
 
+// listResult is what the host answers a list with.
+type listResult struct {
+	Accounts   []listedAccount `json:"accounts"`
+	Unreadable []unreadItem    `json:"unreadable,omitempty"`
+	Refused    *refusedHere    `json:"refused,omitempty"`
+}
+
 // savedAccount is what the host answers a save with.
 type savedAccount struct {
 	Alias   string   `json:"alias"`
@@ -118,10 +125,10 @@ func (d Dependencies) answer(
 		return nil, err
 	}
 	setting, _ := saveSetting(file)
-	ops := operations{d, d.extensionGrant(setting)}
+	ops := recorded{operations{d, d.extensionGrant(setting)}}
 	switch request.Op {
 	case "view":
-		return viewForExtension(ctx, ops, request.Args)
+		return viewForExtension(ctx, ops.operations, request.Args)
 	case "list":
 		// No page means no accounts, never all of them.
 		if request.URL == "" {
@@ -147,10 +154,7 @@ func (d Dependencies) answer(
 		for i, u := range listing.Unreadable {
 			unread[i] = unreadItem{u.Name, u.Token}
 		}
-		return struct {
-			Accounts   []listedAccount `json:"accounts"`
-			Unreadable []unreadItem    `json:"unreadable,omitempty"`
-		}{listed, unread}, nil
+		return listResult{listed, unread, ops.refusal(ctx, page)}, nil
 	case "fill":
 		open := func(ctx context.Context) (Browser, error) { return opened(connect(ctx)) }
 		// The file alone says whether the person is asked: nothing that the
@@ -173,7 +177,7 @@ func (d Dependencies) answer(
 // extensionGrant is that of a person at the browser, who lists, fills, and views,
 // and saves, edits, removes, and renames as extension.save says.
 func (d Dependencies) extensionGrant(setting string) grant {
-	g := grant{list: true, fill: true, view: true, person: true}
+	g := grant{name: clientExtension, list: true, fill: true, view: true, person: true}
 	if setting == saveDeny {
 		return g
 	}
@@ -515,7 +519,7 @@ type savedAs struct {
 
 // saveFromExtension creates an account, or with replaces edits the one that was
 // viewed.
-func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage) (any, error) {
+func saveFromExtension(ctx context.Context, ops recorded, args json.RawMessage) (any, error) {
 	var in struct {
 		Alias    string   `json:"alias"`
 		Origins  []string `json:"origins"`
@@ -661,7 +665,7 @@ func httpSite(n int, site origin.Rule, only bool) string {
 	return fmt.Sprintf("site %d is http; run %s in a terminal", n, command)
 }
 
-func removeFromExtension(ctx context.Context, ops operations, args json.RawMessage) (any, error) {
+func removeFromExtension(ctx context.Context, ops recorded, args json.RawMessage) (any, error) {
 	var in aliasArgs
 	if err := decodeArgs(args, &in); err != nil {
 		return nil, err

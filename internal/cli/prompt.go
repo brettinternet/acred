@@ -38,6 +38,9 @@ type terminal struct {
 	lines *term.Terminal
 }
 
+// errCancelledAtTerminal is Ctrl-C, or Ctrl-D on an empty line.
+var errCancelledAtTerminal = errors.New("cancelled at the terminal")
+
 // noHistory keeps Up and Down from recalling an earlier answer, which would
 // let a username or "y" be entered unseen as a password or TOTP secret.
 type noHistory struct{}
@@ -144,7 +147,7 @@ func (t *terminal) read(ctx context.Context, read func(*term.Terminal) (string, 
 		case a.err == nil, errors.Is(a.err, term.ErrPasteIndicator):
 			return a.line, nil
 		case errors.Is(a.err, io.EOF): // Ctrl-C, or Ctrl-D on an empty line
-			err = errors.New("cancelled at the terminal")
+			err = errCancelledAtTerminal
 		default:
 			err = fmt.Errorf("read from terminal: %w", a.err)
 		}

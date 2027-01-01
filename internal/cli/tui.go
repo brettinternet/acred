@@ -14,6 +14,7 @@ import (
 	urfave "github.com/urfave/cli/v3"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/activity"
 	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/fill"
@@ -26,7 +27,7 @@ import (
 // terminalGrant, since the grant is what tells a person from a command an agent
 // can run.
 var tuiGrant = grant{
-	list: true, fill: true, person: true, view: true, reveal: true, secretsSetting: revealKey,
+	name: clientTUI, list: true, fill: true, person: true, view: true, reveal: true, secretsSetting: revealKey,
 	save: savePolicy{unrestricted: true}, edit: true, rename: true, remove: true, dropPasskey: true,
 }
 
@@ -155,13 +156,13 @@ type tuiClient struct {
 }
 
 // operations is what the terminal UI calls, with its grant.
-func (c tuiClient) operations() operations {
+func (c tuiClient) operations() recorded {
 	g := tuiGrant
 	g.secrets = c.reveals
 	g.approve = func(ctx context.Context, change confirm.Change) error {
 		return c.deps.ask(ctx, change, confirmTimeout)
 	}
-	return operations{c.deps, g}
+	return recorded{operations{c.deps, g}}
 }
 
 func (c tuiClient) Accounts(ctx context.Context) (vault.Listing, error) {
@@ -269,6 +270,11 @@ func (c tuiClient) Reveal(ctx context.Context, alias, field string, show bool) (
 		return tui.Revealed{}, drawable(err)
 	}
 	return tui.Revealed{Value: got.Value, Secret: got.Secret, Until: got.Until}, nil
+}
+
+// Activity is the record, newest first.
+func (c tuiClient) Activity(context.Context) ([]activity.Entry, error) {
+	return c.deps.Activity.Entries()
 }
 
 func (c tuiClient) Checks(ctx context.Context, readErr error) []tui.Check {

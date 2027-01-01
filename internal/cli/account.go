@@ -360,7 +360,7 @@ func editAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 	granted := terminalGrant
 	granted.loosen = deps.approveMore(cmd)
 	var saved accountView
-	if ops := (operations{deps, granted}); match != "" {
+	if ops := (recorded{operations{deps, granted}}); match != "" {
 		saved, err = ops.setMatch(ctx, cmd.Args().First(), site, match)
 	} else {
 		saved, err = ops.setAgents(ctx, cmd.Args().First(), agents)
@@ -397,7 +397,7 @@ func renameAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 	if err != nil {
 		return err
 	}
-	renamed, err := operations{deps, terminalGrant}.rename(ctx, alias, name, old.SavedAt)
+	renamed, err := recorded{operations{deps, terminalGrant}}.rename(ctx, alias, name, old.SavedAt)
 	if err != nil {
 		return err
 	}
@@ -586,7 +586,7 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	// A rename or save during the questions must not be lost under this one.
 	granted.shown = &shownAccount{replaced}
 	granted.loosen = deps.approveMore(cmd)
-	saved, err := operations{deps, granted}.save(ctx, account, allowHTTP)
+	saved, err := recorded{operations{deps, granted}}.save(ctx, account, allowHTTP)
 	if err != nil {
 		return err
 	}
@@ -993,7 +993,7 @@ func removeAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 	}
 	granted := terminalGrant
 	granted.dropPasskey = true
-	if err := (operations{deps, granted}).remove(ctx, alias); err != nil {
+	if err := (recorded{operations{deps, granted}}).remove(ctx, alias); err != nil {
 		return err
 	}
 	if cmd.Bool("json") {

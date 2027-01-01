@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/brettinternet/acred/internal/activity"
 	"github.com/brettinternet/acred/internal/clipboard"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/managers"
@@ -57,6 +58,8 @@ type Client interface {
 	Items(ctx context.Context, manager string) ([]managers.Item, error)
 	// Pick is what choosing an item puts into a new account.
 	Pick(ctx context.Context, item managers.Item) (Picked, error)
+	// Activity is the record of what clients did, newest first.
+	Activity(ctx context.Context) ([]activity.Entry, error)
 	// Remove removes the account, if it is still as summary shows it.
 	Remove(ctx context.Context, summary vault.AccountSummary) error
 }
@@ -135,6 +138,7 @@ const (
 	helpScreen
 	accountScreen
 	formScreen
+	activityScreen
 )
 
 type (
@@ -211,6 +215,8 @@ type model struct {
 	clearing  int // the secret a space was just sent for, else 0
 	spinning  bool
 	frame     int // of the spinner
+
+	log activityLog
 
 	alias     string // of the selected account, kept across reads
 	cursor    int
@@ -366,6 +372,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.frame++
 			cmd = m.spin()
 		}
+	case activityMsg:
+		m.activityRead(msg)
 	case openedMsg:
 		cmd = m.opened(msg)
 	case nameMsg:
@@ -471,7 +479,11 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.quit()
 	case "r":
 		// An open account that was not read is read again after the store.
-		return tea.Batch(m.loadAccounts(), m.loadTabs())
+		cmd := tea.Batch(m.loadAccounts(), m.loadTabs())
+		if m.screen == activityScreen {
+			cmd = tea.Batch(cmd, m.loadActivity())
+		}
+		return cmd
 	case "?":
 		if m.screen == helpScreen {
 			m.screen = m.helpFrom
@@ -492,6 +504,9 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.screen == accountScreen {
 		return m.accountKey(key)
 	}
+	if m.screen == activityScreen {
+		return m.activityKey(key)
+	}
 	if m.screen != listScreen {
 		if delta, ok := listMove(key, m.pageRows()); ok {
 			m.scroll = clamp(clamp(m.scroll, 0, m.maxScroll())+delta, 0, m.maxScroll())
@@ -505,6 +520,8 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	switch key {
 	case "/":
 		m.filtering = true
+	case "l":
+		return m.openActivity()
 	case "a":
 		return m.openForm(nil)
 	case "e", "d":
@@ -596,8 +613,10 @@ func (m *model) back() {
 	case m.screen == statusScreen:
 		m.screen, m.scroll = listScreen, 0
 	case m.screen == accountScreen:
-		m.screen = listScreen
+		m.screen = m.account.from
 		m.dropAccount()
+	case m.screen == activityScreen && m.log.filter.text == "":
+		m.screen = listScreen
 	default:
 		m.setFilter(lineInput{})
 	}
@@ -645,15 +664,22 @@ func (m *model) visible() []vault.AccountSummary {
 }
 
 func (m *model) editFilter(key, text string) {
-	line := m.filter
+	line := m.currentFilter()
 	if _, changed := line.edit(key, text); changed {
 		m.setFilter(line)
+	} else if m.screen == activityScreen {
+		m.log.filter = line
 	} else {
 		m.filter = line
 	}
 }
 
 func (m *model) setFilter(line lineInput) {
+	if m.screen == activityScreen {
+		m.log.filter = line
+		m.moveActivity(0)
+		return
+	}
 	m.filter = line
 	m.reselect()
 }
@@ -673,6 +699,10 @@ func (m *model) reselect() {
 }
 
 func (m *model) move(delta int) {
+	if m.screen == activityScreen {
+		m.moveActivity(delta)
+		return
+	}
 	shown := m.visible()
 	if len(shown) == 0 {
 		return
@@ -717,7 +747,9 @@ func scrollOffset(offset, selected, total, rows int) int {
 }
 
 func (m *model) clampScroll() {
-	m.offset = scrollOffset(m.offset, m.cursor, len(m.visible()), m.listLayout().rows)
+	rows := m.listLayout().rows
+	m.offset = scrollOffset(m.offset, m.cursor, len(m.visible()), rows)
+	m.log.offset = scrollOffset(m.log.offset, m.log.cursor, len(m.visibleActivity()), rows)
 }
 
 func clamp(value, low, high int) int {

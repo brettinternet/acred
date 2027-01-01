@@ -256,6 +256,10 @@ func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 		warn(unseen+usual+" instead, where "+strings.Join(there, " and "),
 			"set "+strings.Join(keys, " and ")+" in "+usual+" to what doctor reports")
 	}
+	if usual := xdgDefault(".local/state", "activity.jsonl"); activityPath() != usual {
+		warn(unseen+"nothing of XDG_STATE_HOME, and records activity in "+usual,
+			"unset XDG_STATE_HOME to have one record")
+	}
 	result.Message = strings.Join(parts, "; ")
 	return result
 }

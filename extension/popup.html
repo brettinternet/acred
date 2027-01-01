@@ -8,6 +8,7 @@
       <h1 id="site">acred</h1>
       <button id="add" hidden>Add</button>
     </header>
+    <p id="refused" hidden><span></span><button></button></p>
     <div class="middle">
       <p id="unread" class="bad" hidden></p>
       <ul id="accounts" aria-label="Accounts"></ul>
@@ -132,6 +133,7 @@
   <template id="site-row">
     <div class="site">
       <input name="origins" autocomplete="off" spellcheck="false" />
+      <small class="new" hidden>new</small>
       <button type="button" class="drop quiet">✕</button>
       <select class="match">
         <option value="host">Only this host</option>

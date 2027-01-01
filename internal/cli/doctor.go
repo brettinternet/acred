@@ -82,7 +82,8 @@ func doctorCommand(deps Dependencies, out io.Writer) *urfave.Command {
 }
 
 // diagnose checks the configuration file, the selected store, the bound
-// browser, and the extension's manifests and instances, and nothing else. It
+// browser, the extension's manifests and instances, and that activity can be
+// recorded, and nothing else. It
 // reads no secret and writes nothing. readErr, if set, is why the store was
 // just not listed, which is reported without asking it again.
 func diagnose(ctx context.Context, deps Dependencies, binding Binding, bindingErr, readErr error) []check {
@@ -93,6 +94,9 @@ func diagnose(ctx context.Context, deps Dependencies, binding Binding, bindingEr
 		checks = append(checks, checkStore(ctx, deps, readErr)...)
 		checks = append(checks, checkBrowser(ctx, deps, binding, bindingErr))
 		if c := checkExtension(ctx, file, deps.Confirmer != nil); c != nil {
+			checks = append(checks, *c)
+		}
+		if c := checkActivity(deps.Activity); c != nil {
 			checks = append(checks, *c)
 		}
 	}

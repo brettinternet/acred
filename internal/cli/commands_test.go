@@ -128,6 +128,7 @@ func newHarness(t *testing.T) *harness {
 	// Never the user's own configuration file.
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_STATE_HOME", "")
 	t.Setenv("ACRED_CONFIG", "")
 	h := &harness{
 		store:   &vault.MemoryStore{},

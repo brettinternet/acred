@@ -92,9 +92,17 @@ export interface Unread {
   token?: boolean;
 }
 
+// An agent's latest refusal on the site, with the account to open, if any.
+export interface Refused {
+  reason: string;
+  alias?: string;
+  add?: "site" | "account"; // what opening adds
+}
+
 export interface Listing {
   accounts: Listed[];
   unreadable?: Unread[];
+  refused?: Refused;
 }
 export interface Saved {
   alias: string;

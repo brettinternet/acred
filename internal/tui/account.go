@@ -41,6 +41,7 @@ const (
 // account is the one that is open.
 type account struct {
 	alias   string
+	from    screen    // that it was opened from
 	savedAt time.Time // of the account that values is of
 	values  []Value
 	loaded  bool
@@ -103,9 +104,10 @@ func (m *model) awaited(f func() tea.Msg) tea.Cmd {
 
 // openAccount shows the account of a.
 func (m *model) openAccount(a vault.AccountSummary) tea.Cmd {
+	from := m.screen
 	m.screen, m.scroll = accountScreen, 0
 	m.dropAccount()
-	m.account = &account{alias: a.Alias, savedAt: a.SavedAt}
+	m.account = &account{alias: a.Alias, from: from, savedAt: a.SavedAt}
 	return m.loadAccount()
 }
 

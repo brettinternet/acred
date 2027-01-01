@@ -279,7 +279,7 @@ func throwawayHome(t *testing.T) (env []string, dirs map[string]string) {
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	env = []string{"PATH=" + os.Getenv("PATH")}
 	dirs = map[string]string{}
-	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"} {
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"} {
 		dir := filepath.Join(root, strings.ToLower(name))
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)

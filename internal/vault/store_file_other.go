@@ -2,7 +2,18 @@
 
 package vault
 
-import "github.com/brettinternet/acred/internal/acrederr"
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+)
+
+// LockFile locks nothing here.
+func LockFile(context.Context, string, time.Duration) (func(), error) {
+	return nil, errors.New("acred locks no file on this operating system")
+}
 
 // The file store's privacy checks and lock are written for Unix.
 const hasFileStore = false

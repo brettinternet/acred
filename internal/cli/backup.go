@@ -92,7 +92,7 @@ const (
 	noRestore = "nothing was restored"
 )
 
-func backUp(ctx context.Context, cmd *urfave.Command, deps Dependencies, out, errOut io.Writer) error {
+func backUp(ctx context.Context, cmd *urfave.Command, deps Dependencies, out, errOut io.Writer) (err error) {
 	path, err := backupFile(cmd, deps, errOut)
 	if err != nil {
 		return err
@@ -113,6 +113,8 @@ func backUp(ctx context.Context, cmd *urfave.Command, deps Dependencies, out, er
 		return deps.ask(ctx, change, confirmTimeout)
 	}
 	ops := operations{deps, granted}
+	written := 0
+	defer func() { ops.recordBulk(ctx, "backup", written, err) }()
 	approved, err := ops.approveBackup(ctx)
 	if err != nil {
 		return vault.Explain(noBackup, err)
@@ -133,6 +135,7 @@ func backUp(ctx context.Context, cmd *urfave.Command, deps Dependencies, out, er
 	if err := backup.Write(path, sealed, backup.Temp); err != nil {
 		return err
 	}
+	written = len(approved)
 	_, err = fmt.Fprintf(out, "Backed up %s to %s\n", accountCount(len(approved)), path)
 	return err
 }
@@ -257,6 +260,14 @@ func restoreBackup(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 		return err
 	}
 	ops := operations{deps, terminalGrant}
+	// What ends before the choice is recorded here, and the rest where the
+	// accounts are written.
+	choosing := false
+	defer func() {
+		if !choosing && err != nil {
+			ops.recordBulk(ctx, "restore", 0, err)
+		}
+	}()
 	accounts, err := deps.accounts()
 	if err != nil {
 		return err
@@ -297,6 +308,7 @@ func restoreBackup(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 			left = append(left, fmt.Sprintf("%q, %s", in.Account.Alias, why))
 		}
 	}
+	choosing = true
 	err = writeIncoming(ctx, cmd, deps, ops, out, incoming)
 	if len(left) == 0 {
 		return err
@@ -324,6 +336,7 @@ func writeIncoming(
 ) error {
 	chosen, err := chooseIncoming(ctx, cmd, deps, incoming)
 	if err != nil {
+		ops.recordBulk(ctx, "restore", 0, err)
 		return err
 	}
 	if err := deps.Prompter.Close(); err != nil {
@@ -334,6 +347,12 @@ func writeIncoming(
 		return err
 	}
 	n, err := ops.restore(ctx, chosen)
+	written := n
+	// The account that the restore stopped at is in use all the same.
+	if errors.Is(err, vault.ErrSaved) {
+		written++
+	}
+	ops.recordBulk(ctx, "restore", written, err)
 	if err != nil {
 		done := make([]string, n)
 		for i, in := range chosen[:n] {

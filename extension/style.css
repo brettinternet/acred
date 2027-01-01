@@ -316,6 +316,10 @@ dt {
   min-width: 0;
 }
 
+.site .new {
+  align-self: center;
+}
+
 .site .drop {
   width: 32px;
 }
@@ -431,6 +435,18 @@ li span {
   margin-right: -8px;
 }
 
+#refused {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 8px 16px;
+}
+
+#refused span {
+  flex: 1;
+  min-width: 0;
+}
+
 #accounts {
   padding: 0 8px;
 }
@@ -497,7 +513,7 @@ li span {
 }
 
 /* The browser also rings what the popup itself focuses as it opens. */
-:root:not(.keys) :is(#accounts button, #values button, .main):focus-visible {
+:root:not(.keys) :is(#accounts button, #values button, #refused button, .main):focus-visible {
   outline: none;
 }
 

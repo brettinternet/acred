@@ -38,6 +38,8 @@ func (m *model) View() tea.View {
 		body = m.accountBody(height)
 	case formScreen:
 		body = m.formBody(height)
+	case activityScreen:
+		body = m.activityBody()
 	default:
 		body = m.listBody()
 		if m.panel != nil {
@@ -558,6 +560,7 @@ var helpColumns = [2][]helpSection{{
 	{"Accounts", []helpEntry{
 		{"a e d", "add, edit, remove"},
 		{"/", "filter"},
+		{"l", "activity"},
 		{"s", "status"},
 		{"r", "read again"},
 		{"?", "help"},
@@ -691,7 +694,7 @@ func (m *model) statusRow(left []span) string {
 		return justify(m.width, style{}, []span{{" /", t.key}, {text, t.text}}, append(m.formHelp(), span{" ", style{}}))
 	}
 	if m.filtering {
-		text := truncateLeft(m.filter.view("▏"), max(1, m.width-2))
+		text := truncateLeft(m.currentFilter().view("▏"), max(1, m.width-2))
 		return fitSpans([]span{{" /", t.key}, {text, t.text}}, m.width, style{})
 	}
 	var right []span
@@ -699,6 +702,8 @@ func (m *model) statusRow(left []span) string {
 	case m.screen == formScreen:
 	case m.screen == listScreen && len(m.visible()) > m.listLayout().rows:
 		right = []span{{fmt.Sprintf("%d/%d", m.cursor+1, len(m.visible())), t.faint}}
+	case m.screen == activityScreen && len(m.visibleActivity()) > m.listLayout().rows:
+		right = []span{{fmt.Sprintf("%d/%d", m.log.cursor+1, len(m.visibleActivity())), t.faint}}
 	case m.screen != listScreen && m.screen != accountScreen && m.maxScroll() > 0:
 		position := fmt.Sprintf("%d%%", (clamp(m.scroll, 0, m.maxScroll())+m.pageRows())*100/len(m.pageLines()))
 		right = []span{{position, t.faint}}
@@ -730,6 +735,13 @@ func (m *model) statusRow(left []span) string {
 			help = []span{{"?", t.key}, {" help", t.muted}}
 		}
 	case m.screen == listScreen:
+	case m.screen == activityScreen:
+		help = []span{{"esc", t.key}, {" back", t.muted}}
+		if shown := m.visibleActivity(); len(shown) > 0 {
+			if account, site := m.fix(shown[m.log.cursor]); account != nil || site != "" {
+				help = append([]span{{"enter", t.key}, {" open  ", t.muted}}, help...)
+			}
+		}
 	case m.reading:
 		help = nil
 	case m.awaitingChecks():

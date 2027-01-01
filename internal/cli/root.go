@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/activity"
 	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/totp"
 	"github.com/brettinternet/acred/internal/vault"
@@ -84,6 +85,7 @@ be a Chromium-based one, started for debugging or with the acred extension.
    acred account add    save the sign-in details for a site
    acred fill           sign in on the page that is open
    acred mcp            let an agent do the same
+   acred activity       see what was signed in to and refused
    acred backup         write every account to an encrypted file
    acred import         add the logins of another password manager
    acred export         write every account for another password manager
@@ -128,6 +130,7 @@ $ACRED_STORE_KEY_FILE; $ACRED_STORE_PATH moves its directory.`,
 			fillCommand(deps, out),
 			mcpCommand(build, deps, errOut),
 			tuiCommand(deps, out),
+			activityCommand(deps, out),
 			doctorCommand(deps, out),
 			exampleSiteCommand(out),
 			extensionCommand(out),
@@ -199,6 +202,7 @@ func DefaultDependencies(in io.Reader, errOut io.Writer) Dependencies {
 		MCPTransport: stdioTransport(os.Stdin, os.Stdout),
 		Stdin:        in,
 		Confirmer:    confirm.Platform(),
+		Activity:     &activity.Log{Path: activityPath()},
 	}
 }
 

@@ -46,6 +46,10 @@ The heading is the tab's host, with `http://` in front when the page is not HTTP
 - With no accounts, "Add account" is the main button and has the focus. On a page that is not a website, the popup says "No site to fill" and offers only Settings.
 - "Allow agents on this site" is the browser's site access for the tab's site, as a checkbox: checking asks the browser, and clearing revokes.
 
+### A refused agent
+
+Where an agent was [refused](design.md#activity) on this site in the last 10 minutes, one line above the list says why. "Open" opens the account as `⋯` does. Where the site was not one of the account's, it opens the account's form with the site added, marked "new" and not yet saved. Where an agent had no account to use and none is listed for the site, "Add account" opens a new one with the site, in place of the main button. The line goes after a sign-in there succeeds.
+
 ### Without the popup
 
 `Alt+Shift+F`, and "Sign in with acred" in the right-click menu of an input, fill at once when one account is of the very site, or none is and one fits the website, and open the popup otherwise. The menu has that one item, and only where text can be typed on a web page, so that it is not in the way elsewhere. It has no submenu of accounts, which would need the site before the click.

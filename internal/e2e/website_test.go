@@ -21,7 +21,7 @@ const (
 
 // newWebsite is a person's browser in which the test application answers for the
 // hosts of one website over https, on the default port, with no name looked up.
-func newWebsite(t *testing.T) person {
+func newWebsite(t *testing.T, granted ...string) person {
 	t.Helper()
 	e := newEnv(t)
 	t.Chdir(t.TempDir())
@@ -31,7 +31,7 @@ func newWebsite(t *testing.T) person {
 	x := chrometest.StartExtensionWith(t, []string{
 		"--host-resolver-rules=MAP acred.test:443 " + address + ", MAP *.acred.test:443 " + address,
 		"--ignore-certificate-errors",
-	})
+	}, granted...)
 	store, err := vault.Open(chrometest.HostStore())
 	if err != nil {
 		t.Fatal(err)

@@ -61,6 +61,8 @@ func newEnv(t *testing.T) *env {
 	t.Setenv("ACRED_EXTENSION", "")
 	// Never the user's own configuration file.
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	// Nor the user's record of activity.
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("ACRED_CONFIG", "")
 	config, err := totp.Parse(fmt.Sprintf("otpauth://totp/test?secret=%s&period=%d", seed, period/time.Second))
 	if err != nil {

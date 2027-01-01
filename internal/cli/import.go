@@ -48,7 +48,7 @@ when you are done.
 	}
 }
 
-func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
+func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) (err error) {
 	if cmd.Args().Len() != 1 || cmd.Args().First() == "" {
 		return &usageError{msg: "expected exactly one <file> argument"}
 	}
@@ -69,6 +69,14 @@ func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	if deps, err = deps.selectStore(ctx, cmd); err != nil {
 		return err
 	}
+	ops := operations{deps, terminalGrant}
+	// One entry for the import, unless it was asked for nothing.
+	written := 0
+	defer func() {
+		if written > 0 || err != nil {
+			ops.recordBulk(ctx, "import", written, err)
+		}
+	}()
 	accounts, err := deps.accounts()
 	if err != nil {
 		return err
@@ -86,7 +94,6 @@ func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	if len(file.Logins)+len(file.Other) == 0 {
 		return errors.New("no login was found in the file; nothing was imported")
 	}
-	ops := operations{deps, terminalGrant}
 	allowHTTP := cmd.Bool("allow-http")
 	plan, err := ops.compareImport(ctx, file, agents, allowHTTP)
 	if err != nil {
@@ -105,6 +112,11 @@ func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		return fmt.Errorf("restore terminal: %w", err)
 	}
 	added, changed, failed := ops.importLogins(ctx, chosen, allowHTTP)
+	written = added + changed
+	// The account that the import stopped at is in use all the same.
+	if errors.Is(failed, vault.ErrSaved) {
+		written++
+	}
 
 	var here, skipped int
 	for _, row := range plan.rows {
