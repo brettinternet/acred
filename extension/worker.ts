@@ -1,12 +1,12 @@
 // The worker answers the native host's four operations: pages, open, call, and
 // close. For the extension's own pages, the keyboard shortcut, and the
-// right-click menu it also asks the host to list, fill, save, and remove. It
+// right-click menu it also asks the host to list, view, fill, save, and remove. It
 // stores nothing but the instance's name, and nothing here may log a message or
 // keep one: the arguments of a fill and of a save hold secrets.
 
 import { connect, rename, serve, unavailable, wake } from "./host";
 import { PROGRESS, type Replies, type Request } from "./messages";
-import { change, fill, list, seen, shortcut, status, watch } from "./person";
+import { change, fill, list, seen, shortcut, status, view, watch } from "./person";
 import { bind, operations } from "./realms";
 
 // Whether a message is from the extension's own pages, and no web page or
@@ -25,6 +25,8 @@ async function answer(request: Request): Promise<Replies[Request["op"]]> {
       return { result: null };
     case "list":
       return list();
+    case "view":
+      return view(String(request.alias));
     case "fill":
       // Answered before it ends, which the progress port tells of.
       void fill(String(request.alias), false);

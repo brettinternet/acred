@@ -119,15 +119,18 @@ func TestPopupAcrossAWebsite(t *testing.T) {
 		}`) == "true"
 	})
 	p.says(t, "This website already has an account with this username: apex.")
-	p.shows(t, "Save anyway", "Replace apex")
-	got := p.x.Eval(t, popup, `function () {
-		document.getElementById("other").click();
-		const { elements } = document.getElementById("save");
-		return [document.getElementById("title").textContent, elements.origins.value, elements.password.value]
-	}`)
-	if want := fmt.Sprintf(`["Replace apex","%s\n%s","typed anew"]`, apex, gist); got != want {
-		t.Fatalf("form = %s, want %s", got, want)
-	}
+	p.shows(t, "Save anyway", "Update apex")
+	p.x.Eval(t, popup, `function () { document.getElementById("other").click() }`)
+	// The account's own form, with what was typed, and its site and the tab's.
+	want := fmt.Sprintf(`["Edit apex","%s","%s","typed anew"]`, apex, gist)
+	var got string
+	eventually(t, "the account's form", func() bool {
+		got = p.x.Eval(t, popup, `function () {
+			const sites = [...document.querySelectorAll("#sites input")].map((input) => input.value);
+			return [document.getElementById("title").textContent, ...sites, document.getElementById("password").value];
+		}`)
+		return got == want
+	})
 	if _, err := p.store.Lookup(t.Context(), "second"); err == nil {
 		t.Fatal("a second account was saved")
 	}

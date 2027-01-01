@@ -1,5 +1,5 @@
 // What the person started from the extension's pages, the shortcut, or the
-// right-click menu: to list, fill, save, and remove. Nothing here may log a
+// right-click menu: to list, view, fill, save, and remove. Nothing here may log a
 // message or keep one: the arguments of a fill and of a save hold secrets.
 
 import { ask, connection, instanceName, unavailable } from "./host";
@@ -65,6 +65,8 @@ export async function list(): Promise<Replies["list"]> {
   return ask("list", { url: url.origin });
 }
 
+export const view = (alias: string): Promise<Replies["view"]> => ask("view", { alias });
+
 let marked: number | undefined; // the timer that takes a ✓ off the toolbar button
 
 function badge(text: string): Promise<void> {
@@ -100,8 +102,9 @@ export async function change<Op extends "save" | "remove">(
     const message = "another change is still waiting to be confirmed";
     return { error: { code: "not_permitted", message } };
   }
-  // Of what was sent, only the name is kept.
-  const alias = String(account?.alias ?? "");
+  // Of what was sent, only the name is kept: the one the list still has.
+  const { replaces } = account as Partial<Account>;
+  const alias = String(replaces?.alias ?? account?.alias ?? "");
   changing = { op, alias };
   failure = undefined;
   let answered: Replies[Op];

@@ -138,9 +138,11 @@ function drop(): void {
   host = undefined;
   for (const { op, resolve } of waiting.values()) {
     const left = ["save", "remove"].includes(op)
-      ? "the change may not have been made"
-      : "values may still be in the page";
-    resolve(unavailable(`the connection to acred was lost; ${left}`));
+      ? "; the change may not have been made"
+      : op === "view"
+        ? ""
+        : "; values may still be in the page";
+    resolve(unavailable(`the connection to acred was lost${left}`));
   }
   waiting.clear();
   operations.dropped();

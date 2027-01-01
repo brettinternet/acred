@@ -115,18 +115,22 @@ type form struct {
 	page string
 }
 
-// change opens the form from the popup's list, on an account or, with no name, on
-// a new one.
+// change opens the form from the popup's list, on an account, by way of its
+// view, or, with no name, on a new one.
 func (p person) change(t *testing.T, name string) form {
 	t.Helper()
 	f := form{p, p.x.Popup(t)}
 	button := "main:not([hidden]) #first, #add:not([hidden])"
 	if name != "" {
-		button = fmt.Sprintf("[aria-label=%q]", "Change "+name)
+		button = fmt.Sprintf("[aria-label=%q]", "Open "+name)
 	}
 	eventually(t, "the form", func() bool {
 		return p.x.Eval(t, f.page, fmt.Sprintf(`function () {
-			if (document.getElementById("form").hidden) document.querySelector(%q)?.click();
+			if (document.getElementById("form").hidden) {
+				const edit = document.getElementById("edit");
+				if (edit.checkVisibility()) edit.click();
+				else document.querySelector(%q)?.click();
+			}
 			return !document.getElementById("form").hidden && document.hasFocus() && document.activeElement.name;
 		}`, button)) == `"username"`
 	})
@@ -223,6 +227,80 @@ func (p person) keeps(t *testing.T) string {
 	return p.x.InPage(t, `Promise.all([chrome.storage.local.get(), chrome.storage.session.get(), chrome.runtime.sendMessage({op: "state"})])`)
 }
 
+// TestPersonEditsAccount edits an account made at the terminal: a saved secret
+// that is left alone stays, one typed over is replaced, and one that is cleared
+// is removed unless it is restored.
+func TestPersonEditsAccount(t *testing.T) {
+	p := newEditor(t)
+	saving(t, "confirm")
+	p.save(t, vault.Account{
+		Alias: "work", Origins: []string{p.approved}, UsernameCommand: "echo ann", Password: password,
+		CreatedVia: vault.CreatedViaCLI, Values: map[string]string{"company": "initech"},
+		SecretValues: map[string]string{"pin": firstPassword, "answer": firstPassword},
+	})
+	p.x.OpenTab(t, p.approved+"/login")
+	p.x.Click(t, p.approved+"/login")
+	p.shows(t, "work")
+	popup := p.x.Popup(t)
+	p.x.Eval(t, popup, `function () { document.querySelector('[aria-label="Open work"]').click() }`)
+	// Of a secret only that it is there, and no command is run or shown.
+	if shown := p.shows(t, "From a command", "company", "initech", "pin", "answer"); strings.Contains(shown, "echo ann") {
+		t.Fatalf("shown: %s", shown)
+	}
+	// The username's input is disabled, so the name has the focus.
+	f := form{p, popup}
+	p.x.Eval(t, popup, `function () { document.getElementById("edit").click() }`)
+	p.shows(t, "Edit work", "Remove account")
+	kept := func(when string) {
+		t.Helper()
+		left := f.x.Eval(t, f.page, `function () { return [document.body.innerHTML, ...[...document.querySelectorAll("input")].map((i) => i.value)] }`) + f.keeps(t)
+		for _, secret := range []string{password, firstPassword, "echo ann"} {
+			if strings.Contains(left, secret) {
+				t.Fatalf("%s, %q is in the browser: %s", when, secret, left)
+			}
+		}
+	}
+	kept("in the form")
+
+	// Typed over, by a first key that replaces the whole of it.
+	f.focus(t, "[data-field=pin] .value")
+	f.x.Command(t, f.page, "Input.insertText", map[string]any{"text": "2468"})
+	// Emptied, restored, and left as saved.
+	empty := func(selector string) {
+		t.Helper()
+		f.focus(t, selector)
+		f.x.Command(t, f.page, "Input.insertText", map[string]any{"text": "x"})
+		f.x.Eval(t, f.page, fmt.Sprintf(`function () {
+			const input = document.querySelector(%q);
+			input.value = "";
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		}`, selector))
+		p.shows(t, "Restore")
+	}
+	empty("#password")
+	f.x.Eval(t, f.page, `function () { document.querySelector("[data-field=password] .restore").click() }`)
+	// Emptied, and left so.
+	empty("[data-field=answer] .value")
+	f.focus(t, "#submit")
+	f.press(t, f.page, "Enter")
+	p.shows(t, "Waiting for approval…")
+	want := confirm.Change{
+		Operation: confirm.Edit, Alias: "work", Origins: []string{p.approved},
+		Changed: []string{"pin"}, Removed: []string{"answer"},
+	}
+	if got := question(t); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("asked %+v, want %+v", got, want)
+	}
+	answer(t, true)
+	p.shows(t, "Edit", "company", "Copy")
+	got := p.stored(t, "work")
+	if got.Password != password || got.UsernameCommand != "echo ann" || got.Values["company"] != "initech" ||
+		got.SecretValues["pin"] != "2468" || len(got.SecretValues) != 1 || got.CreatedVia != vault.CreatedViaCLI {
+		t.Fatalf("stored = %v %v", got, got.SecretValues)
+	}
+	kept("after the save")
+}
+
 // TestPersonChangesAccounts saves, replaces, and removes in the popup under each
 // setting, and signs in with what was saved.
 func TestPersonChangesAccounts(t *testing.T) {
@@ -298,7 +376,10 @@ func TestPersonChangesAccounts(t *testing.T) {
 				}
 			}
 
-			change.Replaces = true
+			// Under deny the account was put there with a password alone.
+			edit := confirm.Change{
+				Operation: confirm.Edit, Alias: name, Origins: []string{p.approved}, Changed: []string{"password"},
+			}
 			f = p.change(t, name)
 			if got := f.offers(t); got != fmt.Sprintf("%q", name+" "+p.approved) {
 				t.Fatalf("offered %s", got)
@@ -306,15 +387,16 @@ func TestPersonChangesAccounts(t *testing.T) {
 			f.save(t, p.approved, username, password)
 			switch setting {
 			case "confirm":
-				decided(f, change, false, kept, password, seed)
+				decided(f, edit, false, kept, password, seed)
 				p.says(t, "The change was not confirmed; nothing was changed.")
 				kept()
 				f.holds(t, username, password, seed)
 				f.press(t, f.page, "Enter") // without typing again
-				decided(f, change, true, kept, password, seed)
+				decided(f, edit, true, kept, password, seed)
 				fallthrough
 			case "allow":
-				p.shows(t, name, "Settings")
+				p.shows(t, name, "TOTP code", "Copy") // the account
+				f.emptied(t, password, seed)
 				if got := p.stored(t, name); got.Password != password {
 					t.Fatal("not replaced")
 				}
@@ -326,7 +408,7 @@ func TestPersonChangesAccounts(t *testing.T) {
 			}
 
 			// The first press only asks.
-			change.Operation, change.Replaces = confirm.Remove, false
+			change.Operation = confirm.Remove
 			f.focus(t, "#remove")
 			f.press(t, f.page, "Enter")
 			p.shows(t, "Remove "+name+"?")
@@ -685,7 +767,8 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 			port.postMessage({ id: 2, op: "save", args: %s });
 		})`, extension.HostName, account))
 	}
-	planted := fmt.Sprintf(`{alias: %q, origins: [%q], password: "x"}`, alias, p.approved)
+	planted := fmt.Sprintf(`{alias: %q, origins: [%q], password: "x", replaces: {alias: %q, saved_at: %q}}`,
+		alias, p.approved, alias, p.stored(t, alias).SavedAt.Format(time.RFC3339Nano))
 	unchanged := func(t *testing.T) {
 		t.Helper()
 		if got := p.stored(t, alias); got == nil || got.Password != password {

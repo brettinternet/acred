@@ -1,5 +1,6 @@
-// The accounts of the site in the active tab, to fill or to change.
+// The accounts of the site in the active tab, to fill or to open.
 
+import { openAccount } from "./account";
 import { openForm, windowed } from "./form";
 import { PROGRESS, type Failure, type Listed, type Progress, type Running } from "./messages";
 import { pattern, webURL } from "./origins";
@@ -13,21 +14,32 @@ const retry = $<HTMLButtonElement>("retry");
 const rows = () => [...$("accounts").querySelectorAll<HTMLButtonElement>("button:first-child")];
 const row = (alias: string) => rows().find((button) => button.dataset.alias === alias);
 
-// Opens the form on an account, or on a new one with a name that is free.
-function edit(account?: Listed): void {
-  const fields = new URLSearchParams();
-  if (account) {
-    fields.set("replace", account.alias);
-    for (const origin of account.origins) fields.append("site", origin);
-  } else {
-    // Only a name that a save takes: ValidateNewAlias in internal/vault.
-    const name = site!.hostname;
-    if (!row(name) && /^[a-z0-9][a-z0-9._@+-]{0,63}$/i.test(name)) fields.set("name", name);
-    fields.set("site", site!.origin);
-  }
-  openForm(fields, (changed) => {
-    if (changed) $("accounts").ariaBusy = "true"; // not the list as it was
-    void load();
+// Back on the list, which is read again where an account changed.
+function back(changed: boolean): void {
+  $("list").hidden = false;
+  if (changed) $("accounts").ariaBusy = "true"; // not the list as it was
+  void load();
+}
+
+// Opens the form on a new account, with a name that is free.
+function add(): void {
+  // Only a name that a save takes: ValidateNewAlias in internal/vault.
+  const name = site!.hostname;
+  const free = !row(name) && /^[a-z0-9][a-z0-9._@+-]{0,63}$/i.test(name);
+  $("list").hidden = true;
+  openForm({ name: free ? name : "", sites: [site!.origin] }, (saved) => back(saved !== undefined));
+}
+
+// Opens an account, whose form returns to it, and which returns to the list.
+function open(alias: string, changed = false): void {
+  $("list").hidden = true;
+  void openAccount(alias, {
+    back: () => back(changed),
+    edit: (viewed) =>
+      openForm({ viewed }, (saved) => {
+        if (saved === "") back(true); // removed, or saved as a new one
+        else open(saved ?? alias, changed || saved !== undefined);
+      }),
   });
 }
 
@@ -73,11 +85,8 @@ async function list(): Promise<void> {
         if (error) await showFailure({ alias, message: error.message });
         else await follow({ op: "fill", alias });
       };
-      const more = element("button", "⋯", {
-        ariaLabel: `Change ${spelled(alias)}`,
-        title: "Change",
-      });
-      more.onclick = () => edit(account);
+      const more = element("button", "⋯", { ariaLabel: `Open ${spelled(alias)}`, title: "Open" });
+      more.onclick = () => open(alias);
       const item = element("li", "");
       item.append(fill, more);
       return item;
@@ -188,7 +197,7 @@ $("accounts").onkeydown = (event) => {
   (next?.firstChild as HTMLElement | null | undefined)?.focus();
 };
 
-$("add").onclick = $("first").onclick = () => edit();
+$("add").onclick = $("first").onclick = add;
 $("settings").onclick = async () => {
   await chrome.runtime.openOptionsPage();
   window.close();
@@ -220,7 +229,15 @@ void (async () => {
   });
   if (windowed) {
     document.body.className = "page";
-    openForm(new URLSearchParams(location.hash.slice(1)), () => window.close());
+    $("list").hidden = true;
+    const given = new URLSearchParams(location.hash.slice(1));
+    const account = given.get("account");
+    const done = () => window.close();
+    if (account === null) {
+      openForm({ name: given.get("name") ?? "", sites: given.getAll("site") }, done);
+    } else {
+      await openAccount(account, { edit: (viewed) => openForm({ viewed }, done) });
+    }
     return;
   }
   // The click that opened this popup lets it read the tab's address.
