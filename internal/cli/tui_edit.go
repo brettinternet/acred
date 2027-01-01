@@ -217,3 +217,19 @@ func (c tuiClient) edit(ctx context.Context, form tui.Form) (vault.Edit, error) 
 	}
 	return edit, nil
 }
+
+// Remove removes the account that the person agreed to remove, and no later one
+// of its name.
+func (c tuiClient) Remove(ctx context.Context, summary vault.AccountSummary) error {
+	o := c.operations()
+	// The terminal UI has asked, naming what goes.
+	o.grant.approve, o.grant.shown = nil, &shownAccount{&summary}
+	err := o.remove(ctx, summary.Alias)
+	if acrederr.IsCode(err, acrederr.UnknownAccount) {
+		return vault.ErrChanged
+	}
+	if err != nil && !errors.Is(err, vault.ErrChanged) {
+		return drawable(err)
+	}
+	return err
+}

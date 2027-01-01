@@ -228,7 +228,7 @@ An `https` origin on any other host may also begin with a `*.` label, such as `h
 
 Origins are otherwise matched exactly, apart from [the rule for a website](#one-account-across-a-website). Matching by path is not offered because a path is no boundary between pages of one origin, nor by regular expression because a small mistake can match an attacker's domain.
 
-An account may have several origins, but apart from [adding a passkey](#registering), its [setting for agents](#what-agents-may-do-with-an-account), [its name](#renaming-an-account), the choice for a site, and a site that the person [lets agents add](#one-account-across-a-website), it changes only as a whole. That added site, another host of a website the account already has, is the one edit of origins in place, so a stored secret, a TOTP secret in particular, cannot be pointed at another website without supplying it again.
+An account may have several origins, but apart from [adding a passkey](#registering), its [setting for agents](#what-agents-may-do-with-an-account), [its name](#renaming-an-account), the choice for a site, a site that the person [lets agents add](#one-account-across-a-website), and an [edit](#editing-an-account), it changes only as a whole. That added site, another host of a website the account already has, and an edit, which asks first and names the new site, are the ways a stored secret reaches another origin without being supplied again.
 
 ### Names
 
@@ -297,7 +297,20 @@ The [TOTP queue](#totp-queue) is kept by name, so a rename takes each step given
 
 Agents have to use the new name: a call with the old one is `unknown_account`. `--allow-save` patterns name sites and are not affected. [`--account`](#which-accounts-a-server-uses) and `--allow-save-alias` globs are matched against the name, so a rename can take an account into or out of what a server uses, and into or out of what `save_account` may replace and `new-passkey` may add to, under the other [conditions](#account-changes-over-mcp) as before, and an agent allowed to save under the old name can save a new account there. The MCP server cannot rename.
 
-The operation takes the time the account was saved as its client was shown it, and refuses if the account changed since. From the extension it takes [the approval](#changing-accounts) of a save. No page of the extension, and nothing in the terminal UI, renames yet.
+The operation takes the time the account was saved as its client was shown it, and refuses if the account changed since. From the extension it takes [the approval](#changing-accounts) of a save. No page of the extension renames yet; the terminal UI renames as part of an [edit](#editing-an-account).
+
+### Editing an account
+
+An edit is a save of the whole account that a client was shown. It names when that account was saved, and the values that stay as stored: the username, password, TOTP secret, and further fields, each a value or a command. What it neither gives nor keeps is removed. The client is never given a stored secret to do this. acred reads the account and writes it under one save lock, and refuses with `not_permitted` if the account was saved again since it was shown, before the edit was sent or while a question was open. Adding is refused where the name is taken.
+
+- A [passkey](#passkeys) stays, whatever is kept. An account's tokens stay while it has a command.
+- A changed name is a [rename](#renaming-an-account) in the same write.
+- A site is new unless the account has exactly that one, so a wider or narrower pattern is new too. A new site while a secret is kept, which is a password, TOTP secret, secret field, command, or passkey, takes the person's answer to a question that names the site, such as `Also fill github on https://gist.github.com?`. A client that has no way to ask is refused. Removing a site asks nothing.
+- A command that is new or changed takes the [approval of saving one](#other-credential-managers); one that is kept does not. Letting agents do more, and `website-agents`, are approved as [elsewhere](#what-agents-may-do-with-an-account).
+- A kept `http` site stays. A new one that is not this machine needs the client to allow it.
+- The account is recorded with the client that edited it, which in the terminal UI is `cli`.
+
+Only the terminal UI edits accounts.
 
 ### Further fields
 
@@ -356,7 +369,7 @@ Two consequences follow. The manager's unlock model applies, so the "no separate
 
 Commands are registered only at the terminal, by `account add` and by a [restore](#restoring); an account saved any other way cannot hold one. Nothing received over MCP is ever executed.
 
-Saving an account that has a command, new or over another, takes the person's approval, as [letting agents do more](#what-agents-may-do-with-an-account) does, since a command can be written to hand over whatever it can reach. Where acred can ask outside the terminal it does, in a line such as `replace the account "bank" with one for https://bank.example, which runs a command on this computer with the token "op-work"`. The line cannot show the command, so approve only what you are saving yourself. Elsewhere it asks `[y/N]` at the terminal, and refuses without a terminal or with `--json`. An account whose line [cannot be shown whole](#the-confirmation), for its name, sites, and tokens, is not saved with a command: use a shorter name, fewer sites, or fewer tokens.
+Saving an account that has a command, new or over another, takes the person's approval (an [edit](#editing-an-account) only for a command that is new or changed), as [letting agents do more](#what-agents-may-do-with-an-account) does, since a command can be written to hand over whatever it can reach. Where acred can ask outside the terminal it does, in a line such as `replace the account "bank" with one for https://bank.example, which runs a command on this computer with the token "op-work"`. The line cannot show the command, so approve only what you are saving yourself. Elsewhere it asks `[y/N]` at the terminal, and refuses without a terminal or with `--json`. An account whose line [cannot be shown whole](#the-confirmation), for its name, sites, and tokens, is not saved with a command: use a shorter name, fewer sites, or fewer tokens.
 
 #### Tokens
 
@@ -467,7 +480,9 @@ On success, `--json` prints `{"alias", "origins", "fields", "values", "created_v
 
 ### Terminal UI
 
-`acred` with no arguments, when stdin and stdout are both terminals, shows the terminal UI, and prints help otherwise. `acred tui` shows it too and takes `--store`, `--reveal`, and the browser binding flags; without a terminal, or with `--json`, it is a usage error. It lists each account with its username, sites, fields, and the number of open tabs of the bound browser it may be filled on, and shows the checks of [`doctor`](#doctor). `enter` signs in with the selected account, and `F` chooses the fields, whether to submit, and the tab. Each is the [`fill`](#interface) of the CLI [started by a person](#filling-as-a-person), with the same result and failure codes, and where several tabs fit, one is chosen from a menu. acred does not exit before a fill that it cancels, on `esc`, quitting, or a signal, has ended and [cleared what it wrote](#cleanup). It changes no account, and an account's [setting for agents](#what-agents-may-do-with-an-account) does not apply to it. [tui.md](tui.md) describes its screens and keys, and the parts still proposed.
+`acred` with no arguments, when stdin and stdout are both terminals, shows the terminal UI, and prints help otherwise. `acred tui` shows it too and takes `--store`, `--reveal`, and the browser binding flags; without a terminal, or with `--json`, it is a usage error. It lists each account with its username, sites, fields, and the number of open tabs of the bound browser it may be filled on, and shows the checks of [`doctor`](#doctor). `enter` signs in with the selected account, and `F` chooses the fields, whether to submit, and the tab. Each is the [`fill`](#interface) of the CLI [started by a person](#filling-as-a-person), with the same result and failure codes, and where several tabs fit, one is chosen from a menu. acred does not exit before a fill that it cancels, on `esc`, quitting, or a signal, has ended and [cleared what it wrote](#cleanup). An account's [setting for agents](#what-agents-may-do-with-an-account) does not apply to it. [tui.md](tui.md) describes its screens and keys.
+
+`a` adds an account, `e` [edits](#editing-an-account) one, and `d` removes one, in one form that holds what [`account add`](#adding-an-account) and `account edit` set. It reads sites, names, TOTP secrets, and further fields by the same rules, and an account saved there is the same as one of `account add`. A refusal is shown at its field and keeps what was typed. A typed secret is drawn as eight bullets until `ctrl+o` shows it, and a saved one is not in the form. The question about a new site is asked in the status line and answered with `y` or `n`, and so is an approval that [falls back to the terminal](#what-agents-may-do-with-an-account). Removing asks first, naming the account, its sites, and a passkey, and removes only the account that was shown.
 
 #### Showing and copying
 
@@ -588,7 +603,7 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 - acred never emits a TOTP secret, only codes, and never a passkey's private key, except sealed in a [backup](#backup).
 - A [token](#tokens) keeps what opens another manager out of an agent's environment, and on the macOS keychain keeps the stored item out of reach. It does not contain an agent with a shell, which chooses the environment acred runs a command in, and an agent that debugs the browser still reads what the command's value fills.
 - A backup holds what nothing else hands out. An agent with a shell can run `acred backup` at a pseudo-terminal, with `tui.reveal` set to `allow` by variable or file, choose the passphrase, and so have every password, TOTP secret, and private key at once. `confirm` holds against it only where it cannot change the setting, which is not a thing to rely on. The [MCP server](#account-changes-over-mcp) and the extension have no backup and no restore. A restore saves what is in a file, commands included, on the approvals that `account add` takes, and an agent with a pseudo-terminal can answer its questions, and approve where the terminal is how acred asks.
-- The [terminal UI](#showing-and-copying) hands a stored secret back to whoever works it. A process that can run acred at a pseudo-terminal, such as an agent with a shell, can read usernames, codes, and, as `tui.reveal` allows, passwords and secret further fields. `confirm` does not hold against such an agent, since it can set `tui.reveal` for itself, by flag, variable, or file. It could already fill into a browser of its own making and read the page, so this makes an existing way shorter rather than opening the first. `confirm` guards against accidents, habit, and someone at an unlocked computer. An agent with the MCP server and no shell cannot work the terminal UI, but one that can run script in its browser can still read what is filled there.
+- The [terminal UI](#showing-and-copying) hands a stored secret back to whoever works it. A process that can run acred at a pseudo-terminal, such as an agent with a shell, can read usernames, codes, and, as `tui.reveal` allows, passwords and secret further fields, can change and remove accounts, and, by answering the question that names the site, can have a stored secret filled on another one. `confirm` does not hold against such an agent, since it can set `tui.reveal` for itself, by flag, variable, or file. It could already fill into a browser of its own making and read the page, so this makes an existing way shorter rather than opening the first. `confirm` guards against accidents, habit, and someone at an unlocked computer. An agent with the MCP server and no shell cannot work the terminal UI, but one that can run script in its browser can still read what is filled there.
 - A shown value is on the screen for anything that reads the terminal, such as `tmux capture-pane`, a session recorder, or an agent in the same pane. A copied one is on the clipboard for every program that may read it, until it is cleared.
 - A secret passes through the native host and the extension's worker on its way to the page, and from the extension's form to the host in a save. Neither logs it or keeps it outside the store, an error never repeats a username, password, TOTP secret, or field name or value, and the host sends a stored secret nowhere but into a realm whose origin acred checked.
 - A debugger in the browser can also read what a person types into the extension's form. It can change what was typed before it is sent: the confirmation covers the operation, name, and origins, never the username, password, TOTP secret, or further fields. Where an agent is attached, save at the terminal.
@@ -611,24 +626,22 @@ Containment would take acred becoming the agent's only browser tool, with no scr
 
 The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, `remove`, `rename`, `edit`, `view`, `reveal`, `backup`, and `restore`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
 
-| Operation | Terminal                | Terminal UI | MCP server                             | Extension                            |
-| --------- | ----------------------- | ----------- | -------------------------------------- | ------------------------------------ |
-| `list`    | yes                     | yes         | yes                                    | yes                                  |
-| `fill`    | yes                     | yes         | yes                                    | in the tab, as `extension.fill` says |
-| `save`    | yes, including commands | no          | as `--allow-save` permits, no commands | as `extension.save` says             |
-| `remove`  | yes                     | no          | no                                     | as `extension.save` says             |
-| `rename`  | yes                     | no          | no                                     | as `extension.save` says             |
-| `edit`    | the setting for agents  | no          | no                                     | no                                   |
-| `view`    | no                      | yes         | no                                     | no                                   |
-| `reveal`  | no                      | yes         | no                                     | no                                   |
-| `backup`  | yes                     | no          | no                                     | no                                   |
-| `restore` | yes                     | no          | no                                     | no                                   |
+| Operation | Terminal                | Terminal UI             | MCP server                             | Extension                            |
+| --------- | ----------------------- | ----------------------- | -------------------------------------- | ------------------------------------ |
+| `list`    | yes                     | yes                     | yes                                    | yes                                  |
+| `fill`    | yes                     | yes                     | yes                                    | in the tab, as `extension.fill` says |
+| `save`    | yes, including commands | yes, including commands | as `--allow-save` permits, no commands | as `extension.save` says             |
+| `remove`  | yes                     | yes                     | no                                     | as `extension.save` says             |
+| `rename`  | yes                     | yes                     | no                                     | as `extension.save` says             |
+| `edit`    | the setting for agents  | yes                     | no                                     | no                                   |
+| `view`    | no                      | yes                     | no                                     | no                                   |
+| `reveal`  | no                      | yes                     | no                                     | no                                   |
+| `backup`  | yes                     | no                      | no                                     | no                                   |
+| `restore` | yes                     | no                      | no                                     | no                                   |
 
 [`backup` and `restore`](#backup) are the terminal's alone. A backup writes every stored secret, sealed.
 
 `view` returns the username and what the metadata holds, and says which values come from a command. `reveal` returns one value of one account. Only the terminal UI's grant, a person's, has them, so no command prints a stored secret. A password or secret further field takes what `tui.reveal` says, and is `not_permitted` without it. A further client, such as a desktop application, is one more adapter and one more column. It can also run the CLI with `--json`, which prints these documents already.
-
-Changing accounts in the terminal UI is proposed in [tui.md](tui.md) and not implemented.
 
 Each account records the client that saved it. Its `created_via` is `cli`, `mcp`, or `extension`, and `--allow-overwrite` is what lets the MCP server replace an account saved by another. An earlier build refuses to read an account saved by the extension.
 
@@ -800,7 +813,7 @@ The site is told that a user was present, which every site requires, and, only i
 
 Saving is permitted as for any change to an account: the terminal may, and the MCP server needs `--allow-save` patterns that cover the account's sites and the page's, a matching `--allow-save-alias` if any is given, a name inside [`--account`](#which-accounts-a-server-uses) if any is given, and `--allow-overwrite` for an account not saved over MCP. It keeps the rest of an account, its [setting for agents](#what-agents-may-do-with-an-account) included, as a change of that setting keeps the passkey. An agent adds none to an account set to `deny`, and under `confirm` the person approves it first, once the page has asked and nothing else refuses it: `let an agent add a passkey on https://github.com to the account "work"`. The save of the key then begins within the [55 seconds](#what-agents-may-do-with-an-account) of the call or not at all, and once they have passed without it the page's request is left waiting. An account has one passkey, so a second registration replaces it. acred asks at the terminal before it does; `--yes` skips the question and is required without a terminal or with `--json`. The MCP server cannot ask, so it refuses with `not_permitted`, and the page's request waits for the terminal. A site that lists the passkey as excluded is refused before anything is asked.
 
-No other save drops a passkey without saying so: `account add`, `account rm`, and `restore` name it in their question, and [`save_account`](#account-changes-over-mcp) and the extension refuse to replace an account that has one; the extension refuses to remove it too.
+An [edit](#editing-an-account) keeps it. No other save drops a passkey without saying so: `account add`, `account rm`, `restore`, and removal in the terminal UI name it in their question, and [`save_account`](#account-changes-over-mcp) and the extension refuse to replace an account that has one; the extension refuses to remove it too.
 
 The replacement of `create()` runs in the page's own world, since the page has to call it. `page.js` cannot do this from the isolated world, so it is a second script, [`passkey.js`](../internal/fill/passkey.js), which [each transport](#the-script-in-the-pages-world) runs there. acred puts the browser's function back once it has answered, or when the page aborts the request or its `timeout` passes, and in any case 5 minutes after the first call, whether or not the page ever asked. A call still waiting then fails as a declined one does. After an abort it stays for the rest of the page's turn, so that a site which aborts its earlier request just before the next one, as a second press does, is still held. Until then the person cannot add a passkey of their own in that document. A request for conditional mediation, which registers without the person asking, is left to the browser, as is one that asks for a `password`, `federated`, or `digital` credential beside the passkey.
 

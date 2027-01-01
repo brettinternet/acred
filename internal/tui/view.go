@@ -517,7 +517,7 @@ var helpColumns = [2][]helpSection{{
 	}},
 }, {
 	{"Accounts", []helpEntry{
-		{"a e", "add, edit"},
+		{"a e d", "add, edit, remove"},
 		{"/", "filter"},
 		{"s", "status"},
 		{"r", "read again"},

@@ -49,6 +49,8 @@ type Client interface {
 	// Save adds or edits an account, and returns its name. It may ask the person a
 	// question, and wait. A refusal of one thing typed is a *FieldError.
 	Save(ctx context.Context, form Form, ask Ask) (string, error)
+	// Remove removes the account, if it is still as summary shows it.
+	Remove(ctx context.Context, summary vault.AccountSummary) error
 }
 
 // Browser is the bound browser and its open tabs.
@@ -363,6 +365,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.asked(msg)
 	case savedMsg:
 		cmd = m.saved(msg)
+	case removedMsg:
+		cmd = m.removed(msg)
 	case viewMsg:
 		m.viewed(msg)
 	case revealedMsg:
@@ -488,9 +492,12 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.filtering = true
 	case "a":
 		return m.openForm(nil)
-	case "e":
+	case "e", "d":
 		if shown := m.visible(); len(shown) > 0 {
-			return m.openForm(&shown[m.cursor])
+			if key == "e" {
+				return m.openForm(&shown[m.cursor])
+			}
+			m.askRemove(shown[m.cursor])
 		}
 	case "o", "y":
 		if shown := m.visible(); len(shown) > 0 {

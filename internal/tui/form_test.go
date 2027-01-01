@@ -7,11 +7,14 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/brettinternet/acred/internal/vault"
 )
 
-func (c *fakeClient) Writable(context.Context) error               { return nil }
-func (c *fakeClient) Site(input string, _ bool) (string, error)    { return input, nil }
-func (c *fakeClient) Name(context.Context, string) (string, error) { return "example", nil }
+func (c *fakeClient) Writable(context.Context) error                     { return nil }
+func (c *fakeClient) Site(input string, _ bool) (string, error)          { return input, nil }
+func (c *fakeClient) Name(context.Context, string) (string, error)       { return "example", nil }
+func (c *fakeClient) Remove(context.Context, vault.AccountSummary) error { return nil }
 func (c *fakeClient) Save(_ context.Context, form Form, _ Ask) (string, error) {
 	c.saves = append(c.saves, form)
 	if len(c.refusals) > 0 {

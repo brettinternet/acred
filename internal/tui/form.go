@@ -234,6 +234,10 @@ type (
 		name string
 		err  error
 	}
+	removedMsg struct {
+		name string
+		err  error
+	}
 )
 
 // openForm opens the form to add an account, or to edit a.
@@ -831,6 +835,34 @@ func (m *model) readAgain() tea.Cmd {
 		m.stopRead()
 	}
 	return tea.Batch(m.loadAccounts(), m.loadTabs())
+}
+
+// askRemove asks before an account is removed.
+func (m *model) askRemove(a vault.AccountSummary) {
+	text := "Remove " + a.Alias + " (" + strings.Join(a.Origins, ", ") + ")"
+	if a.Passkey != nil {
+		text += " and its passkey for " + a.Passkey.RPID
+	}
+	m.ask = &question{text: text + "?", yes: func() tea.Cmd {
+		ctx, client := m.ctx, m.client
+		return m.awaited(func() tea.Msg { return removedMsg{a.Alias, client.Remove(ctx, a)} })
+	}}
+}
+
+func (m *model) removed(msg removedMsg) tea.Cmd {
+	if msg.err != nil {
+		m.failed = msg.err
+		if errors.Is(msg.err, vault.ErrChanged) {
+			return m.readAgain()
+		}
+		return nil
+	}
+	m.done = "Removed " + msg.name
+	if m.screen == accountScreen && m.account != nil && m.account.alias == msg.name {
+		m.screen = listScreen
+		m.dropAccount()
+	}
+	return m.readAgain()
 }
 
 var matchWords = map[string]string{

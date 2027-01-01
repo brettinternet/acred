@@ -27,7 +27,7 @@ import (
 // can run.
 var tuiGrant = grant{
 	list: true, fill: true, person: true, view: true, reveal: true, secretsSetting: revealKey,
-	save: savePolicy{unrestricted: true}, edit: true, rename: true,
+	save: savePolicy{unrestricted: true}, edit: true, rename: true, remove: true, dropPasskey: true,
 }
 
 const (
@@ -65,7 +65,7 @@ func tuiCommand(deps Dependencies, out io.Writer) *urfave.Command {
 		Description: `acred with no arguments does the same at a terminal. It shows the accounts and
 how many open tabs of the bound browser each may be filled on. Enter signs in
 with the selected one, F chooses what to fill, and o opens it to show or copy
-its values. a adds an account, and e edits one. s shows what
+its values. a adds an account, e edits one, and d removes one. s shows what
 doctor finds. Press ? in it for the keys.
 
 A password or secret field is shown or copied as tui.reveal says: confirm, the
