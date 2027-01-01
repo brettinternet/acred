@@ -261,7 +261,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}()
 	result, err = f.step(ctx, s, opts, nil)
 	first = s.page
-	if err != nil || !opts.Follows() || result.Passkey != nil {
+	if err != nil || !opts.Follows() || result.Passkey != nil || result.NoForm != "" {
 		return result, err
 	}
 	result.Steps, result.Ended = 1, EndedDone

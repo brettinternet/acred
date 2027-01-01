@@ -56,6 +56,21 @@ func TestSiteOrigin(t *testing.T) {
 		}
 	}
 
+	// The page that is kept to open has no query or fragment, which may hold a
+	// secret.
+	for input, want := range map[string]string{
+		"github.com/login?token=" + secret:                "https://github.com/login",
+		"HTTPS://GitHub.com/session/new#" + secret:        "https://github.com/session/new",
+		"https://github.com/?p=" + secret:                 "",
+		"github.com":                                      "",
+		"https://*.preview.example.com/login?p=" + secret: "",
+	} {
+		site, err := siteOrigin(input, false)
+		if got := sitePage(input, site); err != nil || got != want {
+			t.Errorf("sitePage(%q) = %q, %v; want %q", input, got, err, want)
+		}
+	}
+
 	// --allow-http permits an explicit http origin and never picks http itself.
 	for input, want := range map[string]string{"http://dev.example": "http://dev.example", "dev.example": "https://dev.example"} {
 		if got, err := siteOrigin(input, true); err != nil || got != want {

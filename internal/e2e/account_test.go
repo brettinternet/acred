@@ -638,6 +638,9 @@ func TestPersonAddsFields(t *testing.T) {
 		len(got.Values) != 1 || len(got.SecretValues) != 1 {
 		t.Fatal("not stored as typed")
 	}
+	if got.Page != login {
+		t.Errorf("saved on %s, the page to open is %q", login, got.Page)
+	}
 	f.emptied(t, password, e2e.PIN)
 
 	p.choose(t, "made")

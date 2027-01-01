@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -175,6 +176,10 @@ func (c tuiClient) edit(ctx context.Context, form tui.Form) (vault.Edit, error) 
 			account.Match[site] = typed.Match
 		}
 		account.Origins = append(account.Origins, site)
+		// An account that is saved over keeps the page that it has.
+		if form.Alias == "" {
+			account.Page = cmp.Or(account.Page, sitePage(typed.Text, site))
+		}
 	}
 	if len(account.Origins) == 0 {
 		return refuse(tui.PlaceSite, 0, "an account needs a site")

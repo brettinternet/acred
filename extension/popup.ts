@@ -26,6 +26,7 @@ let site: URL | null = null; // the URL of the tab, if it is a web page
 // it was read for the site in the heading, which the tab may have left, whether
 // that site could be saved, and whether no account is of it.
 let here = false;
+let opens: string | undefined; // the page that an account added here is to open
 let others = new Set<string>();
 let addable = false;
 let noneHere = true;
@@ -74,7 +75,9 @@ function add(): void {
   const name = site!.hostname;
   const free = !row(name) && !others.has(name) && /^[a-z0-9][a-z0-9._@+-]{0,63}$/i.test(name);
   $("list").hidden = true;
-  openForm({ name: free ? name : "", sites: [site!.origin] }, (saved) => back(saved !== undefined));
+  openForm({ name: free ? name : "", sites: [site!.origin], opens }, (saved) =>
+    back(saved !== undefined),
+  );
 }
 
 // Opens an account, whose form returns to it, and which returns to the list.
@@ -201,6 +204,7 @@ async function list(): Promise<void> {
   if (windowed && result.page !== site?.origin) await headed(webURL(result.page));
   others = new Set(result.others.map(({ alias }) => alias));
   here = result.page === site?.origin;
+  opens = result.opens;
   addable = !!result.add;
   noneHere = !result.accounts.length;
   $("others").replaceChildren(...result.others.map(otherRow));
@@ -426,7 +430,8 @@ void (async () => {
     $("list").hidden = true;
     const done = () => window.close();
     if (account === null) {
-      openForm({ name: given.get("name") ?? "", sites: given.getAll("site") }, done, true);
+      const opens = given.get("opens") ?? undefined;
+      openForm({ name: given.get("name") ?? "", sites: given.getAll("site"), opens }, done, true);
     } else {
       const [add] = given.getAll("site");
       const edit = (viewed: Viewed) => openForm({ viewed, add }, done, true);

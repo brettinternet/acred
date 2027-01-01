@@ -424,6 +424,12 @@ func (r *relay) admit(c *hostConn, m message, args socketArgs) (out message, cod
 		forwarded = socketArgs{Origins: args.Origins}
 	case opFrames:
 		forwarded = socketArgs{Page: args.Page}
+	case opCreate:
+		// For a connection to the socket alone. Only where to go is passed on.
+		if c.tab != "" {
+			return out, acrederr.NotPermitted, "a fill from the browser opens no tab"
+		}
+		forwarded = socketArgs{URL: fill.PersonURL(args.URL)}
 	case opOpen:
 		if len(c.realms) >= maxRealms {
 			return out, acrederr.BrowserUnavailable, "too many realms are open on this connection"
@@ -445,7 +451,7 @@ func (r *relay) admit(c *hostConn, m message, args socketArgs) (out message, cod
 			delete(c.realms, args.Realm)
 		}
 	default:
-		return out, acrederr.NotPermitted, "the socket carries only pages, frames, open, call, and close"
+		return out, acrederr.NotPermitted, "the socket carries only pages, frames, create, open, call, and close"
 	}
 	if m.Op == opPages || m.Op == opFrames || m.Op == opOpen {
 		forwarded.Tab = c.tab

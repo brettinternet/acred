@@ -72,6 +72,29 @@ func siteOrigin(input string, allowHTTP bool) (string, error) {
 	return rule.String(), nil
 }
 
+// sitePage is the page of a site as typed, which site is saved as, or "" if it
+// names none below the root, or the site is a pattern. Its query and fragment
+// are not kept.
+func sitePage(input, site string) string {
+	rest := strings.TrimSpace(input)
+	if before, after, ok := strings.Cut(rest, "://"); ok && !strings.ContainsAny(before, "/?#") {
+		rest = after
+	}
+	i := strings.IndexAny(rest, "/?#")
+	if i < 0 || strings.Contains(site, "*") {
+		return ""
+	}
+	path := rest[i:]
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	page, err := vault.PageURL(site + path)
+	if err != nil || page == site+"/" {
+		return ""
+	}
+	return page
+}
+
 // suggestedAlias names an account after an origin's host, without a leading
 // "www.", and with its port if it has one: github.com, localhost-3000.
 func suggestedAlias(o string) string {

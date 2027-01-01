@@ -104,6 +104,9 @@ func (m *model) filled(msg fillMsg) tea.Cmd {
 
 // summary says what a fill did, in the words of acred fill.
 func summary(options fill.Options, result fill.Result) string {
+	if result.NoForm != "" {
+		return "Opened " + result.NoForm + " · no sign-in form there"
+	}
 	text := "Filled " + strings.Join(result.Filled, ", ")
 	if result.Submitted {
 		text += " · submitted"

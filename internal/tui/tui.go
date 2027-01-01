@@ -617,7 +617,7 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.openOptions(shown[m.cursor])
 			return nil
 		}
-		return m.startFill(fill.Options{Alias: shown[m.cursor].Alias})
+		return m.startFill(fill.Options{Alias: shown[m.cursor].Alias, Open: key == "enter"})
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/brettinternet/acred/internal/acrederr"
@@ -19,6 +20,50 @@ func (h *harness) editing(approve func(context.Context, confirm.Change) error) o
 	g.save = savePolicy{unrestricted: true}
 	g.approve = approve
 	return operations{h.deps, g}
+}
+
+// The page to open is where the account was saved, and stays through a change of
+// the account. One on a site that the account no longer has is not opened.
+func TestPageToOpen(t *testing.T) {
+	h := newHarness(t)
+	h.prompt.answers = []string{"ann", testPassword, ""}
+	h.run(t, ExitOK, "account", "add", "github", "--site", "https://github.com/login?next=%2Fhome#top",
+		"--site", "https://example.com")
+	opens := func(want string) vault.AccountSummary {
+		t.Helper()
+		accounts := &vault.Service{Store: h.store}
+		summary, err := accounts.Lookup(t.Context(), "github")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := summary.OpenURL(); got != want {
+			t.Fatalf("OpenURL = %q, want %q", got, want)
+		}
+		return summary
+	}
+	opens("https://github.com/login")
+
+	h.run(t, ExitUsage, "account", "edit", "github", "--page", "https://evil.example/login")
+	opens("https://github.com/login")
+	h.run(t, ExitOK, "account", "edit", "github", "--page", "github.com/session?code=1")
+	opens("https://github.com/session")
+	if out, _ := h.run(t, ExitOK, "--json", "account", "list"); strings.Contains(out, "/session") {
+		t.Errorf("the page is listed: %s", out)
+	}
+	h.run(t, ExitOK, "account", "edit", "github", "--agents", "deny")
+	summary := opens("https://github.com/session")
+
+	if _, err := h.editing(func(context.Context, confirm.Change) error { return nil }).edit(
+		t.Context(), "github", summary.SavedAt, vault.Edit{
+			Account: vault.Account{
+				Alias: "github", Origins: []string{"https://example.com"}, CreatedVia: vault.CreatedViaCLI,
+			},
+			Keep: []string{vault.FieldUsername, vault.FieldPassword},
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	opens("https://example.com/")
 }
 
 // An edit of one value loses nothing else that the account holds.

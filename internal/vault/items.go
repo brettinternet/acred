@@ -287,6 +287,7 @@ func differences(here, in Account) []string {
 	add("passkey", !reflect.DeepEqual(here.Passkey, in.Passkey))
 	add("sites", !slices.Equal(here.Origins, in.Origins))
 	add("website choices", !maps.Equal(here.Match, in.Match))
+	add("page to open", here.Page != in.Page)
 	var names []string
 	for _, values := range []map[string]string{here.Values, here.SecretValues, in.Values, in.SecretValues} {
 		names = append(names, slices.Collect(maps.Keys(values))...)

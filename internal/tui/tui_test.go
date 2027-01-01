@@ -408,8 +408,8 @@ func TestFillAsksForWhatWasChosen(t *testing.T) {
 	press(t, m, "F", "j", "j", "j", " ", " ", "j", "h", "enter")
 	yes := true
 	want := []fill.Options{
-		{Alias: "github"},
-		{Alias: "github", TargetID: "T2"},
+		{Alias: "github", Open: true},
+		{Alias: "github", TargetID: "T2", Open: true},
 		{Alias: "github", Only: []string{"new-password"}},
 		{Alias: "github", Only: []string{"username"}, Submit: &yes},
 		{Alias: "github", TargetID: "T2", Submit: &yes},

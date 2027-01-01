@@ -21,6 +21,7 @@ type Request struct {
 	Op    string `json:"-"`
 	Tab   string `json:"tab"`             // fill: the tab the person is on
 	URL   string `json:"url,omitempty"`   // list: its origin, or none for no website
+	Path  string `json:"path,omitempty"`  // list: the tab's path, without its query
 	Alias string `json:"alias,omitempty"` // fill: empty takes the one that fits
 	// Args is the whole of what was sent, which a save and a removal decode for
 	// themselves so as to refuse what they do not take. It may hold secrets.

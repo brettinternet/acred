@@ -1,4 +1,4 @@
-// The worker answers the native host's four operations: pages, open, call, and
+// The worker answers the native host's operations: pages, create, open, call, and
 // close. For the extension's own pages, the keyboard shortcut, and the
 // right-click menu it also asks the host to list, view, fill, save, remove,
 // import, use, show, and copy. It stores nothing but the instance's name, and

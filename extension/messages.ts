@@ -25,6 +25,7 @@ export interface Account {
   secret_fields: Record<string, string>;
   agents: Agents;
   match: Record<string, Match>; // by site
+  opens?: string; // the page that a new account is to open, as the list gave it
   replaces?: { alias: string; saved_at: string };
   keep?: string[]; // username, password, totp, and further fields that stay
   anyway?: boolean; // save it although the website has the username already
@@ -150,6 +151,7 @@ export interface Listing {
   others: Other[];
   omitted?: number; // other accounts that did not fit in the answer
   add?: boolean; // the page's origin could be saved as a site
+  opens?: string; // the page to keep with an account added here
   page?: string; // the origin listed for, which the worker adds
   unreadable?: Unread[];
   refused?: Refused;
@@ -182,6 +184,7 @@ export interface Replies {
 export type HostRequest = { id: number } & (
   | { op: "pages"; args: { origins?: string[]; tab?: string } }
   | { op: "frames"; args: { page: string; tab?: string } }
+  | { op: "create"; args: { url: string } }
   | { op: "open"; args: { page: string; realm: string; frame?: string; tab?: string } }
   | { op: "call"; args: { realm: string; op: string; arg?: unknown; main?: boolean } }
   | { op: "close"; args: { realm: string } }
@@ -193,7 +196,7 @@ export type HostAnswer = { id: number; op?: undefined; result?: unknown; error?:
 // What the extension asks of the host: the hello, and what a person asks.
 export type ExtensionRequest =
   | { op: "hello"; args: { protocol: number; script: string; name: string; product: string } }
-  | { op: "list"; args: { url: string } } // "" where the tab shows no website
+  | { op: "list"; args: { url: string; path?: string } } // "" where the tab shows no website
   | { op: "view"; args: { alias: string } }
   | { op: "fill"; args: { tab: string; alias: string } }
   | { op: "save"; args: Account }

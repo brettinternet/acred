@@ -653,6 +653,9 @@ func (m *model) accountBody(height int) []string {
 		}
 		add(false, label, site, t.muted, "")
 	}
+	if page := s.SavedPage(); page != "" {
+		add(false, "Page", page, t.muted, "")
+	}
 	saved := savedText(s)
 	lines = append(lines, "", fitSpans([]span{{" ", style{}}, {saved, t.faint}}, m.width, style{}))
 

@@ -44,6 +44,7 @@ var (
 	_ fill.Realm   = (*realm)(nil)
 
 	_ fill.MainWorld = (*realm)(nil)
+	_ fill.Opener    = (*Client)(nil)
 )
 
 // Client is a CDP connection to one browser. It implements fill.Browser.
@@ -299,6 +300,18 @@ func (c *Client) targets(ctx context.Context, withTabs bool) ([]targetInfo, erro
 		return nil, c.browserErr(err)
 	}
 	return res.TargetInfos, nil
+}
+
+// NewTab opens address in a new tab and returns the ID of its page, without
+// waiting for it to load.
+func (c *Client) NewTab(ctx context.Context, address string) (string, error) {
+	var res struct {
+		TargetID string `json:"targetId"`
+	}
+	if err := c.send(ctx, "", "Target.createTarget", map[string]any{"url": address}, &res); err != nil {
+		return "", c.browserErr(err)
+	}
+	return res.TargetID, nil
 }
 
 // ScriptDigest is that of the script acred holds: CDP runs what it is sent.

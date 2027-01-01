@@ -106,7 +106,9 @@ type listResult struct {
 	// Omitted counts the other accounts that did not fit in the answer.
 	Omitted int `json:"omitted,omitempty"`
 	// Add says that the page's origin could be saved as a site.
-	Add        bool         `json:"add,omitempty"`
+	Add bool `json:"add,omitempty"`
+	// Opens is the page to keep with an account that is added here.
+	Opens      string       `json:"opens,omitempty"`
 	Unreadable []unreadItem `json:"unreadable,omitempty"`
 	Refused    *refusedHere `json:"refused,omitempty"`
 }
@@ -159,7 +161,7 @@ func (d Dependencies) answer(
 		}
 		return revealForExtension(ctx, ops, request.Op, request.Args)
 	case "list":
-		return listForExtension(ctx, ops, request.URL, setting != saveDeny)
+		return listForExtension(ctx, ops, request.URL, request.Path, setting != saveDeny)
 	case "fill":
 		open := func(ctx context.Context) (Browser, error) { return opened(connect(ctx)) }
 		// The file alone says whether the person is asked: nothing that the
@@ -190,7 +192,7 @@ func (d Dependencies) answer(
 // no page, as in a tab that shows no website, all are others, of which the
 // answer holds as many as fit it. saves says that extension.save lets something
 // be saved.
-func listForExtension(ctx context.Context, ops recorded, address string, saves bool) (any, error) {
+func listForExtension(ctx context.Context, ops recorded, address, path string, saves bool) (any, error) {
 	var page string
 	if address != "" {
 		// The refusal of an address repeats it.
@@ -227,6 +229,9 @@ func listForExtension(ctx context.Context, ops recorded, address string, saves b
 	result := listResult{
 		Accounts: listed, Others: others, Unreadable: unread,
 		Add: saves && page != "" && checkSites("", []string{page}, vault.AccountSummary{}) == nil,
+	}
+	if result.Add {
+		result.Opens = vault.TakenPage(page + path)
 	}
 	if page != "" {
 		result.Refused = ops.refusal(ctx, page)
@@ -675,6 +680,8 @@ func saveFromExtension(ctx context.Context, ops recorded, args json.RawMessage) 
 		Keep     []string `json:"keep"`
 		// Anyway saves a second account for a username of the same website.
 		Anyway bool `json:"anyway"`
+		// Opens is the page that a new account is to open, as the list gave it.
+		Opens string `json:"opens"`
 	}
 	if err := decodeArgs(args, &in); err != nil {
 		return nil, err
@@ -710,6 +717,10 @@ func saveFromExtension(ctx context.Context, ops recorded, args json.RawMessage) 
 	}
 	if err := addFields(&account, in.Fields, in.SecretFields); err != nil {
 		return nil, &usageError{msg: err.Error()}
+	}
+	// One of a site that the person changed in the form is not kept.
+	if page := vault.TakenPage(in.Opens); in.Replaces == nil && vault.OnSites(account.Origins, page) {
+		account.Page = page
 	}
 	var err error
 	if account.TOTP, err = parseSeed(in.TOTP); err != nil {

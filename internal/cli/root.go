@@ -195,6 +195,7 @@ func DefaultDependencies(in io.Reader, errOut io.Writer) Dependencies {
 	return Dependencies{
 		OpenStore:    vault.Open,
 		OpenBrowser:  OpenBrowser,
+		OpenURL:      openURL,
 		ProbeBrowser: probeBrowser,
 		Queue:        &totp.Queue{},
 		Prompter:     &terminal{in: in, errOut: errOut},

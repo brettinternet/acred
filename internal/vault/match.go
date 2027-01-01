@@ -175,6 +175,9 @@ func (a Account) Inheriting(old *AccountSummary) Account {
 	if old == nil {
 		return a
 	}
+	if a.Page == "" {
+		a.Page = old.Page
+	}
 	match := maps.Clone(a.Match)
 	for _, o := range a.Origins {
 		if _, given := match[o]; !given && old.Match[o] != "" {
@@ -254,6 +257,20 @@ func (s *Service) SetMatch(ctx context.Context, summary AccountSummary, site, ma
 		matches[site] = match
 		a.Match = matches
 	})
+}
+
+// SetPage changes the page to open of the account that summary describes, which
+// must be on one of its sites, and keeps the rest of it. It fails if the account
+// was replaced since summary was read.
+func (s *Service) SetPage(ctx context.Context, summary AccountSummary, page string) (AccountSummary, error) {
+	page, err := PageURL(page)
+	if err != nil {
+		return AccountSummary{}, err
+	}
+	if site, err := origin.Normalize(page); err != nil || !summary.Matches(site) {
+		return AccountSummary{}, errors.New("the page is not on a site of the account")
+	}
+	return s.change(ctx, summary, func(a *Account) { a.Page = page })
 }
 
 // AddSite adds the exact origin of a page, which the person said agents may use,

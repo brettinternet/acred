@@ -89,6 +89,17 @@ async function frames({ page, tab: asking }: Parameters<Operations["frames"]>[0]
   return { frames: injected.filter((f) => f.frameId !== 0).map((f) => f.documentId) };
 }
 
+// Opens a tab, on a granted site alone, or any process of the person's could
+// open pages.
+async function create({ url }: Parameters<Operations["create"]>[0]) {
+  if (!(await granted(url))) throw revoked();
+  // A browser that runs with no window, as on macOS, has nowhere for a tab.
+  const tab = await chrome.tabs
+    .create({ url })
+    .catch(async () => (await chrome.windows.create({ url }))?.tabs?.[0]);
+  return { page: String(tab!.id) };
+}
+
 async function open({ page, realm, frame, tab: asking }: Parameters<Operations["open"]>[0]) {
   const tabId = tabOf(page);
   // Registered before anything is awaited, so that a close finds it.
@@ -266,6 +277,7 @@ function close({ realm }: Parameters<Operations["close"]>[0]) {
 export const operations: Operations = {
   pages,
   frames,
+  create,
   open,
   call,
   close,

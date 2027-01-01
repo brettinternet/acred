@@ -220,7 +220,19 @@ func startExtension(t *testing.T, flags []string, dir string, profile map[string
 // what the browser and the host it started wrote to stderr.
 func LaunchWithoutDebugging(t *testing.T, address string, hosts ...string) (profile string, stop func() string) {
 	t.Helper()
+	return PrepareWithoutDebugging(t, hosts...)(address)
+}
+
+// PrepareWithoutDebugging is LaunchWithoutDebugging with the browser not yet
+// running, for a test of what starts it.
+func PrepareWithoutDebugging(t *testing.T, hosts ...string) func(address string) (profile string, stop func() string) {
+	t.Helper()
 	dir, files := PrepareExtension(t, hosts...)
+	return func(address string) (string, func() string) { return launch(t, address, dir, files) }
+}
+
+func launch(t *testing.T, address, dir string, files map[string][]byte) (profile string, stop func() string) {
+	t.Helper()
 	bin := Binary(t)
 	profile, err := os.MkdirTemp("", "acred-chrome-")
 	if err != nil {

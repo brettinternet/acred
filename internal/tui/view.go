@@ -567,7 +567,7 @@ var helpColumns = [2][]helpSection{{
 		{"ctrl+d ctrl+u", "half page down / up"},
 	}},
 	{"Fill", []helpEntry{
-		{"enter", "fill and submit"},
+		{"enter", "sign in"},
 		{"F", "fill with options"},
 	}},
 	{"Account", []helpEntry{

@@ -579,6 +579,18 @@ function acred(op, arg) {
     if (severalUsers && (have("username") || !code.all.length)) return several("username", users);
     if (!code.fields && (have("totp") || (!password && !username))) return several(what, code.all);
     let otp = code.fields?.length ? code.fields : undefined;
+    // On a page that the person neither saw nor gave, an email address alone may
+    // be for a newsletter.
+    if (
+      arg.unseen &&
+      !password &&
+      !otp &&
+      username &&
+      !autocomplete(username).includes("username") &&
+      !matched.some(({ field, found }) => field.secret && found.length)
+    ) {
+      return refuse("no_field", "no sign-in form on this page");
+    }
     // A code asked for in another form is not part of this sign-in.
     if (password && otp && otp[0].form !== password.form) otp = undefined;
     // "Login code" reads as a username and as a code.

@@ -1,0 +1,218 @@
+package fill
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/origin"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+// Opener is a Browser that can open a page in a new tab.
+type Opener interface {
+	NewTab(ctx context.Context, address string) (pageID string, err error)
+}
+
+// Started is a Browser that was started on a page for this fill. StartedOn is
+// that page, or "".
+type Started interface{ StartedOn() string }
+
+const (
+	// loadWait is how long a page that was opened is given to load.
+	loadWait = 30 * time.Second
+	// formWait is how long after it has loaded a sign-in form is looked for.
+	formWait = 10 * time.Second
+	// startedWait is how long a browser that was started is given to list the
+	// page it was started on, before another tab of the account is taken.
+	startedWait = 5 * time.Second
+)
+
+// opens reports whether a fill of opts opens the account's page where no tab
+// fits it: a person's sign-in with a named account, on a tab that is not named.
+func (o Options) opens() bool {
+	return o.Open && o.Person && o.Alias != "" && o.TargetID == "" && len(o.Only) == 0
+}
+
+// openTab is selectTab for a fill that may open the account's page. noForm is
+// the host of a page that was opened and showed no sign-in form.
+func (f *Filler) openTab(
+	ctx context.Context, s *session, account vault.AccountSummary, opts Options,
+) (targetID, noForm string, err error) {
+	var page string
+	if started, ok := f.Browser.(Started); ok {
+		page = started.StartedOn()
+	}
+	if page != "" {
+		if targetID, err = f.startedTab(ctx, s, account, page, opts); err != nil {
+			return "", "", err
+		}
+		s.only = ""
+	} else {
+		targetID, err = f.selectTab(ctx, s, account, "", opts)
+		opener, ok := f.Browser.(Opener)
+		if !acrederr.IsCode(err, acrederr.NoMatchingTab) || !ok || account.OpenURL() == "" {
+			return targetID, "", err
+		}
+		page = account.OpenURL()
+		// The one tab that was open, if any, is not what this fill is about.
+		s.only = ""
+		callCtx, cancel := context.WithTimeout(ctx, s.timeout)
+		defer cancel()
+		if targetID, err = opener.NewTab(callCtx, page); err != nil {
+			return "", "", s.fail(ctx, err)
+		}
+	}
+	if s.opened, err = origin.Normalize(page); err != nil {
+		return "", "", err
+	}
+	found, err := f.awaitForm(ctx, s, account, targetID, opts)
+	if err != nil || found {
+		return targetID, "", err
+	}
+	u, err := url.Parse(page)
+	if err != nil {
+		return "", "", err
+	}
+	return targetID, u.Host, nil
+}
+
+// startedTab is the tab of a browser that was started on page. The tab is listed
+// at that address only once the browser has it, and tabs that the browser
+// restored may be listed before.
+func (f *Filler) startedTab(
+	ctx context.Context, s *session, account vault.AccountSummary, page string, opts Options,
+) (string, error) {
+	start := time.Now()
+	for {
+		pages, err := f.pages(ctx, s)
+		if err != nil {
+			return "", err
+		}
+		for _, p := range pages {
+			if address, err := vault.PageURL(p.URL); err == nil && address == page {
+				return p.ID, nil
+			}
+		}
+		// The page may have led elsewhere.
+		if time.Since(start) >= startedWait {
+			targetID, err := f.selectTab(ctx, s, account, "", opts)
+			if !acrederr.IsCode(err, acrederr.NoMatchingTab) || time.Since(start) >= loadWait {
+				return targetID, err
+			}
+		}
+		if err := pause(ctx); err != nil {
+			return "", err
+		}
+	}
+}
+
+// unseen reports whether the page that was opened is one that the person never
+// gave: the root of a site, where a form for an email address may be any form.
+func (s *session) unseen(account vault.AccountSummary) bool {
+	return s.opened != "" && account.SavedPage() == ""
+}
+
+// fitsOpened reports whether a page that was opened may be filled at site. The
+// person has not seen it, so another host of the website gets no more than an
+// agent would, as on a later page of a sign-in.
+func (s *session) fitsOpened(account vault.AccountSummary, site string) bool {
+	return account.Fit(site, true).Allowed() && (site == s.opened || account.Fit(site, false).Allowed())
+}
+
+// refuseOpened refuses a page that an opened one led to.
+func refuseOpened(account vault.AccountSummary, site, reach string) error {
+	if account.Fit(site, true).Allowed() {
+		return &acrederr.Error{
+			Code: acrederr.OriginNotAllowed,
+			Message: fmt.Sprintf("the page led to another host of the website, %s, so nothing was filled; "+
+				"look at it, and sign in again to fill it there", site),
+			Details: map[string]any{"alias": account.Alias, "origin": site},
+		}
+	}
+	return notOnSite(account, site, account.Fit(site, true), reach)
+}
+
+// awaitForm waits for the page in the tab to load, and then for it to show a
+// sign-in form on a site of the account. It writes nothing, and reads no secret.
+func (f *Filler) awaitForm(
+	ctx context.Context, s *session, account vault.AccountSummary, targetID string, opts Options,
+) (bool, error) {
+	args := scriptArgs{Have: account.Fields, Named: scriptFields(account), Digits: account.TOTPDigits, Submit: true, Person: true}
+	// For unseen, before the realms have a page.
+	args.Unseen = s.unseen(account)
+	start := time.Now()
+	var until time.Time // set once the page has loaded
+	var site string     // of the page that was looked at last
+	defer func() {
+		s.close()
+		s.page = site
+	}()
+	for {
+		var reply scriptReply
+		var err error
+		s.revoked = false
+		if s.realm == nil {
+			s.realm, err = f.open(ctx, s, targetID, opts)
+		}
+		if err == nil {
+			reply, err = s.call(ctx, "ready", scriptArgs{})
+		}
+		if err == nil && !reply.Leaving && (!reply.Loading || time.Since(start) >= loadWait) {
+			// A tab that has not loaded shows a blank page, with no site.
+			if reply, err = s.call(ctx, "origin", scriptArgs{}); err == nil && strings.HasPrefix(reply.Origin, "http") {
+				site = reply.Origin
+				if until.IsZero() {
+					until = time.Now().Add(formWait)
+				}
+				if s.fitsOpened(account, site) {
+					reply, err = s.call(ctx, "detect", args)
+					// Anything but a page with no such field is for the fill to say.
+					if err == nil || reply.Code != "" && reply.Code != acrederr.NoField && !reply.NewPassword {
+						return true, nil
+					}
+					if reply.Code != "" {
+						err = nil
+					}
+				}
+			}
+		}
+		switch {
+		case ctx.Err() != nil:
+			return false, ctx.Err()
+		case errors.Is(err, ErrLost), acrederr.IsCode(err, acrederr.NoMatchingTab):
+			return false, err
+		case errors.Is(err, ErrGone):
+			s.close()
+		}
+		if !until.IsZero() && time.Now().After(until) || until.IsZero() && time.Since(start) > loadWait {
+			switch {
+			// As after a redirect to a site that the extension may not enter.
+			case err != nil && (s.revoked || site == ""):
+				return false, err
+			case site == "":
+				return false, &acrederr.Error{Code: acrederr.PageUnresponsive, Message: "the page did not load"}
+			case !s.fitsOpened(account, site):
+				return false, refuseOpened(account, site, opts.Reach)
+			}
+			return false, nil
+		}
+		if err := pause(ctx); err != nil {
+			return false, err
+		}
+	}
+}
+
+// pause waits between two looks at a page.
+func pause(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(pollInterval):
+		return nil
+	}
+}
