@@ -142,7 +142,7 @@ func (f *Filler) unconfirmed(
 	ctx = context.WithoutCancel(ctx)
 	// What to do when the store does not take that write.
 	const advice = "if acred account list no longer shows %q, add it again with acred account add; " +
-		"then run acred fill %s --only new-passkey at the terminal and press the site's button"
+		"then run %s at the terminal and press the site's button"
 	// A rename or a setting for agents changed since the key was saved must not
 	// cost the old one. A new name the client does not reach is not told to it.
 	name := saved.Alias
@@ -157,7 +157,7 @@ func (f *Filler) unconfirmed(
 		if !opts.reaches(saved.Alias) {
 			err = errors.New("it could not be written")
 		}
-		todo := fmt.Sprintf(advice, name, vault.ShellQuote(name))
+		todo := fmt.Sprintf(advice, name, vault.AccountCommand("acred fill", name, opts.Reach+" --only new-passkey"))
 		if previous == nil {
 			s.passkey = "a passkey that the site does not have was saved and could not be taken out"
 			return passkeyKept(err, "the page stopped waiting, and the passkey saved in account %q, which the site "+
