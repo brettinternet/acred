@@ -910,7 +910,11 @@ function acred(op, arg) {
     const boxes = inputs.filter((el) => otp.includes(el) || (!before.has(el) && isBox(el)));
     return (
       inputs.some(whole) ||
-      (otp.length > 1 && boxes.map((el) => value.get.call(el)).join("").includes(code))
+      (otp.length > 1 &&
+        boxes
+          .map((el) => value.get.call(el))
+          .join("")
+          .includes(code))
     );
   };
 
