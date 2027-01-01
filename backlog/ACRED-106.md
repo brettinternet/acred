@@ -5,7 +5,7 @@ status: in-progress
 type: docs
 priority: low
 created: 2027-01-01T01:13:01Z
-updated: 2027-01-01T05:29:31Z
+updated: 2027-01-01T05:49:02Z
 ---
 
 Small inaccuracies that the third verification of ACRED-92 at e81e7af found in the documents and the help.
@@ -19,9 +19,9 @@ Small inaccuracies that the third verification of ACRED-92 at e81e7af found in t
 ## Acceptance criteria
 
 - [x] docs/design.md and the help say the same as Cleanup about when values stay in the page
-  Evidence: ran 22ba306b0054: sh -c '! rg -n "cleared what it wrote|first tries to|values stay in the page" docs/design.md internal/cli && mise exec -- go run ./cmd/acred fill --help | rg "A fill that succeeds without"' # Read every sentence on values staying or cleared against Cleanup, fill.go and page.js; one reviewer pass, both findings fixed. Command: old wordings gone, help carries the new sentence.
+  Evidence: ran 6b2aab6c2f9c: sh -c '! rg -n "cleared what it wrote|first tries to|values stay in the page" docs/design.md internal/cli && mise exec -- go run ./cmd/acred fill --help | rg "A fill that succeeds without"' # Read every sentence on values staying or cleared against Cleanup, fill.go and page.js; one reviewer pass, both findings fixed. Command: old wordings gone, help carries the new sentence.
 - [x] The refusal "no username field" on a sign-up form is explained in the handoff, or filed
-  Evidence: ran 22ba306b0054: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/fill -run "TestPersonUsername" -count=1 -v | rg -e "--- PASS: TestPersonUsername/none_marked"' # The form was wrong: its username input had no autocomplete=username, which a person's fill of a form setting a password requires (design.md Registration). Details in the handoff.
+  Evidence: ran 6b2aab6c2f9c: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/fill -run "TestPersonUsername" -count=1 -v | rg -e "--- PASS: TestPersonUsername/none_marked"' # The form was wrong: its username input had no autocomplete=username, which a person's fill of a form setting a password requires (design.md Registration). Details in the handoff.
 
 ## Definition of done
 
