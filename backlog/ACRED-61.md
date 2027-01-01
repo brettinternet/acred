@@ -17,7 +17,7 @@ files:
   - extension/
   - docs/
 created: 2026-12-31T18:05:40Z
-updated: 2027-01-01T11:30:29Z
+updated: 2027-01-01T12:32:13Z
 ---
 
 `enter` on an account that no open tab fits opens its site and signs in.
@@ -55,13 +55,20 @@ Starting a browser with a debugging port, opening pages for agents, and doing th
 
 ## Acceptance criteria
 
-- [ ] With no tab open on the site, enter opens the account's page in the bound browser and signs in
-- [ ] With the extension's browser not running, enter starts it on the page and signs in once it has connected
-- [ ] The page to open is where the account was saved, without query or fragment, and can be changed
-- [ ] Nothing is filled on a page of a site that the account does not have
+- [x] With no tab open on the site, enter opens the account's page in the bound browser and signs in
+  Evidence: ran fd9a17f6df4a: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 ./internal/e2e -run TestTUIOpensAndSignsIn
+- [x] With the extension's browser not running, enter starts it on the page and signs in once it has connected
+  Evidence: ran fd9a17f6df4a: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 ./internal/e2e -run TestTUIStartsTheBrowser
+- [x] The page to open is where the account was saved, without query or fragment, and can be changed
+  Evidence: ran fd9a17f6df4a: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 ./internal/cli ./internal/e2e -run 'TestSiteOrigin|TestPageToOpen|TestPersonAddsFields'
+- [x] Nothing is filled on a page of a site that the account does not have
+  Evidence: ran fd9a17f6df4a: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 ./internal/cli ./internal/e2e -run '^(TestPageToOpen|TestTUIOpensAndSignsIn)$/another_site'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran fd9a17f6df4a: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran fd9a17f6df4a: bash -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func (Test|Fuzz)|^-.*t\.Run\(|^\+.*t\.Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed fd9a17f6df4a: README, docs/design.md (Opening the page, items table, socket ops, trust boundaries), tui.md, extension-ui.md and account edit help updated for the implemented behavior only

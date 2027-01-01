@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2027-01-01T11:34:49Z
+updated: 2027-01-01T12:27:53Z
 ---
 
 Generate a password in the popup, and fill it into a form that sets or changes one.
@@ -60,18 +60,21 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 ## Acceptance criteria
 
 - [x] In the popup a person can save a new account with a generated password and have it filled into the sign-up form
-  Evidence: ran d7edfc42db97: sh -c 'out=$(mise exec go bun -- go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonSignsUp)\$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ]  && echo "$out" | grep -q -e "--- PASS: TestPersonSignsUp "'
+  Evidence: ran 32e29c3097a4: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonSignsUp)\$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ]  && echo "$out" | grep -q -e "--- PASS: TestPersonSignsUp "'
 - [x] Change password saves a generated password and fills the old and new ones into the site's form, without submitting
-  Evidence: ran d7edfc42db97: sh -c 'out=$(mise exec go bun -- go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonChangesPassword)\$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ]  && echo "$out" | grep -q -e "--- PASS: TestPersonChangesPassword "'
+  Evidence: ran 32e29c3097a4: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonChangesPassword|TestPersonChangesPasswordInAWindow)\$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ]  && echo "$out" | grep -q -e "--- PASS: TestPersonChangesPassword " && echo "$out" | grep -q -e "--- PASS: TestPersonChangesPasswordInAWindow "'
 - [x] A form that is unclear, or too short for a safe password, is refused before anything is saved
-  Evidence: ran d7edfc42db97: sh -c 'out=$(mise exec go bun -- go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonSignsUp|TestPersonChangesPassword)\$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ]  && echo "$out" | grep -q -e "--- PASS: TestPersonSignsUp " && echo "$out" | grep -q -e "--- PASS: TestPersonChangesPassword "'
+  Evidence: ran 32e29c3097a4: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonSignsUp|TestPersonChangesPassword|TestPersonFillsAgainAfterAChange)\$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ]  && echo "$out" | grep -q -e "--- PASS: TestPersonSignsUp " && echo "$out" | grep -q -e "--- PASS: TestPersonChangesPassword " && echo "$out" | grep -q -e "--- PASS: TestPersonFillsAgainAfterAChange "'
 - [x] If the fill fails, the person is told that the new password is saved, and can fill again or put the old one back
-  Evidence: ran d7edfc42db97: sh -c 'out=$(mise exec go bun -- go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonSignsUp|TestPersonChangesPassword|TestPersonFillsAgainAfterAChange)\$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ]  && echo "$out" | grep -q -e "--- PASS: TestPersonSignsUp " && echo "$out" | grep -q -e "--- PASS: TestPersonChangesPassword " && echo "$out" | grep -q -e "--- PASS: TestPersonFillsAgainAfterAChange "'
+  Evidence: ran 32e29c3097a4: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonSignsUp|TestPersonChangesPassword|TestPersonFillsAgainAfterAChange|TestPersonChangesPasswordInAWindow)\$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ]  && echo "$out" | grep -q -e "--- PASS: TestPersonSignsUp " && echo "$out" | grep -q -e "--- PASS: TestPersonChangesPassword " && echo "$out" | grep -q -e "--- PASS: TestPersonFillsAgainAfterAChange " && echo "$out" | grep -q -e "--- PASS: TestPersonChangesPasswordInAWindow "'
 - [x] A generated password never enters the popup or the worker unless the person shows it
-  Evidence: ran d7edfc42db97: sh -c 'out=$(mise exec go bun -- go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonSignsUp|TestPersonChangesPassword|TestPersonFillsAgainAfterAChange)\$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ]  && echo "$out" | grep -q -e "--- PASS: TestPersonSignsUp " && echo "$out" | grep -q -e "--- PASS: TestPersonChangesPassword " && echo "$out" | grep -q -e "--- PASS: TestPersonFillsAgainAfterAChange "'
+  Evidence: ran 32e29c3097a4: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonSignsUp|TestPersonChangesPassword|TestPersonFillsAgainAfterAChange)\$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ]  && echo "$out" | grep -q -e "--- PASS: TestPersonSignsUp " && echo "$out" | grep -q -e "--- PASS: TestPersonChangesPassword " && echo "$out" | grep -q -e "--- PASS: TestPersonFillsAgainAfterAChange "'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 32e29c3097a4: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 32e29c3097a4: sh -c 'base=$(git merge-base main HEAD); git diff --quiet "$base" HEAD --diff-filter=D -- "*_test.go" && ! git diff "$base" HEAD -- "*_test.go" | grep -nE "^-func Test|^\+.*\.Skip(f|Now)?\("'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 1545269ba23e: Read by the implementer: design.md, Signing up and changing a password, covers the check before the save, unreadable tabs, windows, lengths, strength and what a debugging agent can do; extension-ui.md says the window acts on the tab. No command help changed.

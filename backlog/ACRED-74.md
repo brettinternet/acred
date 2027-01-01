@@ -8,7 +8,7 @@ labels: [cdp, extension, security]
 blocked_by: [ACRED-41, ACRED-55]
 files: [internal/cdp/, internal/fill/, extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2027-01-01T11:30:33Z
+updated: 2027-01-01T12:30:23Z
 ---
 
 Fill a sign-in form that the page shows in a frame served by another site.
@@ -52,13 +52,20 @@ Closed shadow roots, frames inside frames, and registration in a frame.
 
 ## Acceptance criteria
 
-- [ ] A sign-in form in a frame of another origin is filled and submitted over CDP when the account has the origins of both the frame and the page
-- [ ] A frame whose page is not one of the account's origins gets nothing, and fields in several frames are refused with ambiguous_field
-- [ ] The extension fills such a frame too, or docs/design.md says why it cannot
-- [ ] docs/design.md says what was found about hidden and covered frames
+- [x] A sign-in form in a frame of another origin is filled and submitted over CDP when the account has the origins of both the frame and the page
+  Evidence: ran 85bbbd237632: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -run 'TestFrames/cdp/^(same_site|another_site)$' ./internal/e2e/
+- [x] A frame whose page is not one of the account's origins gets nothing, and fields in several frames are refused with ambiguous_field
+  Evidence: ran 85bbbd237632: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -run 'TestFrames/.*/^refused$' ./internal/e2e/
+- [x] The extension fills such a frame too, or docs/design.md says why it cannot
+  Evidence: ran 85bbbd237632: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -run 'TestFrames/extension|TestPersonFillsAFrame' ./internal/e2e/ # the extension fills both kinds of frame once the frame's site is allowed; docs/design.md#frames says what it cannot
+- [x] docs/design.md says what was found about hidden and covered frames
+  Evidence: ran 85bbbd237632: grep -n 'acred cannot tell that a frame is not covered' docs/design.md
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 85bbbd237632: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: claimed 85bbbd237632: 85bbbd2: no test deleted, skipped, or weakened; existing tests changed only for extension protocol 11 and two added outcome fields
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 85bbbd237632: 85bbbd2: README and docs/design.md#frames describe the implemented frame rules and limits; no command help changed; task check passed in task ci
