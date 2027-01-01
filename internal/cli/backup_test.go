@@ -453,3 +453,83 @@ func TestRestoreTakesDocumentsAsDocumented(t *testing.T) {
 		t.Fatalf("restored %d accounts", len(got))
 	}
 }
+
+// An account's command is saved on the person's approval at a restore too, and
+// a backup holds none of the tokens those commands get.
+func TestBackupHoldsNoTokenAndRestoreAsksForCommands(t *testing.T) {
+	h, confirmer := backupHarness(t)
+	accounts := &vault.Service{Store: h.store}
+	const value = "token-value-1234" // gitleaks:allow (test fixture)
+	for _, name := range []string{"op-named", "op-unused"} {
+		if err := accounts.PutToken(t.Context(), name, value, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := accounts.Save(t.Context(), vault.Account{
+		Alias: "tool", Origins: []string{"https://tool.example"}, PasswordCommand: "echo x",
+		Tokens: map[string]string{"OP_TOKEN": "op-named"}, CreatedVia: vault.CreatedViaCLI,
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	path := h.backUp(t)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := backup.Open(data, testPassphrase)
+	if err != nil || len(items) != 1 || items[0].Alias != "tool" {
+		t.Fatalf("items = %v, %v", items, err)
+	}
+	for _, part := range [][]byte{items[0].Metadata, items[0].Secret} {
+		if bytes.Contains(part, []byte(value)) || bytes.Contains(part, []byte("op-unused")) {
+			t.Fatal("the backup holds a token")
+		}
+	}
+
+	other := &vault.MemoryStore{}
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return other, nil }
+	confirmer.asked, confirmer.yes = nil, false
+	h.prompt.answers = []string{testPassphrase, "y"}
+	out, _ := h.run(t, ExitError, "restore", path)
+	want := confirm.Change{
+		Operation: confirm.Save, Alias: "tool", Origins: []string{"https://tool.example"},
+		Command: true, Tokens: []string{"op-named"},
+	}
+	if len(confirmer.asked) != 1 || !reflect.DeepEqual(confirmer.asked[0], want) {
+		t.Fatalf("asked %+v", confirmer.asked)
+	}
+	if !strings.Contains(out, "not saved here: op-named") || len(snapshot(t, other)) != 0 {
+		t.Fatalf("stdout = %q", out)
+	}
+	confirmer.yes = true
+	h.prompt.answers = []string{testPassphrase, "y"}
+	h.run(t, ExitOK, "restore", path)
+	if len(snapshot(t, other)) != 1 {
+		t.Fatal("not restored")
+	}
+
+	// A command account whose question cannot be shown is left out, and the
+	// others are restored: a rename can give one such a name.
+	long := strings.Repeat("a", 65)
+	meta, sec, err := h.store.Get(t.Context(), "tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := &vault.MemoryStore{}
+	if err := errors.Join(from.Put(t.Context(), long, meta, sec),
+		(&vault.Service{Store: from}).Save(t.Context(), vault.Account{
+			Alias: "plain", Origins: []string{"https://plain.example"}, Password: testPassword,
+			CreatedVia: vault.CreatedViaCLI,
+		}, false)); err != nil {
+		t.Fatal(err)
+	}
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return from, nil }
+	path = h.backUp(t)
+	empty := &vault.MemoryStore{}
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return empty, nil }
+	h.prompt.answers = []string{testPassphrase, "y"}
+	out, _ = h.run(t, ExitOK, "restore", path)
+	if got := snapshot(t, empty); !strings.Contains(out, "left out") || len(got) != 1 || got["plain"][0] == "" {
+		t.Fatalf("stdout = %q, restored %d", out, len(got))
+	}
+}

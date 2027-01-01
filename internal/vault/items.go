@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -34,8 +35,11 @@ type Incoming struct {
 	Here    *AccountSummary // nil if the store has no account of the name
 	// Same says that the account here differs in nothing but when it was saved.
 	Same bool
-	// Commands says that the account runs commands when it is filled.
-	Commands bool
+	// Commands says that the account runs commands when it is filled, and Tokens
+	// names the tokens they get, sorted. MissingTokens are those of them that the
+	// store here has none of.
+	Commands              bool
+	Tokens, MissingTokens []string
 	// LosesPasskey is the passkey here that replacing the account loses, or nil.
 	LosesPasskey *PasskeyInfo
 
@@ -48,9 +52,10 @@ func (i Incoming) LoosensAgents() bool {
 	return i.Here != nil && LetsAgentsDoMore(i.Here.Agents, i.Account.Agents)
 }
 
-// Export returns every item of the store, sorted by alias, or none if any of
+// Export returns every account of the store as an item, sorted by alias, or none if any of
 // them is one that a restore would refuse: what is returned is everything. No
-// save lands while it reads. See Item.read for what is refused.
+// save lands while it reads. See Item.read for what is refused. A token is not
+// an account, and is left out: it can be made again where it came from.
 func (s *Service) Export(ctx context.Context) ([]Item, error) {
 	unlock, err := s.Store.Lock(ctx)
 	if err != nil {
@@ -63,12 +68,15 @@ func (s *Service) Export(ctx context.Context) ([]Item, error) {
 	}
 	items := make([]Item, 0, len(records))
 	for _, r := range records {
+		if strings.HasPrefix(r.Alias, tokenPrefix) {
+			continue
+		}
 		item := Item{Alias: r.Alias}
 		if item.Metadata, item.Secret, err = s.Store.Get(ctx, r.Alias); err != nil {
-			return nil, ofItem(r.Alias, mapNotFound(r.Alias, err))
+			return nil, OfAccount(r.Alias, mapNotFound(r.Alias, err))
 		}
 		if _, _, err := item.read(); err != nil {
-			return nil, ofItem(r.Alias, err)
+			return nil, OfAccount(r.Alias, err)
 		}
 		items = append(items, item)
 	}
@@ -100,7 +108,7 @@ func (i Item) read() (Account, AccountSummary, error) {
 	if (summary.TOTPDigits != 0) != hasTOTP || summary.UsernameFromCommand != (account.UsernameCommand != "") ||
 		account.TOTPCommand != "" &&
 			(summary.TOTPDigits != totp.DefaultDigits || summary.TOTPPeriod != totp.DefaultPeriod) {
-		return account, summary, errors.New("metadata and secret disagree")
+		return account, summary, errors.New("this account's metadata and secret disagree")
 	}
 	// Decoding reads a setting for agents that it does not know as deny, which a
 	// restore would write back as it was.
@@ -109,13 +117,14 @@ func (i Item) read() (Account, AccountSummary, error) {
 		return account, summary, err
 	}
 	if m.Agents != "" && !ValidAgents(m.Agents) {
-		return account, summary, errors.New("this acred does not know its setting for agents")
+		return account, summary, errors.New("this account's setting for agents is not one this version of acred knows")
 	}
 	return account, summary, nil
 }
 
-// ofItem says which account err is about.
-func ofItem(alias string, err error) error {
+// OfAccount says which of several accounts err is about, which a message about
+// one account does not.
+func OfAccount(alias string, err error) error {
 	return Explain(fmt.Sprintf("account %q", alias), err)
 }
 
@@ -127,23 +136,33 @@ func (s *Service) Compare(ctx context.Context, items []Item) ([]Incoming, error)
 	for _, item := range items {
 		account, summary, err := item.read()
 		if err != nil {
-			return nil, Explain("the backup holds an account this acred cannot restore", ofItem(item.Alias, err))
+			return nil, Explain(fmt.Sprintf("account %q in the backup", item.Alias), err)
 		}
 		in := Incoming{
 			Account: summary, item: item,
-			Commands: account.UsernameCommand+account.PasswordCommand+account.TOTPCommand != "",
+			Commands: account.HasCommand(),
+			Tokens:   slices.Compact(slices.Sorted(maps.Values(account.Tokens))),
+		}
+		for _, name := range in.Tokens {
+			saved, err := s.TokenVersion(ctx, name)
+			if err != nil {
+				return nil, OfAccount(item.Alias, err)
+			}
+			if saved == nil {
+				in.MissingTokens = append(in.MissingTokens, name)
+			}
 		}
 		if in.Here, err = s.Current(ctx, item.Alias); err != nil {
-			return nil, ofItem(item.Alias, err)
+			return nil, OfAccount(item.Alias, err)
 		}
 		if in.Here != nil {
 			here := Item{Alias: item.Alias}
 			if here.Metadata, here.Secret, err = s.Store.Get(ctx, item.Alias); err != nil {
-				return nil, ofItem(item.Alias, mapNotFound(item.Alias, err))
+				return nil, OfAccount(item.Alias, mapNotFound(item.Alias, err))
 			}
 			old, _, err := decodeAccount(here.Alias, here.Metadata, here.Secret)
 			if err != nil {
-				return nil, ofItem(item.Alias, err)
+				return nil, OfAccount(item.Alias, err)
 			}
 			in.Same = sameDocument(here.Metadata, item.Metadata, "saved_at") && sameDocument(here.Secret, item.Secret, "")
 			if k := old.Passkey; k != nil && (account.Passkey == nil || !bytes.Equal(k.PrivateKey, account.Passkey.PrivateKey)) {
@@ -179,7 +198,7 @@ func (s *Service) Restore(ctx context.Context, chosen []Incoming) (int, error) {
 	for _, in := range chosen {
 		now, err := s.Current(ctx, in.item.Alias)
 		if err != nil {
-			return 0, ofItem(in.item.Alias, err)
+			return 0, OfAccount(in.item.Alias, err)
 		}
 		if (now == nil) != (in.Here == nil) || now != nil && !now.SavedAt.Equal(in.Here.SavedAt) {
 			return 0, fmt.Errorf("account %q changed after it was listed; run the restore again", in.item.Alias)
@@ -192,7 +211,7 @@ func (s *Service) Restore(ctx context.Context, chosen []Incoming) (int, error) {
 	finish := context.WithoutCancel(ctx)
 	for n, in := range chosen {
 		if err := s.Store.Put(finish, in.item.Alias, in.item.Metadata, in.item.Secret); err != nil {
-			return n, ofItem(in.item.Alias, err)
+			return n, OfAccount(in.item.Alias, err)
 		}
 	}
 	return len(chosen), nil

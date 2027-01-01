@@ -23,7 +23,8 @@ func backupCommand(deps Dependencies, out, errOut io.Writer) *urfave.Command {
 		Usage:     "Write every account to one encrypted file",
 		ArgsUsage: "<file>",
 		Description: `The file holds every account whole: passwords, TOTP secrets, passkeys,
-commands, sites, and settings for agents. It is as safe as its passphrase.
+commands, sites, and settings for agents, and no token. It is as safe as its
+passphrase.
 Run it in a terminal. It asks for a passphrase of at least 12 characters,
 typed twice; press Enter to have one of 6 random words made and shown once.
 A file that exists is not replaced.
@@ -53,8 +54,9 @@ func restoreCommand(deps Dependencies, out, errOut io.Writer) *urfave.Command {
 the file, each new, the same, or different here. It asks once before adding
 the new ones, and for each different one before replacing it; the default
 keeps the one that is here. Accounts that are not in the file are left alone.
-A restored account keeps its commands, which then run on this computer, and
-its setting for agents.
+A restored account keeps its commands, which then run on this computer, so
+each one takes your approval, as account add does. The list says which of the
+tokens they name are not saved here.
 
    acred restore accounts.acred
    acred restore accounts.acred --store file`,
@@ -331,11 +333,20 @@ func listIncoming(out io.Writer, incoming []vault.Incoming) error {
 		if in.Commands {
 			notes = append(notes, "runs commands on this computer")
 		}
+		if len(in.Tokens) > 0 {
+			notes = append(notes, "tokens: "+strings.Join(in.Tokens, ", "))
+		}
+		if len(in.MissingTokens) > 0 {
+			notes = append(notes, "not saved here: "+strings.Join(in.MissingTokens, ", ")+" (acred token add)")
+		}
 		if in.LoosensAgents() {
 			notes = append(notes, fmt.Sprintf("lets agents do more: %s, here %s", in.Account.Agents, in.Here.Agents))
 		}
 		if in.LosesPasskey != nil {
 			notes = append(notes, "loses the passkey here")
+		}
+		if !in.Same && !askable(in) {
+			notes = append(notes, "left out: too long a name or too many sites to ask your approval of")
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
 			shown(in.Account.Alias), strings.Join(in.Account.Origins, ","), here, strings.Join(notes, "; "))
@@ -352,13 +363,44 @@ func shown(text string) string {
 	return text
 }
 
+// approvals are what writing in takes the person's approval for: letting agents
+// do more, and a command, which can hand over whatever it reaches.
+func approvals(in vault.Incoming) []confirm.Change {
+	var changes []confirm.Change
+	change := confirm.Change{Alias: in.Account.Alias, Origins: in.Account.Origins}
+	if in.LoosensAgents() {
+		loosen := change
+		loosen.Operation, loosen.Agents = confirm.SetAgents, in.Account.Agents
+		changes = append(changes, loosen)
+	}
+	if in.Commands {
+		change.Operation, change.Replaces = confirm.Save, in.Here != nil
+		change.Command, change.Tokens = true, in.Tokens
+		changes = append(changes, change)
+	}
+	return changes
+}
+
+// askable reports whether every approval that writing in takes can be shown
+// whole. One that cannot is never given, so its account is left out, and does
+// not keep the others from being restored.
+func askable(in vault.Incoming) bool {
+	return !slices.ContainsFunc(approvals(in), func(c confirm.Change) bool {
+		_, err := c.Text()
+		return err != nil
+	})
+}
+
 // chooseIncoming asks which accounts to write: one question for the new ones,
-// and one for each that differs, with the approval of any that lets agents do
-// more. All of it comes before anything is written.
+// and one for each that differs. Each one chosen that lets agents do more, or
+// has a command, takes the approval it would take to save it so. All of it comes
+// before anything is written.
 func chooseIncoming(
 	ctx context.Context, cmd *urfave.Command, deps Dependencies, incoming []vault.Incoming,
 ) ([]vault.Incoming, error) {
 	var added, chosen []vault.Incoming
+	// The same ones are not written, so they are not asked about.
+	incoming = slices.DeleteFunc(slices.Clone(incoming), func(in vault.Incoming) bool { return in.Same || !askable(in) })
 	for _, in := range incoming {
 		if in.Here == nil {
 			added = append(added, in)
@@ -374,7 +416,7 @@ func chooseIncoming(
 		}
 	}
 	for _, in := range incoming {
-		if in.Here == nil || in.Same {
+		if in.Here == nil {
 			continue
 		}
 		lost := ""
@@ -389,16 +431,23 @@ func chooseIncoming(
 		if !yes {
 			continue
 		}
-		if in.LoosensAgents() {
-			change := confirm.Change{
-				Operation: confirm.SetAgents, Alias: in.Account.Alias,
-				Origins: in.Account.Origins, Agents: in.Account.Agents,
-			}
-			if err := deps.approveMore(cmd)(ctx, change); err != nil {
+		chosen = append(chosen, in)
+	}
+	if len(chosen) == 0 {
+		return nil, nil
+	}
+	// An approval is asked for with the terminal restored, so that Ctrl-C there
+	// withdraws the question.
+	if err := deps.Prompter.Close(); err != nil {
+		return nil, fmt.Errorf("restore terminal: %w", err)
+	}
+	approve := deps.approveMore(cmd)
+	for _, in := range chosen {
+		for _, change := range approvals(in) {
+			if err := approve(ctx, change); err != nil {
 				return nil, err
 			}
 		}
-		chosen = append(chosen, in)
 	}
 	return chosen, nil
 }

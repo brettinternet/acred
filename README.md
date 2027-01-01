@@ -330,9 +330,10 @@ acred backup accounts.acred     # every account, sealed with a passphrase
 acred restore accounts.acred    # try it: every account is the same, and nothing changes
 ```
 
-The file holds passwords, TOTP secrets, and passkeys, and is as safe as its passphrase. Try it after
+The file holds passwords, TOTP secrets, and passkeys, and is as safe as its passphrase. It holds no
+token; save those again with `acred token add`. Try it after
 making it, since a passphrase mistyped the same way twice cannot be noticed. To move to another machine,
-copy the file there and restore it; restoring asks before it replaces an account. See
+copy the file there and restore it; restoring asks before it replaces an account or saves a command. See
 [backup](docs/design.md#backup).
 
 ## Choose the sites
