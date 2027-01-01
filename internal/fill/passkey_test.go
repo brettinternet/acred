@@ -337,7 +337,7 @@ func TestSignInWithPasskey(t *testing.T) {
 		// The host is a site of the account by now.
 		{"a relying party of the added host", "", true, 0, 0},
 	} {
-		page.rp, page.allowed, page.replaced, page.sent, page.ops = c.rp, nil, false, nil, nil
+		page.rp, page.allowed, page.replaced, page.twice, page.sent, page.ops = c.rp, nil, false, false, nil, nil
 		asked := 0
 		fx.store.n = 0
 		_, err := fx.filler.Fill(t.Context(), Options{
