@@ -109,6 +109,10 @@ tasks:
     desc: Record docs/demo.gif (requires ttyd and Chrome or Chromium)
     cmd: mise exec vhs@0.12.1 ffmpeg@9.0.2 -- vhs docs/demo.tape
 
+  docs:popup:
+    desc: Record the popup's pictures in docs/ (requires Chromium; set CHROME_PATH)
+    cmd: mise exec go bun -- go test -tags browser,pictures -count=1 -run '^TestPictures$' -v ./internal/e2e
+
   docs:icon:
     desc: Render the app and extension icons from AppIcon.icon and icon.svg (requires Xcode 26+)
     cmd: scripts/app-icon
