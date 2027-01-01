@@ -861,7 +861,7 @@ func TestPasskeyFirstSaveStoreFailure(t *testing.T) {
 			}
 			// What the store said of the first save holds only if nothing was saved after it.
 			if err == nil || !strings.Contains(err.Error(), tc.says) ||
-				strings.Contains(err.Error(), "the store's words") != tc.again ||
+				strings.Contains(err.Error(), "the store's words") != (tc.again || tc.meanwhile == "remove") ||
 				slices.Contains(page.ops, "answer") || !slices.Contains(page.ops, "refuse") {
 				t.Fatalf("register: %v, %v", err, page.ops)
 			}

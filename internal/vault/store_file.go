@@ -567,5 +567,8 @@ func (s *fileStore) Delete(ctx context.Context, alias string) error {
 		return osError("cannot remove the "+itemKind(alias), err)
 	}
 	s.sweep()
-	return syncDir(s.dir)
+	if err := syncDir(s.dir); err != nil {
+		return Explain("the "+itemKind(alias)+" is removed, though the removal may not outlast a crash", err)
+	}
+	return nil
 }

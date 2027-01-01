@@ -395,8 +395,8 @@ func TestRevealRefusesChangedOrigins(t *testing.T) {
 	}
 }
 
-// A save whose directory cannot be synced has written the item all the same.
-func TestFileStoreSaveThatCannotBeSynced(t *testing.T) {
+// A save or removal whose directory cannot be synced has taken all the same.
+func TestFileStoreChangeThatCannotBeSynced(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root syncs a directory that its permissions close")
 	}
@@ -416,5 +416,12 @@ func TestFileStoreSaveThatCannotBeSynced(t *testing.T) {
 	}
 	if _, secret, err := s.Get(ctx, "github"); err != nil || string(secret) != "v2" {
 		t.Fatalf("Get = %s, %v", secret, err)
+	}
+	if err := s.Delete(ctx, "github"); err == nil || !strings.Contains(err.Error(), "the account is removed") ||
+		!acrederr.IsCode(err, acrederr.StoreDenied) {
+		t.Fatalf("Delete = %v", err)
+	}
+	if _, err := s.Metadata(ctx, "github"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Metadata after Delete = %v", err)
 	}
 }
