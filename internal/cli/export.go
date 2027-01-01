@@ -100,7 +100,7 @@ func exportAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies,
 	var list strings.Builder
 	list.WriteString("Left out of the file:\n")
 	left.print(&list)
-	list.WriteString("  of every account: the setting for agents and previous passwords\n" +
+	list.WriteString("  of every account: the setting for agents\n" +
 		"  of every site: the rest of its website; each is filled on its own host alone\n")
 	if _, err := io.WriteString(out, list.String()); err != nil {
 		return err

@@ -1235,7 +1235,7 @@ No command runs. The new file has mode 0600 and is made as a backup is: it appea
 
 Each account is one login: its name, username, and password; its TOTP secret, as a bare base32 secret, or as an `otpauth://totp/` URI where the digits, period, or algorithm are not 6, 30 seconds, and SHA-1; its further fields, the secret ones as hidden and the others as text; and its sites.
 
-What the file cannot hold is listed by the names of the accounts: a value that a command prints, and the tokens those commands get; a passkey; a site that is a pattern; and the choice `host` or `website-agents` of a site. An account with no username, password, TOTP secret, or field left is left out and listed. The setting for agents and previous passwords are not in the file for any account, which is said once.
+What the file cannot hold is listed by the names of the accounts: a value that a command prints, and the tokens those commands get; a passkey; a site that is a pattern; and the choice `host` or `website-agents` of a site. An account with no username, password, TOTP secret, or field left is left out and listed. The setting for agents is not in the file for any account, which is said once.
 
 ### Sites
 
