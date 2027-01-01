@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-46, ACRED-50]
 files: [internal/vault/, internal/cli/, internal/tui/, extension/, docs/]
 created: 2026-12-31T18:05:39Z
-updated: 2027-01-01T09:29:01Z
+updated: 2027-01-01T10:03:51Z
 ---
 
 Keep the last passwords of an account when its password changes, so that a person can get back in when a site did not take the new one.
@@ -46,13 +46,20 @@ The history of usernames, TOTP secrets, and named fields.
 
 ## Acceptance criteria
 
-- [ ] After a password is changed by a form, by account add, or by save_account, the old one can be shown, copied, and put back in the popup and the terminal UI
-- [ ] At most five are kept, in the encrypted part of the item, and they are removed with the account
-- [ ] A sign-in never fills one, and no agent is told of them
-- [ ] Showing and copying one takes the approval that the current password takes
+- [x] After a password is changed by a form, by account add, or by save_account, the old one can be shown, copied, and put back in the popup and the terminal UI
+  Evidence: ran e19e50b042ed: mise exec go bun -- go test -tags browser -count=1 -run PreviousPassword ./internal/e2e/ ./internal/cli/ ./internal/tui/
+- [x] At most five are kept, in the encrypted part of the item, and they are removed with the account
+  Evidence: ran e19e50b042ed: mise exec go -- go test -count=1 -run PreviousPassword ./internal/vault/
+- [x] A sign-in never fills one, and no agent is told of them
+  Evidence: ran e19e50b042ed: mise exec go -- go test -count=1 -run 'PreviousPasswordsStayFromAgents|PreviousPasswords$' ./internal/cli/ ./internal/vault/
+- [x] Showing and copying one takes the approval that the current password takes
+  Evidence: ran e19e50b042ed: mise exec go -- go test -count=1 -run 'ExtensionPreviousPasswords|TUIPreviousPasswords' ./internal/cli/
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran e19e50b042ed: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran e19e50b042ed: sh -c '! git diff ec61158 -- '\''*_test.go'\'' | grep -E '\''^-func Test|^[+].*t[.]Skip'\''' # no test removed or skipped; existing tests changed only for new signatures, expected output, and protocol 10
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed e19e50b042ed: docs/design.md, tui.md, extension docs and README describe what is built, incl. years, the refused save over an unreadable secret, and use; no command help changed

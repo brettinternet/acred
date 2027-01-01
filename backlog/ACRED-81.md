@@ -1,7 +1,7 @@
 ---
 id: ACRED-81
 title: Open in window from every view of the popup
-status: todo
+status: in-progress
 type: feature
 priority: low
 labels: [extension]
@@ -9,7 +9,7 @@ blocked_by: [ACRED-41, ACRED-49]
 related: [ACRED-40, ACRED-49]
 files: [extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:44:03Z
-updated: 2026-12-31T19:06:31Z
+updated: 2027-01-01T09:38:26Z
 ---
 
 Put "Open in window" in the popup's header on every view, as a small icon button, in place of the button in the form.
