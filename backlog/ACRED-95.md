@@ -7,7 +7,7 @@ priority: low
 labels: [cli, security]
 parent: ACRED-51
 created: 2026-12-31T23:10:52Z
-updated: 2027-01-01T03:27:18Z
+updated: 2027-01-01T03:33:01Z
 ---
 
 A name of an account from an earlier build may hold an invisible direction mark. `acred account list` prints it raw, so it can read as another name.
@@ -26,5 +26,7 @@ A name of an account from an earlier build may hold an invisible direction mark.
 
 - [x] task ci passes on the final commit
   Evidence: ran 15287b416d60: mise exec -- task ci
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 15287b416d60: bash -c 'removed=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" "extension/*.test.ts" | grep -E "^-([^-]|$)|^\+.*t\.Skip" || true); test -z "$removed"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 15287b416d60: mise exec -- task check:format # docs/design.md states how a hidden name is printed; extension/ui.ts comment names the moved function; README and command help make no statement this changes. task check:format passes.

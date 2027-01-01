@@ -6,7 +6,7 @@ type: bug
 priority: low
 labels: [security]
 created: 2027-01-01T02:34:47Z
-updated: 2027-01-01T03:20:17Z
+updated: 2027-01-01T03:31:18Z
 ---
 
 When no tab matches, or more than one does, `details.candidates` and the message give the redacted URL of each tab. A page chooses its own path with `history.pushState`, so a hostile page can put words in front of an agent there.
@@ -21,10 +21,14 @@ When no tab matches, or more than one does, `details.candidates` and the message
 
 ## Acceptance criteria
 
-- [ ] A tab whose path the page made into a sentence cannot put that sentence before an agent, and two tabs of one origin can still be told apart
+- [x] A tab whose path the page made into a sentence cannot put that sentence before an agent, and two tabs of one origin can still be told apart
+  Evidence: ran 2ef859378746: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -v ./internal/fill ./internal/cli -run '^(TestRedactURL|TestMCPErrors)$'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 2ef859378746: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 2ef859378746: sh -c 'test -z "$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -e "^-[^-]" -e "^+.*t\.Skip")"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed aa5a3b805b04: docs/design.md (Tab and account selection) states the path rule that RedactURL implements; README, docs/tui.md and command help only say addresses are redacted; no command or flag changed

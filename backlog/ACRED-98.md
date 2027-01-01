@@ -7,7 +7,7 @@ priority: low
 labels: [cdp]
 blocked_by: [ACRED-92, ACRED-69]
 created: 2026-12-31T23:12:19Z
-updated: 2027-01-01T03:28:15Z
+updated: 2027-01-01T03:29:08Z
 ---
 
 `page_unresponsive` says that the values may still be in the page, also when the clearing that follows it worked.
@@ -23,6 +23,9 @@ updated: 2027-01-01T03:28:15Z
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 62b3a51fd480: task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 62b3a51fd480: bash -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -qE "^-func Test|^[+].*t[.]Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 62b3a51fd480: Read README, docs/, help and comments for claims about the message of page_unresponsive and of a lost connection: only docs/design.md (Filling: deadline paragraph) was made untrue and is updated. No command or help text changed.

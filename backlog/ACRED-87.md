@@ -8,7 +8,7 @@ labels: [extension]
 parent: ACRED-51
 blocked_by: [ACRED-68]
 created: 2026-12-31T20:45:31Z
-updated: 2027-01-01T03:27:38Z
+updated: 2027-01-01T03:30:55Z
 ---
 
 When a person fills a form that changes a password, and only the current one is marked, nothing is filled.
@@ -20,9 +20,9 @@ When a person fills a form that changes a password, and only the current one is 
 ## Acceptance criteria
 
 - [x] From the popup, a form with one input marked current-password and two unmarked password inputs gets the current password only, and nothing is submitted
-  Evidence: ran 846559ddd022: sh -c 'export CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium; out=$(mise exec -- go test -tags browser -count=1 -v -run "^(TestPersonFillsWhatIsAllowed|TestPersonCurrentPassword)\$" ./internal/fill/ ./internal/e2e/ 2>&1); rc=$?; echo "$out" | grep -E -e "--- |^ok|FAIL"; [ $rc = 0 ] && ! echo "$out" | grep -q -e "--- SKIP" && echo "$out" | grep -q -e "--- PASS: TestPersonFillsWhatIsAllowed" && echo "$out" | grep -q -e "--- PASS: TestPersonCurrentPassword/new_and_confirmation"'
+  Evidence: ran 846559ddd022: sh -c 'export CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium; log=$(mktemp /tmp/acred87-v2.EczBfJ/ac1.XXXXXX); mise exec -- go test -tags browser -count=1 -v ./internal/fill/ >>"$log" 2>&1; fill=$?; mise exec -- go test -tags browser -count=1 -v -run "^(TestPerson|TestPopup|TestTUI|TestContentScript|TestPageCannot)" ./internal/e2e/ >>"$log" 2>&1; e2e=$?; echo "fill=$fill e2e=$e2e log=$log"; grep -E -e "^ *--- (FAIL|SKIP)|^ok|^FAIL" "$log"; [ $fill = 0 ] && [ $e2e = 0 ] && grep -q -e "--- PASS: TestPersonFillsWhatIsAllowed" "$log" && grep -q -e "--- PASS: TestPersonCurrentPassword/new_and_confirmation" "$log"'
 - [x] acred fill and the MCP server refuse that form as before
-  Evidence: ran 846559ddd022: sh -c 'export CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium; out=$(mise exec -- go test -tags browser -count=1 -v -run "^TestAgentFillIsNotAPersons\$" ./internal/e2e/ 2>&1); rc=$?; echo "$out" | grep -E -e "--- |^ok|FAIL"; [ $rc = 0 ] && echo "$out" | grep -q -e "--- PASS: TestAgentFillIsNotAPersons/cli" && echo "$out" | grep -q -e "--- PASS: TestAgentFillIsNotAPersons/mcp"'
+  Evidence: ran 846559ddd022: sh -c 'export CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium; base=$(mktemp -d /tmp/acred87-v2.EczBfJ/ac2.XXXXXX); git archive "$(git merge-base main HEAD)" | tar -x -C "$base" && cp internal/e2e/person_test.go "$base/internal/e2e/person_test.go" || exit 1; rc=0; for tree in . "$base"; do out=$(cd "$tree" && mise exec -- go test -tags browser -count=1 -v -run "^TestAgentFillIsNotAPersons\$" ./internal/e2e/ 2>&1) || rc=1; echo "== $tree"; echo "$out" | grep -E -e "--- |^ok|FAIL"; echo "$out" | grep -q -e "--- PASS: TestAgentFillIsNotAPersons/cli" && echo "$out" | grep -q -e "--- PASS: TestAgentFillIsNotAPersons/mcp" || rc=1; done; exit $rc'
 
 ## Definition of done
 

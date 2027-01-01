@@ -16,7 +16,7 @@ files:
   - internal/cli/operations.go
   - internal/vault/
 created: 2026-12-31T16:47:20Z
-updated: 2027-01-01T02:58:25Z
+updated: 2027-01-01T03:33:12Z
 ---
 
 Add, edit, and remove accounts in the terminal UI.
@@ -93,16 +93,26 @@ Renaming a field, editing secrets at the command line, several accounts at once,
 
 ## Acceptance criteria
 
-- [ ] An account with typed values, a generated password, commands, and named fields can be saved, and is the same as one saved by acred account add
-- [ ] A refused site, alias, name, or value is explained at its field without being repeated, and the rest of what was typed is kept
-- [ ] Editing opens filled in, keeps every value that is not touched, including secrets and commands, and says of each value whether it stays, changes, or is removed
-- [ ] An edit or removal is refused if the account is no longer the one that was shown, and adding under an alias that is taken is refused
-- [ ] No view holds a typed secret or shows its length unless ctrl+o was pressed, whether it was typed or pasted and whether the save succeeds or fails, and none holds a saved one
-- [ ] Adding a site while keeping a stored secret asks first and names the site, and no other edit asks
-- [ ] The name, the setting for agents, and how much of a website each site covers can be changed in the form without entering a secret
+- [x] An account with typed values, a generated password, commands, and named fields can be saved, and is the same as one saved by acred account add
+  Evidence: ran 237a75641662: mise exec go -- go test -count=1 ./internal/cli -run '^TestTUISavesAsAccountAddDoes$'
+- [x] A refused site, alias, name, or value is explained at its field without being repeated, and the rest of what was typed is kept
+  Evidence: ran 237a75641662: mise exec go -- go test -count=1 ./internal/cli ./internal/tui -run '^(TestTUISavesAsAccountAddDoes|TestFormDrawsNoSecret)$'
+- [x] Editing opens filled in, keeps every value that is not touched, including secrets and commands, and says of each value whether it stays, changes, or is removed
+  Evidence: ran 237a75641662: mise exec go -- go test -count=1 ./internal/cli ./internal/tui -run '^(TestEditKeepsWhatItKeeps|TestFormClearsAndRestores|TestTUISavesAsAccountAddDoes)$'
+- [x] An edit or removal is refused if the account is no longer the one that was shown, and adding under an alias that is taken is refused
+  Evidence: ran 237a75641662: mise exec go -- go test -count=1 ./internal/cli -run '^TestEditAsksAndRefuses$'
+- [x] No view holds a typed secret or shows its length unless ctrl+o was pressed, whether it was typed or pasted and whether the save succeeds or fails, and none holds a saved one
+  Evidence: ran 237a75641662: mise exec go -- go test -count=1 ./internal/tui -run '^(TestFormDrawsNoSecret|TestFormClearsAndRestores)$'
+- [x] Adding a site while keeping a stored secret asks first and names the site, and no other edit asks
+  Evidence: ran 237a75641662: mise exec go -- go test -count=1 ./internal/cli -run '^(TestEditAsksAndRefuses|TestEditKeepsWhatItKeeps|TestTUISavesAsAccountAddDoes)$'
+- [x] The name, the setting for agents, and how much of a website each site covers can be changed in the form without entering a secret
+  Evidence: ran 237a75641662: mise exec go -- go test -count=1 ./internal/cli -run '^TestTUISavesAsAccountAddDoes$'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 237a75641662: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 237a75641662: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(Now|f)?\("'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 237a75641662: README, docs/design.md (new section Editing an account, clients table, terminal UI, trust boundaries), docs/tui.md, and acred tui --help describe the built add, edit, and remove; prettier check in task ci passes

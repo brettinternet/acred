@@ -6,7 +6,7 @@ type: bug
 priority: low
 blocked_by: [ACRED-64, ACRED-105]
 created: 2027-01-01T01:26:36Z
-updated: 2027-01-01T03:25:58Z
+updated: 2027-01-01T03:29:03Z
 ---
 
 The extension and `save_account` accept a password that holds a control character, such as a tab or a line break. The prompts at the terminal refuse one.
@@ -31,4 +31,4 @@ The extension and `save_account` accept a password that holds a control characte
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran ee68bd0567a6: sh -c 'b=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $b HEAD -- "*_test.go")" && ! git diff $b HEAD -- "*_test.go" | grep -E "^\+.*\.Skip(Now|f)?\(|^\+//go:build|^-.*(func (Test|Fuzz)|t\.(Error|Fatal)|\.run\(|wants\()" && git diff --numstat $b HEAD -- "*_test.go"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran ee68bd0567a6: mise exec -- task check:format # docs/design.md states the rule on saving and that a stored one is read, filled, and backed up; no README or help text states otherwise
+  Evidence: ran ee68bd0567a6: mise exec -- task check:format
