@@ -43,6 +43,25 @@ form.addEventListener("input", ({ target }) => {
   if (box) mask(box, box.querySelector(".show")!.textContent === "Hide");
 });
 
+// An input of one line would take a line break as a space, and the secret would be
+// another one without a word. The host, which refuses one, would never see it. A
+// break at the very end is left for the browser to drop.
+form.addEventListener("beforeinput", (event) => {
+  const input = event.target as HTMLInputElement;
+  const secret = input.closest(".shows")?.querySelector<HTMLInputElement>(".secret");
+  if (!input.matches(".value") || secret?.checked === false) return;
+  const text = event.data ?? event.dataTransfer?.getData("text/plain") ?? "";
+  if (!/[\r\n]/.test(text.replace(/[\r\n]+$/, ""))) return;
+  event.preventDefault();
+  // The host's words for each.
+  fail(
+    input === password
+      ? "a password has no control characters, such as a tab or a line break"
+      : "a field value is 1 to 512 bytes, or 4096 for a secret one, with no control characters",
+  );
+  reveal();
+});
+
 form.addEventListener("click", ({ target }) => {
   const button = (target as Element).closest("button");
   if (button?.matches(".show")) mask(button.closest(".shows")!, button.textContent === "Show");

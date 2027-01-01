@@ -64,6 +64,7 @@ When the browser finds no native host, the popup shows only how to install acred
 - **Open in window** opens the same form in a small window, about as wide as the popup, which stays open while the person copies from elsewhere. With the browser fullscreen on macOS it opens as a fullscreen window of its own. Only the site and the name go with it, never what was typed, so it sits at the top, to be used before typing.
 - **Add field** adds a row for a [further field](design.md#further-fields) with a name, a value, "Secret", and `✕`, and puts the focus on the name. "Secret" starts checked, since a field that is not secret is in what agents can list, and the value is masked while it is. An empty row is ignored, and one with only a name or only a value is refused with the reason.
 - **Show**, beside the label of a password or a secret field, shows what was typed, and "Hide" masks it. It is there only while something is typed, and a sent or closed form is masked again. A page snapshot taken by an agent shows a masked input as bullets, and a shown one in plaintext.
+- **A line break** in text pasted or dropped into the password or a secret value, other than at its very end, is refused: the input takes none of the text, and the message is the one acred gives. The browser would otherwise make the break a space and save another secret. A break at the very end is dropped.
 
 A popup closes when it loses the focus, as it may to the system's confirmation. The worker therefore owns a save or a removal, as it already owns a fill:
 
