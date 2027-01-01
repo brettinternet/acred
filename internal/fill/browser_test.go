@@ -400,6 +400,19 @@ var pages = map[string]string{
 		});
 	</script>`,
 
+	// A controlled input that does not take an empty value writes the code back
+	// while the form is hidden, after a sign-in that worked.
+	"code-kept-hidden": `<form><input name="otp" autocomplete="one-time-code"><button>Verify</button></form><script>
+		const input = document.querySelector("[name=otp]");
+		let code = "";
+		input.addEventListener("input", () => input.value = code = input.value || code);
+		document.forms[0].addEventListener("submit", (e) => {
+			e.preventDefault();
+			fetch("/done", {method: "POST", body: new URLSearchParams(new FormData(e.target))})
+				.then(() => e.target.style.display = "none");
+		});
+	</script>`,
+
 	// The registration form goes, leaving the header's login.
 	"register-removed": `<form><input name="lp" type="password"></form>` + register + newPassword + `</form><script>
 		document.querySelector("[name=pw]").addEventListener("input", () => document.forms[1].remove());
@@ -792,6 +805,8 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 		{page: "self-submit-removed", only: fresh, submit: &yes, filled: fresh, post: form("email", "", "pw", password)},
 		{page: "restored", only: fresh, code: acrederr.AmbiguousField, values: []string{"", password, ""}},
 		{page: "restored-after-submit", only: fresh, submit: &yes, code: acrederr.NoField, values: []string{password}},
+		{page: "code-kept-hidden", only: totpOnly, submit: &yes, filled: totpOnly, post: form("otp", code),
+			values: []string{code}},
 		{page: "register-removed", only: fresh, code: acrederr.NoField, values: []string{""}},
 		{page: "signup-confirm", name: "registering", only: fresh, code: acrederr.AmbiguousField,
 			values: []string{"", "", ""}},

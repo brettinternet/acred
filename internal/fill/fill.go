@@ -377,6 +377,9 @@ type scriptArgs struct {
 	// was given up: a page that has submitted by itself is then left to send its
 	// values.
 	Unanswered bool `json:"unanswered,omitempty"`
+	// Tell has "clear" answer whether it left a secret, not whether the fill
+	// failed.
+	Tell bool `json:"tell,omitempty"`
 }
 
 // scriptReply is what the page script returns. A Code is a refusal.
@@ -389,7 +392,7 @@ type scriptReply struct {
 	Submitted bool                `json:"submitted"`
 	Left      bool                `json:"left"`
 	More      bool                `json:"more"` // the form asks for more than is filled
-	Kept      bool                `json:"kept"` // "clear" left the values to be sent
+	Kept      bool                `json:"kept"` // "clear" left a secret in the page
 	Retry     *Retry              `json:"retry"`
 	// Advice is about the options of a fill, for a caller that has them.
 	Advice string `json:"advice"`
@@ -845,7 +848,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	defer func() {
 		unanswered := acrederr.IsCode(err, acrederr.PageUnresponsive)
 		if err != nil && s.inPage && !(unanswered && submit) {
-			reply, clearErr := s.call(context.WithoutCancel(ctx), "clear", scriptArgs{Unanswered: unanswered})
+			reply, clearErr := s.call(context.WithoutCancel(ctx), "clear", scriptArgs{Tell: true, Unanswered: unanswered})
 			s.cleared = clearErr == nil && !reply.Kept
 		}
 	}()

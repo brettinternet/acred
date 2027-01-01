@@ -39,6 +39,20 @@ const copiedCode = `<!doctype html><form><input name="otp" autocomplete="one-tim
   request.send();
 }, {once: true});</script>`
 
+// keptCode holds the page's thread as the code is written, and writes it back
+// once cleared.
+const keptCode = `<!doctype html><form><input name="otp" autocomplete="one-time-code"></form>
+<script>const input = document.querySelector("[name=otp]");
+let code = "";
+input.addEventListener("input", () => {
+  if (!input.value) return void setTimeout(() => input.value = code);
+  if (code) return;
+  code = input.value;
+  const request = new XMLHttpRequest();
+  request.open("GET", "/block", false);
+  request.send();
+});</script>`
+
 // splitCode renders its whole form again, keeping the values, as the last box is
 // written, then holds the page's thread.
 var splitCode = `<!doctype html><form>` + strings.Repeat(otpBox, 6) +
@@ -153,6 +167,8 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 			switch r.URL.Path {
 			case "/code":
 				page = copiedCode
+			case "/kept":
+				page = keptCode
 			case "/plain":
 				page = plainLogin
 			case "/split":
@@ -218,6 +234,7 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 		path    string
 		only    []string
 		sends   bool // the page still sends the password
+		kept    bool // the page writes the code back
 	}{
 		{name: "cancelled", values: cleared},
 		{name: "cancelled with submit", submit: true, values: cleared},
@@ -227,6 +244,8 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 		{name: "split code in a form rendered again", path: "/split", only: []string{"totp"}, values: `["","","","","","","0","0","0"]`},
 		{name: "page sends after it was blocked", path: "/later", submit: true, timeout: true, sends: true, values: kept},
 		{name: "page submits itself, without submit", path: "/itself", timeout: true, sends: true, values: kept},
+		{name: "code written back", path: "/kept", only: []string{"totp"}, timeout: true, kept: true,
+			values: fmt.Sprintf(`[%q]`, config.Code(time.Unix(3_000_000, 0)))},
 		{name: "copied code", path: "/code", only: []string{"totp"}, values: `["",""]`},
 	}
 	for _, tc := range tests {
@@ -271,7 +290,7 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 				t.Errorf("values = %s, want %s", got, tc.values)
 			}
 			says := "the secret fields were cleared"
-			if tc.sends {
+			if tc.sends || tc.kept {
 				says = "the values may still be in the page"
 			}
 			if tc.timeout && !strings.HasSuffix(err.Error(), "; "+says) {

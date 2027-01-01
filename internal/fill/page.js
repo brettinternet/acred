@@ -900,6 +900,22 @@ function acred(op, arg) {
     return fresh === undefined ? !replaced() : !allInputs().some(takesNew);
   }
 
+  // Whether the TOTP code is still in the page: whole in an input, or digit for
+  // digit in the boxes of a split one, or in new ones put in their place.
+  const holdsCode = () => {
+    const { code, wrote, before, otp } = realm.chosen;
+    if (!code) return false;
+    const inputs = allInputs();
+    const whole = (el) => value.get.call(el) === code && (wrote.has(el) || before.get(el) !== code);
+    const spelt = (boxes) => boxes.map((el) => value.get.call(el)).join("") === code;
+    return (
+      inputs.some(whole) ||
+      (otp.length > 1 &&
+        (spelt(otp.filter((el) => el.isConnected)) ||
+          spelt(inputs.filter((el) => !before.has(el) && isBox(el) && shown(el)))))
+    );
+  };
+
   // What to say after clear().
   const cleared = () => {
     const back = holding();
@@ -1151,7 +1167,13 @@ function acred(op, arg) {
       // blocked.
       return { left: left(sent()) || (!realm.chosen.secrets.length && !blocked()) };
     case "clear":
+      // Without tell, the wait after a submit ran out, and the answer says
+      // whether the fill failed. With it, the fill has failed already, and the
+      // answer says whether a secret is left.
+      if (!arg.tell) return giveUpWaiting();
       // A submit seen by a page that stopped answering may still be on its way.
-      return arg.unanswered && realm.chosen.submitted ? { kept: true } : giveUpWaiting();
+      if (arg.unanswered && realm.chosen.submitted) return { kept: true };
+      clear();
+      return settle().then(() => ({ kept: holding().length > 0 || holdsCode() }));
   }
 }
