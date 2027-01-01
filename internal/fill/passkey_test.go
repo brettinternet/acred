@@ -26,6 +26,7 @@ type pageWorld struct {
 	allowed  []string // of a sign-in
 	replaced bool     // another document took the place of the one acred is in
 	busy     bool     // it does not reply to the answer in time, and may still take it
+	twice    bool     // it asks twice at once
 }
 
 func (p *pageWorld) Open(context.Context, string) (Realm, error) { return p, nil }
@@ -59,6 +60,11 @@ func (m mainPage) Call(_ context.Context, op string, arg any) (json.RawMessage, 
 	}
 	if op == "wait" {
 		reply.Requests = []passkeyRequest{{ID: 1, RP: m.p.rp, Challenge: "Y2hhbGxlbmdl", User: "dXNlcg", Allowed: m.p.allowed}}
+		if m.p.twice {
+			second := reply.Requests[0]
+			second.ID = 2
+			reply.Requests = append(reply.Requests, second)
+		}
 	}
 	return json.Marshal(reply)
 }
@@ -225,16 +231,34 @@ func TestSignInWithPasskey(t *testing.T) {
 
 	yes := func(context.Context, vault.AccountSummary, string) error { return nil }
 	declined := errors.New("declined")
+	// register gives the account its passkey, as one for rpID.
+	register := func(t *testing.T, rpID string) {
+		t.Helper()
+		now, err := fx.filler.Accounts.Lookup(t.Context(), "site")
+		if err != nil {
+			t.Fatal(err)
+		}
+		own := *account.Passkey
+		own.RPID = rpID
+		if _, _, err := fx.filler.Accounts.SetPasskey(t.Context(), now, &own); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, c := range map[string]struct {
 		rp       string
+		own      string // the relying party of the passkey, if not the page's
+		twice    bool
 		allowed  []string
 		approve  func(context.Context, vault.AccountSummary, string) error
 		deadline time.Duration
 		signs    bool
 	}{
-		"another relying party":  {rp: "other.com", approve: yes},
-		"a public suffix":        {rp: "com", approve: yes},
-		"a list without its key": {allowed: []string{"b3RoZXI"}, approve: yes},
+		"another relying party": {rp: "other.com", approve: yes},
+		"a public suffix":       {rp: "com", approve: yes},
+		// The page may ask for its own host, and the passkey is still not for it.
+		"a passkey of another relying party": {own: "other.com", approve: yes},
+		"two requests at once":               {twice: true, approve: yes},
+		"a list without its key":             {allowed: []string{"b3RoZXI"}, approve: yes},
 		"declined": {approve: func(context.Context, vault.AccountSummary, string) error {
 			return declined
 		}},
@@ -251,6 +275,11 @@ func TestSignInWithPasskey(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			page.rp, page.allowed, page.replaced, page.sent, page.ops = c.rp, c.allowed, false, nil, nil
+			page.twice = c.twice
+			if c.own != "" {
+				register(t, c.own)
+				defer register(t, account.Passkey.RPID)
+			}
 			asked := 0
 			opts := Options{Alias: "site", Only: []string{vault.FieldPasskey}}
 			if c.approve != nil {
@@ -295,7 +324,7 @@ func TestSignInWithPasskey(t *testing.T) {
 
 	// A signed answer that got no reply may still arrive, so the error does not
 	// say that nothing reached the page.
-	page.rp, page.allowed, page.replaced, page.busy = "", nil, false, true
+	page.rp, page.allowed, page.replaced, page.twice, page.busy = "", nil, false, false, true
 	_, err = fx.filler.Fill(t.Context(), Options{Alias: "site", Only: []string{vault.FieldPasskey}, Approve: yes})
 	wantError(t, err, acrederr.PageUnresponsive)
 	if !strings.Contains(err.Error(), "check whether it signed in") || strings.Contains(err.Error(), "nothing") {
