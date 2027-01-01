@@ -11,10 +11,11 @@
   --focus: light-dark(#1a73e8, #8ab4f8);
   background: var(--paper);
   color: var(--ink);
+  /* 15px on a 20px line at the browser's medium font size, and in step with the
+     one the person chooses instead. */
   font:
-    15px/20px system-ui,
+    93.75%/1.3334 system-ui,
     sans-serif;
-  scroll-padding: 56px 0 112px;
 }
 
 * {
@@ -26,18 +27,38 @@
   display: none !important;
 }
 
-/* The popup is as large as its content, up to what the browser allows. A longer
-   one scrolls between the heading and the footer. */
 body {
+  /* Chrome's own stylesheet for an extension's pages shrinks it to 75%. */
+  font: inherit;
   width: 380px;
   overflow-wrap: anywhere;
 }
 
-/* At least the room for three accounts, so that no state of the list resizes it. */
-#list {
+/* The popup is as large as its content, up to what the browser allows, which
+   popup.ts gives as --tallest. Past that, what is between the heading and the
+   message scrolls, so nothing lies under them. */
+#list,
+#form {
   display: flex;
   flex-direction: column;
-  min-height: 288px;
+  max-height: var(--tallest, 600px);
+}
+
+#list > *,
+#form > * {
+  flex: none;
+}
+
+#list > .middle,
+#form > main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* At least the room for three accounts, so that no state of the list resizes it. */
+#list {
+  min-height: min(var(--tallest, 600px), max(288px, 19.2rem));
 }
 
 /* A window or a tab is not. */
@@ -47,18 +68,18 @@ body.page {
   margin: 0 auto;
 }
 
+/* A window has the height it has. */
+.page > #form {
+  max-height: 100vh;
+}
+
 header,
 footer {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  bottom: 0;
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 48px;
   padding: 8px 8px 8px 16px;
-  background: var(--paper);
 }
 
 header:has(> button:first-child:not([hidden])) {
@@ -117,34 +138,28 @@ main > p:not([hidden]) + form {
   margin-top: 12px;
 }
 
-/* Two lines are kept for a message, so that nothing moves when there is one. In a
-   view that scrolls it stays in sight, over the content, and is not there when empty. */
+/* Two lines are kept for a message, so that nothing moves when there is one. */
 [role="status"] {
-  position: sticky;
-  z-index: 1;
-  bottom: 0;
-  min-height: 56px;
+  min-height: calc(2lh + 16px);
   padding: 8px 16px;
-  background: var(--paper);
-}
-
-[role="status"]:empty {
-  background: none;
-  pointer-events: none;
 }
 
 #list [role="status"] {
-  bottom: 48px;
-  margin-top: auto;
   align-content: end;
 }
 
+/* Room for the focus ring of a button at its end, which would be cut. */
 #form main {
-  padding-bottom: 0;
+  padding-bottom: 3px;
+}
+
+/* A very long name scrolls in the heading, and leaves the form its room. */
+#title {
+  max-height: 3lh;
+  overflow-y: auto;
 }
 
 #rename + [role="status"] {
-  position: static;
   padding: 4px 0;
 }
 
@@ -208,6 +223,11 @@ button.main:disabled {
   outline-offset: 1px;
 }
 
+/* Its ring is outside it, and comes into sight with it. */
+.main {
+  scroll-margin-block: 3px;
+}
+
 main label {
   display: grid;
   gap: 4px;
@@ -226,7 +246,7 @@ textarea {
 }
 
 textarea {
-  max-height: 112px;
+  max-height: calc(5lh + 12px);
   field-sizing: content;
   resize: none;
 }
@@ -347,21 +367,25 @@ li span {
   display: grid;
   flex: none;
   max-width: 50%;
-  line-height: 18px;
+  line-height: 1.2;
   text-align: end;
 }
 
 #accounts .side small {
-  min-width: 56px;
+  min-width: max(56px, 3.75em);
 }
 
-#accounts .side small:empty {
-  display: none;
+#accounts .side.alone {
+  align-content: center;
 }
 
-/* An empty one still holds its room where there is no host. */
-#accounts .side .mark:only-child {
-  display: block;
+#accounts .alone > small {
+  align-self: center;
+  grid-area: 1 / 1;
+}
+
+#accounts [aria-busy="true"] .alone > :not(.mark) {
+  visibility: hidden;
 }
 
 #other {
@@ -413,7 +437,7 @@ li span {
 #accounts button:first-child > span {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  line-height: 18px;
+  line-height: 1.2;
 }
 
 #accounts button .quiet {
@@ -438,7 +462,7 @@ b {
 }
 
 #back {
-  font-size: 18px;
+  font-size: 1.2em;
 }
 
 code {
@@ -446,7 +470,7 @@ code {
   border-radius: 6px;
   background: var(--wash);
   font:
-    14px/20px ui-monospace,
+    calc(14em / 15) / calc(10 / 7) ui-monospace,
     monospace;
   user-select: all;
 }

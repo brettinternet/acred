@@ -99,11 +99,11 @@ A fill of an account whose command takes a [token](design.md#tokens) can also sh
 
 ## Keeping still
 
-A message has a place of its own, kept while it is empty, so it pushes nothing away.
+A message has a place of its own, kept while it is empty, so one of two lines pushes nothing away.
 
-- **Size:** the popup is always 380px wide. The list is at least 288px tall, which holds three accounts and a message, so loading, waiting, failing, and having no accounts are all the same size. More accounts make it taller. The form is as tall as its fields; only going between the two resizes the popup.
-- **Messages:** two lines are kept at the bottom of the list and of the form, and under the browser name in the settings. In a list that scrolls, the message stays in sight above the footer. A longer one uses the free space of the list, or makes the form taller below its last button.
-- **Buttons and rows** keep their size when their words change: "Filling…" has the room of `TOTP`, and "Remove _name_?" is cut short if the name is long.
+- **Size:** the popup is always 380px wide. The list is at least 288px tall, and in step with a font size above "Medium" taller. That holds three accounts, whose name, username, and host each fit a line, and a message of two, so at any one font size loading, waiting, failing, and having no accounts are the same size. More accounts make it taller. The form is as tall as what is in it, so an added field, the offer to "Replace _name_", or a long message can make it taller. Neither is taller than Chrome lets a popup be, 600px, which at a "Page zoom" above 100% is less of the page.
+- **Messages:** two lines are kept at the bottom of the list and of the form, and under the browser name in the settings. Past the height Chrome allows, what is between the heading and the message scrolls, in the list and in the form, so nothing lies under the heading, the message, or the footer. A longer message takes the free room above it. Where there is not enough, the popup grows by the rest, which moves the footer down by as much, until it is as tall as it may be, and then less of the list or form shows. In the settings a longer message moves the sites down. What has the focus in the list or the form is scrolled back into sight when a message takes its room.
+- **Buttons and rows** keep their size when their words change: "Filling…" has the room of `TOTP`, or of the host in a row that has one and no `TOTP`, and "Remove _name_?" is cut short if the name is long.
 - **After a change** the list keeps its size, unseen, until the new one replaces it.
 
 One fixed size for the whole popup was considered. It would have to fit the form, and would leave the usual list of one or two accounts mostly empty.
@@ -123,8 +123,8 @@ One stylesheet, [`extension/style.css`](../extension/style.css), shared by both 
 | `bad`   | `#b3261e` | `#f2a29b` | failures, and removing                           |
 | `focus` | `#1a73e8` | `#8ab4f8` | the 2px focus ring, the only hue in ordinary use |
 
-- **Type:** `system-ui` at 15px on a 20px line, in two weights: 400, and 600 for the heading, account names, and the main button. Color, not size, sets the hierarchy. The command alone is `ui-monospace`.
-- **Space:** multiples of 4px, with 16px at the sides. A list too long for the browser scrolls between the heading and the footer.
+- **Type:** `system-ui` at 15px on a 20px line in the popup, the form in a window, and the settings, which Chrome would otherwise shrink to three quarters of that. Text follows the font size chosen in Chrome's settings, where 15px is the size at "Medium", while the popup stays 380px wide and grows taller. Chrome's "Page zoom" setting scales all of it. Two weights: 400, and 600 for the heading, account names, and the main button. Color, not size, sets the hierarchy. The command alone is `ui-monospace`.
+- **Space:** multiples of 4px, with 16px at the sides. A list or form too long for the browser scrolls between the heading and the message.
 - **Shape:** 6px corners, 1px borders.
 - **Targets:** rows 40px high, the main button 36px, everything else 32px.
 - **Buttons:** at most one filled button in a view. The others are plain text with a wash on hover.

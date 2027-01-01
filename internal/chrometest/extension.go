@@ -166,7 +166,8 @@ func StartAcredExtension(t *testing.T, hosts ...string) Extension {
 func startExtension(t *testing.T, flags []string, dir string, profile map[string][]byte) Extension {
 	t.Helper()
 	var clicks *pipe
-	flags = append(append([]string{"--load-extension=" + dir}, pipeFlags...), flags...)
+	// A screen that lets a popup be as tall as Chrome allows one, 600px.
+	flags = append(append([]string{"--load-extension=" + dir, "--screen-info={1280x900}"}, pipeFlags...), flags...)
 	chrome := start(t, flags, profile, func(cmd *exec.Cmd) func() {
 		var started func()
 		clicks, started = attach(t, cmd)

@@ -5,7 +5,7 @@
 
 import type { Account, Replies, Request } from "./messages";
 import { webURL } from "./origins";
-import { $, fail, isolated, say, send } from "./ui";
+import { $, fail, isolated, reveal, say, send } from "./ui";
 
 const form = $<HTMLFormElement>("save");
 const { alias, origins, username, password, totp } = form.elements as HTMLFormControlsCollection & {
@@ -87,6 +87,7 @@ function further(): Pick<Account, "fields" | "secret_fields"> | undefined {
     if (message) {
       fail(message);
       (value.value ? name : value).focus();
+      reveal();
       return;
     }
     names.add(name.value);
@@ -210,6 +211,7 @@ async function change(
   fail(error.message);
   if (error.code === "duplicate_account") offer(error.details as typeof same);
   button.focus(); // what was typed is still there, so from where it was sent
+  reveal(other.hidden ? undefined : other);
   await send({ op: "seen" });
 }
 

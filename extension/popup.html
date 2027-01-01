@@ -8,25 +8,27 @@
       <h1 id="site">acred</h1>
       <button id="add" hidden>Add</button>
     </header>
-    <ul id="accounts" aria-label="Accounts"></ul>
-    <main id="empty" hidden>
-      <p class="quiet">No accounts</p>
-      <button id="first" class="main">Add account</button>
-    </main>
-    <main id="nowhere" hidden>
-      <p class="quiet">No site to fill</p>
-    </main>
-    <main id="setup" hidden>
-      <p>Install acred on this computer, then run:</p>
-      <code>acred extension install</code>
-      <a class="main" href="https://github.com/brettinternet/acred#install" target="_blank"
-        >Get acred</a
-      >
-    </main>
-    <main id="stuck" hidden>
-      <p id="reason" role="alert"></p>
-      <button id="retry" class="main">Retry</button>
-    </main>
+    <div class="middle">
+      <ul id="accounts" aria-label="Accounts"></ul>
+      <main id="empty" hidden>
+        <p class="quiet">No accounts</p>
+        <button id="first" class="main">Add account</button>
+      </main>
+      <main id="nowhere" hidden>
+        <p class="quiet">No site to fill</p>
+      </main>
+      <main id="setup" hidden>
+        <p>Install acred on this computer, then run:</p>
+        <code>acred extension install</code>
+        <a class="main" href="https://github.com/brettinternet/acred#install" target="_blank"
+          >Get acred</a
+        >
+      </main>
+      <main id="stuck" hidden>
+        <p id="reason" role="alert"></p>
+        <button id="retry" class="main">Retry</button>
+      </main>
+    </div>
     <p role="status"></p>
     <footer>
       <label id="access" hidden

@@ -99,7 +99,7 @@ func (p person) choose(t *testing.T, name string) {
 // press sends a key to a page of the extension, as the person's keyboard does.
 func (p person) press(t *testing.T, page, key string) {
 	t.Helper()
-	codes := map[string]int{"Enter": 13, " ": 32, "ArrowUp": 38, "ArrowDown": 40}
+	codes := map[string]int{"Tab": 9, "Enter": 13, " ": 32, "ArrowUp": 38, "ArrowDown": 40}
 	text := map[string]string{"Enter": "\r", " ": " "}[key]
 	for _, kind := range []string{"keyDown", "keyUp"} {
 		p.x.Command(t, page, "Input.dispatchKeyEvent", map[string]any{
@@ -601,4 +601,116 @@ func TestContentScriptAsksNothing(t *testing.T) {
 	if got := p.x.Eval(t, id, chrometest.Values); got != `["",""]` || len(p.app.Posts()) != 0 {
 		t.Fatalf("values = %s, posts = %v", got, p.app.Posts())
 	}
+}
+
+// TestPopupTextSize holds the popup, the form in a window, and the settings to
+// the text size of docs/extension-ui.md, which Chrome's stylesheet for an
+// extension's pages would shrink to 75%, at the browser's medium font size and
+// its very large one, where a message of three lines, in a list that scrolls or
+// in the form, hides neither itself nor what has the focus.
+func TestPopupTextSize(t *testing.T) {
+	p := newPerson(t)
+	login := p.approved + "/login"
+	p.x.OpenTab(t, login)
+	sized := func(view, page, want string) {
+		t.Helper()
+		var got string
+		eventually(t, view+" at "+want, func() bool {
+			got = p.x.Eval(t, page, `function () {
+				const style = getComputedStyle(document.body);
+				return style.fontSize + "/" + Math.round(parseFloat(style.lineHeight)) + "px";
+			}`)
+			return got == fmt.Sprintf("%q", want)
+		})
+	}
+	p.x.Click(t, login)
+	p.shows(t, alias)
+	popup := p.x.Popup(t)
+	sized("the popup", popup, "15px/20px")
+	p.x.Eval(t, popup, `function () {
+		document.getElementById("add").click();
+		document.getElementById("window").click();
+	}`)
+	eventually(t, "the form in a window", func() bool {
+		return p.x.Eval(t, p.x.Popup(t), `function () { return location.hash !== "" }`) == "true"
+	})
+	sized("the form in a window", p.x.Popup(t), "15px/20px")
+	sized("the settings", p.x.OpenTab(t, extension.Origin+"options.html"), "15px/20px")
+	p.x.ClosePopup(t)
+
+	// As the person chooses it in Chrome's settings.
+	browser := p.x.OpenTab(t, "chrome://settings/appearance")
+	p.x.EvalMain(t, browser,
+		`new Promise((done) => chrome.settingsPrivate.setPref("webkit.webprefs.default_font_size", 24, "", done))`)
+	for i := range 12 {
+		p.save(t, vault.Account{Alias: fmt.Sprintf("more-%02d", i), Origins: []string{p.approved}, Password: password})
+	}
+	// Last in the list, and refused with a message of three lines.
+	p.save(t, vault.Account{
+		Alias: "work", Origins: []string{p.approved}, PasswordCommand: "true",
+		Tokens: map[string]string{"OP_TOKEN": "op-work"},
+	})
+	large := login + "?large"
+	p.x.OpenTab(t, large)
+	// What is not whole in the popup: covered, cut by what scrolls, or outside it.
+	hidden := func(selectors string) {
+		t.Helper()
+		var got string
+		eventually(t, "in sight: "+selectors, func() bool {
+			got = p.x.Eval(t, popup, fmt.Sprintf(`function () {
+				const whole = (e) => {
+					const r = e.getBoundingClientRect();
+					return [r.top + 1, r.bottom - 1].every((y) => e.contains(document.elementFromPoint(r.left + 20, y)));
+				};
+				return [...%s].filter((e) => !e || !whole(e)).map((e) => e?.outerHTML);
+			}`, selectors))
+			return got == `[]`
+		})
+	}
+	focus := func(expression string) {
+		t.Helper()
+		eventually(t, "the focus on "+expression, func() bool {
+			return p.x.Eval(t, popup, `function () { return `+expression+` }`) == "true"
+		})
+	}
+	// By keyboard, as a click() does not focus what it presses, and again and
+	// again, since whether a row keeps its focus while it is disabled varies.
+	for range 10 {
+		p.x.Click(t, large)
+		p.shows(t, alias)
+		popup = p.x.Popup(t)
+		sized("the popup", popup, "22.5px/30px")
+		p.focused(t, "more-00")
+		for range 13 {
+			p.press(t, popup, "ArrowDown")
+		}
+		p.focused(t, "work")
+		p.press(t, popup, "Enter")
+		p.shows(t, "its token is not saved")
+		focus(`document.activeElement.dataset.alias === "work"`)
+		hidden(`[document.activeElement, document.querySelector("#list [role=status]")]`)
+		p.x.ClosePopup(t)
+	}
+
+	// The form, refused for a second account with a username of the website.
+	p.x.Click(t, large)
+	p.shows(t, alias)
+	popup = p.x.Popup(t)
+	p.x.Eval(t, popup, fmt.Sprintf(`function () {
+		document.getElementById("add").click();
+		const { elements } = document.getElementById("save");
+		elements.alias.value = "second";
+		elements.username.value = %q;
+		elements.password.value = "typed anew";
+		elements.password.focus();
+	}`, username))
+	// Past TOTP secret and "Add field" to "Save".
+	for range 3 {
+		p.press(t, popup, "Tab")
+	}
+	focus(`document.activeElement.id === "submit"`)
+	p.press(t, popup, "Enter")
+	p.shows(t, "Save anyway")
+	focus(`document.activeElement.id === "submit"`)
+	hidden(`["submit", "other"].map((id) => document.getElementById(id)).concat(document.querySelector("#form [role=status]"))`)
 }
