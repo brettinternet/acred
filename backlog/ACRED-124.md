@@ -1,11 +1,11 @@
 ---
 id: ACRED-124
 title: Refuse many passkey requests of a page at once
-status: todo
+status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T04:34:30Z
-updated: 2027-01-01T04:34:30Z
+updated: 2027-01-01T05:04:56Z
 ---
 
 A page that makes very many passkey requests at once keeps a call of acred busy far past the 5 seconds that a page is given.
