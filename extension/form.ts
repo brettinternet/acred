@@ -221,6 +221,7 @@ generate.onclick = () => {
   password.value = "";
   draw(password.closest(".shows")!);
   say("");
+  password.focus(); // where what it says now is read out
 };
 more.onclick = () => addField().querySelector<HTMLInputElement>(".name")!.focus();
 
@@ -381,7 +382,7 @@ let opens: string | undefined; // the page that a new account is to open later
 let adding: string | undefined; // the site that was added as the form opened
 // What to do once the person is done: with the name of the account that was
 // edited, "" after another change, and nothing where none was made.
-let left: (saved?: string) => void;
+let left: (saved?: string, note?: string) => void;
 
 function show(given: Given): void {
   viewed = given.viewed;
@@ -423,7 +424,11 @@ function show(given: Given): void {
 let lone = false;
 
 // A form that is alone, as in a window opened on it, has nowhere to go back to.
-export function openForm(given: Given, done: (saved?: string) => void, alone = false): void {
+export function openForm(
+  given: Given,
+  done: (saved?: string, note?: string) => void,
+  alone = false,
+): void {
   left = done;
   lone = alone;
   show(given);
@@ -434,13 +439,13 @@ export function openForm(given: Given, done: (saved?: string) => void, alone = f
   (!alias.value || username.disabled ? alias : username).focus();
 }
 
-function leave(saved?: string): void {
+function leave(saved?: string, note?: string): void {
   form.reset();
   rows.replaceChildren();
   $("saved").replaceChildren();
   for (const box of form.querySelectorAll("fieldset > .shows")) clear(box);
   $("form").hidden = true;
-  left(saved);
+  left(saved, note);
 }
 back.onclick = () => leave();
 
@@ -498,6 +503,14 @@ void reads().then((can) => {
   draw(totp.closest(".shows")!);
 });
 
+// Leaves for the list, which says what is to be said of what was saved. A window
+// that has the form alone becomes one of the list.
+function toList(note = ""): void {
+  if (!lone) return leave("", note);
+  location.hash = String(new URLSearchParams({ list: "", from: String(where().window), note }));
+  location.reload();
+}
+
 // Sends one change, whose button says that the host may be waiting for the person,
 // and leaves once it is made. One that is not leaves the form as it was. The
 // worker goes on with it if this page closes.
@@ -507,7 +520,8 @@ async function change(
 ): Promise<void> {
   const label = button.textContent;
   const edited = request.op === "save" && request.account.replaces;
-  const sent: Promise<Replies["save" | "remove"]> = send({ ...request, ...where() });
+  const at = where();
+  const sent: Promise<Replies["save" | "remove"]> = send({ ...request, ...at });
   maskAll();
   say("");
   busy(true);
@@ -518,17 +532,14 @@ async function change(
   if (!error) {
     // A fill leaves the keyboard to the page, as a fill of the list does.
     if ((result as { filled?: boolean }).filled) window.close();
-    else leave(edited ? (result as { alias: string }).alias : "");
+    // A password was made for a page, which was not filled with it.
+    else if (request.op === "save" && request.account.generate_password && at.page) {
+      toList("Saved; nothing was filled");
+    } else leave(edited ? (result as { alias: string }).alias : "");
     return;
   }
-  // Saved, and not filled: the list says so, and what can be done. A window
-  // that has the form alone becomes one of the list.
-  if (error.details?.saved) {
-    if (!lone) return leave("");
-    location.hash = String(new URLSearchParams({ list: "", from: String(where().window) }));
-    location.reload();
-    return;
-  }
+  // Saved, and not filled: the list says so, and what can be done.
+  if (error.details?.saved) return toList();
   fail(error.message);
   if (error.code === "duplicate_account") offer(error.details as typeof same);
   button.focus(); // what was typed is still there, so from where it was sent

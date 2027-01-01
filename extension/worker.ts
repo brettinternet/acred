@@ -9,6 +9,7 @@ import { connect, rename, serve, unavailable, wake } from "./host";
 import { PROGRESS, REVEAL, type Replies, type Request } from "./messages";
 import {
   change,
+  changePassword,
   fill,
   filling,
   list,
@@ -67,7 +68,7 @@ async function answer(request: Request): Promise<Replies[Request["op"]]> {
     case "use":
       return change("use", request.account);
     case "change":
-      return change("change", request.account, request);
+      return changePassword(request.account, request);
     case "refill":
       return change("refill", request.account, request);
     case "rename":

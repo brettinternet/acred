@@ -92,7 +92,7 @@ func (p person) generate(t *testing.T, name string) {
 	f.typed(t, "username", name+"@example.com")
 	if got := p.x.Eval(t, f.page, `function () {
 		document.getElementById("generate").click();
-		return document.getElementById("password").placeholder;
+		return document.activeElement.placeholder;
 	}`); got != `"Generated when saved"` {
 		t.Fatalf("the password input says %s", got)
 	}
@@ -248,6 +248,23 @@ func TestPersonSignsUp(t *testing.T) {
 		t.Fatal("saved for a page that cannot be filled")
 	}
 
+	// A limit that shrinks while the person is asked saves nothing.
+	p.visit(t, id, "/register", "")
+	p.generate(t, "shrunk")
+	question(t)
+	p.x.Eval(t, id, `function () { document.querySelector("[type=password]").maxLength = 16 }`)
+	answer(t, true)
+	p.shows(t, "The page changed before the save, so nothing was saved; try again.")
+	if p.stored(t, "shrunk") != nil {
+		t.Fatal("saved a password the site no longer takes")
+	}
+
+	// With nothing to fill, the account is saved, and that is said.
+	p.visit(t, id, "/register", `document.forms[0].remove()`)
+	p.generate(t, "nowhere")
+	approve(t)
+	p.shows(t, "Saved; nothing was filled")
+
 	// It leaves during the fill: saved, said, and filled again.
 	p.visit(t, id, "/register", takesAway)
 	p.generate(t, "unfilled")
@@ -256,6 +273,7 @@ func TestPersonSignsUp(t *testing.T) {
 	made := p.generated(t, "unfilled", vault.GeneratedLength)
 	p.formBack(t, id)
 	p.pressButton(t, "Fill again")
+	approve(t)
 	p.left(t, id, "confirm", "unfilled@example.com", made, made)
 	p.untold(t, short, made)
 }
@@ -357,14 +375,38 @@ func TestPersonFillsAgainAfterAChange(t *testing.T) {
 		t.Fatal("changed the password for a page that cannot be filled")
 	}
 
-	p.visit(t, id, "/change", takesAway)
+	// The page sends itself once it has the new password, which the site may
+	// have taken: that is said before the old one is offered back.
+	p.visit(t, id, "/change", `window.form = document.forms[0];
+		form.querySelector("[autocomplete=new-password]").addEventListener("input", () => form.remove(), { once: true })`)
 	p.changePassword(t, alias)
 	approve(t)
-	p.shows(t, "The new password is saved, but", "Fill again", "Restore old password")
+	p.shows(t, "The new password is saved, but", "the form may have been submitted", "Fill again",
+		"Restore old password")
 	made := p.generated(t, alias, vault.GeneratedLength)
 	p.formBack(t, id)
+	p.x.Eval(t, id, `function () { form.reset() }`)
+
+	// Under deny, what was saved is not filled, as nothing new is.
+	configureHost(t, "deny", "allow")
 	p.pressButton(t, "Fill again")
+	p.shows(t, "extension.save to deny", "Fill again")
+	notAsked(t)
+	if got := p.x.Eval(t, id, chrometest.Values); strings.Trim(got, `[]",`) != "" {
+		t.Fatalf("values = %s", got)
+	}
+
+	// "Change password" fills the one that was not filled, and makes no other.
+	// The question says that the old one goes into the page too.
+	configureHost(t, "confirm", "allow")
+	p.changePassword(t, alias)
+	if asked := approve(t); asked.Operation != confirm.Fill || !asked.Previous {
+		t.Fatalf("asked %+v", asked)
+	}
 	p.left(t, id, "username", "", password, made, made)
+	if got := p.stored(t, alias); got.Password != made || len(got.Previous) != 1 {
+		t.Fatal("made another password")
+	}
 	p.untold(t, made)
 }
 
@@ -414,6 +456,7 @@ func TestPersonChangesPasswordInAWindow(t *testing.T) {
 	second := p.generated(t, "unfilled", vault.GeneratedLength)
 	p.formBack(t, id)
 	p.pressButton(t, "Fill again")
+	approve(t)
 	p.left(t, id, "confirm", "unfilled@example.com", second, second)
 	p.closes(t)
 }

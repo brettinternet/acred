@@ -134,6 +134,18 @@ export async function outcome(): Promise<Replies["outcome"]> {
   return { result: { last: shown?.answered } };
 }
 
+// Makes and fills a new password for an account. One that was saved and not
+// filled is filled again, and no other is made, which would take the one the site
+// has out of those that are kept.
+export function changePassword(
+  account: { alias: string; saved_at: string },
+  at: { window?: number; page?: string },
+) {
+  const last = unfilled?.alias === account.alias && unfilled.saved_at === account.saved_at;
+  if (!last) return change("change", account, at);
+  return change("refill", { ...account, change: !!unfilled!.replaced_at }, at);
+}
+
 // Saves or removes an account, uses a previous password of it, imports a file,
 // or changes or fills again the password of an account. It goes on if the page
 // that asked closes, as a popup may when the host asks the person.
