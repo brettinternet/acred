@@ -195,8 +195,10 @@ func notOnSite(account vault.AccountSummary, site string, fit vault.Fit, reach s
 		}
 		advice := "to add it, save the account again with every site: " +
 			vault.AccountCommand("acred account add", account.Alias, options)
-		// account add takes no such name.
-		if vault.ValidateNewAlias(account.Alias) != nil {
+		// account add takes no such name, and no command reaches some.
+		if vault.ValidateAlias(account.Alias) != nil {
+			advice = "to add it, rename the account; " + vault.NoCommand
+		} else if vault.ValidateNewAlias(account.Alias) != nil {
 			advice = "to add it, first rename the account, since " + vault.NameRule + ": " +
 				vault.AccountCommand("acred account edit", account.Alias, " --name <new name>"+reach)
 		}

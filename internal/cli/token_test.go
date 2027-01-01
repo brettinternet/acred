@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -165,6 +166,78 @@ func TestSavingACommandOrTokenTakesApproval(t *testing.T) {
 	}
 	if len(denied.asked) != 3 || !denied.asked[0].Command || !denied.asked[0].Replaces {
 		t.Errorf("asked: %+v", denied.asked)
+	}
+}
+
+// Every command printed for a token or an account that is stored under a name
+// acred refuses is one that it then takes, with the --store that reached it.
+func TestCommandsPrintedForRefusedNames(t *testing.T) {
+	const meta = `{"origins":["https://example.com"],"fields":["password"],"created_via":"cli","saved_at":"2026-01-02T03:04:05Z"}`
+	for _, name := range []string{"-x", "tt\u202eyy"} {
+		h := newHarness(t)
+		put := func(item, metadata, secret string) {
+			t.Helper()
+			if err := h.store.Put(t.Context(), item, []byte(metadata), []byte(secret)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		put("work", meta, `{"password":"","password_command":"echo pw","tokens":{"V":`+strconv.Quote(name)+`}}`)
+		rm := vault.AccountCommand("acred token rm", name, " --store file")
+		add := vault.AccountCommand("acred token add", name, " --store file")
+		// says runs args, which must not print the refused command, and returns
+		// what they print.
+		says := func(code int, args ...string) string {
+			t.Helper()
+			_, errOut := h.run(t, code, args...)
+			if strings.Contains(errOut, add) {
+				t.Errorf("%q prints %q, which is refused: %s", args, add, errOut)
+			}
+			return errOut
+		}
+		fill := []string{"fill", "work", "--only", "password", "--store", "file"}
+
+		if got := says(ExitError, fill...); !strings.Contains(got, "--token V=<name>") {
+			t.Errorf("%q, not saved: %s", name, got)
+		}
+		put("token/"+name, `{"saved_at":"2026-01-02T03:04:05Z"}`, `{}`)
+		if got := says(ExitError, fill...); !strings.Contains(got, rm) {
+			t.Errorf("%q, unreadable: %s, want %q", name, got, rm)
+		}
+		if got := says(ExitUsage, "token", "add", "--store", "file", "--", name); !strings.Contains(got, vault.NameRule) ||
+			!strings.Contains(got, rm) {
+			t.Errorf("token add of %q: %s, want the rule and %q", name, got, rm)
+		}
+		h.prompt.answers = []string{"y"}
+		h.run(t, ExitOK, bashArgs(t, rm)...)
+		if out, _ := h.run(t, ExitOK, "--json", "token", "list"); out != `{"tokens":[]}`+"\n" {
+			t.Errorf("after %q: %s", rm, out)
+		}
+	}
+
+	h := newHarness(t)
+	if _, errOut := h.run(t, ExitUsage, "token", "add", "-x"); !strings.Contains(errOut, vault.NameRule) {
+		t.Errorf("token add -x: %s", errOut)
+	}
+
+	passkeyField := strings.Replace(meta, `"fields":["password"]`, `"fields":["password"],"values":{"passkey":"v"}`, 1)
+	for _, name := range []string{"pk", "-pk", "p\tk"} {
+		if err := h.store.Put(t.Context(), name, []byte(passkeyField), []byte(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+		_, errOut := h.run(t, ExitError, "account", "list", "--store", "file")
+		rm := vault.AccountCommand("acred account rm", name, " --store file")
+		if name == "p\tk" {
+			if strings.Contains(errOut, "acred account") || !strings.Contains(errOut, vault.NoCommand) {
+				t.Errorf("%q: %s", name, errOut)
+			}
+			continue
+		}
+		if !strings.Contains(errOut, rm) || !strings.Contains(errOut, "acred account add --store file") {
+			t.Fatalf("%q: %s, want %q", name, errOut, rm)
+		}
+		h.prompt.answers = []string{"y"}
+		h.run(t, ExitOK, bashArgs(t, rm)...)
+		h.run(t, ExitOK, "account", "list")
 	}
 }
 

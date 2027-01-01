@@ -10,7 +10,11 @@ import (
 
 const maxName = 64
 
-// NameRule says what the name of an account can be.
+// NoCommand is said, in place of a command, of an account under a name that
+// ValidateAlias refuses.
+const NoCommand = "no acred command reaches it, so remove it with the store's own tools"
+
+// NameRule says what the name of an account or a token can be.
 const NameRule = `a name is 1 to 64 ASCII letters, digits, ".", "_", "-", "@", or "+", and starts with a letter or digit`
 
 // ErrName is a name that NameRule refuses. It does not repeat the name, which
@@ -23,10 +27,10 @@ func letterOrDigit(c rune) bool {
 
 func nameRune(c rune) bool { return letterOrDigit(c) || strings.ContainsRune("._-@+", c) }
 
-// ValidateNewAlias is the rule for a name that is given to an account: by add,
-// rename, a save from any client, and the file of a backup. An account stored
-// under another name is held to ValidateAlias alone, so that it can be used,
-// renamed, and removed.
+// ValidateNewAlias is the rule for a name that is given to an account, by add,
+// rename, a save from any client, and the file of a backup, or to a token. One
+// stored under another name is held to ValidateAlias or ReachableTokenName
+// alone, so that it can be used and removed.
 func ValidateNewAlias(alias string) error {
 	if alias == "" || len(alias) > maxName || !letterOrDigit(rune(alias[0])) ||
 		strings.ContainsFunc(alias, func(c rune) bool { return !nameRune(c) }) {
@@ -54,6 +58,13 @@ func ValidateAlias(alias string) error {
 		}
 	}
 	return nil
+}
+
+// ReachableTokenName reports whether acred reaches a stored token, or a
+// reference to one, by the name: ValidateAlias, and "." and "..", which were
+// token names and are no path, since a token is stored under a longer name.
+func ReachableTokenName(name string) bool {
+	return name == "." || name == ".." || ValidateAlias(name) == nil
 }
 
 // SuggestName is a name made of what s holds that a name may.

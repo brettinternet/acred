@@ -529,6 +529,10 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 			return nil
 		}
 		// A save takes no such name, so there is nothing to offer but a rename.
+		if vault.ValidateAlias(same.Alias) != nil {
+			deps.Prompter.Say(fmt.Sprintf("Account %q has this username on this website; %s", same.Alias, vault.NoCommand))
+			return nil
+		}
 		if vault.ValidateNewAlias(same.Alias) != nil {
 			deps.Prompter.Say(fmt.Sprintf("Account %q has this username on this website. To replace it, stop here and "+
 				"rename it first, since %s: %s", same.Alias, vault.NameRule,

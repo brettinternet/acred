@@ -85,6 +85,10 @@ func (s *Service) Export(ctx context.Context, reach string, check func(Account) 
 			return nil, OfAccount(r.Alias, mapNotFound(r.Alias, err))
 		}
 		account, _, err := item.read()
+		// Unlike one from a store's summary, this one has no remedy yet.
+		if errors.Is(err, errPasskeyFieldName) {
+			err = passkeyFieldRemedy(r.Alias, reach, err)
+		}
 		if err != nil {
 			return nil, OfAccount(r.Alias, remedied(r.Alias, reach, err))
 		}
@@ -111,7 +115,7 @@ func remedied(alias, reach string, err error) error {
 	}
 	// No command of acred's finds an account under a name that it refuses.
 	if ValidateAlias(alias) != nil {
-		return fmt.Errorf("%w; no acred command reaches it, so remove it with the store's own tools", err)
+		return fmt.Errorf("%w; %s", err, NoCommand)
 	}
 	if errors.Is(err, ErrName) {
 		return fmt.Errorf("%w; rename it: %s", err,
