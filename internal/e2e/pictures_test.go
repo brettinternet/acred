@@ -30,6 +30,11 @@ const (
 	pictureHost  = "git.example.net" // the made-up site of the popup
 	pictureSite  = "https://" + pictureHost
 	pictureScale = 1.5
+
+	shownPassword = "vK7-mQ2.xR9!tL4@wB8#nC1%" // gitleaks:allow (made up)
+	typedPassword = "made-up-password"         // gitleaks:allow (made up)
+	// A caret blinks, so a picture would differ with when it was taken.
+	noCaret = `document.documentElement.style.caretColor = "transparent"`
 )
 
 const pictureForm = `<!doctype html><title>Sign in</title><form method="post">
@@ -242,6 +247,92 @@ func TestPictures(t *testing.T) {
 	press(`#others li:last-child button`, "Add this site", "Sites")
 	opened, openedDark := both("Another site’s account, opened")
 
+	// One account, opened, shown, and changed. The period of its code is long, so
+	// that none is waited for.
+	slow, err := totp.Parse("otpauth://totp/git?period=3600&secret=" + seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opening := work
+	opening.Password, opening.TOTP = shownPassword, &slow
+	keep(opening)
+	popup(pictureSite+"/login", "work", "Add")
+	press(open, "TOTP code", "Sites", "Change password")
+	view := light("Account, from ⋯")
+	page := p.x.Popup(t)
+	// ask presses a button of the account, and approves what it asks, after
+	// meanwhile, if given, has seen the popup wait.
+	ask := func(button string, meanwhile func()) {
+		t.Helper()
+		p.pushes(t, page, button)
+		question(t)
+		p.shows(t, "Waiting for approval…")
+		if meanwhile != nil {
+			meanwhile()
+		}
+		answer(t, true)
+		p.is(t, `!document.getElementById("edit").disabled`)
+	}
+	var waiting panel
+	ask("Show password", func() { waiting = light("Waiting for approval") })
+	ask("Show TOTP code", nil)
+	ask("Copy TOTP code", nil)
+	p.shows(t, shownPassword, "Copied")
+	// Stops the popup's clocks, so that the code, its seconds, and "Copied" stay,
+	// and puts a made-up code in the place of the real one.
+	p.x.EvalMain(t, page, `(() => {
+		for (let id = setTimeout(() => {}); id > 0; id--) clearTimeout(id);
+		const code = [...document.querySelectorAll("dd.shown")].find((d) => d.children.length === 2);
+		code.children[0].textContent = "492";
+		code.children[1].textContent = "817";
+		document.querySelector(".left:not(:empty)").textContent = "18s";
+	})()`)
+	shown, shownDark := both("Shown, and copied")
+	shownDark.label = "Dark"
+
+	press("#edit", "Edit work", "Add field")
+	p.eval(t, noCaret)
+	editing := light("Edit")
+	f := form{p, page}
+	press("#another", "Add site")
+	f.focus(t, "#sites > :last-child input")
+	p.x.Command(t, page, "Input.insertText", map[string]any{"text": "https://gist.example.net"})
+	f.focus(t, "[name=totp]")
+	for _, kind := range []string{"keyDown", "keyUp"} {
+		p.x.Command(t, page, "Input.dispatchKeyEvent",
+			map[string]any{"type": kind, "key": "Backspace", "windowsVirtualKeyCode": 8})
+	}
+	p.shows(t, "Restore")
+	f.typed(t, "password", typedPassword)
+	changed := light("New site, new password, TOTP cleared")
+	p.eval(t, `document.querySelector("#form main").scrollTop = 1e4`)
+	_, changedDark := both("Scrolled to the end")
+	changedDark.label = "Dark, scrolled to the end"
+
+	popup(pictureSite+"/login", "work", "Add")
+	press("#add", "Add account", "Add field")
+	p.eval(t, noCaret)
+	page = p.x.Popup(t)
+	f = form{p, page}
+	f.typed(t, "alias", "mail")
+	f.typed(t, "origins", "https://mail.example.net")
+	f.typed(t, "username", "ann")
+	f.typed(t, "password", typedPassword)
+	press("#more", "Value")
+	press("#more", "Value")
+	// insert types into one input of the row of a further field.
+	insert := func(row int, input, text string) {
+		t.Helper()
+		f.focus(t, fmt.Sprintf("#fields > :nth-child(%d) %s", row, input))
+		p.x.Command(t, page, "Input.insertText", map[string]any{"text": text})
+	}
+	p.eval(t, `document.querySelector("#fields .secret").click()`)
+	insert(1, ".name", "account")
+	insert(1, ".value", "123456789012")
+	insert(2, ".name", "pin")
+	f.focus(t, "#fields > :nth-child(2) .value")
+	adding := light("Add, with two fields")
+
 	// Last: the browser finds no host from here on.
 	p.x.ClosePopup(t)
 	if err := os.Remove(filepath.Join(p.x.Dir, "NativeMessagingHosts", extension.HostName+".json")); err != nil {
@@ -255,6 +346,10 @@ func TestPictures(t *testing.T) {
 		accounts, filling, failed, dark,
 		none, setup, settings, window,
 		viewed, add, edit, editDark,
+	})
+	p.compose(t, filepath.Join(docs, "extension-accounts.png"), []panel{
+		view, shown, waiting, shownDark,
+		editing, changed, adding, changedDark,
 	})
 	p.compose(t, filepath.Join(docs, "extension-all-accounts.png"), []panel{
 		first, search, unlisted, opened,
