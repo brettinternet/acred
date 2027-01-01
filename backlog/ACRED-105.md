@@ -1,13 +1,13 @@
 ---
 id: ACRED-105
 title: Mend five small faults of tokens
-status: in-progress
+status: done
 type: bug
 priority: medium
 labels: [security]
 blocked_by: [ACRED-70]
 created: 2027-01-01T01:02:02Z
-updated: 2027-01-01T01:25:56Z
+updated: 2027-01-01T02:09:48Z
 ---
 
 Found by the verification of ACRED-70 at 9cc183e, which passed.
@@ -27,19 +27,19 @@ Found by the verification of ACRED-70 at 9cc183e, which passed.
 ## Acceptance criteria
 
 - [x] A token typed with a control character is refused with a reason, or saved as it was typed, and never changed in silence
-  Evidence: ran f8cf23b2fa89: mise exec go -- go test -count=1 ./internal/cli -run TestPromptsChangeNoValueSilently # Typed and pasted control characters reach the check of each prompt and are refused; also driven in a pty
+  Evidence: ran 5e9562d588a1: mise exec go -- go test -count=1 ./internal/cli -run TestPromptsChangeNoValueSilently
 - [x] docs/design.md says plainly which processes of the same user can still answer the y/N at a terminal
-  Evidence: ran f8cf23b2fa89: grep -F 'Any process of the user can still get the `[y/N]` and answer it' docs/design.md # design.md, What agents may do with an account
+  Evidence: ran 5e9562d588a1: grep -F 'Any process of the user can still get the `[y/N]` and answer it' docs/design.md
 - [x] A token file that cannot be read is called a token and not an account, wherever it is shown
-  Evidence: ran f8cf23b2fa89: mise exec go -- go test -count=1 ./internal/vault -run 'TestFileStoreDamagedTokenIsCalledAToken|TestFileStoreTampering' # Garbage token file: list, metadata, and read errors name a token file, never an account
+  Evidence: ran 5e9562d588a1: mise exec go -- go test -count=1 ./internal/vault -run 'TestFileStoreDamagedTokenIsCalledAToken|TestFileStoreTampering'
 - [x] Saving a token again that accounts still name asks in words that say that commands get it
-  Evidence: ran f8cf23b2fa89: mise exec go -- go test -count=1 ./internal/cli -run TestTokenReachesOnlyItsAccountsCommand # Re-adding a removed token that an account names asks as a replacement
+  Evidence: ran 5e9562d588a1: mise exec go -- go test -count=1 ./internal/cli -run 'TestTokenReachesOnlyItsAccountsCommand|TestFileStoreCommands'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran f8cf23b2fa89: mise exec -- task ci
+  Evidence: ran 5e9562d588a1: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran f8cf23b2fa89: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-([^-]|$)|^\+.*t\.Skip"' # No test line removed or skipped
+  Evidence: ran 5e9562d588a1: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-([^-]|$)|^\+.*t\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed f8cf23b2fa89: Read docs/design.md, docs/extension-ui.md, README, and token help against the change; design.md and extension-ui.md updated
+  Evidence: claimed 5e9562d588a1: design.md claim that a name, site, and y/N refuse control characters now holds for U+0085; read design.md, extension-ui.md, README, token help against the change
