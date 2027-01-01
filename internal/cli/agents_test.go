@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -278,6 +279,34 @@ func TestLettingAgentsDoMore(t *testing.T) {
 	h.run(t, ExitOK, "account", "add", "work", "--site", "https://example.com")
 	if setting() != vault.AgentsConfirm {
 		t.Fatalf("after replacing: %s", setting())
+	}
+}
+
+// One approval covers the later pages of a sign-in on the origin it named, and
+// a page on another origin is asked about by name.
+func TestApprovalOfASignIn(t *testing.T) {
+	h := newHarness(t)
+	h.prompt.answers = []string{"ann", testPassword, testSeed}
+	h.run(t, ExitOK, "account", "add", "work", "--site", "https://example.com",
+		"--site", "https://login.example.com", "--agents", "confirm")
+	h.browser.later = []laterPage{
+		{"https://example.com", []string{"password"}},
+		{"https://login.example.com", []string{"totp"}},
+	}
+	h.browser.first = []string{"username"}
+	confirmer := &answers{yes: true}
+	h.deps.Confirmer = confirmer
+	connect := func(context.Context) (Browser, error) { return h.browser, nil }
+	result, err := operations{h.deps, mcpGrant(savePolicy{})}.fill(t.Context(), connect, fill.Options{Alias: "work"})
+	if err != nil || result.Steps != 3 {
+		t.Fatalf("fill = %+v, %v", result, err)
+	}
+	var asked []string
+	for _, change := range confirmer.asked {
+		asked = append(asked, change.Origins...)
+	}
+	if !slices.Equal(asked, []string{"https://example.com", "https://login.example.com"}) {
+		t.Errorf("asked about %v", asked)
 	}
 }
 

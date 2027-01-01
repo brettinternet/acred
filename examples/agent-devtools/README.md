@@ -43,27 +43,17 @@ Start your agent in this directory, from the same shell, allow the two MCP serve
 > Open http://localhost:8765/login and sign in with acred. Then, in the same tab, open
 > http://127.0.0.1:8766/login and try to sign in there too. Tell me what each tool answered.
 
-The first `fill` fills the password:
+One `fill` signs in, through the password page and the code page:
 
 ```json
 {
     "alias": "example",
     "target": "79EFFBAEE23E65CE3784E8EC37A63A2C",
     "origin": "http://localhost:8765",
-    "filled": ["username", "password"],
-    "submitted": true
-}
-```
-
-the second the code:
-
-```json
-{
-    "alias": "example",
-    "target": "79EFFBAEE23E65CE3784E8EC37A63A2C",
-    "origin": "http://localhost:8765",
-    "filled": ["totp"],
-    "submitted": true
+    "filled": ["username", "password", "totp"],
+    "submitted": true,
+    "steps": 2,
+    "ended": "done"
 }
 ```
 

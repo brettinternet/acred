@@ -213,13 +213,13 @@ func (o operations) fill(
 		}
 		opts.Authorize = o.grant.save.mayChange
 	}
-	// What the person approved of their own fill, which covers the one further
-	// try of it below.
-	var approved struct {
-		account *vault.AccountSummary
-		page    string
-	}
+	// What was approved, which covers the one further try of a person's fill and
+	// the later pages of a sign-in on the same origin.
+	var approved approval
 	opts.Approve = func(ctx context.Context, account vault.AccountSummary, page string) error {
+		if approved.covers(account, page) {
+			return nil
+		}
 		change := confirm.Change{Operation: confirm.SignIn, Alias: account.Alias, Origins: []string{page}}
 		if slices.Contains(opts.Only, fill.FieldNewPasskey) {
 			change.Operation = confirm.AddPasskey
@@ -228,8 +228,6 @@ func (o operations) fill(
 		switch {
 		case !o.grant.person:
 			err = o.deps.approveFill(ctx, change, slices.Contains(opts.Only, vault.FieldPasskey))
-		case approved.page == page && unchanged(approved.account, &account) == nil:
-			return nil
 		default:
 			change.Operation = confirm.Fill
 			err = o.deps.approveOwnFill(ctx, change)
@@ -248,12 +246,24 @@ func (o operations) fill(
 		if err := stillToFill(&account, now); err != nil {
 			return err
 		}
-		approved.account, approved.page = &account, page
+		approved.add(account, page)
 		return nil
 	}
 	// An agent is let onto another host of a website only by asking.
 	if !o.grant.person && o.deps.unaskable() == nil {
-		opts.Widen = o.widen(accounts, slices.Contains(opts.Only, fill.FieldNewPasskey))
+		widen := o.widen(accounts, slices.Contains(opts.Only, fill.FieldNewPasskey))
+		opts.Widen = func(ctx context.Context, account vault.AccountSummary, page string) (vault.AccountSummary, error) {
+			widened, err := widen(ctx, account, page)
+			if err == nil {
+				// Its question stood for this origin's, and what was approved
+				// before holds for the account that acred itself added it to.
+				if unchanged(approved.account, &account) == nil {
+					approved.account = &widened
+				}
+				approved.add(widened, page)
+			}
+			return widened, err
+		}
 	}
 	browser, err := connect(ctx)
 	if err != nil {
@@ -271,6 +281,24 @@ func (o operations) fill(
 		return filler.Fill(ctx, again)
 	}
 	return result, err
+}
+
+// approval is what the person approved during one fill: one account, on the
+// origins they were asked about by name.
+type approval struct {
+	account *vault.AccountSummary
+	origins []string
+}
+
+func (a *approval) covers(account vault.AccountSummary, origin string) bool {
+	return slices.Contains(a.origins, origin) && unchanged(a.account, &account) == nil
+}
+
+func (a *approval) add(account vault.AccountSummary, origin string) {
+	if unchanged(a.account, &account) != nil {
+		a.account, a.origins = &account, nil
+	}
+	a.origins = append(a.origins, origin)
 }
 
 // widen asks the person whether agents may use an account on another host of its
@@ -346,9 +374,7 @@ func retryFor(opts fill.Options, err error) (fill.Options, bool) {
 		opts.Only, opts.Submit = retry.Only, &retry.Submit
 		return opts, true
 	}
-	// The person can press what acred cannot choose.
-	opts.Submit = new(bool)
-	return opts, refused.Code == acrederr.NoSubmitControl
+	return opts, false
 }
 
 // save creates or replaces a whole account, if the grant allows its alias, all

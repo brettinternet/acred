@@ -113,7 +113,12 @@ async function open({ page, realm, tab: asking }: Parameters<Operations["open"]>
     stillOpen();
   } catch (e) {
     if (realms.get(realm) === entry) close({ realm });
-    throw e instanceof Refusal ? e : gone();
+    if (e instanceof Refusal) throw e;
+    // The browser says this of its own error page, which no script may enter.
+    if (String(e).includes("showing error page")) {
+      throw new Refusal("navigated", "the tab shows an error page", { error_page: true });
+    }
+    throw gone();
   }
   return {};
 }

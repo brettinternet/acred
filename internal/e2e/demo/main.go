@@ -167,13 +167,10 @@ func acred() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	deps := cli.Dependencies{
-		OpenStore:   func(vault.Options) (vault.Store, error) { return store, nil },
-		OpenBrowser: cli.OpenBrowser,
-		Queue:       &totp.Queue{},
-		// The output is collected, then printed to the recorded terminal.
-		IsTerminal: func(io.Writer) bool { return true },
-	}
+	deps := cli.DefaultDependencies(os.Stdin, os.Stderr)
+	deps.OpenStore = func(vault.Options) (vault.Store, error) { return store, nil }
+	// The output is collected, then printed to the recorded terminal.
+	deps.IsTerminal = func(io.Writer) bool { return true }
 	v, err := connect()
 	if err != nil {
 		return 0, err

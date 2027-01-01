@@ -106,11 +106,18 @@ func (m *model) filled(msg fillMsg) tea.Cmd {
 func summary(options fill.Options, result fill.Result) string {
 	text := "Filled " + strings.Join(result.Filled, ", ")
 	if result.Submitted {
-		return text + " · submitted"
+		text += " · submitted"
+	} else {
+		text += " · not submitted"
+		if wantsSubmit(options) && result.Ending() == "" {
+			text += " · submit it in the browser"
+		}
 	}
-	text += " · not submitted"
-	if wantsSubmit(options) {
-		text += " · submit it in the browser"
+	if result.Steps > 1 {
+		text += fmt.Sprintf(" · %d pages", result.Steps)
+	}
+	if ending := result.Ending(); ending != "" {
+		text += " · " + ending
 	}
 	return text
 }

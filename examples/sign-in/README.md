@@ -1,6 +1,6 @@
 # Sign in
 
-acred fills a password and then a code, and refuses on a look-alike site. See
+acred fills a password and then a code in one fill, and refuses on a look-alike site. See
 [what you need](../README.md).
 
 In this directory, point acred at this example's own store:
@@ -46,13 +46,11 @@ or on macOS (or with `Chromium`):
 open -na 'Google Chrome' --args --user-data-dir="$PWD/.acred/profile" --remote-debugging-port=0 --no-first-run --no-default-browser-check http://localhost:8765/login
 ```
 
-Fill the password, then the code:
+Sign in. One fill goes on to the code page:
 
 ```console
 $ acred fill
-Filled username, password of account "example" on http://localhost:8765 (target 79EFFBAEE23E65CE3784E8EC37A63A2C), submitted
-$ acred fill
-Filled totp of account "example" on http://localhost:8765 (target 79EFFBAEE23E65CE3784E8EC37A63A2C), submitted
+Filled username, password, totp of account "example" on http://localhost:8765 (target 79EFFBAEE23E65CE3784E8EC37A63A2C), submitted over 2 pages
 ```
 
 The page says "Welcome". Now go to the look-alike in the same tab.

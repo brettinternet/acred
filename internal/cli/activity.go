@@ -137,10 +137,32 @@ func (o recorded) fill(
 			page, _ = coded.Details["origin"].(string)
 		}
 	}
-	o.record(ctx, activity.Entry{
-		Operation: "fill", Alias: alias, Origin: page, Fields: fields, Result: resultOf(err),
-	})
+	e := activity.Entry{Operation: "fill", Alias: alias, Origin: page, Fields: fields, Result: resultOf(err)}
+	if err == nil {
+		endedAs(&e, result)
+	}
+	o.record(ctx, e)
 	return result, err
+}
+
+// endedAs says in e how a sign-in ended where a page after a submitted one was
+// refused, or it stopped there.
+func endedAs(e *activity.Entry, result fill.Result) {
+	switch result.Ended {
+	case "", fill.EndedDone, fill.EndedNotSubmitted:
+		return
+	case fill.EndedFailed:
+		e.Result = result.Refusal.Code
+		// What may have been sent was given too.
+		for _, field := range result.Refusal.Filled {
+			if !slices.Contains(e.Fields, field) {
+				e.Fields = append(slices.Clip(e.Fields), field)
+			}
+		}
+	default:
+		e.Result = result.Ended
+	}
+	e.Submitted = true
 }
 
 func (o recorded) save(ctx context.Context, account vault.Account, allowHTTP bool) (accountView, error) {
@@ -212,7 +234,7 @@ func (o recorded) reveal(
 // agentRefusal reports that e is a sign-in or a save that an agent was refused.
 func agentRefusal(e activity.Entry) bool {
 	return (e.Client == clientMCP || e.Client == clientCLI) && (e.Operation == "fill" || e.Operation == "save") &&
-		e.Result != activity.OK && e.Result != resultCancelled && e.Result != "usage"
+		e.Result != activity.OK && e.Result != resultCancelled && e.Result != "usage" && !e.Submitted
 }
 
 // recentRefusal is how long the popup says that an agent was refused.

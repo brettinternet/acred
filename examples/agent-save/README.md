@@ -55,7 +55,9 @@ servers, and give it this:
     "target": "79EFFBAEE23E65CE3784E8EC37A63A2C",
     "origin": "http://localhost:8765",
     "filled": ["username", "password"],
-    "submitted": true
+    "submitted": true,
+    "steps": 1,
+    "ended": "done"
 }
 ```
 

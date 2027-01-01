@@ -145,7 +145,16 @@ func TestMCPTools(t *testing.T) {
 		h.deps.Queue.CacheDir = t.TempDir()
 		h.browser.sent = nil
 		got := s.call(t, false, "fill", tc.args)
-		want := `{"alias":"site","filled":` + tc.filled + `,"origin":"https://example.com","submitted":` +
+		// Only a sign-in says how it ended.
+		ended := ""
+		if tc.args["only"] == nil && tc.submitted || tc.args["only"] != nil && len(tc.args["only"].([]string)) == 0 {
+			ended = `"ended":"done",`
+		}
+		steps := ""
+		if ended != "" {
+			steps = `"steps":1,`
+		}
+		want := `{"alias":"site",` + ended + `"filled":` + tc.filled + `,"origin":"https://example.com",` + steps + `"submitted":` +
 			strconv.FormatBool(tc.submitted) + `,"target":"` + tc.target + `"}`
 		if canonical(t, got) != want || h.browser.opened != tc.target ||
 			strings.Contains(strings.Join(h.browser.sent, ""), `["submit",`) != tc.submitted {

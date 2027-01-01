@@ -160,7 +160,9 @@ func TestPersonApprovesEachSignIn(t *testing.T) {
 	ask(alias, p.approved)
 	answer(t, true)
 	p.badge(t, "✓")
-	p.at(t, id, p.approved+"/totp")
+	p.at(t, id, p.approved+"/home")
+	// The one approval covered the code page too.
+	notAsked(t)
 
 	// A page that moves to another site while the person is asked gets nothing.
 	open(id, "/login")

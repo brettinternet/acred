@@ -673,8 +673,6 @@ func (r *run) agent() {
 		t.Fatalf("list_accounts = %s", listed)
 	}
 	r.answers(&shown, toolText(t, acred, "fill", map[string]any{}))
-	r.await(browser, "Verification")
-	r.answers(&shown, toolText(t, acred, "fill", map[string]any{}))
 	r.await(browser, "Welcome")
 	browser.open(t, r.lookalike+"/login")
 	r.await(browser, "Sign in")

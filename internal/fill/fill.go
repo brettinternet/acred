@@ -35,6 +35,9 @@ type Filler struct {
 	// SubmitWait is how long a submitted secret may stay in the page before it
 	// is cleared. Zero means 4 seconds.
 	SubmitWait time.Duration
+	// LookWait is how long after a page has loaded the next step of a sign-in is
+	// looked for. Zero means 5 seconds.
+	LookWait time.Duration
 }
 
 // Options says what to fill, where, and whether to submit.
@@ -248,6 +251,15 @@ type Result struct {
 	Origin    string   `json:"origin"`
 	Filled    []string `json:"filled"` // field names
 	Submitted bool     `json:"submitted"`
+	// Steps is how many pages of a sign-in were filled, and Ended why it ended.
+	// Both are left out of a fill that is one step by its options.
+	Steps int    `json:"steps,omitempty"`
+	Ended string `json:"ended,omitempty"`
+	// AskedFor is the field that a page asked for again.
+	AskedFor string   `json:"asked_for,omitempty"`
+	Refusal  *Refusal `json:"refusal,omitempty"`
+	// Advice is Ending, for a client that shows it.
+	Advice string `json:"advice,omitempty"`
 	// Passkey is set by a fill of vault.FieldPasskey or FieldNewPasskey alone.
 	Passkey       *PasskeyResult `json:"passkey,omitempty"`
 	AliasWithheld string         `json:"alias_withheld,omitempty"`
@@ -379,6 +391,8 @@ type scriptArgs struct {
 	Digits   int           `json:"digits"`
 	Submit   bool          `json:"submit"`
 	Person   bool          `json:"person,omitempty"`
+	Next     bool          `json:"next,omitempty"`  // a step after the first of a sign-in
+	After    bool          `json:"after,omitempty"` // a secret was given by an earlier step
 	Username string        `json:"username,omitempty"`
 	Password string        `json:"password,omitempty"`
 	Code     string        `json:"code,omitempty"`
@@ -403,26 +417,52 @@ type scriptReply struct {
 	More      bool                `json:"more"` // the form asks for more than is filled
 	Kept      bool                `json:"kept"` // "clear" left a secret in the page
 	Retry     *Retry              `json:"retry"`
+	// NewPassword says that the refusal is of a form that asks for one.
+	NewPassword bool `json:"newPassword"`
+	Stale       bool `json:"stale"`   // the page shows only what was chosen before
+	Unsent      bool `json:"unsent"`  // "submit" left a person's values to be sent by them
+	Loading     bool `json:"loading"` // the document has not loaded
+	Leaving     bool `json:"leaving"` // a navigation is under way
 	// Advice is about the options of a fill, for a caller that has them.
 	Advice string `json:"advice"`
 }
 
-// session is one fill's realm and how far the fill has come, which decides what
-// a failed call means.
+// session is one fill's realm and how far the step in it has come, which decides
+// what a failed call means.
 type session struct {
 	realm     Realm
 	timeout   time.Duration
-	inPage    bool // the secret may be in the page
-	wrote     bool // the page was sent values to fill
-	cleared   bool // the page confirmed that it cleared it again
-	submitted bool // the form was submitted
-	pressed   bool // acred may have pressed the submit button, and does not know the outcome
-	said      bool // the failure already says all it is to say of the page
+	inPage    bool     // the secret may be in the page
+	wrote     bool     // the page was sent values to fill
+	cleared   bool     // the page confirmed that it cleared it again
+	submitted bool     // the form was submitted
+	pressed   bool     // acred may have pressed the submit button, and does not know the outcome
+	said      bool     // the failure already says all it is to say of the page
+	filled    []string // the fields of a step that wrote
+	revoked   bool     // the browser gave no access to the page
 	// page is the origin that the page says it is, and only that of the one open
 	// tab, where a list of tabs had one.
 	page, only string
+	// account is the one picked, and approved when the fill was approved, if it
+	// was asked about.
+	account  vault.AccountSummary
+	approved time.Time
 	// passkey is what became of a passkey request or key, naming no account.
 	passkey string
+}
+
+// reset forgets what the page before was sent and did with it.
+func (s *session) reset() {
+	s.inPage, s.wrote, s.cleared = false, false, false
+	s.submitted, s.pressed, s.filled = false, false, nil
+	s.said = false
+}
+
+func (s *session) close() {
+	if s.realm != nil {
+		_ = s.realm.Close()
+		s.realm = nil
+	}
 }
 
 // call runs one operation of the page script within the call deadline.
@@ -519,6 +559,9 @@ func (s *session) left() string {
 
 // fail maps the error of a browser call. ErrGone stays in the chain.
 func (s *session) fail(ctx context.Context, err error) error {
+	if acrederr.IsCode(err, acrederr.NotPermitted) {
+		s.revoked = true
+	}
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -625,9 +668,11 @@ func (s *session) withheld(err error, why, advice string) error {
 	return refusal
 }
 
-// Fill fills an account's values into one tab and, unless told not to, submits.
-func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err error) {
-	s := &session{timeout: f.CallTimeout}
+// step fills one page. With next it is a later page of a sign-in, on which a
+// *noStep says that it is not one to fill.
+func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follow) (result Result, err error) {
+	s.timeout = f.CallTimeout
+	s.reset()
 	if s.timeout <= 0 {
 		s.timeout = defaultCallTimeout
 	}
@@ -653,35 +698,9 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}
 
 	var account vault.AccountSummary
-	if opts.Found != nil {
-		defer func() {
-			page := s.page
-			if page == "" && opts.TargetID == "" {
-				page = s.only
-			}
-			opts.Found(account.Alias, page)
-		}()
-	}
-	// The shortcut and the menu name no account, so a refusal says which. An
-	// agent that named none is not told of one that was turned off for agents, or
-	// removed or renamed, since it was picked: no list would tell it. That holds
-	// for the result of a fill too.
 	defer func() {
-		if opts.Alias != "" || account.Alias == "" {
-			return
-		}
-		var why, advice string
-		if !opts.Person {
-			why, advice = f.withholds(ctx, account.Alias, opts.Reach, s.timeout)
-		}
-		_, coded := errors.AsType[*acrederr.Error](err)
-		switch {
-		case why != "" && err == nil:
-			result.Alias, result.AliasWithheld = "", why
-		case why != "":
-			err = s.withheld(err, why, advice)
-		case coded:
-			err = ofAccount(account.Alias, err)
+		if account.Alias != "" {
+			s.account = account
 		}
 	}()
 	targetID := opts.TargetID
@@ -714,10 +733,11 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		account, targetID = found[0].account, found[0].ID
 	}
 
-	if s.realm, err = f.open(ctx, s, targetID, opts); err != nil {
-		return Result{}, err
+	if s.realm == nil {
+		if s.realm, err = f.open(ctx, s, targetID, opts); err != nil {
+			return Result{}, err
+		}
 	}
-	defer s.realm.Close()
 
 	reply, err := s.call(ctx, "origin", scriptArgs{})
 	if err != nil {
@@ -743,9 +763,24 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		account = found[0].account
 	}
 	alias := account.Alias
+	// The browser's own error page, which has no origin, is no site of anyone's.
+	if next != nil && !strings.HasPrefix(reply.Origin, "http") {
+		return Result{}, ErrorPage()
+	}
+	// A sign-in is of one account: the name may be another's since the page before.
+	if next != nil && !account.SavedAt.Equal(next.account.SavedAt) {
+		return Result{}, vault.ErrReplaced
+	}
 	// What an agent may only be let do is asked about once the page is checked.
 	if fit := account.Fit(reply.Origin, opts.Person); !fit.Allowed() && (fit != vault.FitAsk || opts.Widen == nil) {
 		return Result{}, notOnSite(account, reply.Origin, fit, opts.Reach)
+	}
+	// A person does not see a later page before it is filled, so one on another
+	// origin gets no more than an agent would.
+	if next != nil && opts.Person && !slices.Contains(next.origins, reply.Origin) {
+		if fit := account.Fit(reply.Origin, false); !fit.Allowed() {
+			return Result{}, notOnSite(account, reply.Origin, fit, opts.Reach)
+		}
 	}
 	if err := account.CheckFillable(); err != nil {
 		return Result{}, ofAccount(alias, err)
@@ -769,12 +804,28 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	args := scriptArgs{
 		Only: opts.Only, Have: account.Fields, Named: scriptFields(account),
 		Digits: account.TOTPDigits, Submit: submit, Person: opts.Person,
+		Next: next != nil, After: next != nil && next.gaveSecret(),
 	}
 	if args.Digits == 0 {
 		args.Digits = totp.DefaultDigits
 	}
-	if reply, err = s.call(ctx, "detect", args); err != nil {
+	reply, err = s.call(ctx, "detect", args)
+	// A person can press what acred cannot choose, so theirs is filled all the
+	// same and left to them.
+	if opts.Person && submit && acrederr.IsCode(err, acrederr.NoSubmitControl) {
+		submit, args.Submit = false, false
+		reply, err = s.call(ctx, "detect", args)
+	}
+	if err != nil {
+		if next != nil {
+			err = next.refused(reply, err)
+		}
 		return Result{}, err
+	}
+	if next != nil {
+		if err := next.judge(reply); err != nil {
+			return Result{}, err
+		}
 	}
 	result.Filled = reply.Filled
 	if reply.More {
@@ -790,9 +841,16 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	if asked, account, err = consent(ctx, account, result.Origin, opts); err != nil {
 		return Result{}, err
 	}
+	if asked {
+		s.approved = time.Now()
+	}
 	call, writing := ctx, false
 	ctx, cancel := beforeWriting(call, asked, opts)
 	defer cancel()
+	if next != nil {
+		ctx, cancel = context.WithDeadline(ctx, next.end)
+		defer cancel()
+	}
 	prepared := ctx
 	// Whatever failed once the time was up, the time is why.
 	defer func() {
@@ -865,6 +923,10 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 			// The answer used up part of the call.
 			within = max(min(within, time.Until(opts.Deadline)), 0)
 		}
+		if next != nil {
+			// Nor is a turn that comes after the sign-in has to have ended.
+			within = max(min(within, time.Until(next.end)), 0)
+		}
 		if reservation, err = f.Queue.ReserveWithin(alias, account.TOTPPeriod, within); err != nil {
 			// A turn that the answer left no time for.
 			if within < totp.MaxWait && acrederr.IsCode(err, acrederr.TOTPBusy) {
@@ -932,23 +994,33 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	defer func() {
 		unanswered := acrederr.IsCode(err, acrederr.PageUnresponsive)
 		if err != nil && s.inPage && !(unanswered && submit) {
+			if next != nil {
+				s.timeout = min(s.timeout, lateCall)
+			}
 			reply, clearErr := s.call(context.WithoutCancel(ctx), "clear", scriptArgs{Tell: true, Unanswered: unanswered})
 			s.cleared = clearErr == nil && !reply.Kept
 		}
 	}()
 
-	ctx, writing = call, true
-	s.wrote = true
+	ctx, writing, s.wrote, s.filled = call, true, true, result.Filled
 	reply, err = s.call(ctx, "fill", args)
 	if err != nil {
 		return Result{}, err
 	}
 	s.submitted = reply.Submitted
 	result.Submitted = reply.Submitted
-	if !submit {
-		if opts.Person && !result.Submitted {
+	// A person's form that was not sent is left to them, with its values.
+	left := func() (Result, error) {
+		s.submitted, result.Submitted = false, false
+		if opts.Person {
 			// The values are in the page whether or not the cursor moves.
 			_, _ = s.call(ctx, "focus", scriptArgs{})
+		}
+		return result, nil
+	}
+	if !submit {
+		if !result.Submitted {
+			return left()
 		}
 		return result, nil
 	}
@@ -958,6 +1030,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	result.Submitted = true
 	// A page that submitted by itself is known to have.
 	s.pressed = !s.submitted
+	args.Person = opts.Person
 	reply, err = s.call(ctx, "submit", args)
 	// An answer tells: a refusal comes before the click.
 	if err == nil || reply.Code != "" {
@@ -966,11 +1039,22 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	if err != nil {
 		return submittedOr(result, err)
 	}
+	if reply.Unsent {
+		return left()
+	}
 	s.submitted = true
 	if !hasSecret {
 		s.timeout = min(s.timeout, blockCheckTimeout)
 	}
-	if err := f.awaitSubmit(ctx, s); err != nil {
+	if reply, err := f.awaitSubmit(ctx, s); err != nil {
+		// A later page whose submit was blocked got nothing, and does not count.
+		if next != nil && acrederr.IsCode(err, acrederr.SubmitBlocked) {
+			if opts.Person && reply.Kept {
+				return left()
+			}
+			s.submitted = false
+			return Result{}, err
+		}
 		// Without a secret only a blocked submit matters: a page that cannot
 		// answer, as with a dialog open, was still submitted. A lost connection
 		// says nothing of the page, so it is not that.
@@ -993,7 +1077,7 @@ func submittedOr(result Result, err error) (Result, error) {
 // awaitSubmit waits for the page to drop the submitted secret, and clears it if
 // the page keeps it. Without a secret it waits only while browser validation
 // appears to block the submit. It refuses a submit still blocked at the end.
-func (f *Filler) awaitSubmit(ctx context.Context, s *session) error {
+func (f *Filler) awaitSubmit(ctx context.Context, s *session) (scriptReply, error) {
 	wait := f.SubmitWait
 	if wait <= 0 {
 		wait = defaultSubmitWait
@@ -1002,15 +1086,14 @@ func (f *Filler) awaitSubmit(ctx context.Context, s *session) error {
 	for {
 		reply, err := s.call(ctx, "left", scriptArgs{})
 		if err != nil || reply.Left {
-			return err
+			return reply, err
 		}
 		if time.Now().After(deadline) {
-			_, err := s.call(ctx, "clear", scriptArgs{})
-			return err
+			return s.call(ctx, "clear", scriptArgs{})
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return scriptReply{}, ctx.Err()
 		case <-time.After(pollInterval):
 		}
 	}

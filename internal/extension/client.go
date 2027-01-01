@@ -266,7 +266,11 @@ func (c *Client) Open(ctx context.Context, pageID string) (fill.Realm, error) {
 // connection says nothing about the document, which may still hold what was
 // filled, so it is never ErrGone.
 func (c *Client) realmErr(err error) error {
+	refused, _ := errors.AsType[*acrederr.Error](err)
 	switch {
+	// An error page is there to stay, unlike a document that is being replaced.
+	case refused != nil && refused.Details["error_page"] == true:
+		return fill.ErrorPage()
 	case acrederr.IsCode(err, acrederr.Navigated):
 		return fmt.Errorf("%w: %s", fill.ErrGone, err.Error())
 	case errors.Is(err, errClosed):

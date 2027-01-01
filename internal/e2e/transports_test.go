@@ -80,9 +80,7 @@ func TestTransports(t *testing.T) {
 			}
 
 			t.Run("sign-in", func(t *testing.T) {
-				id, _ := browser.Open(t, e.approved+"/login")
-				e.cli(t, "", "fill")
-				await(t, id, "Verification")
+				browser.Open(t, e.approved+"/login")
 				e.cli(t, "", "fill")
 				eventually(t, "the code", func() bool { return len(accepted(e.app, "/totp")) == 1 })
 				if logins := accepted(e.app, "/login"); len(logins) != 1 {

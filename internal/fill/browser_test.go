@@ -905,6 +905,7 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 				Queue:       &totp.Queue{CacheDir: cache, Now: clock},
 				CallTimeout: 3 * time.Second,
 				SubmitWait:  time.Second,
+				LookWait:    200 * time.Millisecond,
 			}
 			alias := cmp.Or(tc.alias, "site")
 			// An explicit target: the tab of an open dialog may outlive its subtest.

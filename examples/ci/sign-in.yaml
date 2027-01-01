@@ -37,13 +37,10 @@ jobs:
 
       - name: Sign in
         run: |
-          # A fill refuses until the page is there.
-          fill() {
-            for attempt in 1 2 3 4 5 6 7 8 9; do
-              acred fill example 2>/dev/null && return
-              sleep 1
-            done
-            acred fill example
-          }
-          fill # username and password
-          fill # TOTP code
+          # A fill refuses until the page is there. It then goes on from the
+          # password to the code by itself.
+          for attempt in 1 2 3 4 5 6 7 8 9; do
+            acred fill example 2>/dev/null && exit
+            sleep 1
+          done
+          acred fill example

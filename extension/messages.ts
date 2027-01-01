@@ -202,7 +202,15 @@ export type ExtensionRequest =
 export interface PersonResults {
   list: Listing;
   view: Viewed;
-  fill: { alias: string; submitted: boolean };
+  // ended is set for a sign-in, which acred follows through its pages.
+  fill: {
+    alias: string;
+    submitted: boolean;
+    ended?: string;
+    advice?: string; // how it ended, and what to do
+    steps?: number;
+    refusal?: WireError; // what refused a later page
+  };
   save: Saved;
   remove: Removed;
   use: Saved;

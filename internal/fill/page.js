@@ -141,6 +141,58 @@ function acred(op, arg) {
     return { all: fits.flat(), fields: fits.length > 1 ? null : (fits[0] ?? []) };
   }
 
+  // Words that ask for the code of a sign-in.
+  function saysSignInCode(text) {
+    const words = text
+      .replace(/([a-z])([A-Z]|2fa)/g, "$1 $2")
+      .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+      .replace(/_/g, " ");
+    return /verification|authenticat(or|ion)|one[- ]?time|(two|2)[- ]?(factor|step)|(?<![a-z])(t?otp|2fa|mfa)(?![a-z])/i.test(
+      words,
+    );
+  }
+
+  // Whether the input is called no more than a code, or a security code: by what
+  // a person reads of it, or else by its name and ID.
+  function calledCode(el) {
+    const read = `${label(el)} ${el.placeholder}`.trim() || `${el.name} ${el.id}`;
+    const words = read.toLowerCase().match(/[a-z]+/g) ?? [];
+    const plain = /^(enter|your|the|a|security|code|passcode|token|digits?)$/;
+    return words.length > 0 && words.every((word) => plain.test(word));
+  }
+
+  // The form's text and the page's headings, as a person sees them.
+  function around(el) {
+    const headings = [...walk(document)].filter((h) => h.matches('h1, h2, h3, [role="heading"]'));
+    return [el.form, ...headings].map((node) => node?.innerText ?? "").join(" ");
+  }
+
+  // What of code a page after a secret was given asks for as the code of a
+  // sign-in. filled are the other inputs that acred fills.
+  function ofSignIn(code, filled) {
+    const asks = (el) => {
+      const named = autocomplete(el).filter((t) => !["", "on", "off"].includes(t));
+      if (named.some((t) => t !== "one-time-code")) return false;
+      // Such as a card number: the code is then of that form, not of a sign-in.
+      const other = allInputs().some(
+        (o) =>
+          o.form === el.form &&
+          !code.all.includes(o) &&
+          !filled.includes(o) &&
+          textTypes.includes(o.type) &&
+          o.type !== "search" &&
+          !markedSearch(o) &&
+          usable(o),
+      );
+      if (other) return false;
+      if (named.length || maskedCode(el) || saysSignInCode(ownText(el))) return true;
+      return (isBox(el) || calledCode(el)) && saysSignInCode(around(el));
+    };
+    const all = code.all.filter(asks);
+    if (all.length === code.all.length) return code;
+    return { all, fields: all.length > 1 ? null : all };
+  }
+
   const markedUsername = (el) => autocomplete(el).some((t) => t === "username" || t === "email");
 
   function isUsername(el) {
@@ -159,10 +211,11 @@ function acred(op, arg) {
   // be told: acred does that for a person, and an agent reads it in retry.
   function newOnly(found, only) {
     const why = "the page asks for a new password";
-    if (!only?.length) return refuse("no_field", why, found);
+    if (!only?.length) return { ...refuse("no_field", why, found), newPassword: true };
     const what = only.includes("new-password") ? "to register" : "to fill the rest";
     const advice = `${what}, fill only ${only.join(",")}, with submit off`;
-    return { ...refuse("no_field", why, found, advice), retry: { only, submit: false } };
+    const refusal = refuse("no_field", why, found, advice);
+    return { ...refusal, newPassword: true, retry: { only, submit: false } };
   }
 
   // Whether a name, ID, label, or placeholder of el says it repeats a password:
@@ -499,7 +552,19 @@ function acred(op, arg) {
     if (asksNew) return newOnly(created, registers());
     if (passwords.length > 1) return several("password", passwords);
     // Beside a sign-in field, an invite or company code is not a verification code.
-    const code = wordedCode ? findCode(free, arg.digits, true) : unmistakable;
+    let code = wordedCode ? findCode(free, arg.digits, true) : unmistakable;
+    // Once a secret was given, only a page that asks for one goes on with the
+    // sign-in, and not one with a newsletter form. Its code is held to more than
+    // that of a first page.
+    if (arg.after) code = ofSignIn(code, [username, ...claimed]);
+    if (
+      arg.after &&
+      !passwords.length &&
+      !code.all.length &&
+      !matched.some(({ field, found }) => field.secret && found.length)
+    ) {
+      return refuse("no_field", "no sign-in form on this page");
+    }
     if (severalUsers && (have("username") || !code.all.length)) return several("username", users);
     if (!code.fields && (have("totp") || (!password && !username))) return several(what, code.all);
     let otp = code.fields?.length ? code.fields : undefined;
@@ -800,6 +865,35 @@ function acred(op, arg) {
     );
   }
 
+  // Each chosen element with what it is filled with.
+  const parts = (got) => [
+    [got.username, "username"],
+    ...got.passwords.map((el) => [el, "password"]),
+    ...(got.otp ?? []).map((el) => [el, "totp"]),
+    ...got.named.map((n) => [n.el, n.field.name]),
+  ];
+
+  function shownBefore(got) {
+    const before = parts(realm.chosen);
+    return parts(got).every(([el, as]) => !el || before.some(([b, was]) => b === el && was === as));
+  }
+
+  // Notes a navigation that would replace the document, until it ends in this
+  // one or the document goes.
+  function watchLeaving() {
+    const navigation = self.navigation;
+    if (!navigation || realm.watched) return;
+    realm.watched = true;
+    listen(navigation, "navigate", (e) => {
+      if (!e.destination.sameDocument && !e.hashChange && e.downloadRequest === null) {
+        realm.leaving = true;
+      }
+    });
+    const stayed = () => (realm.leaving = false);
+    listen(navigation, "navigatesuccess", stayed);
+    listen(navigation, "navigateerror", stayed);
+  }
+
   // The page would register another password than the one stored.
   function tooShort() {
     if (!arg.only?.includes("new-password") || arg.password === undefined) return;
@@ -966,6 +1060,8 @@ function acred(op, arg) {
     const created = arg.only?.includes("new-password");
     const long = tooShort();
     if (long) return long;
+    realm.leaving = false;
+    watchLeaving();
     const values = new Map((arg.named ?? []).map((f) => [f.name, f.value]));
     const secrets = chosen.named.filter((n) => n.field.secret).map((n) => values.get(n.field.name));
     if (created) chosen.fresh = arg.password;
@@ -1097,7 +1193,7 @@ function acred(op, arg) {
     const report = () => {
       const back = holding().length > 0;
       if (wasBlocked) {
-        return refuse(
+        const refusal = refuse(
           "submit_blocked",
           back
             ? `the form is not complete; ${cleared()}`
@@ -1105,6 +1201,8 @@ function acred(op, arg) {
           [],
           back ? undefined : "no submit was seen, and any secret fields were cleared",
         );
+        // Whether what was written is still there to be sent.
+        return { ...refusal, kept: back || !realm.chosen.secrets.length };
       }
       return back ? refuse("no_field", `the form was submitted, but ${cleared()}`) : {};
     };
@@ -1114,6 +1212,9 @@ function acred(op, arg) {
   async function submit() {
     const { form } = realm.chosen;
     const giveUp = async (why) => {
+      // A person is left the values to send, unless an input shows a secret.
+      const exposed = realm.chosen.named.some((n) => n.field.secret && n.el.type !== "password");
+      if (arg.person && !exposed) return { unsent: true };
       clear();
       if (realm.chosen.written !== undefined) await settle();
       return refuse("no_submit_control", `${why}; ${cleared()}`);
@@ -1151,9 +1252,16 @@ function acred(op, arg) {
     case "detect": {
       const got = detect();
       if (got.code) return got;
+      // A later step of a sign-in is not one while it shows only what the last
+      // one filled, in the same document.
+      if (arg.next && realm.chosen && shownBefore(got)) {
+        return { filled: got.filled, stale: true };
+      }
       realm.chosen = got;
       return { filled: got.filled, more: got.more };
     }
+    case "ready":
+      return { loading: document.readyState !== "complete", leaving: Boolean(realm.leaving) };
     case "check": {
       const got = recheck();
       return got.code ? got : (tooShort() ?? got);

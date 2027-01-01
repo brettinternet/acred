@@ -77,13 +77,13 @@ There is no passphrase, and no SSH server in acred.
 
 ## Filling
 
-`enter` signs in with the selected account, as `acred fill <name>` does. One fill runs at a time; its line shows a spinner and the seconds that have passed, since a wait for a TOTP code can take 40.
+`enter` signs in with the selected account, [through all its pages](design.md#following-a-sign-in), as `acred fill <name>` does. One fill runs at a time; its line shows a spinner and the seconds that have passed, since a wait for a TOTP code can take 40.
 
 - When the error is `ambiguous_tab`, the tabs it lists open as a menu, and choosing one fills there. A tab is shown by its address without query, fragment, and user info, [as a person is shown it](design.md#tab-and-account-selection). A screen too narrow for it cuts the middle, and where two rows would then read the same, shows each from near where they differ.
 - Where acred cannot safely submit, `enter` fills what is clear and leaves the rest to the person, as [the extension does](design.md#filling-as-a-person). The line then says that the form was not submitted.
 - Any other failure stays in the status line, message and code, until the next key.
 - `F` offers the fields of the account that an input takes, so not `passkey`, and `new-password`, whether to submit, and the tab. The defaults are those of the CLI: none chosen is a sign-in, which submits, and a chosen field turns submit off until it is turned on. `space` changes an option, and `h` and `l` also change the tab. `password` and `new-password` are one value, so choosing one drops the other. `enter` fills.
-- A fill that succeeds says what was filled and whether it was submitted, until the next key.
+- A fill that succeeds says what was filled, whether it was submitted, over how many pages, and why a sign-in stopped short and what to do, until the next key.
 - `esc` cancels. A fill that has not ended first [clears the secrets it wrote](design.md#cleanup) from a page it can still reach, whether or not it was to submit.
 - Quitting, a signal, and a lost SSH connection cancel it too, and **acred does not exit until that clearing has ended**.
 
