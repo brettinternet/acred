@@ -1,11 +1,11 @@
 ---
 id: ACRED-130
 title: Say whether the form was submitted when the connection is lost
-status: todo
+status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T05:38:50Z
-updated: 2027-01-01T05:38:50Z
+updated: 2027-01-01T05:56:35Z
 ---
 
 Since ACRED-98 and ACRED-122, a fill whose connection is lost says what may be left in the page. Two messages about it are still not right.
