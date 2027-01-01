@@ -16,7 +16,7 @@ files:
   - internal/cli/operations.go
   - internal/vault/
 created: 2026-12-31T16:47:20Z
-updated: 2027-01-01T04:41:18Z
+updated: 2027-01-01T04:51:17Z
 ---
 
 Add, edit, and remove accounts in the terminal UI.
@@ -94,25 +94,25 @@ Renaming a field, editing secrets at the command line, several accounts at once,
 ## Acceptance criteria
 
 - [x] An account with typed values, a generated password, commands, and named fields can be saved, and is the same as one saved by acred account add
-  Evidence: ran a7e00bcd78d0: mise exec go -- go test -count=1 ./internal/cli -run '^TestTUISavesAsAccountAddDoes$'
+  Evidence: ran b05a649c43be: mise exec go -- go test -count=1 ./internal/cli -run '^TestTUISavesAsAccountAddDoes$'
 - [x] A refused site, alias, name, or value is explained at its field without being repeated, and the rest of what was typed is kept
-  Evidence: ran a7e00bcd78d0: mise exec go -- go test -count=1 ./internal/cli ./internal/tui -run '^(TestTUISavesAsAccountAddDoes|TestFormDrawsNoSecret)$'
+  Evidence: ran b05a649c43be: mise exec go -- go test -count=1 ./internal/cli ./internal/tui -run '^(TestTUISavesAsAccountAddDoes|TestFormDrawsNoSecret|TestEditStaysAskable)$'
 - [x] Editing opens filled in, keeps every value that is not touched, including secrets and commands, and says of each value whether it stays, changes, or is removed
-  Evidence: ran a7e00bcd78d0: mise exec go -- go test -count=1 ./internal/cli ./internal/tui -run '^(TestEditKeepsWhatItKeeps|TestEditKeepsWhatASaveWouldRefuse|TestFormClearsAndRestores|TestTUISavesAsAccountAddDoes)$'
+  Evidence: ran b05a649c43be: mise exec go -- go test -count=1 ./internal/cli ./internal/tui -run '^(TestEditKeepsWhatItKeeps|TestEditKeepsWhatASaveWouldRefuse|TestFormClearsAndRestores|TestTUISavesAsAccountAddDoes)$'
 - [x] An edit or removal is refused if the account is no longer the one that was shown, and adding under an alias that is taken is refused
-  Evidence: ran a7e00bcd78d0: mise exec go -- go test -count=1 ./internal/cli -run '^TestEditAsksAndRefuses$'
+  Evidence: ran b05a649c43be: mise exec go -- go test -count=1 ./internal/cli -run '^TestEditAsksAndRefuses$'
 - [x] No view holds a typed secret or shows its length unless ctrl+o was pressed, whether it was typed or pasted and whether the save succeeds or fails, and none holds a saved one
-  Evidence: ran a7e00bcd78d0: mise exec go -- go test -count=1 ./internal/tui -run '^(TestFormDrawsNoSecret|TestFormClearsAndRestores)$'
+  Evidence: ran b05a649c43be: mise exec go -- go test -count=1 ./internal/tui -run '^(TestFormDrawsNoSecret|TestFormClearsAndRestores)$'
 - [x] Adding a site while keeping a stored secret asks first and names the site, and no other edit asks
-  Evidence: ran a7e00bcd78d0: mise exec go -- go test -count=1 ./internal/cli -run '^(TestEditAsksAndRefuses|TestEditKeepsWhatItKeeps|TestTUISavesAsAccountAddDoes)$'
+  Evidence: ran b05a649c43be: mise exec go -- go test -count=1 ./internal/cli -run '^(TestEditAsksAndRefuses|TestEditKeepsWhatItKeeps|TestTUISavesAsAccountAddDoes)$'
 - [x] The name, the setting for agents, and how much of a website each site covers can be changed in the form without entering a secret
-  Evidence: ran a7e00bcd78d0: mise exec go -- go test -count=1 ./internal/cli -run '^TestTUISavesAsAccountAddDoes$'
+  Evidence: ran b05a649c43be: mise exec go -- go test -count=1 ./internal/cli -run '^TestTUISavesAsAccountAddDoes$'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran a7e00bcd78d0: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci
+  Evidence: ran b05a649c43be: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran a7e00bcd78d0: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(Now|f)?\("'
+  Evidence: ran b05a649c43be: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(Now|f)?\("'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 83acaf2fe280: README, docs/design.md (Editing an account, clients table, terminal UI, trust boundaries), docs/tui.md, and acred tui --help describe the built add, edit, and remove; prettier check in task ci passes
+  Evidence: claimed b05a649c43be: git diff main...HEAD -- docs/design.md read line by line after the rebase: only this item's changes; README, docs/tui.md, and acred tui --help describe the built add, edit, and remove; prettier check in task ci passes
