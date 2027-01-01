@@ -27,6 +27,7 @@ type pageWorld struct {
 	allowed  []string // of a sign-in
 	replaced bool     // another document took the place of the one acred is in
 	busy     bool     // it does not reply to the answer in time, and may still take it
+	lost     bool     // the connection is lost as the answer is sent
 	twice    bool     // it asks twice at once
 }
 
@@ -50,6 +51,9 @@ func (m mainPage) Call(_ context.Context, op string, arg any) (json.RawMessage, 
 	}
 	if op == "answer" && m.p.during != nil {
 		m.p.during()
+	}
+	if op == "answer" && m.p.lost {
+		return nil, &acrederr.Error{Code: acrederr.BrowserUnavailable, Message: "lost", Err: ErrLost}
 	}
 	if op == "answer" && m.p.busy {
 		return nil, context.DeadlineExceeded
@@ -322,6 +326,18 @@ func TestSignInWithPasskey(t *testing.T) {
 				}
 			}
 		})
+	}
+
+	// An answer that is not confirmed says nothing else of the page, also where
+	// the connection is lost.
+	page.rp, page.allowed, page.replaced, page.twice, page.lost = "", nil, false, false, true
+	_, err = fx.filler.Fill(t.Context(), Options{Alias: "site", Only: []string{vault.FieldPasskey}, Approve: yes})
+	page.lost = false
+	unconfirmed := wantError(t, err, acrederr.BrowserUnavailable)
+	const want = "acred signed the request and could not confirm that the page took the answer; " +
+		"check whether it signed in before trying again"
+	if _, says := unconfirmed.Details["submitted"]; unconfirmed.Message != want || says {
+		t.Errorf("message = %q, details = %v", unconfirmed.Message, unconfirmed.Details)
 	}
 
 	// A sign-in says what was stored of backup (BE): a passkey that does not say

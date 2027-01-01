@@ -5,6 +5,7 @@ package fill_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -139,7 +140,7 @@ func listed(t *testing.T, endpoint, id string) bool {
 // navigated, over a connection to the browser and to the tab alone.
 func TestConnectionLost(t *testing.T) {
 	const password = "correct horse battery" // gitleaks:allow (test fixture)
-	const form = `<!doctype html><form action="/done"><input name="u" autocomplete="username">` +
+	const form = `<!doctype html><form action="/done" onsubmit="return false"><input name="u" autocomplete="username">` +
 		`<input type="password" name="p"><button>Sign in</button></form>`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
@@ -158,9 +159,14 @@ func TestConnectionLost(t *testing.T) {
 		name, change, before string
 		page                 bool // the endpoint is the tab's own WebSocket
 		more                 bool // the browser has another tab
+		extension            bool // the connection is the one to the extension
 	}{
 		{name: "cut", change: "cut", before: "submit"},
 		{name: "cut from the tab", change: "cut", before: "submit", page: true},
+		{name: "cut after the submit", change: "cut", before: "left"},
+		{name: "cut from the tab after the submit", change: "cut", before: "left", page: true},
+		{name: "extension cut", change: "cut", before: "submit", extension: true},
+		{name: "extension cut after the submit", change: "cut", before: "left", extension: true},
 		{name: "navigated", change: "navigate", before: "fill"},
 		{name: "closed only tab", change: "close", before: "fill"},
 		{name: "closed one of two", change: "close", before: "fill", more: true},
@@ -168,14 +174,25 @@ func TestConnectionLost(t *testing.T) {
 		{name: "closed one of two, attached to it", change: "close", before: "fill", page: true, more: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			browser := chrometest.Start(t)
-			// The one tab the browser started with.
-			pages, err := browser.Client.Pages(t.Context())
-			if err != nil || len(pages) != 1 {
-				t.Fatalf("Pages = %v, %v", pages, err)
+			var browser chrometest.Chrome
+			var reach fill.Browser // what the fill goes through
+			var id, page string    // the tab, to the browser and to the fill
+			var disconnect func()
+			if tc.extension {
+				x := chrometest.StartExtension(t, "127.0.0.1")
+				browser, reach = x.Chrome, x.Client
+				id, page = chrometest.Transport{Chrome: x.Chrome, Browser: x.Client}.Open(t, server.URL)
+				disconnect = func() { _ = x.Client.Close() }
+			} else {
+				browser = chrometest.Start(t)
+				// The one tab the browser started with.
+				pages, err := browser.Client.Pages(t.Context())
+				if err != nil || len(pages) != 1 {
+					t.Fatalf("Pages = %v, %v", pages, err)
+				}
+				id, page = pages[0].ID, pages[0].ID
+				browser.Command(t, id, "Page.navigate", map[string]any{"url": server.URL})
 			}
-			id := pages[0].ID
-			browser.Command(t, id, "Page.navigate", map[string]any{"url": server.URL})
 			until(t, "the form did not load", func() bool {
 				return browser.Eval(t, id, `function () { return !!document.querySelector("[name=p]") }`) == "true"
 			})
@@ -183,35 +200,38 @@ func TestConnectionLost(t *testing.T) {
 				browser.OpenTab(t, server.URL+"/other")
 			}
 
-			port := strings.TrimPrefix(browser.HTTP, "http://")
-			through := newProxy(t, port)
-			path := "/devtools/page/" + id
-			if !tc.page {
-				var version struct {
-					URL string `json:"webSocketDebuggerUrl"`
+			if !tc.extension {
+				port := strings.TrimPrefix(browser.HTTP, "http://")
+				through := newProxy(t, port)
+				path := "/devtools/page/" + id
+				if !tc.page {
+					var version struct {
+						URL string `json:"webSocketDebuggerUrl"`
+					}
+					getJSON(t, browser.HTTP+"/json/version", &version)
+					u, err := url.Parse(version.URL)
+					if err != nil {
+						t.Fatal(err)
+					}
+					path = u.Path
 				}
-				getJSON(t, browser.HTTP+"/json/version", &version)
-				u, err := url.Parse(version.URL)
+				endpoint, err := cdp.ParseEndpoint("ws://" + through.listener.Addr().String() + path)
 				if err != nil {
 					t.Fatal(err)
 				}
-				path = u.Path
+				client, err := cdp.Binding{Endpoint: endpoint}.Connect(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = client.Close() })
+				reach, disconnect = client, through.cut
 			}
-			endpoint, err := cdp.ParseEndpoint("ws://" + through.listener.Addr().String() + path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			client, err := cdp.Binding{Endpoint: endpoint}.Connect(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = client.Close() })
 
 			var held string
 			change := map[string]func(){
 				"cut": func() {
 					held = browser.Eval(t, id, chrometest.Values)
-					through.cut()
+					disconnect()
 				},
 				"navigate": func() {
 					browser.Command(t, id, "Page.navigate", map[string]any{"url": server.URL + "/gone"})
@@ -225,19 +245,27 @@ func TestConnectionLost(t *testing.T) {
 					until(t, "the tab is listed", func() bool { return !listed(t, browser.HTTP, id) })
 				},
 			}[tc.change]
-			filler := &fill.Filler{Browser: &beforeOp{client, tc.before, change}, Accounts: accounts}
-			_, err = filler.Fill(t.Context(), fill.Options{Alias: "site", TargetID: id})
+			filler := &fill.Filler{Browser: &beforeOp{reach, tc.before, change}, Accounts: accounts}
+			_, err := filler.Fill(t.Context(), fill.Options{Alias: "site", TargetID: page})
 			if tc.change != "cut" {
 				if !acrederr.IsCode(err, acrederr.Navigated) {
 					t.Fatalf("Fill = %v, want %s", err, acrederr.Navigated)
 				}
 				return
 			}
-			const want = "the browser connection closed; the form may have been submitted; the values may still be in the page"
-			if !acrederr.IsCode(err, acrederr.BrowserUnavailable) || err.Error() != want {
-				t.Fatalf("Fill = %v, want %s: %s", err, acrederr.BrowserUnavailable, want)
+			became, submitted := "the form may have been submitted", any(nil)
+			if tc.before == "left" {
+				became, submitted = "the form was submitted", true
 			}
-			if !strings.Contains(held, password) || !strings.Contains(browser.Eval(t, id, chrometest.Values), password) {
+			want := "; " + became + "; the values may still be in the page"
+			e, ok := errors.AsType[*acrederr.Error](err)
+			if !ok || e.Code != acrederr.BrowserUnavailable || !strings.HasSuffix(e.Message, want) ||
+				e.Details["submitted"] != submitted {
+				t.Fatalf("Fill = %v, want %s ending %q, submitted %v", err, acrederr.BrowserUnavailable, want, submitted)
+			}
+			// The extension's host clears the realm of a client that has gone.
+			if !strings.Contains(held, password) ||
+				!tc.extension && !strings.Contains(browser.Eval(t, id, chrometest.Values), password) {
 				t.Error("the page does not hold the password the message warns of")
 			}
 		})
