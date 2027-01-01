@@ -17,7 +17,7 @@ files:
   - docs/
   - internal/tui/
 created: 2026-12-31T18:05:39Z
-updated: 2027-01-01T01:14:01Z
+updated: 2027-01-01T02:32:27Z
 ---
 
 An account saved on `github.com` is offered to a person on `gist.github.com` too, as in other password managers. Agents stay on the exact sites of the account unless the person lets them go further, for one host or for the whole website.
