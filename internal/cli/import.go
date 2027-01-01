@@ -129,11 +129,7 @@ func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	return err
 }
 
-// Limits on what is taken of one login.
 const (
-	maxImportSites  = 100
-	maxImportSite   = 300  // bytes, above what a host name can be
-	maxImportSecret = 4096 // bytes, of a password or TOTP secret
 	// maxShown is how much of a title, username, or field name of a file is
 	// printed.
 	maxShown = 80
@@ -183,7 +179,7 @@ func (o operations) compareImport(
 		row.skip, row.left = skip, left
 		row.name, row.username, row.sites = cut(login.Title), cut(login.Username), account.Origins
 		if len(row.sites) == 0 {
-			for _, site := range login.Sites[:min(len(login.Sites), maxImportSites)] {
+			for _, site := range login.Sites[:min(len(login.Sites), vault.MaxSites)] {
 				if shownSite := siteShown(site.URL); shownSite != "" {
 					row.sites = append(row.sites, shownSite)
 				}
@@ -201,7 +197,7 @@ func (o operations) compareImport(
 		row := &plan.rows[at[n]]
 		row.Imported = in
 		row.name, row.sites = in.Account.Alias, in.Account.Origins
-		over := fmt.Sprintf("the sites after the first %d", maxImportSites)
+		over := fmt.Sprintf("the sites after the first %d", vault.MaxSites)
 		if in.SitesOver && !slices.Contains(row.left, over) {
 			row.left = append(row.left, over)
 		}
@@ -227,7 +223,7 @@ func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault
 	var left []string
 	// needsHTTP says that a site would be taken with --allow-http.
 	needsHTTP := false
-	for _, site := range login.Sites[:min(len(login.Sites), maxImportSites)] {
+	for _, site := range login.Sites[:min(len(login.Sites), vault.MaxSites)] {
 		reason := site.Refuse
 		var o string
 		if reason == "" {
@@ -240,7 +236,7 @@ func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault
 				}
 			case strings.Contains(o, "*"):
 				reason = "a pattern"
-			case len(o) > maxImportSite:
+			case len(o) > vault.MaxSite:
 				reason = "too long for a site"
 			case splitsPassword(site.URL):
 				reason = `not a site that acred can use, with an "@" after its first "/", "?", or "#"`
@@ -256,8 +252,8 @@ func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault
 			account.Origins = append(account.Origins, o)
 		}
 	}
-	if len(login.Sites) > maxImportSites {
-		left = append(left, fmt.Sprintf("the sites after the first %d", maxImportSites))
+	if len(login.Sites) > vault.MaxSites {
+		left = append(left, fmt.Sprintf("the sites after the first %d", vault.MaxSites))
 	}
 	switch {
 	case login.Skip != "":
@@ -268,10 +264,10 @@ func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault
 		return account, nil, errSiteHTTP.Error()
 	case len(account.Origins) == 0:
 		return account, nil, "it has no site that acred can use"
-	case len(account.Password) > maxImportSecret:
-		return account, nil, fmt.Sprintf("its password is over %d bytes", maxImportSecret)
+	case len(account.Password) > vault.MaxSecretLength:
+		return account, nil, fmt.Sprintf("its password is over %d bytes", vault.MaxSecretLength)
 	}
-	if len(login.TOTP) > maxImportSecret {
+	if len(login.TOTP) > vault.MaxSecretLength {
 		left = append(left, "the TOTP secret, which is too long")
 	} else if seed, err := parseSeed(login.TOTP); err != nil {
 		left = append(left, "the TOTP secret: "+err.Error())

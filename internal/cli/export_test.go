@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -54,6 +55,14 @@ func (h *harness) export(t *testing.T, wantCode int, path string, answer ...stri
 	return all
 }
 
+func manySites(n int) []string {
+	sites := make([]string, n)
+	for i := range sites {
+		sites[i] = fmt.Sprintf("https://host%d.example", i)
+	}
+	return sites
+}
+
 func TestExportIsReadBackByImport(t *testing.T) {
 	h, confirmer := backupHarness(t)
 	usual, err := parseSeed(testSeed)
@@ -73,18 +82,20 @@ func TestExportIsReadBackByImport(t *testing.T) {
 			SecretValues: map[string]string{"pin": "4321-secret"}, // gitleaks:allow (test fixture)
 			Match:        map[string]string{"https://bank.example": vault.MatchHost},
 		},
+		// As much as a save takes.
+		{Alias: "limits", Origins: manySites(vault.MaxSites), Password: strings.Repeat("p", vault.MaxSecretLength)},
 		{Alias: "work@shop", Origins: []string{"https://shop.example:8443"}, Password: `<a&"b> é`, TOTP: &unusual}, // gitleaks:allow (test fixture)
 	}
 	saveAll(t, h.store, want...)
 	path := filepath.Join(t.TempDir(), "accounts.json")
 	all := h.export(t, ExitOK, path, "y")
 	mustContain(t, all, "not encrypted", "the choice of host for the site https://bank.example (1): bank",
-		"Exported 2 accounts to "+path, "acred backup")
-	if asked := (confirm.Change{Operation: confirm.Export, Accounts: 2}); len(confirmer.asked) != 1 ||
+		"Exported 3 accounts to "+path, "acred backup")
+	if asked := (confirm.Change{Operation: confirm.Export, Accounts: 3}); len(confirmer.asked) != 1 ||
 		!reflect.DeepEqual(confirmer.asked[0], asked) {
 		t.Fatalf("asked %+v", confirmer.asked)
 	}
-	if text, err := confirmer.asked[0].Text(); err != nil || text != "write all 2 accounts to a file that is not encrypted" {
+	if text, err := confirmer.asked[0].Text(); err != nil || text != "write all 3 accounts to a file that is not encrypted" {
 		t.Fatalf("Text = %q, %v", text, err)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode() != fs.FileMode(0o600) {

@@ -214,6 +214,8 @@ A fill looks the item up directly by name and reads only the metadata until the 
 
 The username is in the metadata, and only there, so that a list can tell two accounts of one site apart without reading a secret. One being saved is at most 512 bytes of UTF-8 with no control characters, and a refusal does not repeat it. An account saved while the secret still held the username lists without one, and still fills it; saving it again moves the username.
 
+A password being saved is at most 4096 bytes, a TOTP secret at most 4096 characters in base32 or as an `otpauth://` URI, and an account has at most 100 sites of at most 512 bytes each, whichever client saves it, so that [`import`](#import) reads back what [`export`](#export) writes. An account stored with more is still read, filled, backed up, and restored, and an [edit](#editing-an-account) that leaves such a value alone is not refused for it.
+
 People are shown it, in the [popup](#filling-as-a-person), in the [terminal UI](#terminal-ui), and by `account list` when its output is a terminal, as `from a command` where a command prints it; no command runs to list. Agents are not given it: `list_accounts`, the answer of `save_account`, `--json` output, and a list to a pipe leave it out. That keeps it out of a transcript, and is no [boundary](#trust-boundaries) against an agent with a shell.
 
 Metadata is not confidential. The file store keeps it readable, and a Linux keyring may store attributes unencrypted, so usernames and the list of origins can be readable on disk there.
@@ -1229,6 +1231,8 @@ In this order, and no secret is read before the last step:
 3. It takes what [showing a password](#showing-and-copying) takes, `tui.reveal`, once for the whole file: under `confirm` the [system's dialog](#the-confirmation) asks `write all 12 accounts to a file that is not encrypted`; under `deny`, and under `confirm` where acred cannot ask, it is `not_permitted` and names the setting. An account whose metadata cannot be read stops it before the question. A token that cannot be read does not.
 4. It reads the accounts under the save lock, and stops if their names are not those the approval was for, or if one of them cannot be [taken](#what-a-backup-takes), as a backup does. The questions a restore would ask do not matter here.
 
+acred writes no file that `import` would refuse, as one of more than 20000 accounts or 32 MiB, and says so.
+
 No command runs. The new file has mode 0600 and is made as a backup is: it appears only when it is complete, and replaces nothing. A failure leaves no file. A process that is killed while it writes can leave the temporary file, `.acred-export-*`, which holds the secrets in the clear. At the end acred gives the path, and says to delete the file once it was imported; it does not delete it.
 
 ### What the file holds
@@ -1239,7 +1243,7 @@ What the file cannot hold is listed by the names of the accounts: a value that a
 
 ### Sites
 
-Bitwarden decides [by a match type of each site](https://bitwarden.com/help/uri-match-detection/) whether it fills there. acred writes each site that is not a pattern as the site and a `/`, with `Starts with` (2), which holds for the pages of that scheme, host, and port and no other:
+Bitwarden decides [by a match type of each site](https://bitwarden.com/help/uri-match-detection/) whether it fills there. acred writes each site that is not a pattern as the site and a `/`, with `Starts with` (2), which in Bitwarden holds for the pages of that scheme, host, and port and no other:
 
 | Match type               | Fills on                                                                                       | Against acred                                   |
 | ------------------------ | ---------------------------------------------------------------------------------------------- | ----------------------------------------------- |
@@ -1249,7 +1253,9 @@ Bitwarden decides [by a match type of each site](https://bitwarden.com/help/uri-
 | Exact (3)                | the one address                                                                                | not a site                                      |
 | Regular expression (4)   | an address that it matches, ignoring case                                                      | could miss the public suffix limit of a pattern |
 
-So a site whose choice is `website`, which acred fills for a person on [its whole website](#one-account-across-a-website), fills on its own host alone from the file. `host` and `website-agents` are written the same way. A pattern is left out: a regular expression cannot follow where acred's pattern stops, and is not a site to another manager.
+So a site whose choice is `website`, which acred fills for a person on [its whole website](#one-account-across-a-website), fills in Bitwarden on its own host alone. `host` and `website-agents` are written the same way. A pattern is left out: a regular expression cannot follow where acred's pattern stops, and is not a site to another manager.
+
+Another manager may fill wider than acred does. KeePassXC ignores the match type, and [gives a site](https://github.com/keepassxreboot/keepassxc/blob/e34978152a4acb1952a666ea03c28c6f1e996f96/src/browser/BrowserService.cpp) that is written without a port to every port, and any site to the subdomains of its host, also one whose choice is `host`.
 
 Read back with `acred import`, a site is the same, and an `http` site that is not this machine needs `--allow-http`. Every field is then secret, every choice `website`, and the account `deny` for agents unless `--agents` says otherwise.
 
@@ -1258,7 +1264,7 @@ Read back with `acred import`, a site is the same, and an `http` site that is no
 Read in the source in January 2027; no real manager imported a file, which is a check by hand.
 
 - Bitwarden's clients at `625c544`: the [export types](https://github.com/bitwarden/clients/tree/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/common/src/models/export), its [JSON importer](https://github.com/bitwarden/clients/blob/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/importer/src/importers/bitwarden/bitwarden-json-importer.ts), which Vaultwarden's web vault uses too, and [how a site matches](https://github.com/bitwarden/clients/blob/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/common/src/vault/models/view/login-uri.view.ts).
-- KeePassXC at `e349781`: its [Bitwarden reader](https://github.com/keepassxreboot/keepassxc/blob/e34978152a4acb1952a666ea03c28c6f1e996f96/src/format/BitwardenReader.cpp). It takes nothing of a file without `folders`, which acred therefore writes, empty. It keeps the sites and ignores their match types.
+- KeePassXC at `e349781`: its [Bitwarden reader](https://github.com/keepassxreboot/keepassxc/blob/e34978152a4acb1952a666ea03c28c6f1e996f96/src/format/BitwardenReader.cpp). It takes nothing of a file without `folders`, which acred therefore writes, empty. It keeps the sites and ignores their match types; [how its browser integration fills them](#sites) was read too.
 
 ## Platforms
 

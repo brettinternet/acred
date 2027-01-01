@@ -32,7 +32,8 @@ ask; deny refuses. A file that exists is not replaced.
 
 It lists what the file does not hold, such as passkeys, values that commands
 print, and sites that are patterns. No command runs. A site is written to be
-filled on its own scheme, host, and port alone.
+filled by Bitwarden on its own scheme, host, and port alone; another manager
+may fill wider than acred does, KeePassXC on subdomains and other ports.
 
    acred export accounts.json`,
 		Flags: []urfave.Flag{storeFlag()},
@@ -101,7 +102,8 @@ func exportAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies,
 	list.WriteString("Left out of the file:\n")
 	left.print(&list)
 	list.WriteString("  of every account: the setting for agents\n" +
-		"  of every site: the rest of its website; each is filled on its own host alone\n")
+		"  of every site: how far it fills; Bitwarden keeps it to its own host, another manager " +
+		"may fill wider than acred does, as KeePassXC on subdomains and other ports\n")
 	if _, err := io.WriteString(out, list.String()); err != nil {
 		return err
 	}

@@ -103,6 +103,10 @@ func (e Edit) validate(a, old Account) (Account, error) {
 	if err != nil {
 		return none, err
 	}
+	// One that is over already may keep or drop sites, and not gain any.
+	if len(origins) > MaxSites && len(origins) >= len(old.Origins) && !slices.Equal(origins, old.Origins) {
+		return none, errSites
+	}
 	var match map[string]string
 	for site, choice := range a.Match {
 		r, err := origin.ParseAccountOrigin(site, true)
@@ -142,6 +146,13 @@ func (e Edit) validate(a, old Account) (Account, error) {
 				probe.Password = stand
 			}
 		case FieldTOTP:
+			if probe.TOTP != nil {
+				c, err := totp.New([]byte(stand), totp.SHA1, totp.DefaultDigits, totp.DefaultPeriod)
+				if err != nil {
+					return none, err
+				}
+				probe.TOTP = &c
+			}
 		default:
 			if _, ok := probe.Values[name]; ok {
 				probe.Values[name] = stand

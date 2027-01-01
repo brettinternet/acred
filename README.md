@@ -373,7 +373,9 @@ copy the file there and restore it; restoring asks before it replaces an account
 Vaultwarden, and KeePassXC import. **The file is not encrypted**: anyone who can read it has
 every password and TOTP secret in it. acred warns, takes the approval that showing a password takes, and
 lists what the file cannot hold, such as passkeys, values that commands print, and site patterns. Delete
-the file once you have imported it; to keep a copy, [back up](#back-up-your-accounts) instead. See
+the file once you have imported it; to keep a copy, [back up](#back-up-your-accounts) instead.
+Bitwarden fills each site on its own host alone; another manager may fill wider than acred does,
+KeePassXC on subdomains and other ports. See
 [export](docs/design.md#export).
 
 ## Choose the sites

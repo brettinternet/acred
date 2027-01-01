@@ -851,6 +851,9 @@ func parseSeed(seed string) (*totp.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := vault.CheckTOTP(&config); err != nil {
+		return nil, err
+	}
 	return &config, nil
 }
 

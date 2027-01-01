@@ -16,7 +16,7 @@ const (
 	maxNamedFields  = 16
 	maxFieldName    = 64   // bytes
 	maxFieldValue   = 512  // bytes, not secret
-	maxSecretLength = 4096 // bytes
+	MaxSecretLength = 4096 // bytes, of a secret field, password, or TOTP secret
 )
 
 // ValidFieldName reports whether name may name a field beside the username,
@@ -63,11 +63,11 @@ func CheckFields(values, secrets map[string]string) error {
 	for _, f := range []struct {
 		fields map[string]string
 		max    int
-	}{{values, maxFieldValue}, {secrets, maxSecretLength}} {
+	}{{values, maxFieldValue}, {secrets, MaxSecretLength}} {
 		for _, value := range f.fields {
 			if value == "" || len(value) > f.max || !utf8.ValidString(value) || strings.ContainsFunc(value, unicode.IsControl) {
 				return fmt.Errorf("a field value is 1 to %d bytes, or %d for a secret one, with no control characters",
-					maxFieldValue, maxSecretLength)
+					maxFieldValue, MaxSecretLength)
 			}
 		}
 	}

@@ -6,6 +6,7 @@ package importer
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 )
@@ -89,7 +90,8 @@ type Entry struct {
 // Bitwarden is the entries as a Bitwarden export that is not encrypted. Each
 // site is written to be filled where an address starts with it and a "/", which
 // is on that scheme, host, and port alone. Matching the host alone would take an
-// http page for an https site, and the base domain any port too.
+// http page for an https site, and the base domain any port too. It returns no
+// file that Parse refuses, as one of too many entries or bytes.
 func Bitwarden(entries []Entry) ([]byte, error) {
 	export := bitwardenExport{Folders: []struct{}{}, Items: make([]bitwardenItem, 0, len(entries))}
 	for _, e := range entries {
@@ -114,5 +116,9 @@ func Bitwarden(entries []Entry) ([]byte, error) {
 		// An error of the encoder could quote a value.
 		return nil, errors.New("cannot encode the export")
 	}
-	return append(data, '\n'), nil
+	data = append(data, '\n')
+	if _, err := Parse(data); err != nil {
+		return nil, fmt.Errorf("acred import would not read the file: %w", err)
+	}
+	return data, nil
 }
