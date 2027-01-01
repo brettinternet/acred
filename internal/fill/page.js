@@ -1298,7 +1298,7 @@ function acred(op, arg) {
         if (i === arg.keep) realm.kept = el;
         if (!seen(el) || !reachable(el)) continue;
         shown.push(i);
-        const web = !el.hasAttribute("srcdoc") && /^https?:/.test(el.src);
+        const web = !el.hasAttribute("srcdoc") && /^https?:/.test(el.src) && URL.canParse(el.src);
         sites.push(web ? new URL(el.src).origin : "");
         if (el === realm.kept) at = i;
       }

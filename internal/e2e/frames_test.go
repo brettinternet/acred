@@ -383,11 +383,11 @@ func TestFrames(t *testing.T) {
 			}
 		})
 
-		// A frame that did not load, as a blocked advertisement, is no reason to
-		// refuse the one that did.
+		// A frame that did not load, as a blocked advertisement or one whose
+		// address is no URL, is no reason to refuse the one that did.
 		t.Run("beside a frame that did not load", func(t *testing.T) {
 			e.save(t, f.page, f.cross)
-			page := open(t, f.around("http://localhost:1/", f.cross+"/signin"))
+			page := open(t, f.around("http://localhost:1/", "http://[", f.cross+"/signin"))
 			got := e.cli(t, "", "fill", alias, "--target", page, "--no-submit")
 			if got.Frame != f.cross {
 				t.Errorf("answered %s", got.raw)
