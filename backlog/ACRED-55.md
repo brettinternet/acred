@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2027-01-01T09:06:56Z
+updated: 2027-01-01T10:08:19Z
 ---
 
 One click, key press, or call signs in all the way, when a site asks for the username, the password, and the code on pages of their own.
@@ -77,7 +77,7 @@ Pressing anything else, such as "Stay signed in?" or a choice of second factor, 
 - [x] An account without TOTP takes no longer to sign in than before once its password was submitted
   Evidence: ran b352bdebf5ac: mise exec go -- go test -count=1 -v ./internal/fill -run TestStopsWithNothingLeft
 - [x] A call over MCP ends within 60 seconds
-  Evidence: ran b352bdebf5ac: mise exec go -- go test -count=1 -v ./internal/fill -run TestNoCodeAfterTheDeadline # proves only that no later code is written past the deadline; the 60 s was measured by a verifier over MCP at 17fec56 with pages of its own, at most 55.6 s
+  Evidence: ran b352bdebf5ac: mise exec go -- go test -count=1 -v ./internal/fill -run TestNoCodeAfterTheDeadline # test proves only that no later code is written past the deadline; the 60 s was also measured by the verifier over MCP at b352bde with pages of its own (approvals and slow server), at most 55.6 s
 
 ## Definition of done
 
