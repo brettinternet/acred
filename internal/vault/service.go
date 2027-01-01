@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 	"time"
@@ -125,6 +126,30 @@ func (s *Service) SetAgents(ctx context.Context, summary AccountSummary, agents 
 func (s *Service) CheckKey() error {
 	if keyed, ok := s.Store.(interface{ CheckKey() error }); ok {
 		return keyed.CheckKey()
+	}
+	return nil
+}
+
+// Unopened is the account alias as one that cannot be read, where err, from
+// reading its secret or a token it names, is about that item. Any other failure,
+// such as a locked keyring, is not one account's.
+func (s *Service) Unopened(alias string, err error) (Unreadable, bool) {
+	_, coded := errors.AsType[*acrederr.Error](err)
+	if coded && !errors.Is(err, ErrDamaged) && !errors.Is(err, fs.ErrPermission) || errors.Is(err, ErrReplaced) {
+		return Unreadable{}, false
+	}
+	u := Unreadable{Name: alias, Err: OfAccount(alias, remedied(alias, s.Reach, err))}
+	if path, ok := errors.AsType[*fs.PathError](err); ok {
+		u.File = path.Path
+	}
+	return u, true
+}
+
+// NoneOpen is the failure of a store in which no account's secret opens, which
+// is one of its key. It is nil for a store that has no key of acred's.
+func (s *Service) NoneOpen() error {
+	if keyed, ok := s.Store.(interface{ noneOpen() error }); ok {
+		return keyed.noneOpen()
 	}
 	return nil
 }
