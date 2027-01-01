@@ -628,6 +628,93 @@ func TestPasskeyAccountDeniedAfterTheAnswer(t *testing.T) {
 		})
 		if err != nil || result.Alias != "" || result.AliasWithheld == "" || result.Passkey.Status == PasskeyWaiting {
 			t.Errorf("%s = %+v, %v", only, result, err)
+			t.Errorf("%s = %+v, %v", only, result, err)
+		}
+	}
+}
+
+// keeping fails each save as the Linux store can, after it or without knowing.
+type keeping struct {
+	vault.Store
+	fail func() error
+}
+
+func (k *keeping) Put(ctx context.Context, alias string, metadata, secret []byte) error {
+	if k.fail == nil {
+		return k.Store.Put(ctx, alias, metadata, secret)
+	}
+	err := k.fail()
+	if errors.Is(err, vault.ErrSaved) {
+		if put := k.Store.Put(ctx, alias, metadata, secret); put != nil {
+			return put
+		}
+	}
+	return err
+}
+
+// A write after an unconfirmed answer that took, although the store failed, must
+// not be reported as failed, and one that may yet take not as failed for sure.
+// An agent that named no account, told of it once the account was turned off,
+// is told as much and no name.
+func TestPasskeyPutBackStoreFailure(t *testing.T) {
+	for _, tc := range []struct {
+		hadOne    bool
+		cause     error
+		says, not string
+	}{
+		{true, vault.ErrSaved, "was kept", "lost"},
+		{true, vault.ErrUnsettled, "may be lost", "is lost"},
+		{false, vault.ErrSaved, "was taken out", "could not"},
+		{false, vault.ErrUnsettled, "may not have been taken out", "could not"},
+	} {
+		for _, named := range []string{"payroll", ""} {
+			fx := newFixture(t)
+			page := &pageWorld{fakeBrowser: fx.browser}
+			fx.filler.Browser = page
+			store := &keeping{Store: fx.filler.Accounts.Store}
+			fx.filler.Accounts.Store = store
+			accounts := fx.filler.Accounts
+			for _, other := range []string{"site", "plain"} {
+				if err := accounts.Delete(t.Context(), other); err != nil {
+					t.Fatal(err)
+				}
+			}
+			saved := vault.Account{Alias: "payroll", Password: testPassword, CreatedVia: vault.CreatedViaCLI}
+			saved.Origins = []string{"https://example.com"}
+			if err := accounts.Save(t.Context(), saved, false); err != nil {
+				t.Fatal(err)
+			}
+			register := func(alias string) error {
+				_, err := fx.filler.Fill(t.Context(), Options{
+					Alias: alias, Only: []string{FieldNewPasskey},
+					Authorize: func(vault.AccountSummary) error { return nil },
+					Replace:   func(context.Context, vault.AccountSummary) error { return nil },
+				})
+				return err
+			}
+			if tc.hadOne {
+				if err := register("payroll"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			page.gone = true
+			page.during = func() {
+				summary, err := accounts.Lookup(t.Context(), "payroll")
+				if err == nil && named == "" {
+					_, err = accounts.SetAgents(t.Context(), summary, vault.AgentsDeny)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				store.fail = func() error {
+					return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: "payroll store", Err: tc.cause}
+				}
+			}
+			err := register(named)
+			if err == nil || !strings.Contains(err.Error(), tc.says) || strings.Contains(err.Error(), tc.not) ||
+				strings.Contains(err.Error(), "payroll") == (named == "") {
+				t.Errorf("had one = %v, %v, named %q: %v", tc.hadOne, tc.cause, named, err)
+			}
 		}
 	}
 }

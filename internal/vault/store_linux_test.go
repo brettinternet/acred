@@ -36,6 +36,9 @@ type fakeSecretService struct {
 	attributesErr                   error
 	afterSearch                     func() // runs once, as another process would
 	whileCreating                   func()
+	whileDeleting                   func()
+	// unanswered makes create time out, having saved if savesUnanswered.
+	unanswered, savesUnanswered bool
 }
 
 // gnome-keyring's answer for a deleted item's path.
@@ -101,6 +104,9 @@ func (f *fakeSecretService) create(ctx context.Context, label string, attrs map[
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if f.unanswered && !f.savesUnanswered {
+		return "", context.DeadlineExceeded
+	}
 	if f.items == nil {
 		f.items = make(map[dbus.ObjectPath]fakeItem)
 	}
@@ -113,10 +119,16 @@ func (f *fakeSecretService) create(ctx context.Context, label string, attrs map[
 	f.next++
 	path := dbus.ObjectPath(fmt.Sprintf("/item/%d", f.next))
 	f.items[path] = fakeItem{label, attrs, secret}
+	if f.unanswered {
+		return "", context.DeadlineExceeded
+	}
 	return path, nil
 }
 
 func (f *fakeSecretService) delete(ctx context.Context, path dbus.ObjectPath) error {
+	if hook := f.whileDeleting; hook != nil {
+		hook()
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -177,7 +189,7 @@ func TestSecretServiceInterruptedPut(t *testing.T) {
 		f.deleteErr = errors.New("connection lost")
 		for second := 1; second <= n; second++ {
 			err := s.Put(ctx, "github", meta(second), fmt.Appendf(nil, "v%d", second))
-			if second > 1 && !acrederr.IsCode(err, acrederr.StoreUnavailable) {
+			if second > 1 && (!acrederr.IsCode(err, acrederr.StoreUnavailable) || !errors.Is(err, ErrSaved)) {
 				t.Fatalf("interrupted Put: %v", err)
 			}
 		}
@@ -235,7 +247,7 @@ func TestSecretServiceCancelledPut(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	f.afterSearch = cancel
 	err := s.Put(ctx, "github", meta(2), []byte("v2"))
-	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "as it was") {
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "nothing changed") {
 		t.Fatalf("cancelled before writing: %v", err)
 	}
 	holds("v1")
@@ -246,6 +258,83 @@ func TestSecretServiceCancelledPut(t *testing.T) {
 		t.Fatalf("cancelled while writing: %v", err)
 	}
 	holds("v3")
+}
+
+func TestSecretServiceCancelledDelete(t *testing.T) {
+	f := &fakeSecretService{}
+	s := f.store()
+	// Two items, as a replacement that could not remove the older one leaves.
+	for second := 1; second <= 2; second++ {
+		f.deleteErr = errors.New("connection lost")
+		_ = s.Put(t.Context(), "github", meta(second), []byte(testPassword))
+		f.deleteErr = nil
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	f.afterSearch = cancel
+	err := s.Delete(ctx, "github")
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "nothing changed") || len(f.items) != 2 {
+		t.Fatalf("cancelled before writing: %v, %d items", err, len(f.items))
+	}
+
+	ctx, cancel = context.WithCancel(t.Context())
+	f.whileDeleting = cancel
+	if err := s.Delete(ctx, "github"); err != nil || len(f.items) != 0 {
+		t.Fatalf("cancelled while writing: %v, %d items", err, len(f.items))
+	}
+}
+
+// The error of a save that the keyring did not answer in time says which item
+// is in use, or how to find out.
+func TestSecretServiceUnansweredPut(t *testing.T) {
+	for name, tc := range map[string]struct {
+		saves, answers bool
+		cause          error
+		says           string
+	}{
+		"saved":     {true, true, ErrSaved, "what was saved, which is in use"},
+		"not saved": {false, true, ErrUnsettled, "what it held before is in use, though it may still save it"},
+		"no answer": {false, false, ErrUnsettled, "not known; restart"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeSecretService{}
+			s := f.store()
+			if err := s.Put(t.Context(), "github", meta(1), []byte("v1")); err != nil {
+				t.Fatal(err)
+			}
+			f.unanswered, f.savesUnanswered = true, tc.saves
+			if !tc.answers {
+				f.whileCreating = func() { f.searchErr = context.DeadlineExceeded }
+			}
+			err := s.Put(t.Context(), "github", meta(2), []byte("v2"))
+			if !acrederr.IsCode(err, acrederr.StoreUnavailable) || !errors.Is(err, tc.cause) ||
+				!errors.Is(err, ErrNoAnswer) || !strings.Contains(err.Error(), tc.says) {
+				t.Fatalf("Put = %v", err)
+			}
+		})
+	}
+}
+
+// A restore writes an earlier saved_at, so what it saved is not in use while a
+// later item stays.
+func TestSecretServiceEarlierPut(t *testing.T) {
+	for name, fault := range map[string]func(*fakeSecretService){
+		"not removed": func(f *fakeSecretService) { f.deleteErr = errors.New("connection lost") },
+		"unanswered":  func(f *fakeSecretService) { f.unanswered, f.savesUnanswered = true, true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeSecretService{}
+			s := f.store()
+			if err := s.Put(t.Context(), "github", meta(2), []byte("later")); err != nil {
+				t.Fatal(err)
+			}
+			fault(f)
+			err := s.Put(t.Context(), "github", meta(1), []byte("earlier"))
+			if err == nil || errors.Is(err, ErrSaved) || !strings.Contains(err.Error(), "saved later") {
+				t.Fatalf("Put = %v", err)
+			}
+		})
+	}
 }
 
 // Another process replaces or removes the item between a search and its use.

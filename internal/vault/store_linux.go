@@ -159,57 +159,114 @@ func (s *secretServiceStore) Get(ctx context.Context, alias string) ([]byte, []b
 
 // Put creates the new item before deleting the others, so an interruption
 // leaves a complete account. It deletes only items that existed before the
-// create, so two concurrent Puts cannot delete each other's item. Once it has
-// begun to write it ends, whether or not ctx is cancelled.
+// create, so two concurrent Puts cannot delete each other's item.
 func (s *secretServiceStore) Put(ctx context.Context, alias string, metadata, secret []byte) error {
-	writing := false
+	return s.write(ctx, "save", alias, func(ctx context.Context, c secretClient, old []secretItem) error {
+		attrs := aliasAttributes(alias)
+		attrs[attrMetadata] = string(metadata)
+		created, err := c.create(ctx, application+": "+alias, attrs, secret)
+		if err != nil {
+			err = storeError(ctx, err)
+			if errors.Is(err, ErrNoAnswer) {
+				return unanswered(ctx, c, alias, string(metadata), err)
+			}
+			return err
+		}
+		old = slices.DeleteFunc(old, func(it secretItem) bool { return it.path == created })
+		if err := deleteItems(ctx, c, alias, old); err != nil {
+			const remedy = "; save again, or restart GNOME Keyring or KWallet"
+			// A restore writes an earlier saved_at. The newest of the others is
+			// removed last, so it is still there.
+			if len(old) > 0 && old[0].saved.After(savedAt(string(metadata))) {
+				return &acrederr.Error{Code: acrederr.StoreUnavailable, Err: err,
+					Message: "the item was saved, but one saved later is still in use, since it could not be " +
+						"removed from the keyring" + remedy}
+			}
+			return &acrederr.Error{
+				Code: acrederr.StoreUnavailable,
+				Message: "what was saved is in use, but an older item could not be removed " +
+					"from the keyring" + remedy,
+				Err: fmt.Errorf("%w: %w", ErrSaved, err),
+			}
+		}
+		return nil
+	})
+}
+
+// unanswered is the failure err of a create that the keyring did not answer in
+// time, which may have saved the item or may yet. It says which item is in use,
+// as far as a look at the keyring tells.
+func unanswered(ctx context.Context, c secretClient, alias, metadata string, err error) error {
+	const late = "the Secret Service did not answer in time"
+	const restart = "restart the keyring service (GNOME Keyring or KWallet)"
+	items, lookErr := findItems(ctx, c, aliasAttributes(alias))
+	var message string
+	cause := ErrUnsettled
+	// Where the item is among them, newest first.
+	at := slices.IndexFunc(items, func(it secretItem) bool { return it.attrs[attrMetadata] == metadata })
+	switch {
+	case lookErr != nil:
+		then := "then open the account in acred tui to see what it holds, or save it again"
+		if strings.HasPrefix(alias, tokenPrefix) {
+			then = "then save the token again"
+		}
+		message = late + ", so whether what was being saved is in use is not known; " + restart + ", " + then
+	case at == 0:
+		message = late + ", but it holds what was saved, which is in use; " + restart
+		cause = ErrSaved
+	case at > 0:
+		message = late + ", but it holds what was saved; one saved later is in use; " + restart + ", then save again"
+		cause = nil
+	default:
+		holds := "it holds nothing under this name"
+		if len(items) > 0 {
+			holds = "what it held before is in use"
+		}
+		message = late + " and did not hold what was being saved when asked again, so " + holds +
+			", though it may still save it; " + restart + ", then save again"
+	}
+	if cause != nil {
+		err = fmt.Errorf("%w: %w", cause, err)
+	}
+	return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: message, Err: err}
+}
+
+// Delete removes every item for the alias.
+func (s *secretServiceStore) Delete(ctx context.Context, alias string) error {
+	return s.write(ctx, "removal", alias, func(ctx context.Context, c secretClient, items []secretItem) error {
+		if len(items) == 0 {
+			return ErrNotFound
+		}
+		return deleteItems(ctx, c, alias, items)
+	})
+}
+
+// write runs change, a save or a removal named by what, on the alias's items. A
+// call cancelled before change begins says that nothing changed. Once begun it
+// ends, whether or not ctx is cancelled; each call and prompt still has a time
+// limit of its own.
+func (s *secretServiceStore) write(
+	ctx context.Context, what, alias string,
+	change func(ctx context.Context, c secretClient, items []secretItem) error,
+) error {
+	begun := false
 	err := s.with(ctx, func(c secretClient) error {
-		old, err := findItems(ctx, c, aliasAttributes(alias))
+		items, err := findItems(ctx, c, aliasAttributes(alias))
 		if err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		writing = true
-		// Each call and prompt still has a time limit of its own.
+		begun = true
 		ctx := context.WithoutCancel(ctx)
-		attrs := aliasAttributes(alias)
-		attrs[attrMetadata] = string(metadata)
-		created, err := c.create(ctx, application+": "+alias, attrs, secret)
-		if err != nil {
-			// Mapped here, where the caller's cancel does not hide it.
-			return storeError(ctx, err)
-		}
-		old = slices.DeleteFunc(old, func(it secretItem) bool { return it.path == created })
-		if err := deleteItems(ctx, c, alias, old); err != nil {
-			return &acrederr.Error{
-				Code: acrederr.StoreUnavailable,
-				Message: "the new item was saved and is the one in use, but an older one could not be removed " +
-					"from the keyring; save again, or restart GNOME Keyring or KWallet",
-				Err: err,
-			}
-		}
-		return nil
+		// Mapped here, where the caller's cancel does not hide it.
+		return storeError(ctx, change(ctx, c, items))
 	})
-	if !writing && errors.Is(err, context.Canceled) {
-		return fmt.Errorf("the save was cancelled before it wrote, so the item is as it was: %w", err)
+	if !begun && ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		return fmt.Errorf("the %s was cancelled before it wrote, so nothing changed: %w", what, err)
 	}
 	return err
-}
-
-// Delete removes every item for the alias.
-func (s *secretServiceStore) Delete(ctx context.Context, alias string) error {
-	return s.with(ctx, func(c secretClient) error {
-		items, err := findItems(ctx, c, aliasAttributes(alias))
-		if err != nil {
-			return err
-		}
-		if len(items) == 0 {
-			return ErrNotFound
-		}
-		return deleteItems(ctx, c, alias, items)
-	})
 }
 
 // with runs fn on an unlocked client and maps its failure.

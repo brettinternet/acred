@@ -2,6 +2,7 @@ package fill
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	_ "embed"
@@ -152,31 +153,48 @@ func (f *Filler) unconfirmed(
 			name = now.Alias
 		}
 	}
-	if _, _, err := f.Accounts.SetPasskey(ctx, saved, previous); err != nil {
+	_, _, err := f.Accounts.SetPasskey(ctx, saved, previous)
+	// A store can fail after it has saved, and then the write has taken.
+	if err != nil && !errors.Is(err, vault.ErrSaved) {
+		lost, why, out := "is lost", "could not be put back", "could not be"
+		if errors.Is(err, vault.ErrUnsettled) {
+			lost, why, out = "may be lost", "may not have been put back", "may not have been"
+		}
 		// Its error may name the account as it is now.
 		if !opts.reaches(saved.Alias) {
 			err = errors.New("it could not be written")
 		}
 		todo := fmt.Sprintf(advice, name, vault.AccountCommand("acred fill", name, opts.Reach+" --only new-passkey"))
 		if previous == nil {
-			s.passkey = "a passkey that the site does not have was saved and could not be taken out"
+			s.passkey = "a passkey that the site does not have was saved and " + out + " taken out"
 			return passkeyKept(err, "the page stopped waiting, and the passkey saved in account %q, which the site "+
-				"does not have, could not be taken out; %s", name, todo)
+				"does not have, %s taken out; %s", name, out, todo)
 		}
-		s.passkey = "the old passkey is lost, since it could not be put back; sign in to the site by other means, " +
+		s.passkey = "the old passkey " + lost + ", since it " + why + "; sign in to the site by other means, " +
 			"add a passkey again, and remove the others there"
-		return passkeyKept(err, "the old passkey of account %q is lost: the page did not confirm the new one, and the old "+
-			"one could not be put back; sign in to the site by other means; %s; then remove the other passkeys "+
-			"there", name, todo)
+		return passkeyKept(err, "the old passkey of account %q %s: the page did not confirm the new one, and the old "+
+			"one %s; sign in to the site by other means; %s; then remove the other passkeys "+
+			"there", name, lost, why, todo)
 	}
+	// What the store could not do comes after what became of the passkey.
 	if previous == nil {
+		const again = "run the command again and press the site's button"
+		if err != nil {
+			s.passkey = "the page stopped waiting, so the passkey saved was taken out, though the store failed " +
+				"after that"
+			return passkeyKept(err, "the page stopped waiting, and the passkey saved in account %q was taken out; "+
+				again, name)
+		}
 		s.passkey = "the page stopped waiting, so no passkey was saved"
-		return passkeyRefused("the page stopped waiting for the passkey, so none was saved; " +
-			"run the command again and press the site's button")
+		return passkeyRefused("the page stopped waiting for the passkey, so none was saved; " + again)
 	}
-	s.passkey = "the old passkey was kept; the site may now list a second passkey, which can be removed there"
-	return passkeyKept(cause, "the old passkey of account %q was kept, since the new one was not confirmed; "+
-		"the site may now list a second passkey, which can be removed there", name)
+	kept := "the old passkey was kept"
+	if err != nil {
+		kept += ", though the store failed after saving it"
+	}
+	s.passkey = kept + "; the site may now list a second passkey, which can be removed there"
+	return passkeyKept(cmp.Or(err, cause), "the old passkey of account %q was kept, since the new one was not "+
+		"confirmed; the site may now list a second passkey, which can be removed there", name)
 }
 
 // holder is the account that has the passkey of saved now, under its name or,
