@@ -310,11 +310,23 @@ function acredPasskey(op, arg) {
   // Whether another call of acred has the request to itself.
   const claimed = (entry) => entry.claim !== arg.claim && Date.now() < entry.claimedUntil;
   const entry = hook?.waiting.get(arg.id);
+  // Fails one waiting call, unless another call of acred has it.
+  const refuse = (id) => {
+    const held = hook?.waiting.get(id);
+    if (!held || claimed(held)) return;
+    const message = "acred refused the request";
+    hook.settle(
+      id,
+      arg.name === "TypeError" ? new TypeError(message) : new DOMException(message, arg.name),
+    );
+  };
   switch (op) {
     case "wait":
       if (typeof credentials?.[method] !== "function") return { unsupported: true };
       hook ??= install(arg.ttl);
-      return { requests: Array.from(hook.waiting.values(), (entry) => entry.request) };
+      // No more than acred uses: the one request, or that there are several.
+      if (hook.waiting.size > 1) return { several: true };
+      return { request: hook.waiting.values().next().value?.request };
     case "pending":
       return { gone: !hook?.waiting.has(arg.id) };
     case "take":
@@ -333,13 +345,10 @@ function acredPasskey(op, arg) {
       hook.settle(arg.id, null, credential(arg, entry.request));
       return { gone: false };
     case "refuse":
-      if (entry && !claimed(entry)) {
-        const message = "acred refused the request";
-        hook.settle(
-          arg.id,
-          arg.name === "TypeError" ? new TypeError(message) : new DOMException(message, arg.name),
-        );
-      }
+      refuse(arg.id);
+      return {};
+    case "refuseAll":
+      for (const id of hook?.waiting.keys() ?? []) refuse(id);
       return {};
   }
   throw new Error("unknown operation");

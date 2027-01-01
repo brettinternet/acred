@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -228,6 +229,116 @@ func passkeyOptionsAsTheBrowserReadsThem(t *testing.T, chrome chrometest.Transpo
 	}
 }
 
+// mainCalls is a Browser that records the operations run in a page's own world.
+type mainCalls struct {
+	fill.Browser
+	ops []string
+}
+
+func (b *mainCalls) Open(ctx context.Context, page string) (fill.Realm, error) {
+	realm, err := b.Browser.Open(ctx, page)
+	if err != nil {
+		return nil, err
+	}
+	return countedRealm{realm, b}, nil
+}
+
+type countedRealm struct {
+	fill.Realm
+	calls *mainCalls
+}
+
+func (r countedRealm) Main(ctx context.Context) (fill.Realm, error) {
+	main, err := r.Realm.(fill.MainWorld).Main(ctx)
+	return countedMain{main, r.calls}, err
+}
+
+type countedMain struct {
+	fill.Realm
+	calls *mainCalls
+}
+
+func (m countedMain) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
+	m.calls.ops = append(m.calls.ops, op)
+	return m.Realm.Call(ctx, op, arg)
+}
+
+// A page that makes very many passkey requests at once has them all refused by
+// one operation, which leaves a request that another call has claimed.
+func TestPasskeyManyRequestsAreRefused(t *testing.T) {
+	overTransports(t, passkeyManyRequestsAreRefused)
+}
+
+func passkeyManyRequestsAreRefused(t *testing.T, chrome chrometest.Transport) {
+	const many = 20000
+	site, accounts := passkeyAccount(t, &vault.MemoryStore{})
+	methods := map[string]struct {
+		publicKey string
+		opts      fill.Options
+	}{
+		"get": {
+			`{challenge: new Uint8Array(32)}`,
+			fill.Options{Alias: "site", Only: []string{vault.FieldPasskey}},
+		},
+		"create": {
+			`{challenge: new Uint8Array(32), rp: {name: "n"}, user: {id: new Uint8Array(1), name: "n",
+				displayName: "n"}, pubKeyCredParams: [{type: "public-key", alg: -7}]}`,
+			fill.Options{
+				Alias: "site", Only: []string{fill.FieldNewPasskey},
+				Authorize: func(vault.AccountSummary) error { return nil },
+			},
+		},
+	}
+	for method, c := range methods {
+		t.Run(method, func(t *testing.T) {
+			tab, page := chrome.Open(t, site)
+			browser := &mainCalls{Browser: chrome.Browser}
+			filler := &fill.Filler{Browser: browser, Accounts: accounts}
+			c.opts.TargetID = page
+			if _, err := filler.Fill(t.Context(), c.opts); err != nil {
+				t.Fatal(err)
+			}
+			hook := `window[Symbol.for("acred.passkey.` + method + `")]`
+			chrome.EvalMain(t, tab, fmt.Sprintf(`{
+				window.ended = {};
+				for (let i = 0; i < %d; i++) {
+					navigator.credentials.%s({publicKey: %s}).then(() => "ok", (error) => error.name)
+						.then((name) => (window.ended[name] = (window.ended[name] ?? 0) + 1));
+				}
+				void 0;
+			}`, many, method, c.publicKey))
+			deadline := time.Now().Add(time.Minute)
+			for chrome.EvalMain(t, tab, hook+`.waiting.size`) != fmt.Sprint(many) {
+				if time.Now().After(deadline) {
+					t.Fatal("the page's requests are not all waiting")
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			// One of them is another call's.
+			chrome.EvalMain(t, tab, `{
+				const first = `+hook+`.waiting.values().next().value;
+				first.claim = "other";
+				first.claimedUntil = Date.now() + 60000;
+			}`)
+
+			browser.ops = nil
+			start := time.Now()
+			_, err := filler.Fill(t.Context(), c.opts)
+			t.Logf("refused %d in %v with %d calls", many, time.Since(start), len(browser.ops))
+			if !acrederr.IsCode(err, acrederr.PasskeyRefused) || !strings.Contains(err.Error(), "at once") {
+				t.Fatalf("err = %v", err)
+			}
+			if want := []string{"wait", "refuseAll"}; !slices.Equal(browser.ops, want) {
+				t.Errorf("%d calls, want %v", len(browser.ops), want)
+			}
+			got := chrome.EvalMain(t, tab, `[window.ended, `+hook+`.waiting.size]`)
+			if want := fmt.Sprintf(`[{"NotAllowedError":%d},1]`, many-1); got != want {
+				t.Errorf("the page's calls ended as %s, want %s", got, want)
+			}
+		})
+	}
+}
+
 // passkeyAccount saves the account "site" with a passkey in store, for a page it
 // serves at a localhost name.
 func passkeyAccount(t *testing.T, store vault.Store) (string, *vault.Service) {
@@ -352,18 +463,18 @@ func passkeyRequestIsSignedOnce(t *testing.T, chrome chrometest.Transport) {
 		}
 		return reply
 	}
-	var waiting struct{ Requests []struct{ ID int } }
+	var waiting struct{ Request *struct{ ID int } }
 	reply := acred("wait", map[string]any{"ttl": 60000})
-	if err := json.Unmarshal(reply, &waiting); err != nil || len(waiting.Requests) != 1 {
+	if err := json.Unmarshal(reply, &waiting); err != nil || waiting.Request == nil {
 		t.Fatalf("waiting = %s, %v", reply, err)
 	}
-	acred("take", map[string]any{"id": waiting.Requests[0].ID, "claim": "dead", "ttl": 1000})
+	acred("take", map[string]any{"id": waiting.Request.ID, "claim": "dead", "ttl": 1000})
 	if err := realm.Close(); err != nil {
 		t.Fatal(err)
 	}
 	// Its release, should it still come, ends in an error that fill drops.
 	_, err = main.Call(t.Context(), "release",
-		map[string]any{"method": "get", "id": waiting.Requests[0].ID, "claim": "dead"})
+		map[string]any{"method": "get", "id": waiting.Request.ID, "claim": "dead"})
 	if err == nil {
 		t.Fatal("released over a closed realm")
 	}

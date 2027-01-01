@@ -80,10 +80,11 @@ type passkeyRequest struct {
 }
 
 type passkeyReply struct {
-	Unsupported bool             `json:"unsupported"`
-	Gone        *bool            `json:"gone"`  // of a request; absent from a reply that does not say
-	Taken       bool             `json:"taken"` // another call has the request
-	Requests    []passkeyRequest `json:"requests"`
+	Unsupported bool            `json:"unsupported"`
+	Gone        *bool           `json:"gone"`    // of a request; absent from a reply that does not say
+	Taken       bool            `json:"taken"`   // another call has the request
+	Request     *passkeyRequest `json:"request"` // the one that waits
+	Several     bool            `json:"several"` // more than one waits, and none is said
 }
 
 // passkeyArgs is the passkey script's second argument. It holds no secret.
@@ -254,7 +255,7 @@ type held struct {
 	// release gives a request that was taken back to the page, also for a call
 	// that was cancelled or ran out of time.
 	release func(id int)
-	// refuse fails the page's calls and returns err.
+	// refuse fails the page's call and returns err.
 	refuse func(name string, err error) (Result, error)
 }
 
@@ -313,26 +314,28 @@ func (f *Filler) hold(ctx context.Context, s *session, pageOrigin, method string
 		return none, err
 	}
 	// Fails the page's calls, so that they do not hang and the next is new.
-	h.refuse = func(name string, err error) (Result, error) {
+	refuse := func(op string, args passkeyArgs, err error) (Result, error) {
 		// Once the time is up or the caller is gone, the page is sent nothing and
 		// its request is left waiting.
 		if ctx.Err() != nil || acrederr.IsCode(err, acrederr.OutOfTime) {
 			return Result{}, err
 		}
-		for _, r := range waiting.Requests {
-			_, _ = h.run("refuse", passkeyArgs{ID: r.ID, Name: name})
-		}
+		_, _ = h.run(op, args)
 		return Result{}, err
 	}
 	switch {
 	case waiting.Unsupported:
 		return none, passkeyRefused("the page offers no passkeys: it has no navigator.credentials.%s", method)
-	case len(waiting.Requests) > 1:
-		_, err := h.refuse("NotAllowedError",
-			passkeyRefused("the page made %d passkey requests at once; press the site's button again", len(waiting.Requests)))
+	case waiting.Several:
+		// In one operation, however many they are.
+		_, err := refuse("refuseAll", passkeyArgs{Name: "NotAllowedError"},
+			passkeyRefused("the page made several passkey requests at once; press the site's button again"))
 		return none, err
-	case len(waiting.Requests) == 1:
-		h.request = &waiting.Requests[0]
+	case waiting.Request != nil:
+		h.request = waiting.Request
+		h.refuse = func(name string, err error) (Result, error) {
+			return refuse("refuse", passkeyArgs{ID: waiting.Request.ID, Name: name}, err)
+		}
 	}
 	return h, nil
 }
