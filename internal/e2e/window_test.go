@@ -59,9 +59,9 @@ func TestOpenInWindow(t *testing.T) {
 	}
 	p.choose(t, alias)
 	p.closes(t)
-	p.at(t, id, p.approved+"/totp")
+	p.at(t, id, p.approved+"/home")
 
-	p.x.Click(t, p.approved+"/totp")
+	p.x.Click(t, p.approved+"/home")
 	p.focused(t, alias)
 	popup = p.x.Popup(t)
 	click(popup, "#accounts button + button")
