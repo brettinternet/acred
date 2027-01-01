@@ -77,7 +77,7 @@ func everyKind(t *testing.T, store vault.Store) []string {
 		t.Fatal(err)
 	}
 	if _, _, err := h.SetPasskey(t.Context(), summary, &vault.Passkey{
-		RPID: "bank.example", CredentialID: []byte{1}, Algorithm: -48,
+		RPID: "bank.example", CredentialID: []byte{1}, Algorithm: -48, BackupEligible: true,
 		UserHandle: []byte{2}, PrivateKey: testKey(t),
 	}); err != nil {
 		t.Fatal(err)
@@ -429,7 +429,7 @@ func TestRestoreTakesDocumentsAsDocumented(t *testing.T) {
 				"values": {"company": "initech"},
 				"secret_fields": ["pin"],
 				"totp": {"digits": 8, "period_seconds": 60},
-				"passkey": {"rp_id": "example.com", "credential_id": "AQ==", "algorithm": -48},
+				"passkey": {"rp_id": "example.com", "credential_id": "AQ==", "algorithm": -48, "backup_eligible": true},
 				"created_via": "cli",
 				"saved_at": "2026-12-31T12:00:00.5Z",
 				"agents": "deny",

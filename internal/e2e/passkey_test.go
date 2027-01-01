@@ -8,12 +8,15 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/brettinternet/acred/internal/chrometest"
 	"github.com/brettinternet/acred/internal/cli"
+	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -279,6 +282,8 @@ func TestPasskeySignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The store that acred uses, which a restore below replaces.
+	e.deps.OpenStore = func(vault.Options) (vault.Store, error) { return store, nil }
 	accounts := &vault.Service{Store: store}
 	saved := vault.Account{
 		Alias: alias, Origins: []string{site}, Username: username, Password: password, CreatedVia: vault.CreatedViaCLI,
@@ -393,6 +398,27 @@ func TestPasskeySignIn(t *testing.T) {
 			return status() == `"Passkey added"`
 		})
 	}
+	// restore backs the account up and restores it into an empty store, which
+	// acred uses from then on.
+	restore := func() {
+		t.Helper()
+		t.Setenv("ACRED_TUI_REVEAL", "")
+		file := filepath.Join(t.TempDir(), "accounts.acred")
+		for _, command := range []string{"backup", "restore"} {
+			if command == "restore" {
+				store = &vault.MemoryStore{}
+				accounts.Store = store
+			}
+			deps := e.deps
+			deps.Prompter, deps.Confirmer = &backupPrompt{}, approver{}
+			deps.IsTerminal = func(io.Writer) bool { return true }
+			var out, errOut bytes.Buffer
+			if code := cli.RunWithDeps(t.Context(), []string{"acred", command, file},
+				cli.BuildInfo{}, deps, &out, &errOut); code != cli.ExitOK {
+				t.Fatalf("%s: exit %d: %s%s", command, code, &out, &errOut)
+			}
+		}
+	}
 	for _, algorithm := range []struct {
 		offered, name string
 		classical     bool
@@ -405,7 +431,12 @@ func TestPasskeySignIn(t *testing.T) {
 		{"-257", "RS256", true},
 	} {
 		register(algorithm.offered)
-		for _, overMCP := range []bool{false, true} {
+		// Before a restore over the CLI and MCP, and again after it. The
+		// application refuses flags other than those of the registration.
+		for i, overMCP := range []bool{false, true, false} {
+			if i == 2 {
+				restore()
+			}
 			// The relying party ID and the allowed list may be left out.
 			query := "?uv=required"
 			if overMCP {
@@ -514,6 +545,19 @@ func (a *answers) Line(_ context.Context, prompt string) (string, error) {
 	return a.reply, nil
 }
 func (a *answers) Secret(context.Context, string) (string, error) { return "", nil }
+
+// backupPrompt types one passphrase and says yes.
+type backupPrompt struct{ answers }
+
+func (backupPrompt) Line(context.Context, string) (string, error) { return "y", nil }
+func (backupPrompt) Secret(context.Context, string) (string, error) {
+	return "correct horse battery", nil // gitleaks:allow (test fixture)
+}
+
+// approver is a person who approves what the system's dialog asks.
+type approver struct{}
+
+func (approver) Confirm(context.Context, confirm.Change) error { return nil }
 
 // runCode runs one command and returns its error code.
 func (e *env) runCode(t *testing.T, args ...string) string {

@@ -286,10 +286,11 @@ func (a *App) verifySignIn(r *http.Request) (PasskeySignIn, error) {
 	if i < 0 || !bytes.Equal(user, key.UserHandle) {
 		return none, errors.New("unknown passkey or user")
 	}
-	// Present, verified or not, not eligible for backup, and no counter.
+	// Present, verified or not, eligible for backup as registered and not said
+	// to be backed up, and no counter.
 	hash := sha256.Sum256([]byte(want.rpID))
-	const present, verified = 0x01, 0x04
-	if len(data) != 37 || !bytes.Equal(data[:32], hash[:]) || data[32]&^verified != present ||
+	const present, verified, eligible = 0x01, 0x04, 0x08
+	if len(data) != 37 || !bytes.Equal(data[:32], hash[:]) || data[32]&^verified != present|eligible ||
 		binary.BigEndian.Uint32(data[33:]) != 0 {
 		return none, errors.New("wrong authenticator data")
 	}
@@ -383,8 +384,8 @@ func (a *App) verifyPasskey(r *http.Request) (Passkey, error) {
 		return none, errors.New("wrong attestation object")
 	}
 	hash := sha256.Sum256([]byte(want.rpID))
-	const present, verified, attested = 0x01, 0x04, 0x40
-	if len(data) < 55 || !bytes.Equal(data[:32], hash[:]) || data[32]&^verified != present|attested {
+	const present, verified, eligible, attested = 0x01, 0x04, 0x08, 0x40
+	if len(data) < 55 || !bytes.Equal(data[:32], hash[:]) || data[32]&^verified != present|eligible|attested {
 		return none, errors.New("wrong authenticator data")
 	}
 	n := int(binary.BigEndian.Uint16(data[53:55]))
