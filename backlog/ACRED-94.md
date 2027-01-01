@@ -6,7 +6,7 @@ type: bug
 priority: low
 labels: [security, cdp]
 created: 2026-12-31T22:21:42Z
-updated: 2027-01-01T03:35:44Z
+updated: 2027-01-01T03:58:45Z
 ---
 
 Three rare cases that ACRED-82 leaves, in which the error says something untrue or too little about which passkey an account holds.
@@ -24,17 +24,17 @@ Seen by the verifier of ACRED-82 at 3b1858a, in `internal/fill/passkey.go` and `
 ## Acceptance criteria
 
 - [x] After two overlapping registrations of one account, the account holds a passkey that the site confirmed or the one it had, and each error says which
-  Evidence: ran 81e91d828a26: sh -c 'mise exec -- go test -count=1 -v ./internal/fill -run "^TestOverlappingRegistrations$" | grep -e "--- PASS: TestOverlappingRegistrations"'
+  Evidence: ran 2e60ad21820f: sh -c 'mise exec -- go test -count=1 -v ./internal/fill -run "^TestOverlappingRegistrations$" | grep -e "--- PASS: TestOverlappingRegistrations"'
 - [x] Every error about a passkey that could not be taken out or put back says what to do
-  Evidence: ran 81e91d828a26: sh -c 'mise exec -- go test -count=1 -v ./internal/fill -run "^TestPasskeyNotUndone$" | grep -e "--- PASS: TestPasskeyNotUndone"'
+  Evidence: ran 2e60ad21820f: sh -c 'mise exec -- go test -count=1 -v ./internal/fill -run "^TestPasskeyNotUndone$" | grep -e "--- PASS: TestPasskeyNotUndone"'
 - [x] On Linux, a save that is cancelled while it writes leaves either the old item or the new one, and says which
-  Evidence: ran 81e91d828a26: sh -c 'sh scripts/test-linux-keyring.sh | grep -e "--- PASS: TestSecretServiceCancelledPut"'
+  Evidence: ran 2e60ad21820f: sh -c 'sh scripts/test-linux-keyring.sh | grep -e "--- PASS: TestSecretServiceCancelledPut"'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 81e91d828a26: mise exec -- task ci
+  Evidence: ran 2e60ad21820f: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 81e91d828a26: sh -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $base HEAD -- "*_test.go")" && test "$(git diff $base HEAD -- "*_test.go" | grep -c "^-[^-]")" = 2'
+  Evidence: ran 2e60ad21820f: sh -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $base HEAD -- "*_test.go")" && test "$(git diff $base HEAD -- "*_test.go" | grep -c "^-[^-]")" = 2'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 3b11966bf1e3: docs/design.md (registration lock, cache directory, Linux save, errors) and schema/config.schema.json updated to the implemented behavior; README and command help need no change
+  Evidence: claimed 2e60ad21820f: docs/design.md (registration lock and what it does not cover, cache directory, Linux save, errors) and schema/config.schema.json match the implemented behavior; README and command help need no change

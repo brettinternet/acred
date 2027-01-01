@@ -7,7 +7,7 @@ priority: low
 labels: [security]
 blocked_by: [ACRED-83]
 created: 2027-01-01T00:50:10Z
-updated: 2027-01-01T03:45:29Z
+updated: 2027-01-01T03:59:33Z
 ---
 
 An agent can be told the name of an account that the person denied to agents while the question was open.
@@ -26,7 +26,7 @@ An agent can be told the name of an account that the person denied to agents whi
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran f78bd95f0dca: task ci
+  Evidence: ran 95ba6a4711ca: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci'
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran 95ba6a4711ca: sh -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only "$base" HEAD)" && test -z "$(git diff "$base" HEAD -- "*_test.go" | grep -E "^-([^-]|$)|^\+.*\.(Skip|Skipf|SkipNow)\(")"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
