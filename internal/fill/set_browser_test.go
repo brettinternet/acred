@@ -184,6 +184,7 @@ var setForms = []struct{ name, sets, want, html string }{
 	{"marked-pair-unknown-words", "change", "n n", f(l(`Nova senha`, pw(nw)), l(`Confirmar nova senha`, pw(nw)))},
 	{"marked-pair-pick", "change", "n n", f(l(`Pick a password`, pw(nw)), l(`Confirm pick a password`, pw(nw)))},
 	{"marked-current-says-new", "change", "- - -", f(l(`New password`, pw(cur)), l(`New password`, pw(nw)), l(`Confirm password`, pw(nw)))},
+	{"marked-current-confirm", "change", "n n o", f(l(`New password`, pw(nw)), l(`Repeat new password`, pw(nw)), l(`Confirm your password`, pw(cur)))},
 	{"hostile-name", "create", "- -", f(l(`Password`, pw(`name="`+strings.Repeat("dela", 40)+`x"`)), l(`Confirm password`, pw(``)))},
 }
 

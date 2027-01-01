@@ -590,9 +590,9 @@ function acred(op, arg) {
       const told = !other || (rest.length === 1 && (isCurrent(other) || calledCurrent(other)));
       if (!told) return unclear([...rest, ...passwords]);
       current = other;
-      // Nor is one that calls itself new, or a confirmation, the current one,
-      // however it is marked.
-      if (current && isCurrent(current) && (saysNew(current) || says(current) === "confirm")) {
+      // Nor is one that calls itself new the current one, however it is marked.
+      // "Confirm your password" may be of the current one, so its mark decides.
+      if (current && isCurrent(current) && saysNew(current)) {
         return unclear([current, ...passwords]);
       }
       // With no current one, the first of two may be it, whatever it says of
