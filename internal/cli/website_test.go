@@ -237,6 +237,14 @@ func TestAddOffersTheSameUsername(t *testing.T) {
 	if h.prompt.prompts[0] != "Site: " || len(h.prompt.prompts) != 2 {
 		t.Errorf("asked %q", h.prompt.prompts)
 	}
+	// What the command line gives again is not named as removed.
+	h.prompt.prompts, h.prompt.answers = nil, []string{"n"}
+	again := []string{"account", "add", "work", "--field", "pin=1", "--secret-field", "tenant", "--totp-command", "echo x"}
+	for _, site := range append(others, saved) {
+		again = append(again, "--site", site)
+	}
+	h.run(t, ExitError, again...)
+	asks(`Account "work" exists. Everything you do not give again is removed. Replace it? [y/N] `)
 	h.prompt.prompts, h.prompt.answers, h.prompt.replaceSame = nil, []string{"ann", testPassword + "2", ""}, "y"
 	h.run(t, ExitOK, "account", "add", "second", "--site", elsewhere)
 	// The offer keeps every site.

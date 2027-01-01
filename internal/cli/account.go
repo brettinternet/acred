@@ -490,12 +490,12 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 			return err
 		}
 	}
+	account.Alias, account.Origins = alias, origins
 	// The account that the person agreed to replace, or nil if there was none.
-	replaced, err := confirmReplace(ctx, deps.Prompter, accounts, alias, origins)
+	replaced, err := confirmReplace(ctx, deps.Prompter, accounts, account, secretNames)
 	if err != nil {
 		return err
 	}
-	account.Alias, account.Origins = alias, origins
 	if match != "" {
 		account.Match = map[string]string{}
 		for _, o := range origins {
@@ -520,7 +520,7 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		if !ok {
 			return nil
 		}
-		yes, err := askYesNo(ctx, deps.Prompter, replaceQuestion(same, nil, true))
+		yes, err := askYesNo(ctx, deps.Prompter, replaceQuestion(same, account, secretNames, true))
 		if err != nil || !yes {
 			return err
 		}
@@ -625,45 +625,48 @@ func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, s
 	}
 }
 
-// confirmReplace asks before an existing account is replaced by one for the
-// sites, and returns the one the person agreed to replace, or nil if there is
-// none.
+// confirmReplace asks before an existing account is replaced by account, and
+// returns the one the person agreed to replace, or nil if there is none.
 func confirmReplace(
-	ctx context.Context, prompter Prompter, accounts *vault.Service, alias string, sites []string,
+	ctx context.Context, prompter Prompter, accounts *vault.Service, account vault.Account, secretNames []string,
 ) (*vault.AccountSummary, error) {
-	old, err := accounts.Lookup(ctx, alias)
+	old, err := accounts.Lookup(ctx, account.Alias)
 	switch {
 	case acrederr.IsCode(err, acrederr.UnknownAccount):
 		return nil, nil
 	case err != nil:
 		return nil, err
 	}
-	yes, err := askYesNo(ctx, prompter, replaceQuestion(old, sites, false))
+	yes, err := askYesNo(ctx, prompter, replaceQuestion(old, account, secretNames, false))
 	if err == nil && !yes {
-		err = fmt.Errorf("account %q was not changed", alias)
+		err = fmt.Errorf("account %q was not changed", account.Alias)
 	}
 	return &old, err
 }
 
-// replaceQuestion asks about replacing old with an account for the sites, or, as
-// an offer of a second copy, with one that keeps its sites. It says the rule,
-// which holds for whatever the account has, and names what the metadata shows of
-// that, never a value. The secret is not read, as it may not be readable.
-func replaceQuestion(old vault.AccountSummary, sites []string, offer bool) string {
+// replaceQuestion asks about replacing old with account, or, as an offer of a
+// second copy, with one that also keeps old's sites. It says the rule, which
+// holds for whatever old has, and names what the metadata shows of that and the
+// command line does not give, never a value. account holds what is given before
+// any secret is asked for, and secretNames the secret fields still to be asked
+// for. The secret of old is not read, as it may not be readable.
+func replaceQuestion(old vault.AccountSummary, account vault.Account, secretNames []string, offer bool) string {
 	question := fmt.Sprintf("Account %q exists. Everything you do not give again is removed", old.Alias)
-	ask := "Replace it?"
+	sites, ask := account.Origins, "Replace it?"
 	if offer {
 		question = fmt.Sprintf("Account %q has this username on this website. "+
 			"It keeps its sites; everything else you do not give again is removed", old.Alias)
 		sites, ask = old.Origins, "Replace it instead?"
 	}
 	var named []string
-	if old.TOTPDigits > 0 {
+	if old.TOTPDigits > 0 && account.TOTPCommand == "" {
 		named = append(named, "TOTP")
 	}
 	var fields []string
 	for _, name := range slices.Sorted(slices.Values(slices.Concat(slices.Collect(maps.Keys(old.Values)), old.SecretFields))) {
-		fields = append(fields, strconv.Quote(name))
+		if _, ok := account.Values[name]; !ok && !slices.Contains(secretNames, name) {
+			fields = append(fields, strconv.Quote(name))
+		}
 	}
 	switch {
 	case len(fields) == 1:
