@@ -15,6 +15,7 @@ import {
   say,
   send,
   spelled,
+  where,
   whole,
 } from "./ui";
 
@@ -279,7 +280,7 @@ async function change(viewed: Viewed, ways: Ways): Promise<void> {
   say("Waiting for approval…");
   waiting = true;
   mark();
-  const { error } = await send({ op: "change", account: { alias, saved_at } });
+  const { error } = await send({ op: "change", account: { alias, saved_at }, ...where() });
   // A fill leaves the keyboard to the page.
   if (!error) return window.close();
   if (own !== opened) return;

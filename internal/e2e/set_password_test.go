@@ -43,10 +43,10 @@ func recordTold(t *testing.T) func(dir string) {
 	}
 }
 
-func newRecorded(t *testing.T) person {
+func newRecorded(t *testing.T, granted ...string) person {
 	t.Helper()
 	p := newPersonWith(t, func() chrometest.Extension {
-		return chrometest.StartAlteredExtension(t, recordTold(t))
+		return chrometest.StartAlteredExtension(t, recordTold(t), granted...)
 	})
 	p.save(t, vault.Account{Alias: alias, Origins: []string{p.approved}, Username: username, Password: password})
 	return p
@@ -366,4 +366,54 @@ func TestPersonFillsAgainAfterAChange(t *testing.T) {
 	p.pressButton(t, "Fill again")
 	p.left(t, id, "username", "", password, made, made)
 	p.untold(t, made)
+}
+
+// TestPersonChangesPasswordInAWindow has the window that the popup opens act on
+// the tab it was opened from, and offer there what was saved and not filled.
+func TestPersonChangesPasswordInAWindow(t *testing.T) {
+	// With access to the host, which the browser keeps when the tab comes back.
+	p := newRecorded(t, "http://127.0.0.1/*")
+	id := p.x.OpenTab(t, p.approved+"/change")
+	// window has the popup make way for a window, by the button of that ID.
+	window := func(button string) {
+		t.Helper()
+		popup := p.x.Popup(t)
+		p.x.Eval(t, popup, fmt.Sprintf(`function () { document.getElementById(%q).click() }`, button))
+		eventually(t, "the window", func() bool { return p.x.PopupOpen(t) && p.x.Popup(t) != popup })
+	}
+	p.visit(t, id, "/change", "")
+	p.shows(t, alias)
+	window("list-window")
+
+	// A tab that has left the page is refused, and nothing is saved.
+	popup := p.x.Popup(t)
+	eventually(t, "the account", func() bool {
+		return p.x.Eval(t, popup, fmt.Sprintf(`function () {
+			if (document.getElementById("account").hidden) document.querySelector(%q)?.click();
+			return document.getElementById("change").checkVisibility();
+		}`, fmt.Sprintf("[aria-label=%q]", "Open "+alias))) == "true"
+	})
+	p.goTo(t, id, p.unapproved+"/login")
+	p.changePassword(t, alias)
+	p.shows(t, "The tab left the page acred was opened on, so nothing was saved.")
+	notAsked(t)
+	p.goTo(t, id, p.approved+"/change")
+	p.changePassword(t, alias)
+	approve(t)
+	p.closes(t)
+	made := p.generated(t, alias, vault.GeneratedLength)
+	p.left(t, id, "username", "", password, made, made)
+
+	// A window that holds only the form becomes one that has the offers.
+	p.visit(t, id, "/register", takesAway)
+	p.change(t, "")
+	window("window")
+	p.generate(t, "unfilled")
+	approve(t)
+	p.shows(t, "The new password is saved, but", "Fill again")
+	second := p.generated(t, "unfilled", vault.GeneratedLength)
+	p.formBack(t, id)
+	p.pressButton(t, "Fill again")
+	p.left(t, id, "confirm", "unfilled@example.com", second, second)
+	p.closes(t)
 }

@@ -14,10 +14,12 @@ import {
   given,
   isolated,
   openWindow,
+  pageIs,
   reveal,
   say,
   send,
   spelled,
+  where,
   windowed,
 } from "./ui";
 
@@ -231,7 +233,7 @@ async function list(): Promise<void> {
       fill.append(named, side);
       fill.onclick = async () => {
         say("");
-        const { error } = await send({ op: "fill", alias, window: from, page: site?.origin });
+        const { error } = await send({ op: "fill", alias, ...where() });
         // With no answer, what runs would not tell whether this fill did.
         if (error) await showFailure({ alias, message: error.message });
         else await follow({ op: "fill", alias });
@@ -315,7 +317,8 @@ function offers({ alias, saved_at, replaced_at }: Unfilled): void {
   const change = !!replaced_at;
   offer("Fill again", async () => {
     during("Filling…");
-    const { error } = await send({ op: "refill", account: { alias, saved_at, change } });
+    const account = { alias, saved_at, change };
+    const { error } = await send({ op: "refill", account, ...where() });
     disable(false);
     await ended(error, () => window.close());
   });
@@ -450,6 +453,7 @@ async function access(): Promise<void> {
 // The site of the tab, which the list is headed by.
 async function headed(url: URL | null): Promise<void> {
   site = url;
+  pageIs(url?.origin);
   $("site").textContent = url ? short(url.origin) : "acred";
   $("access").hidden = true;
   if (url) await access();

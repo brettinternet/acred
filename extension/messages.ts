@@ -141,14 +141,15 @@ export type Request =
   | { op: "view"; alias: string }
   // page is the origin the account was listed for, which the tab must still be at.
   | { op: "fill"; alias: string; window?: number; page?: string }
-  | { op: "save"; account: Account }
+  // window and page are a fill's, which follows a save of a generated password.
+  | { op: "save"; account: Account; window?: number; page?: string }
   | { op: "remove"; account: { alias: string } }
   // From the settings page alone. The file is in base64, and dropped once sent.
   | { op: "import"; file?: { data: string } }
   | { op: "outcome" } // how the last import ended, which is then forgotten
   | { op: "use"; account: Use }
-  | { op: "change"; account: Change }
-  | { op: "refill"; account: Refill }
+  | { op: "change"; account: Change; window?: number; page?: string }
+  | { op: "refill"; account: Refill; window?: number; page?: string }
   | { op: "rename"; name: string };
 
 // An account or token that cannot be read, which the list leaves out.

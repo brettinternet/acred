@@ -54,7 +54,7 @@ async function answer(request: Request): Promise<Replies[Request["op"]]> {
       void fill(String(request.alias), false, request.window, request.page);
       return { result: null };
     case "save":
-      return change("save", request.account);
+      return change("save", request.account, request);
     case "remove":
       return change("remove", request.account);
     case "import": {
@@ -67,9 +67,9 @@ async function answer(request: Request): Promise<Replies[Request["op"]]> {
     case "use":
       return change("use", request.account);
     case "change":
-      return change("change", request.account);
+      return change("change", request.account, request);
     case "refill":
-      return change("refill", request.account);
+      return change("refill", request.account, request);
     case "rename":
       await rename(request.name);
       return status();

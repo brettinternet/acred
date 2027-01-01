@@ -22,6 +22,15 @@ export const windowed = location.hash !== "";
 export const given = new URLSearchParams(location.hash.slice(1));
 export const from = Number(given.get("from")) || undefined;
 
+// The origin of the page that the views are about, if the tab shows a website:
+// a fill that they start is refused once the tab has left it. A window that is
+// opened on a new account's form is given it.
+let page = given.get("page") ?? undefined;
+export const pageIs = (origin: string | undefined) => (page = origin);
+
+// Where a fill goes that a view starts.
+export const where = () => ({ window: from, page });
+
 // A held Enter presses nothing: the view or the window that it opened has the
 // focus next, and would fill, copy, or save what the person did not choose.
 addEventListener(

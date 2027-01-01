@@ -140,6 +140,8 @@ export async function outcome(): Promise<Replies["outcome"]> {
 export async function change<Op extends Changes>(
   op: Op,
   args: Extract<ExtensionRequest, { op: Op }>["args"] | undefined,
+  // Where a fill is to go, as fill takes it.
+  at: { window?: number; page?: string } = {},
 ): Promise<Replies[Op]> {
   if (changing) {
     const message = "another change is still waiting to be confirmed";
@@ -165,25 +167,40 @@ export async function change<Op extends Changes>(
   try {
     changed();
     await badge("");
+    let refused: string | undefined;
     if (running) {
-      const tab = await activeTab();
-      if (pattern(tab?.url)) {
+      const tab = await activeTab(at.window);
+      const page = webURL(tab?.url)?.origin;
+      if (at.window && !tab) {
+        refused = "the window acred was opened from is closed";
+      } else if (at.page !== undefined && page !== at.page) {
+        refused = "the tab left the page acred was opened on";
+      } else if (page !== undefined && at.page !== undefined) {
         running.tab = String(tab!.id);
-        // A save goes ahead without a tab, and fills nothing.
         (args as { tab?: string }).tab = running.tab;
+      } else if (op !== "save") {
+        // A save goes ahead without a tab, and fills nothing.
+        refused = "the tab shows no page to fill";
       }
     }
-    // As it came: the host takes or refuses the whole of it.
-    const asked = ask(op, args as never);
-    args = undefined; // nothing of it is kept once it is sent
-    answered = (await asked) as Replies[Op];
+    if (refused) {
+      const made = op === "refill" ? "filled" : "saved";
+      answered = { error: { code: "navigated", message: `${refused}, so nothing was ${made}` } };
+    } else {
+      // As it came: the host takes or refuses the whole of it.
+      const asked = ask(op, args as never);
+      args = undefined; // nothing of it is kept once it is sent
+      answered = (await asked) as Replies[Op];
+    }
   } catch {
     answered = unavailable("the extension failed; the change may not have been made");
   }
   changing = undefined;
   if (running && filling === running) filling = undefined;
   const { error } = answered;
-  if (op === "use" && error && unfilled?.alias === alias && unfilled.saved_at === savedAt) {
+  // A new password that is still saved and not filled keeps its offers.
+  const offered = op === "use" || op === "refill";
+  if (offered && error && unfilled?.alias === alias && unfilled.saved_at === savedAt) {
     error.details = { ...error.details, saved: unfilled };
   }
   unfilled = (error?.details?.saved as Unfilled | undefined) ?? (error ? unfilled : undefined);

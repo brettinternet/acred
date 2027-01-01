@@ -20,6 +20,7 @@ import {
   say,
   send,
   spelled,
+  where,
   windowed,
 } from "./ui";
 
@@ -418,9 +419,13 @@ function show(given: Given): void {
   }
 }
 
+// Whether the form is all that its window was opened on.
+let lone = false;
+
 // A form that is alone, as in a window opened on it, has nowhere to go back to.
 export function openForm(given: Given, done: (saved?: string) => void, alone = false): void {
   left = done;
+  lone = alone;
   show(given);
   back.hidden = alone;
   $("list").hidden = $("account").hidden = true;
@@ -440,6 +445,7 @@ function leave(saved?: string): void {
 back.onclick = () => leave();
 
 apart.onclick = () => {
+  const { page } = where();
   const site = (value: string): [string, string] => ["site", value];
   void openWindow(
     viewed
@@ -451,6 +457,7 @@ apart.onclick = () => {
             .filter((each) => !each.includes("@"))
             .map(site),
           ...(opens ? [["opens", opens] as [string, string]] : []),
+          ...(page ? [["page", page] as [string, string]] : []),
         ],
   );
 };
@@ -500,7 +507,7 @@ async function change(
 ): Promise<void> {
   const label = button.textContent;
   const edited = request.op === "save" && request.account.replaces;
-  const sent: Promise<Replies["save" | "remove"]> = send(request);
+  const sent: Promise<Replies["save" | "remove"]> = send({ ...request, ...where() });
   maskAll();
   say("");
   busy(true);
@@ -514,9 +521,12 @@ async function change(
     else leave(edited ? (result as { alias: string }).alias : "");
     return;
   }
-  // Saved, and not filled: the list says so, and what can be done.
-  if (error.details?.saved && !windowed) {
-    leave("");
+  // Saved, and not filled: the list says so, and what can be done. A window
+  // that has the form alone becomes one of the list.
+  if (error.details?.saved) {
+    if (!lone) return leave("");
+    location.hash = String(new URLSearchParams({ list: "", from: String(where().window) }));
+    location.reload();
     return;
   }
   fail(error.message);
