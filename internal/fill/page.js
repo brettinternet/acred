@@ -76,6 +76,9 @@ function acred(op, arg) {
   // A field that takes one character of a code.
   const single = (el) => el.getAttribute("maxlength") === "1";
 
+  // An input that can be a box of a split code.
+  const isBox = (el) => single(el) && ["text", "tel", "number", "password"].includes(el.type);
+
   // A masked code: a password input that says otp, 2fa, or mfa as a word of its
   // own, as "rootpassword" does not.
   function maskedCode(el) {
@@ -124,7 +127,7 @@ function acred(op, arg) {
     // Single-character boxes are only ever filled as a whole row.
     const rows = new Map();
     for (const el of inputs) {
-      if (!single(el) || !["text", "tel", "number", "password"].includes(el.type)) continue;
+      if (!isBox(el)) continue;
       const owner = el.form || el.getRootNode();
       rows.set(owner, [...(rows.get(owner) || []), el]);
     }
@@ -897,7 +900,8 @@ function acred(op, arg) {
       code && otp.length > 1 && otp.some((el) => wrote.has(el) && !el.isConnected)
         ? allInputs().filter((el) => {
             const v = value.get.call(el);
-            return !before.has(el) && v.length === 1 && code.includes(v);
+            // Also one the page has locked while it checks: it shows the digit.
+            return !before.has(el) && isBox(el) && shown(el) && v !== "" && code.includes(v);
           })
         : [];
     // An input the page took out may be put back, so it is emptied too.

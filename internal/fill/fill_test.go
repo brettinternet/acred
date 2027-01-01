@@ -265,8 +265,9 @@ func TestAfterDetection(t *testing.T) {
 		{name: "gone while waiting", steps: map[string]step{"left": gone}, submitted: true, lastOp: "left"},
 		{name: "kept value is cleared", steps: map[string]step{"left": {}}, submitted: true, lastOp: "clear"},
 		{name: "gone at clear", steps: map[string]step{"left": {}, "clear": gone}, submitted: true, lastOp: "clear"},
-		{name: "dialog at fill", steps: map[string]step{"fill": hang}, code: acrederr.PageUnresponsive, lastOp: "clear"},
-		{name: "dialog at submit", steps: map[string]step{"submit": hang}, code: acrederr.PageUnresponsive, lastOp: "clear"},
+		{name: "dialog at fill", steps: map[string]step{"fill": hang}, code: acrederr.PageUnresponsive, lastOp: "fill"},
+		{name: "dialog at fill without submit", noSubmit: true, steps: map[string]step{"fill": hang}, code: acrederr.PageUnresponsive, lastOp: "clear"},
+		{name: "dialog at submit", steps: map[string]step{"submit": hang}, code: acrederr.PageUnresponsive, lastOp: "submit"},
 		{name: "dialog after submit", steps: map[string]step{"left": hang}, code: acrederr.PageUnresponsive, submitted: true, lastOp: "left"},
 		{
 			name:  "blocked by validation",
