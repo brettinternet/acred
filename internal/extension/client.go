@@ -270,7 +270,7 @@ func (c *Client) realmErr(err error) error {
 	case acrederr.IsCode(err, acrederr.Navigated):
 		return fmt.Errorf("%w: %s", fill.ErrGone, err.Error())
 	case errors.Is(err, errClosed):
-		return Unavailable(c.name, err, "the connection closed; values may still be in the page")
+		return Unavailable(c.name, fmt.Errorf("%w: %w", fill.ErrLost, err), "the connection closed")
 	}
 	return err
 }

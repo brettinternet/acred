@@ -1152,6 +1152,6 @@ function acred(op, arg) {
       return { left: left(sent()) || (!realm.chosen.secrets.length && !blocked()) };
     case "clear":
       // A submit seen by a page that stopped answering may still be on its way.
-      return arg.unanswered && realm.chosen.submitted ? {} : giveUpWaiting();
+      return arg.unanswered && realm.chosen.submitted ? { kept: true } : giveUpWaiting();
   }
 }

@@ -27,6 +27,11 @@ func ScriptDigest() string {
 // ErrGone is returned by Realm.Call once the realm's document has been replaced or its tab closed.
 var ErrGone = errors.New("realm gone")
 
+// ErrLost is wrapped by an error of Open or Realm.Call once the connection to
+// the browser is lost, which leaves a document as it was. Such a failure is an
+// *acrederr.Error, and Fill adds to its message what is left in the page.
+var ErrLost = errors.New("connection lost")
+
 // Page is a top-level page in the bound browser. It has no title: Chrome makes
 // one from the URL of a page that sets none, which may hold a password.
 type Page struct {

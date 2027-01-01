@@ -270,6 +270,13 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 			if got := browser.Eval(t, id, chrometest.Values); got != tc.values {
 				t.Errorf("values = %s, want %s", got, tc.values)
 			}
+			says := "the secret fields were cleared"
+			if tc.sends {
+				says = "the values may still be in the page"
+			}
+			if tc.timeout && !strings.HasSuffix(err.Error(), "; "+says) {
+				t.Errorf("error = %v, want it to say %s", err, says)
+			}
 			if !tc.sends {
 				if posted.Load() != nil {
 					t.Error("the form was sent")
