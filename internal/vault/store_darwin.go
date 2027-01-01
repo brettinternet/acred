@@ -5,7 +5,6 @@ package vault
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -228,7 +227,7 @@ func keychainError(status int32) error {
 		cause = ErrAccessDenied
 		code, message = acrederr.StoreDenied, "the macOS keychain denied access"
 	}
-	return &acrederr.Error{Code: code, Message: fmt.Sprintf("%s (OSStatus %d)", message, status), Err: cause}
+	return &acrederr.Error{Code: code, Message: message, Details: map[string]any{"os_status": status}, Err: cause}
 }
 
 const cfStringEncodingUTF8 uint32 = 0x08000100

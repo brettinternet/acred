@@ -116,8 +116,9 @@ func (q *Queue) ReserveWithin(alias string, period, within time.Duration) (*Rese
 	after = max(after, 1)
 	return nil, &acrederr.Error{
 		Code:    acrederr.TOTPBusy,
-		Message: fmt.Sprintf("another sign-in to %q holds every TOTP period in the next %s; retry in %ds", alias, within.Round(time.Second), after),
+		Message: fmt.Sprintf("other sign-ins hold this account's next TOTP codes; try again in %ds", after),
 		Details: map[string]any{
+			"alias":               alias,
 			"retry_after_seconds": after,
 			"retry_at":            t.Add(time.Duration(after) * time.Second).UTC().Format(time.RFC3339),
 		},

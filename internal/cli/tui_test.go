@@ -260,6 +260,20 @@ func TestTUITabs(t *testing.T) {
 	h.deps.ProbeBrowser = func(context.Context, Binding) (ProbedBrowser, error) { return probed, failure }
 	client := tuiClient{deps: h.deps, binding: binding}
 
+	// The number of a keychain failure is drawn from the message alone.
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) {
+		return nil, &acrederr.Error{Code: acrederr.StoreUnavailable, Message: "the macOS keychain failed",
+			Details: map[string]any{"os_status": -50}}
+	}
+	broken := tuiClient{deps: h.deps, binding: binding}
+	_, listed := broken.Accounts(t.Context())
+	_, filled := broken.Fill(t.Context(), fill.Options{})
+	for _, err := range []error{listed, filled} {
+		if err == nil || err.Error() != "the macOS keychain failed (OSStatus -50)" {
+			t.Fatalf("keychain failure = %v", err)
+		}
+	}
+
 	found, err := client.Tabs(t.Context())
 	if err != nil || found.Name != "Chrome 159" || len(found.Pages) != 2 ||
 		found.Pages[0].URL != "https://example.com/login" || found.Pages[1].URL != "data:" {

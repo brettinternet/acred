@@ -55,7 +55,7 @@ func (a *Algorithm) UnmarshalText(b []byte) error {
 	case "SHA512":
 		*a = SHA512
 	default:
-		return errors.New("totp: algorithm must be SHA1, SHA256, or SHA512")
+		return errors.New("the TOTP algorithm must be SHA1, SHA256, or SHA512")
 	}
 	return nil
 }
@@ -102,13 +102,13 @@ func (c Config) Secret() []byte { return bytes.Clone(c.secret) }
 func New(secret []byte, algorithm Algorithm, digits int, period time.Duration) (Config, error) {
 	switch {
 	case len(secret) == 0:
-		return Config{}, errors.New("totp: secret is empty")
+		return Config{}, errors.New("the TOTP secret is empty")
 	case algorithm < SHA1 || algorithm > SHA512:
-		return Config{}, errors.New("totp: algorithm must be SHA1, SHA256, or SHA512")
+		return Config{}, errors.New("the TOTP algorithm must be SHA1, SHA256, or SHA512")
 	case digits < 6 || digits > 8:
-		return Config{}, errors.New("totp: digits must be 6, 7, or 8")
+		return Config{}, errors.New("a TOTP code has 6, 7, or 8 digits")
 	case period < time.Second || period%time.Second != 0 || period/time.Second > math.MaxInt32:
-		return Config{}, errors.New("totp: period must be a positive number of seconds")
+		return Config{}, errors.New("the TOTP period must be a positive number of seconds")
 	}
 	return Config{secret: bytes.Clone(secret), algorithm: algorithm, digits: digits, period: period}, nil
 }
@@ -123,7 +123,7 @@ func (c Config) GoString() string { return c.String() }
 // Format redacts the secret under every verb, including %x and %+v.
 func (c Config) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(c.String())) }
 
-var errSecret = errors.New("totp: secret is not valid base32")
+var errSecret = errors.New("the TOTP secret is not valid base32")
 
 // Parse accepts an otpauth://totp/ URI or a bare base32 secret.
 // Errors never contain the input.
@@ -143,18 +143,18 @@ func parseURI(raw string) (Config, error) {
 	// url.Error repeats the input, so never wrap it.
 	u, err := url.Parse(raw)
 	if err != nil {
-		return Config{}, errors.New("totp: malformed otpauth URI")
+		return Config{}, errors.New("the otpauth URI is malformed")
 	}
 	switch strings.ToLower(u.Host) {
 	case "totp":
 	case "hotp":
-		return Config{}, errors.New("totp: otpauth://hotp is not supported; use otpauth://totp")
+		return Config{}, errors.New("an otpauth://hotp URI is not supported; use otpauth://totp")
 	default:
-		return Config{}, errors.New("totp: otpauth URI must be otpauth://totp/")
+		return Config{}, errors.New("the otpauth URI must be otpauth://totp/")
 	}
 	q, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
-		return Config{}, errors.New("totp: malformed otpauth URI query")
+		return Config{}, errors.New("the otpauth URI has a malformed query")
 	}
 	param := func(name string) (string, error) {
 		var vals []string
@@ -164,7 +164,7 @@ func parseURI(raw string) (Config, error) {
 			}
 		}
 		if len(vals) > 1 {
-			return "", fmt.Errorf("totp: otpauth URI repeats %s", name)
+			return "", fmt.Errorf("the otpauth URI repeats %s", name)
 		}
 		if len(vals) == 0 {
 			return "", nil
@@ -179,7 +179,7 @@ func parseURI(raw string) (Config, error) {
 		return Config{}, err
 	}
 	if s == "" {
-		return Config{}, errors.New("totp: otpauth URI has no secret")
+		return Config{}, errors.New("the otpauth URI has no secret")
 	}
 	if c.secret, err = decodeSecret(s); err != nil {
 		return Config{}, err
@@ -196,7 +196,7 @@ func parseURI(raw string) (Config, error) {
 	case "SHA512":
 		c.algorithm = SHA512
 	default:
-		return Config{}, errors.New("totp: algorithm must be SHA1, SHA256, or SHA512")
+		return Config{}, errors.New("the TOTP algorithm must be SHA1, SHA256, or SHA512")
 	}
 
 	d, err := param("digits")
@@ -206,7 +206,7 @@ func parseURI(raw string) (Config, error) {
 	if d != "" {
 		n, err := strconv.Atoi(d)
 		if err != nil || n < 6 || n > 8 {
-			return Config{}, errors.New("totp: digits must be 6, 7, or 8")
+			return Config{}, errors.New("a TOTP code has 6, 7, or 8 digits")
 		}
 		c.digits = n
 	}
@@ -218,7 +218,7 @@ func parseURI(raw string) (Config, error) {
 	if p != "" {
 		n, err := strconv.ParseUint(p, 10, 31)
 		if err != nil || n == 0 {
-			return Config{}, errors.New("totp: period must be a positive number of seconds")
+			return Config{}, errors.New("the TOTP period must be a positive number of seconds")
 		}
 		c.period = time.Duration(n) * time.Second
 	}
@@ -235,7 +235,7 @@ func decodeSecret(s string) ([]byte, error) {
 		return unicode.ToUpper(r)
 	}, s)
 	if s == "" {
-		return nil, errors.New("totp: secret is empty")
+		return nil, errors.New("the TOTP secret is empty")
 	}
 	// The decoder drops a trailing partial byte instead of rejecting a length
 	// no encoder produces.

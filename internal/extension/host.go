@@ -25,7 +25,7 @@ const (
 )
 
 // errNameInUse is a second instance asking for the name of a live one.
-var errNameInUse = errors.New("another browser already uses this name; give one of them another name in the acred extension")
+var errNameInUse = errors.New("another browser already uses this name; give one of them another name")
 
 // Host is the native messaging host of one browser: a relay between the
 // extension and the processes of one user, which also answers the extension.
@@ -95,7 +95,7 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 		return err
 	}
 	if greeting.Protocol != protocolVersion {
-		return refuse(errors.New("the extension and acred speak different protocol versions; update both to the same version"))
+		return refuse(errors.New("acred and its extension are different versions; update both"))
 	}
 	welcome, err := json.Marshal(greeting)
 	if err != nil {

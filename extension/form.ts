@@ -85,7 +85,7 @@ function further(): Pick<Account, "fields" | "secret_fields"> | undefined {
     if (!named || !value.value) message = "a field needs a name and a value";
     else if (names.has(name.value)) message = "two fields have the same name";
     if (message) {
-      fail({ code: "usage", message });
+      fail(message);
       (value.value ? name : value).focus();
       return;
     }
@@ -188,7 +188,7 @@ async function change(
     leave(true);
     return;
   }
-  fail(error);
+  fail(error.message);
   button.focus(); // what was typed is still there, so from where it was sent
   await send({ op: "seen" });
 }

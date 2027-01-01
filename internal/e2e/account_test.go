@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/chrometest"
 	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/e2e"
@@ -262,7 +261,7 @@ func TestPersonChangesAccounts(t *testing.T) {
 			f.save(t, p.approved+"/login?next=1", username, firstPassword)
 			decided(f, change, true, absent, firstPassword, seed)
 			if setting == "deny" {
-				p.shows(t, "not_permitted", "extension.save")
+				p.says(t, "The configuration file sets extension.save to deny, so nothing is saved or removed.")
 				absent()
 				f.holds(t, username, firstPassword, seed)
 				p.save(t, vault.Account{Alias: name, Origins: []string{p.approved}, Password: firstPassword})
@@ -293,7 +292,7 @@ func TestPersonChangesAccounts(t *testing.T) {
 			switch setting {
 			case "confirm":
 				decided(f, change, false, kept, password, seed)
-				p.shows(t, "not_permitted", "the change was not confirmed")
+				p.says(t, "The change was not confirmed; nothing was changed.")
 				kept()
 				f.holds(t, username, password, seed)
 				f.press(t, f.page, "Enter") // without typing again
@@ -306,7 +305,7 @@ func TestPersonChangesAccounts(t *testing.T) {
 				}
 				f = p.change(t, name)
 			case "deny":
-				p.shows(t, "not_permitted")
+				p.says(t, "The configuration file sets extension.save to deny, so nothing is saved or removed.")
 				kept()
 				f.holds(t, username, password, seed)
 			}
@@ -326,7 +325,7 @@ func TestPersonChangesAccounts(t *testing.T) {
 			f.press(t, f.page, "Enter")
 			decided(f, change, true, present)
 			if setting == "deny" {
-				p.shows(t, "not_permitted")
+				p.says(t, "The configuration file sets extension.save to deny, so nothing is saved or removed.")
 				present()
 				return
 			}
@@ -407,7 +406,7 @@ func TestPersonAddsFields(t *testing.T) {
 
 	// A name with no value is refused, and nothing is sent.
 	f.press(t, f.page, "Enter")
-	p.shows(t, "a field needs a name and a value")
+	p.says(t, "A field needs a name and a value.")
 	f.focus(t, ".added:nth-child(1) .value")
 	insert(e2e.AccountID)
 	click(".added:nth-child(1) .secret")
@@ -429,7 +428,7 @@ func TestPersonAddsFields(t *testing.T) {
 	}
 	f.unkept(t, password, e2e.PIN, e2e.AccountID)
 	answer(t, false)
-	p.shows(t, "not_permitted", "the change was not confirmed")
+	p.says(t, "The change was not confirmed; nothing was changed.")
 	if got := fields(); got != typed {
 		t.Fatalf("after a declined approval the rows hold %s", got)
 	}
@@ -476,10 +475,7 @@ func TestUnexpectedFailure(t *testing.T) {
 	p.shows(t, alias)
 	breakOnce("chrome.tabs", "query")
 	p.choose(t, alias)
-	shown := p.shows(t, alias+": the extension failed; nothing was filled", acrederr.BrowserUnavailable)
-	if strings.Contains(shown, "in the page") {
-		t.Fatalf("a fill that acred was not asked for says: %s", shown)
-	}
+	p.says(t, "The extension failed; nothing was filled.")
 	// Holds the worker in its next call of a browser function, which it makes
 	// before it answers the popup, and stops it there.
 	stopDuring := func(api, method string, ask func()) {
@@ -498,7 +494,7 @@ func TestUnexpectedFailure(t *testing.T) {
 		p.x.StopWorker(t)
 	}
 	stopDuring("chrome.tabs", "query", func() { p.choose(t, alias) })
-	p.shows(t, alias+": the extension stopped before it answered", acrederr.BrowserUnavailable)
+	p.says(t, "The extension stopped before it answered.")
 	p.choose(t, alias)
 	p.closes(t)
 	p.at(t, id, p.approved+"/totp")
@@ -508,7 +504,7 @@ func TestUnexpectedFailure(t *testing.T) {
 	f.typed(t, "alias", "made")
 	breakOnce("chrome.action", "setBadgeText")
 	f.save(t, p.approved, username, password)
-	p.shows(t, "the extension failed", acrederr.BrowserUnavailable)
+	p.says(t, "The extension failed; the change may not have been made.")
 	if p.stored(t, "made") != nil {
 		t.Fatal("saved")
 	}
@@ -525,7 +521,7 @@ func TestUnexpectedFailure(t *testing.T) {
 	}
 	breakOnce("chrome.action", "setBadgeText")
 	remove()
-	p.shows(t, "the extension failed", acrederr.BrowserUnavailable)
+	p.says(t, "The extension failed; the change may not have been made.")
 	if p.stored(t, "made") == nil {
 		t.Fatal("removed")
 	}
@@ -535,7 +531,7 @@ func TestUnexpectedFailure(t *testing.T) {
 	f = p.change(t, "")
 	f.typed(t, "alias", "made")
 	stopDuring("chrome.action", "setBadgeText", func() { f.save(t, p.approved, username, password) })
-	p.shows(t, "stopped before it answered; the change may not have been made", acrederr.BrowserUnavailable)
+	p.says(t, "The extension stopped before it answered; the change may not have been made.")
 	f.save(t, p.approved, username, password)
 	p.shows(t, "made", "Settings")
 }
@@ -567,7 +563,7 @@ func TestChangeOutlivesItsPopup(t *testing.T) {
 		}
 		p.badge(t, "!")
 		p.x.Click(t, login)
-		p.shows(t, "made: ", "not_permitted", "the change was not confirmed")
+		p.says(t, "made: the change was not confirmed; nothing was changed.")
 		p.badge(t, "")
 		p.x.ClosePopup(t)
 	}
@@ -724,7 +720,7 @@ func TestFormNeverSubmitsNatively(t *testing.T) {
 	// A hash that does not decode offers no site, and the page works.
 	f.typed(t, "alias", "typed")
 	f.save(t, p.approved, username, password)
-	p.shows(t, "not_permitted")
+	p.says(t, "The configuration file sets extension.save to deny, so nothing is saved or removed.")
 	if got := location(); got != fmt.Sprintf("%q", address) {
 		t.Fatalf("at %s", got)
 	}

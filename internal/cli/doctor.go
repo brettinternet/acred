@@ -216,6 +216,9 @@ func checkStore(ctx context.Context, deps Dependencies, readErr error) check {
 	// The message of a store's own error is fixed text; any other is not shown.
 	if ae, ok := errors.AsType[*acrederr.Error](err); ok {
 		result.Code, text = ae.Code, ae.Message
+		if status, ok := ae.Details["os_status"]; ok {
+			text = fmt.Sprintf("%s (OSStatus %v)", text, status)
+		}
 	}
 	if remedy, ok := errors.AsType[*vault.Remedy](err); ok {
 		text, result.Fix = remedy.Problem, remedy.Fix

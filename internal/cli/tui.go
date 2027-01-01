@@ -2,9 +2,13 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	urfave "github.com/urfave/cli/v3"
@@ -156,7 +160,24 @@ func (c tuiClient) operations() operations {
 }
 
 func (c tuiClient) Accounts(ctx context.Context) ([]vault.AccountSummary, error) {
-	return c.operations().summaries(ctx, "")
+	accounts, err := c.operations().summaries(ctx, "")
+	return accounts, withOSStatus(err)
+}
+
+// withOSStatus puts the macOS status of a keychain failure in its message, where
+// a person can read it to look it up: the terminal UI draws no details.
+func withOSStatus(err error) error {
+	coded, ok := errors.AsType[*acrederr.Error](err)
+	if !ok || coded.Details["os_status"] == nil {
+		return err
+	}
+	shown := *coded
+	shown.Message = fmt.Sprintf("%s (OSStatus %v)", coded.Message, coded.Details["os_status"])
+	// Not twice, as when doctor reports the failed read.
+	shown.Details = maps.Clone(coded.Details)
+	delete(shown.Details, "os_status")
+	shown.Err = err
+	return &shown
 }
 
 // Tabs asks the browser as doctor does, which writes nothing. No full URL, and
@@ -194,7 +215,8 @@ func (c tuiClient) Tabs(ctx context.Context) (tui.Browser, error) {
 	return found, nil
 }
 
-// Fill answers with the code and message the CLI would print.
+// Fill answers with the code, and the message and advice, that the CLI would
+// print, after the name of the account where the message does not have it.
 func (c tuiClient) Fill(ctx context.Context, opts fill.Options) (fill.Result, error) {
 	err := c.bindingErr
 	var result fill.Result
@@ -202,15 +224,20 @@ func (c tuiClient) Fill(ctx context.Context, opts fill.Options) (fill.Result, er
 		result, err = c.operations().fill(ctx, c.deps.bound(c.binding), opts)
 	}
 	if err != nil {
-		return fill.Result{}, drawable(err)
+		shown := drawable(err)
+		if alias, ok := payloadOf(err).Details["alias"].(string); ok && !strings.Contains(shown.Message, strconv.Quote(alias)) {
+			shown.Message = alias + ": " + shown.Message
+		}
+		return fill.Result{}, shown
 	}
 	return result, nil
 }
 
-// drawable is err with the code and message the CLI would print.
-func drawable(err error) error {
-	p := payloadOf(err)
-	return &acrederr.Error{Code: p.Code, Message: p.Message, Details: p.Details}
+// drawable is err with the code, and the message and advice, that the CLI would
+// print.
+func drawable(err error) *acrederr.Error {
+	p := payloadOf(withOSStatus(err))
+	return &acrederr.Error{Code: p.Code, Message: advised(p), Details: p.Details}
 }
 
 func (c tuiClient) View(ctx context.Context, alias string) ([]tui.Value, error) {

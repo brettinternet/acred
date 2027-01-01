@@ -286,14 +286,26 @@ func writeError(out, errOut io.Writer, jsonMode bool, p errorPayload) {
 		_ = writeJSON(out, errorEnvelope{Error: p})
 		return
 	}
-	if p.Code == "usage" || p.Code == "error" {
-		fmt.Fprintf(errOut, "acred: %s\n", p.Message)
-		return
+	switch p.Code {
+	case "usage", "error":
+		fmt.Fprintf(errOut, "acred: %s\n", advised(p))
+	default:
+		fmt.Fprintf(errOut, "acred: %s (%s)\n", advised(p), p.Code)
 	}
-	fmt.Fprintf(errOut, "acred: %s (%s)\n", p.Message, p.Code)
 	for _, key := range slices.Sorted(maps.Keys(p.Details)) {
-		writeDetail(errOut, key, p.Details[key])
+		if key != "advice" {
+			writeDetail(errOut, key, p.Details[key])
+		}
 	}
+}
+
+// advised is a failure's message with its advice, which may name the options of
+// a command: the popup, which has none, shows the message alone.
+func advised(p errorPayload) string {
+	if advice, ok := p.Details["advice"].(string); ok {
+		return p.Message + "; " + advice
+	}
+	return p.Message
 }
 
 // writeDetail prints one recovery fact as JSON, with each element of a list,

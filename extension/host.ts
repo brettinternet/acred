@@ -34,6 +34,7 @@ export class Refusal extends Error {
   constructor(
     readonly code: string,
     message: string,
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -158,7 +159,7 @@ async function receive(port: chrome.runtime.Port, message: HostRequest | HostAns
   } catch (e) {
     reply =
       e instanceof Refusal
-        ? { id, error: { code: e.code, message: e.message } }
+        ? { id, error: { code: e.code, message: e.message, details: e.details } }
         : { id, ...unavailable("the extension failed") };
   }
   if (!id || port !== host) return;

@@ -52,6 +52,20 @@ func (p person) save(t *testing.T, account vault.Account) {
 	}
 }
 
+// says waits for the popup, its form, or the settings to show a failure that
+// reads exactly as said, so with no code and no more of a name than it has.
+func (p person) says(t *testing.T, said string) {
+	t.Helper()
+	popup := p.x.Popup(t)
+	var got string
+	eventually(t, "the popup to say "+said, func() bool {
+		got = p.x.Eval(t, popup, `function () {
+			return [...document.querySelectorAll(".bad:not(button)")].find((e) => e.checkVisibility())?.textContent ?? ""
+		}`)
+		return got == fmt.Sprintf("%q", said)
+	})
+}
+
 // shows waits for the popup to show every one of the texts, and returns it all.
 func (p person) shows(t *testing.T, texts ...string) (shown string) {
 	t.Helper()
@@ -361,7 +375,7 @@ func TestPersonShortcutAndRefusal(t *testing.T) {
 	p.badge(t, "!")
 	p.x.ClosePopup(t)
 	p.x.Click(t, other)
-	p.shows(t, acrederr.OriginNotAllowed)
+	p.says(t, alias+": this account is not for this site.")
 	if len(p.app.Posts()) != posts {
 		t.Fatalf("posts = %v", p.app.Posts())
 	}
@@ -373,19 +387,33 @@ func TestPersonShortcutAndRefusal(t *testing.T) {
 	p.shows(t, alias)
 	p.goTo(t, id, other)
 	p.choose(t, alias)
-	p.shows(t, acrederr.Navigated, "the tab left")
+	p.says(t, "The tab left the page the accounts were listed for; nothing was filled.")
 	p.focused(t, alias)
 	p.badge(t, "")
 	if got := p.x.Eval(t, id, chrometest.Values); strings.Trim(got, `[]",`) != "" || len(p.app.Posts()) != posts {
 		t.Fatalf("values = %s, posts = %v", got, p.app.Posts())
 	}
 
+	// The shortcut names no account, and the popup opens where no row does.
+	p.x.ClosePopup(t)
+	p.save(t, vault.Account{Alias: "third", Origins: []string{p.unapproved}, PasswordCommand: "exit 3"})
+	p.goTo(t, id, other)
+	p.x.Click(t, other)
+	p.shows(t, "third")
+	p.x.ClosePopup(t)
+	p.shortcut(t)
+	p.badge(t, "!")
+	p.goTo(t, id, login)
+	p.x.Click(t, login)
+	p.says(t, "third: the password command failed: exit status 3.")
+	p.goTo(t, id, other)
+
 	// A store the host cannot use is reported with its code and message.
 	p.x.ClosePopup(t)
 	p.save(t, vault.Account{Alias: "third", Origins: []string{p.unapproved}, Password: password})
 	chrometest.BreakHostStore(t)
 	p.x.Click(t, other)
-	p.shows(t, acrederr.StoreDenied)
+	p.shows(t, "The store directory", "is open to group or others; run chmod 700 ")
 }
 
 // menu chooses "Sign in with acred" of the right-click menu. No headless browser

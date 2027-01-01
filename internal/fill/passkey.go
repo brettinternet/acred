@@ -102,7 +102,12 @@ func passkeyKept(err error, format string, args ...any) error {
 	if !ok {
 		return fmt.Errorf("%s: %w", message, err)
 	}
-	return &acrederr.Error{Code: coded.Code, Message: message + ": " + coded.Error(), Details: coded.Details, Err: err}
+	cause := coded.Error()
+	// Not "try again", which could register a second passkey.
+	if coded.Code == acrederr.Navigated {
+		cause = "the page changed"
+	}
+	return &acrederr.Error{Code: coded.Code, Message: message + ": " + cause, Details: coded.Details, Err: err}
 }
 
 // unconfirmed is the failure of a registration whose key is in the account saved
@@ -321,7 +326,7 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 		if late() {
 			return refuse("NotAllowedError", OutOfTime(account))
 		}
-		return none, err
+		return none, ofAccount(account.Alias, err)
 	}
 	encode := base64.RawURLEncoding.EncodeToString
 	answered, err := run("answer", passkeyArgs{
