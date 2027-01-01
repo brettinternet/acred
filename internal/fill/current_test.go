@@ -50,7 +50,8 @@ func TestPersonCurrentPassword(t *testing.T) {
 	t.Cleanup(server.Close)
 	accounts := &vault.Service{Store: &vault.MemoryStore{}}
 	if err := accounts.Save(t.Context(), vault.Account{
-		Alias: "site", Origins: []string{server.URL}, Password: password, CreatedVia: vault.CreatedViaCLI,
+		Alias: "site", Origins: []string{server.URL}, Username: username, Password: password,
+		CreatedVia: vault.CreatedViaCLI,
 	}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -91,4 +92,17 @@ func TestPersonCurrentPassword(t *testing.T) {
 			}
 		})
 	}
+	// A list without the password takes the username as on any other form.
+	t.Run("username listed alone", func(t *testing.T) {
+		browser.Eval(t, id, fmt.Sprintf(`function () { document.body.innerHTML = %q }`,
+			form(`<input name="username">`, other, open, open)))
+		opts := fill.Options{Alias: "site", TargetID: page, Person: true, Only: []string{"username"}}
+		if _, err := filler.Fill(t.Context(), opts); err != nil {
+			t.Fatal(err)
+		}
+		got := browser.Eval(t, id, `function () { return [...document.querySelectorAll("input")].map((el) => el.value) }`)
+		if want := fmt.Sprintf(`[%q,"","",""]`, username); got != want {
+			t.Errorf("inputs hold %s", got)
+		}
+	})
 }

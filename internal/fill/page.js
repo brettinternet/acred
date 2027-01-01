@@ -367,9 +367,11 @@ function acred(op, arg) {
     const claimed = new Set(matched.flatMap((m) => m.found));
     const free = inputs.filter((el) => !claimed.has(el));
     // A person's fill takes the current password alone from a form that changes
-    // it, whether or not its new inputs are marked.
+    // it, whether or not its new inputs are marked. A list without the password
+    // has no use for telling them apart.
     const typed = free.filter(isPassword);
-    const unmarked = arg.person ? unmarkedNew(typed) : [];
+    const wantsPassword = !arg.only || arg.only.includes("password");
+    const unmarked = arg.person && wantsPassword ? unmarkedNew(typed) : [];
     const passwords = typed.filter((el) => !unmarked.includes(el));
     const created = free.filter((el) => asksForNew(el) && !isCode(el));
     const asksNew = passwords.length === 0 && created.length > 0;
