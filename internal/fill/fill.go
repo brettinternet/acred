@@ -377,6 +377,9 @@ type scriptArgs struct {
 	// was given up: a page that has submitted by itself is then left to send its
 	// values.
 	Unanswered bool `json:"unanswered,omitempty"`
+	// Tell has "clear" answer whether it left a secret, not whether the fill
+	// failed.
+	Tell bool `json:"tell,omitempty"`
 }
 
 // scriptReply is what the page script returns. A Code is a refusal.
@@ -389,6 +392,7 @@ type scriptReply struct {
 	Submitted bool                `json:"submitted"`
 	Left      bool                `json:"left"`
 	More      bool                `json:"more"` // the form asks for more than is filled
+	Kept      bool                `json:"kept"` // "clear" left a secret in the page
 	Retry     *Retry              `json:"retry"`
 	// Advice is about the options of a fill, for a caller that has them.
 	Advice string `json:"advice"`
@@ -401,6 +405,7 @@ type session struct {
 	timeout   time.Duration
 	inPage    bool // the secret may be in the page
 	wrote     bool // the page was sent values to fill
+	cleared   bool // the page confirmed that it cleared it again
 	submitted bool // the form was submitted
 	// passkey is what became of a passkey request or key, naming no account.
 	passkey string
@@ -434,6 +439,33 @@ func (s *session) call(ctx context.Context, op string, args scriptArgs) (scriptR
 	return reply, nil
 }
 
+// noAnswer is the failure of a page that did not answer, before leaves says
+// what is left in it.
+const noAnswer = "the page did not answer, possibly because a dialog is open"
+
+// leaves ends the message of a failure that is to say what it leaves in the page.
+// Only once the fill has ended, with what clearing it does, is that known.
+func (s *session) leaves(err error) error {
+	e, ok := errors.AsType[*acrederr.Error](err)
+	if !ok || e.Message != noAnswer && !errors.Is(err, ErrLost) {
+		return err
+	}
+	said := *e
+	said.Message += "; " + s.left()
+	return &said
+}
+
+// left says what the fill has left in the page.
+func (s *session) left() string {
+	switch {
+	case s.cleared:
+		return "the secret fields were cleared"
+	case s.inPage:
+		return "the values may still be in the page"
+	}
+	return "nothing secret was put in the page"
+}
+
 // fail maps the error of a browser call. ErrGone stays in the chain.
 func (s *session) fail(ctx context.Context, err error) error {
 	switch {
@@ -447,13 +479,9 @@ func (s *session) fail(ctx context.Context, err error) error {
 			Err:     err,
 		}
 	case errors.Is(err, context.DeadlineExceeded):
-		values := "nothing secret was put in the page"
-		if s.inPage {
-			values = "the values may still be in the page"
-		}
 		return &acrederr.Error{
 			Code:    acrederr.PageUnresponsive,
-			Message: "the page did not answer, possibly because a dialog is open; " + values,
+			Message: noAnswer,
 			Details: map[string]any{"submitted": s.submitted},
 			Err:     err,
 		}
@@ -520,7 +548,7 @@ func (s *session) withheld(err error) error {
 		became, refusal.Details["submitted"] = "nothing was filled or submitted", false
 	}
 	if s.inPage {
-		became += "; the values may still be in the page"
+		became += "; " + s.left()
 	}
 	refusal.Message = unlisted + "; " + became
 	return refusal
@@ -535,6 +563,8 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	if err := checkScript(f.Browser.ScriptDigest()); err != nil {
 		return Result{}, err
 	}
+	// Deferred first, so that it runs after the clearing.
+	defer func() { err = s.leaves(err) }()
 	submit := len(opts.Only) == 0
 	if opts.Submit != nil {
 		submit = *opts.Submit
@@ -818,7 +848,8 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	defer func() {
 		unanswered := acrederr.IsCode(err, acrederr.PageUnresponsive)
 		if err != nil && s.inPage && !(unanswered && submit) {
-			_, _ = s.call(context.WithoutCancel(ctx), "clear", scriptArgs{Unanswered: unanswered})
+			reply, clearErr := s.call(context.WithoutCancel(ctx), "clear", scriptArgs{Tell: true, Unanswered: unanswered})
+			s.cleared = clearErr == nil && !reply.Kept
 		}
 	}()
 

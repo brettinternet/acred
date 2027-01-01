@@ -39,6 +39,20 @@ const copiedCode = `<!doctype html><form><input name="otp" autocomplete="one-tim
   request.send();
 }, {once: true});</script>`
 
+// keptCode holds the page's thread as the code is written, and writes it back
+// once cleared.
+const keptCode = `<!doctype html><form><input name="otp" autocomplete="one-time-code"></form>
+<script>const input = document.querySelector("[name=otp]");
+let code = "";
+input.addEventListener("input", () => {
+  if (!input.value) return void setTimeout(() => input.value = code);
+  if (code) return;
+  code = input.value;
+  const request = new XMLHttpRequest();
+  request.open("GET", "/block", false);
+  request.send();
+});</script>`
+
 // splitCode renders its whole form again, keeping the values, as the last box is
 // written, then holds the page's thread.
 var splitCode = `<!doctype html><form>` + strings.Repeat(otpBox, 6) +
@@ -53,6 +67,31 @@ var splitCode = `<!doctype html><form>` + strings.Repeat(otpBox, 6) +
   request.open("GET", "/block", false);
   request.send();
 }, {once: true});</script>`
+
+// anewCode holds the page's thread as the last box is written. Once the first is
+// emptied, it puts the code back in boxes rendered anew: one of them at
+// /one-anew, and all, hidden, at /hidden-anew.
+var anewCode = `<!doctype html><form>` + strings.Repeat(otpBox, 6) + `</form>
+<script>const boxes = [...document.querySelectorAll("[name=d]")];
+let code;
+boxes[5].addEventListener("input", () => {
+  if (code) return;
+  code = boxes.map((box) => box.value);
+  const request = new XMLHttpRequest();
+  request.open("GET", "/block", false);
+  request.send();
+});
+boxes[0].addEventListener("input", () => {
+  if (boxes[0].value) return;
+  setTimeout(() => boxes.forEach((box, i) => {
+    const hidden = location.pathname === "/hidden-anew";
+    if (!hidden && i !== 2) return void (box.value = code[i]);
+    const fresh = box.cloneNode();
+    fresh.value = code[i];
+    if (hidden) fresh.style.display = "none";
+    box.replaceWith(fresh);
+  }));
+});</script>`
 
 // sendsLater holds the page's thread as the password is written, and only then
 // reads the form and sends it, with no submit event.
@@ -153,6 +192,10 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 			switch r.URL.Path {
 			case "/code":
 				page = copiedCode
+			case "/kept":
+				page = keptCode
+			case "/one-anew", "/hidden-anew":
+				page = anewCode
 			case "/plain":
 				page = plainLogin
 			case "/split":
@@ -208,6 +251,10 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 	})
 
 	cleared := fmt.Sprintf(`[%q,""]`, username)
+	digits, err := json.Marshal(strings.Split(config.Code(time.Unix(3_000_000, 0)), ""))
+	if err != nil {
+		t.Fatal(err)
+	}
 	kept := fmt.Sprintf(`[%q,%q]`, username, password)
 	tests := []struct {
 		name    string
@@ -218,6 +265,7 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 		path    string
 		only    []string
 		sends   bool // the page still sends the password
+		kept    bool // the page writes the code back
 	}{
 		{name: "cancelled", values: cleared},
 		{name: "cancelled with submit", submit: true, values: cleared},
@@ -227,6 +275,12 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 		{name: "split code in a form rendered again", path: "/split", only: []string{"totp"}, values: `["","","","","","","0","0","0"]`},
 		{name: "page sends after it was blocked", path: "/later", submit: true, timeout: true, sends: true, values: kept},
 		{name: "page submits itself, without submit", path: "/itself", timeout: true, sends: true, values: kept},
+		{name: "code written back", path: "/kept", only: []string{"totp"}, timeout: true, kept: true,
+			values: fmt.Sprintf(`[%q]`, config.Code(time.Unix(3_000_000, 0)))},
+		{name: "split code put back with a box rendered anew", path: "/one-anew", only: []string{"totp"}, timeout: true,
+			kept: true, values: string(digits)},
+		{name: "split code put back in hidden new boxes", path: "/hidden-anew", only: []string{"totp"}, timeout: true,
+			kept: true, values: string(digits)},
 		{name: "copied code", path: "/code", only: []string{"totp"}, values: `["",""]`},
 	}
 	for _, tc := range tests {
@@ -269,6 +323,13 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 			}
 			if got := browser.Eval(t, id, chrometest.Values); got != tc.values {
 				t.Errorf("values = %s, want %s", got, tc.values)
+			}
+			says := "the secret fields were cleared"
+			if tc.sends || tc.kept {
+				says = "the values may still be in the page"
+			}
+			if tc.timeout && !strings.HasSuffix(err.Error(), "; "+says) {
+				t.Errorf("error = %v, want it to say %s", err, says)
 			}
 			if !tc.sends {
 				if posted.Load() != nil {

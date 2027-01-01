@@ -261,6 +261,7 @@ func TestTOTP(t *testing.T) {
 func TestAfterDetection(t *testing.T) {
 	gone := step{err: ErrGone}
 	hang := step{hang: true}
+	lost := step{err: &acrederr.Error{Code: acrederr.BrowserUnavailable, Message: "lost", Err: ErrLost}}
 	tests := []struct {
 		name      string
 		steps     map[string]step
@@ -268,6 +269,7 @@ func TestAfterDetection(t *testing.T) {
 		code      string // empty for success
 		submitted bool
 		lastOp    string
+		says      string // how the message ends, if it says what is left in the page
 	}{
 		{name: "submitted", submitted: true, lastOp: "left"},
 		{name: "no submit leaves values", noSubmit: true, lastOp: "fill"},
@@ -276,10 +278,22 @@ func TestAfterDetection(t *testing.T) {
 		{name: "gone while waiting", steps: map[string]step{"left": gone}, submitted: true, lastOp: "left"},
 		{name: "kept value is cleared", steps: map[string]step{"left": {}}, submitted: true, lastOp: "clear"},
 		{name: "gone at clear", steps: map[string]step{"left": {}, "clear": gone}, submitted: true, lastOp: "clear"},
-		{name: "dialog at fill", steps: map[string]step{"fill": hang}, code: acrederr.PageUnresponsive, lastOp: "fill"},
-		{name: "dialog at fill without submit", noSubmit: true, steps: map[string]step{"fill": hang}, code: acrederr.PageUnresponsive, lastOp: "clear"},
-		{name: "dialog at submit", steps: map[string]step{"submit": hang}, code: acrederr.PageUnresponsive, lastOp: "submit"},
-		{name: "dialog after submit", steps: map[string]step{"left": hang}, code: acrederr.PageUnresponsive, submitted: true, lastOp: "left"},
+		{name: "dialog at fill", steps: map[string]step{"fill": hang}, code: acrederr.PageUnresponsive, lastOp: "fill", says: "; the values may still be in the page"},
+		{name: "dialog at fill without submit", noSubmit: true, steps: map[string]step{"fill": hang}, code: acrederr.PageUnresponsive, lastOp: "clear", says: "; the secret fields were cleared"},
+		{
+			name: "dialog at fill and clear", noSubmit: true, steps: map[string]step{"fill": hang, "clear": hang},
+			code: acrederr.PageUnresponsive, lastOp: "clear", says: "; the values may still be in the page",
+		},
+		{
+			name: "connection lost at fill", steps: map[string]step{"fill": lost, "clear": lost},
+			code: acrederr.BrowserUnavailable, lastOp: "clear", says: "; the values may still be in the page",
+		},
+		{
+			name: "connection lost before anything was written", steps: map[string]step{"detect": lost},
+			code: acrederr.BrowserUnavailable, lastOp: "detect", says: "; nothing secret was put in the page",
+		},
+		{name: "dialog at submit", steps: map[string]step{"submit": hang}, code: acrederr.PageUnresponsive, lastOp: "submit", says: "; the values may still be in the page"},
+		{name: "dialog after submit", steps: map[string]step{"left": hang}, code: acrederr.PageUnresponsive, submitted: true, lastOp: "left", says: "; the values may still be in the page"},
 		{
 			name:  "blocked by validation",
 			steps: map[string]step{"left": {}, "clear": {reply: scriptReply{Code: acrederr.SubmitBlocked}}},
@@ -307,6 +321,9 @@ func TestAfterDetection(t *testing.T) {
 				}
 			} else {
 				e := wantError(t, err, tc.code)
+				if !strings.HasSuffix(e.Message, tc.says) {
+					t.Errorf("message = %q, want it to end %q", e.Message, tc.says)
+				}
 				if tc.code == acrederr.PageUnresponsive && e.Details["submitted"] != tc.submitted {
 					t.Errorf("details = %v, want submitted %v", e.Details, tc.submitted)
 				}
