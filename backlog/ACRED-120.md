@@ -1,11 +1,11 @@
 ---
 id: ACRED-120
 title: Do not name an account that was denied during a call that succeeds
-status: todo
+status: in-progress
 type: bug
 priority: medium
 created: 2027-01-01T04:05:18Z
-updated: 2027-01-01T04:05:18Z
+updated: 2027-01-01T04:20:54Z
 ---
 
 ACRED-103 keeps the name of an account from an agent that did not name it, when the account is denied, renamed, or removed during the call and the call then fails. A call that succeeds still gives the name.
