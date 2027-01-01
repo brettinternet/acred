@@ -378,6 +378,40 @@ func TestFillAsksForWhatWasChosen(t *testing.T) {
 	}
 }
 
+// The person chooses which tab gets the password, so rows of two tabs must not
+// read alike where a narrow screen cuts them, wherever the addresses differ.
+func TestTabRowsStayApart(t *testing.T) {
+	long := strings.Repeat("/settings", 12)
+	for name, paths := range map[string][2]string{
+		"at the end":    {long + "/profile", long + "/security"},
+		"in the middle": {long + "/alice" + long, long + "/carol" + long},
+	} {
+		tabs := []fill.Page{
+			{ID: "T1", URL: "https://github.example" + paths[0]},
+			{ID: "T2", URL: "https://github.example" + paths[1]},
+		}
+		m := start(t, &fakeClient{
+			accounts: accounts(t, "github"),
+			browser:  Browser{Name: "Chrome 159", Pages: tabs},
+			refusals: []error{&acrederr.Error{
+				Code: acrederr.AmbiguousTab, Message: "2 tabs", Details: map[string]any{"candidates": tabs},
+			}},
+		})
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		press(t, m, "enter")
+		var rows []string
+		_, menu, _ := strings.Cut(screenText(m), "which tab?")
+		for line := range strings.SplitSeq(menu, "\n") {
+			if _, row, found := strings.Cut(line, "https://github"); found {
+				rows = append(rows, strings.TrimSpace(row))
+			}
+		}
+		if len(rows) != 2 || rows[0] == rows[1] {
+			t.Errorf("%s: rows %q:\n%s", name, rows, screenText(m))
+		}
+	}
+}
+
 // A copied value is never drawn, a shown one is gone when its time is over or
 // the account is left, and a secret does not stay on the clipboard.
 func TestSecretsDoNotStay(t *testing.T) {

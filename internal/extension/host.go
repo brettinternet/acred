@@ -515,7 +515,7 @@ func (r *relay) answer(m message) {
 		}
 		// A form submitted by GET leaves the password or code in the URL.
 		for i := range list.Pages {
-			list.Pages[i].URL = fill.RedactURL(list.Pages[i].URL)
+			list.Pages[i].URL = fill.PersonURL(list.Pages[i].URL)
 		}
 		answer.Result, _ = json.Marshal(list)
 	}

@@ -109,6 +109,16 @@ func fitSpans(spans []span, width int, fill style) string {
 	return text + fill.render(strings.Repeat(" ", width-used))
 }
 
+// cutMiddle fits text in width cells by cutting from its middle.
+func cutMiddle(text string, width int) string {
+	textWidth := ansi.StringWidth(text)
+	if textWidth <= width {
+		return text
+	}
+	left := (width - 1) / 2
+	return ansi.Truncate(text, left, "") + "…" + ansi.TruncateLeft(text, textWidth-(width-1-left), "")
+}
+
 // truncateLeft fits text in width cells by cutting from the left, which keeps
 // the end of what is being typed.
 func truncateLeft(text string, width int) string {

@@ -202,7 +202,7 @@ func (c tuiClient) Tabs(ctx context.Context) (tui.Browser, error) {
 		return none, c.binding.Unavailable(err, "the browser does not answer")
 	}
 	for i := range pages {
-		pages[i].URL = fill.RedactURL(pages[i].URL)
+		pages[i].URL = fill.PersonURL(pages[i].URL)
 	}
 	found := tui.Browser{Name: "browser", Pages: pages}
 	// A busy browser can fail this, which says nothing against its tabs.

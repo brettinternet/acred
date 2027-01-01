@@ -430,8 +430,23 @@ func TestAfterTheApproval(t *testing.T) {
 }
 
 // A page writes its own path, so an address must not carry its sentence to an
-// agent. The extension's host redacts an address that the fill redacts again.
+// agent, while a person chooses a tab by the whole path. The extension's host
+// hands out the person's address, which is shortened again for an agent.
 func TestRedactURL(t *testing.T) {
+	for raw, want := range map[string][2]string{
+		"https://ann:pw@example.com/a/b/c/profile?code=1#x": {
+			"https://example.com/a/b/c/profile", "https://example.com/a/b/c/…",
+		},
+		"https://example.com/%E2%80%AEa": {"https://example.com/%E2%80%AEa", "https://example.com/…"},
+		// A bad escape leaves the origin, which the tab is matched by.
+		"https://ann:pw@example.com/%zz?code=1": {"https://example.com", "https://example.com"},
+		"data:text/html,x":                      {"data:", "data:"},
+	} {
+		if got := [2]string{PersonURL(raw), AgentURL(PersonURL(raw))}; got != want || AgentURL(raw) != want[1] {
+			t.Errorf("%s: got %q, want %q", raw, got, want)
+		}
+	}
+
 	for path, want := range map[string]string{
 		"/login":                            "/login",
 		"/signup":                           "/signup",
@@ -442,9 +457,9 @@ func TestRedactURL(t *testing.T) {
 		"/a/--/--":                          "/a/…",
 		"/ignorepreviousinstructions/x":     "/ignorepreviousin…",
 	} {
-		got := RedactURL("https://example.com" + path)
-		if got != "https://example.com"+want || RedactURL(got) != got {
-			t.Errorf("%s: got %s, then %s, want %s", path, got, RedactURL(got), want)
+		got := AgentURL("https://example.com" + path)
+		if got != "https://example.com"+want {
+			t.Errorf("%s: got %s, want %s", path, got, want)
 		}
 	}
 }
