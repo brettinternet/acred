@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-46, ACRED-64, ACRED-76]
 files: [internal/tui/, internal/cli/tui.go, docs/]
 created: 2026-12-31T18:42:34Z
-updated: 2027-01-01T08:07:03Z
+updated: 2027-01-01T08:53:41Z
 ---
 
 Do in the terminal UI what `acred import`, `acred backup`, and `acred restore` do, with the accounts of a file in a list to look through before anything is written.
@@ -46,14 +46,22 @@ Export, looking for files, editing an account before it is imported (`e` does it
 
 ## Acceptance criteria
 
-- [ ] i opens an export of another manager or a backup of acred, lists what is in it, and writes only what is taken, after one question
-- [ ] An account that differs from the one here is changed only if the person takes it, and the list says which values differ without showing any
-- [ ] Imported accounts are set to deny for agents unless the person changes that in the view, and restored ones keep their setting
-- [ ] b writes a backup that acred restore reads, with the approval that acred backup takes
-- [ ] No view holds a value of the file, or a typed passphrase or its length
+- [x] i opens an export of another manager or a backup of acred, lists what is in it, and writes only what is taken, after one question
+  Evidence: ran 9b496ea05605: mise exec -- go test -count=1 -v ./internal/cli ./internal/tui -run 'TestTUIImportWritesOnlyWhatIsTaken|TestTUIBackupAndRestore|TestFileChoicesAreAskedAbout'
+- [x] An account that differs from the one here is changed only if the person takes it, and the list says which values differ without showing any
+  Evidence: ran 9b496ea05605: mise exec -- go test -count=1 -v ./internal/cli -run 'TestTUIImportWritesOnlyWhatIsTaken|TestTUIBackupAndRestore'
+- [x] Imported accounts are set to deny for agents unless the person changes that in the view, and restored ones keep their setting
+  Evidence: ran 9b496ea05605: mise exec -- go test -count=1 -v ./internal/cli -run 'TestTUIImportWritesOnlyWhatIsTaken|TestTUIBackupAndRestore'
+- [x] b writes a backup that acred restore reads, with the approval that acred backup takes
+  Evidence: ran 9b496ea05605: mise exec -- go test -count=1 -v ./internal/cli -run TestTUIBackupAndRestore
+- [x] No view holds a value of the file, or a typed passphrase or its length
+  Evidence: ran 9b496ea05605: mise exec -- go test -count=1 -v ./internal/cli ./internal/tui -run 'TestTUIImportWritesOnlyWhatIsTaken|TestTUIBackupAndRestore|TestPassphraseIsNotDrawnOrKept'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 9b496ea05605: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 9b496ea05605: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip(Now|f)?\(|^-.*t\.(Error|Fatal)"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 9b496ea05605: README, docs/design.md and docs/tui.md describe i and b as implemented, with their entries in the record of activity; acred tui --help names both; task ci (which runs check:format) passes on this commit.

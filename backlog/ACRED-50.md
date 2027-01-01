@@ -18,7 +18,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T17:33:18Z
-updated: 2027-01-01T08:06:56Z
+updated: 2027-01-01T08:48:12Z
 ---
 
 Show and copy the password, the one-time code, and the secret named fields of an account in the popup, approved outside the browser each time by default.
@@ -60,17 +60,28 @@ Copying a secret from the host on Linux, an approval on Linux, showing the TOTP 
 
 ## Acceptance criteria
 
-- [ ] A password, a secret named field, and a one-time code can be shown and, on macOS, copied from the account view, stored or from a command, and a TOTP secret never can
-- [ ] extension.reveal is confirm by default and takes allow and deny; the published schema, docs/design.md, and acred doctor say what it is
-- [ ] Under confirm each one is approved outside the browser first, and without the approval no secret is read, no command runs, and no code is reserved
-- [ ] A copied secret never enters the browser, is marked concealed on the macOS pasteboard, and is cleared after 45 seconds or when the host ends unless something else was copied since
-- [ ] A shown value leaves the page after 45 seconds, when its code ends, on Hide, and when the view is left, and is dropped, with ! on the toolbar button, if the popup closed before it came
-- [ ] A shown or copied code has at least 10 seconds left and is never of a period that a fill was given
-- [ ] MCP and the extension's socket are refused both operations, and no log, error, address, or kept state holds a value
-- [ ] docs/design.md says what an agent that debugs the browser can reach under each setting
+- [x] A password, a secret named field, and a one-time code can be shown and, on macOS, copied from the account view, stored or from a command, and a TOTP secret never can
+  Evidence: ran 144a0db635e3: sh -c 'mise exec -- go test -count=1 -run '\''Reveal|TestExtensionCopy|TestExtensionView'\'' ./internal/cli && mise exec -- go test -count=1 -run '\''TestSocketCarriesOnlyTheTransport'\'' ./internal/extension && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser -v -run '\''^(TestPersonShowsAndCopies|TestRevealOutlivesItsPopup)$'\'' ./internal/e2e'
+- [x] extension.reveal is confirm by default and takes allow and deny; the published schema, docs/design.md, and acred doctor say what it is
+  Evidence: ran 144a0db635e3: sh -c 'mise exec -- go test -count=1 -run '\''TestExtensionReveal|TestExtensionViewSaysWhatMayBeDone|TestConfigSchema'\'' ./internal/cli && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser -v -run '\''^TestExtensionSiteAccessAndName$'\'' ./internal/e2e && grep -q '\''extension.reveal'\'' docs/design.md && grep -q '\''"reveal"'\'' schema/config.schema.json'
+- [x] Under confirm each one is approved outside the browser first, and without the approval no secret is read, no command runs, and no code is reserved
+  Evidence: ran 144a0db635e3: sh -c 'mise exec -- go test -count=1 -run '\''Reveal|TestExtensionCopy|TestExtensionView'\'' ./internal/cli && mise exec -- go test -count=1 -run '\''TestSocketCarriesOnlyTheTransport'\'' ./internal/extension && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser -v -run '\''^(TestPersonShowsAndCopies|TestRevealOutlivesItsPopup)$'\'' ./internal/e2e'
+- [x] A copied secret never enters the browser, is marked concealed on the macOS pasteboard, and is cleared after 45 seconds or when the host ends unless something else was copied since
+  Evidence: ran 144a0db635e3: sh -c 'mise exec -- go test -count=1 -run '\''TestExtensionCopy'\'' ./internal/cli && mise exec -- go test -count=1 ./internal/clipboard && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser -v -run '\''^(TestPersonShowsAndCopies|TestRevealOutlivesItsPopup)$'\'' ./internal/e2e'
+- [x] A shown value leaves the page after 45 seconds, when its code ends, on Hide, and when the view is left, and is dropped, with ! on the toolbar button, if the popup closed before it came
+  Evidence: ran 144a0db635e3: sh -c 'mise exec -- go test -count=1 -run '\''TestExtensionCopy'\'' ./internal/cli && mise exec -- go test -count=1 ./internal/clipboard && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser -v -run '\''^(TestPersonShowsAndCopies|TestRevealOutlivesItsPopup)$'\'' ./internal/e2e'
+- [x] A shown or copied code has at least 10 seconds left and is never of a period that a fill was given
+  Evidence: ran 144a0db635e3: sh -c 'mise exec -- go test -count=1 -run '\''Reveal|TestExtensionCopy|TestExtensionView'\'' ./internal/cli && mise exec -- go test -count=1 -run '\''TestSocketCarriesOnlyTheTransport'\'' ./internal/extension && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser -v -run '\''^(TestPersonShowsAndCopies|TestRevealOutlivesItsPopup)$'\'' ./internal/e2e'
+- [x] MCP and the extension's socket are refused both operations, and no log, error, address, or kept state holds a value
+  Evidence: ran 144a0db635e3: sh -c 'mise exec -- go test -count=1 -run '\''Reveal|TestExtensionCopy|TestExtensionView'\'' ./internal/cli && mise exec -- go test -count=1 -run '\''TestSocketCarriesOnlyTheTransport'\'' ./internal/extension && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser -v -run '\''^(TestPersonShowsAndCopies|TestRevealOutlivesItsPopup)$'\'' ./internal/e2e'
+- [x] docs/design.md says what an agent that debugs the browser can reach under each setting
+  Evidence: ran 144a0db635e3: grep -F 'What an agent that debugs a browser with the extension can reach goes by' docs/design.md # docs/design.md says under the browser-debugging paragraph what confirm, allow, and deny each let a debugger reach
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 144a0db635e3: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: claimed 144a0db635e3: No test removed or skipped; existing ones changed only for protocol 7, the new doctor key, the new arguments of reveal, and view/show/copy added to the refused lists
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 144a0db635e3: README, docs/design.md, extension-accounts.md, extension-ui.md, and tui.md read against the implementation after the rebase onto ACRED-58

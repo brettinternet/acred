@@ -1,7 +1,7 @@
 ---
 id: ACRED-60
 title: Scan a TOTP QR code from the page
-status: todo
+status: in-progress
 type: feature
 priority: low
 labels: [extension, totp, security]
@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-49]
 files: [extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:42:43Z
+updated: 2027-01-01T08:43:32Z
 ---
 
 Read the QR code that a site shows when a person turns on two-factor sign-in, and put it in the account's form.
