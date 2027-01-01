@@ -188,6 +188,13 @@ func (m *model) accountKey(key string) tea.Cmd {
 		return nil
 	}
 	switch key {
+	case "e":
+		// Not one that the store has not been read to have.
+		s := m.summaryOf(a.alias)
+		if s.SavedAt.IsZero() {
+			return nil
+		}
+		return m.openForm(&s)
 	case "u":
 		return m.reveal(vault.FieldUsername, false)
 	case "p":

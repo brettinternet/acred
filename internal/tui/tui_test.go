@@ -32,7 +32,8 @@ type fakeClient struct {
 	reads    int           // of the store, by Accounts and by the checks
 	told     error         // why the checks were told the store failed
 	fills    []fill.Options
-	refusals []error // of the next fills
+	refusals []error // of the next fills and saves
+	saves    []Form
 	values   []Value // of any account
 	secrets  map[string]Revealed
 }
@@ -110,6 +111,15 @@ func press(t *testing.T, m *model, keys ...string) {
 			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
 		case "enter":
 			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
+		case "tab":
+			msg = tea.KeyPressMsg{Code: tea.KeyTab}
+		case "left":
+			msg = tea.KeyPressMsg{Code: tea.KeyLeft}
+		case "backspace":
+			msg = tea.KeyPressMsg{Code: tea.KeyBackspace}
+		}
+		if rest, ok := strings.CutPrefix(key, "ctrl+"); ok {
+			msg = tea.KeyPressMsg{Code: []rune(rest)[0], Mod: tea.ModCtrl}
 		}
 		_, cmd := m.Update(msg)
 		drive(t, m, cmd)

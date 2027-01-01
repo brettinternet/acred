@@ -610,14 +610,14 @@ func askSite(ctx context.Context, prompter Prompter, allowHTTP bool) (string, er
 	}
 }
 
-// askAlias asks for a name, suggesting one named for site that no account has.
-func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, site string) (string, error) {
+// freeAlias is a name for an account of site that no account has.
+func freeAlias(ctx context.Context, accounts *vault.Service, site string) (string, error) {
 	base := suggestedAlias(site)
 	suggestion := base
 	for n := 2; ; n++ {
 		_, err := accounts.Lookup(ctx, suggestion)
 		if acrederr.IsCode(err, acrederr.UnknownAccount) {
-			break
+			return suggestion, nil
 		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -627,6 +627,14 @@ func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, s
 			return "", err
 		}
 		suggestion = vault.NumberName(base, n)
+	}
+}
+
+// askAlias asks for a name, suggesting one named for site that no account has.
+func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, site string) (string, error) {
+	suggestion, err := freeAlias(ctx, accounts, site)
+	if err != nil {
+		return "", err
 	}
 	for {
 		answer, err := prompter.Line(ctx, fmt.Sprintf("Name [%s]: ", suggestion))

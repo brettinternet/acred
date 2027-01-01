@@ -18,8 +18,10 @@ func (m *model) View() tea.View {
 	left, height := m.statusLeft(), m.bodyRows()
 	// What the account says is read whole: where it was copied, and why not. The
 	// account is drawn above it, so that it covers no part of a shown value.
-	if m.screen == accountScreen && !m.filtering && m.revealing == nil &&
-		(m.failed != nil || m.done != "" || m.copied != nil) && spansWidth(left) > m.width-1 {
+	long := m.screen == accountScreen && !m.filtering && m.revealing == nil &&
+		(m.failed != nil || m.done != "" || m.copied != nil) ||
+		m.screen == formScreen && (m.failed != nil || m.message != "")
+	if (long || m.ask != nil) && spansWidth(left) > m.width-1 {
 		notice, left = m.notice(height, left), nil
 		height -= len(notice)
 	}
@@ -30,17 +32,19 @@ func (m *model) View() tea.View {
 		body = m.pageBody("keyboard shortcuts", m.helpLines())
 	case accountScreen:
 		body = m.accountBody(height)
-		if notice != nil {
-			for len(body) < height {
-				body = append(body, "")
-			}
-			body = append(body[:height], notice...)
-		}
+	case formScreen:
+		body = m.formBody(height)
 	default:
 		body = m.listBody()
 		if m.panel != nil {
 			body = m.overPanel(body, m.bodyRows())
 		}
+	}
+	if notice != nil {
+		for len(body) < height {
+			body = append(body, "")
+		}
+		body = append(body[:height], notice...)
 	}
 	rows := []string{m.titleRow()}
 	if m.gap() {
@@ -90,6 +94,12 @@ func (m *model) notice(height int, status []span) []string {
 		lines = append(lines, fitSpans([]span{mark, {line, m.theme.text}}, m.width, style{}))
 	}
 	return lines[:min(len(lines), height)]
+}
+
+// readable reports that the whole question is drawn.
+func (m *model) readable() bool {
+	left := m.statusLeft()
+	return spansWidth(left) <= m.width-1 || len(m.notice(1<<20, left)) <= m.bodyRows()
 }
 
 // listLayout describes the rows of the list below its title.
@@ -335,7 +345,7 @@ func (m *model) listBody() []string {
 	case !m.loaded:
 		return append(rows, m.emptyRow(span{"Accounts not read · ", t.muted}, span{"r", t.key}, span{" to try again", t.muted}))
 	case len(m.accounts) == 0:
-		return append(rows, m.emptyRow(span{"No accounts · ", t.muted}, span{"acred account add", t.accent}))
+		return append(rows, m.emptyRow(span{"No accounts · ", t.muted}, span{"a", t.key}, span{" to add", t.muted}))
 	case len(shown) == 0:
 		return append(rows, m.emptyRow(span{"No account matches", t.muted}))
 	}
@@ -507,12 +517,22 @@ var helpColumns = [2][]helpSection{{
 	}},
 }, {
 	{"Accounts", []helpEntry{
+		{"a e", "add, edit"},
 		{"/", "filter"},
 		{"s", "status"},
 		{"r", "read again"},
 		{"?", "help"},
 		{"esc", "cancel, back, clear"},
 		{"q ctrl+c", "quit"},
+	}},
+	{"Form", []helpEntry{
+		{"tab enter ↓ ↑", "move"},
+		{"ctrl+s", "save"},
+		{"ctrl+t", "source, choice"},
+		{"ctrl+o", "show, hide"},
+		{"ctrl+r", "restore"},
+		{"ctrl+x", "remove line"},
+		{"esc", "discard"},
 	}},
 }}
 
@@ -574,6 +594,15 @@ func (m *model) failureSpans(err error) []span {
 func (m *model) statusLeft() []span {
 	t := m.theme
 	switch {
+	case m.ask != nil:
+		return []span{{" ? ", t.accent}, {m.ask.text + " y/n", t.text}}
+	case m.screen == formScreen && m.form.saving:
+		return []span{{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}, {"Saving…", t.text},
+			{"  ", style{}}, {"esc", t.key}, {" cancel", t.muted}}
+	// The keys of the form matter more than a store or browser that the title
+	// already marks.
+	case m.screen == formScreen && m.failed == nil && m.done == "" && m.message == "":
+		return nil
 	case m.revealing != nil && m.screen == accountScreen:
 		return m.revealingSpans()
 	// What has ended since the last key comes before a fill that still runs.
@@ -608,6 +637,7 @@ func (m *model) statusRow(left []span) string {
 	}
 	var right []span
 	switch {
+	case m.screen == formScreen:
 	case m.screen == listScreen && len(m.visible()) > m.listLayout().rows:
 		right = []span{{fmt.Sprintf("%d/%d", m.cursor+1, len(m.visible())), t.faint}}
 	case m.screen != listScreen && m.screen != accountScreen && m.maxScroll() > 0:
@@ -618,6 +648,12 @@ func (m *model) statusRow(left []span) string {
 	// What esc does. While a fill or a read of the store runs, the line says so
 	// on the left.
 	switch {
+	case m.ask != nil:
+		help, right = nil, nil
+	case m.screen == formScreen && m.form.saving:
+		help = nil
+	case m.screen == formScreen:
+		help = m.formHelp()
 	case m.panel != nil && m.screen == listScreen:
 		help = []span{{"enter", t.key}, {" fill  ", t.muted}, {"esc", t.key}, {" back", t.muted}}
 		if m.panel.form {

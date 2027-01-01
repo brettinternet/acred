@@ -1,0 +1,94 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/brettinternet/acred/internal/tui"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+// client is the terminal UI's adapter, and asked what it put to the person.
+func (h *harness) client(asked *[]string) (tuiClient, tui.Ask) {
+	return tuiClient{deps: h.deps, reveals: revealDeny}, func(_ context.Context, question string) (bool, error) {
+		*asked = append(*asked, question)
+		return true, nil
+	}
+}
+
+// The form saves what account add saves, and changes a name and what agents may
+// do without a secret.
+func TestTUISavesAsAccountAddDoes(t *testing.T) {
+	h := newHarness(t)
+	restore := h.approveSaves()
+	h.prompt.answers = []string{"ann", testSeed, "4321"}
+	h.run(t, ExitOK, "account", "add", "added", "--site", "example.com", "--agents", "confirm", "--match", "host",
+		"--password-command", "echo from-command", "--field", "company=initech", "--secret-field", "pin")
+	var asked []string
+	client, ask := h.client(&asked)
+	form := tui.Form{
+		Name: "formed", Agents: vault.AgentsConfirm,
+		Sites:    []tui.SiteInput{{Text: "example.com", Match: vault.MatchHost}},
+		Username: tui.Input{Text: "ann"},
+		Password: tui.Input{Text: "echo from-command", Source: tui.Command},
+		TOTP:     tui.Input{Text: testSeed},
+		Fields:   []tui.FieldInput{{Name: "company", Value: "initech"}, {Name: "pin", Value: "4321", Secret: true}},
+	}
+	client.deps = h.deps
+	if name, err := client.Save(t.Context(), form, ask); err != nil || name != "formed" {
+		t.Fatalf("save: %q, %v", name, err)
+	}
+	restore()
+	added, formed := whole(t, h.store, "added"), whole(t, h.store, "formed")
+	added.Alias, added.SavedAt = formed.Alias, formed.SavedAt
+	if !reflect.DeepEqual(added, formed) {
+		t.Errorf("formed = %+v %v, want %+v %v", formed, formed.SecretValues, added, added.SecretValues)
+	}
+
+	// Without a dialog, letting agents do more takes a yes in the terminal UI.
+	client, ask = h.client(&asked)
+	client.deps.Confirmer = nil
+	keep := tui.Input{Keep: true}
+	edit := tui.Form{
+		Alias: "formed", SavedAt: formed.SavedAt, Name: "renamed", Agents: vault.AgentsAllow,
+		Sites:    []tui.SiteInput{{Text: "https://example.com", Match: vault.MatchWebsite}},
+		Username: keep, Password: keep, TOTP: keep,
+		Fields: []tui.FieldInput{{Name: "company", Keep: true}, {Name: "pin", Secret: true, Keep: true}},
+	}
+	asked = nil
+	if _, err := client.Save(t.Context(), edit, ask); err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+	if len(asked) != 1 || !strings.HasPrefix(asked[0], "Let agents use") {
+		t.Errorf("asked %q", asked)
+	}
+	renamed := whole(t, h.store, "renamed")
+	formed.Alias, formed.SavedAt, formed.Agents, formed.Match = "renamed", renamed.SavedAt, renamed.Agents, renamed.Match
+	if !reflect.DeepEqual(renamed, formed) || renamed.Agents != vault.AgentsAllow || len(renamed.Match) != 0 {
+		t.Errorf("renamed = %+v", renamed)
+	}
+
+	// A refusal is of its place, and repeats nothing.
+	const typed = "zqx-1890-refused!"
+	for place, refused := range map[tui.Place]func(*tui.Form){
+		tui.PlaceSite:       func(f *tui.Form) { f.Sites[0].Text = typed },
+		tui.PlaceName:       func(f *tui.Form) { f.Name = typed + " two words" },
+		tui.PlaceTOTP:       func(f *tui.Form) { f.TOTP.Text = typed },
+		tui.PlacePassword:   func(f *tui.Form) { f.Password = tui.Input{Text: typed + "\t"} },
+		tui.PlaceFieldName:  func(f *tui.Form) { f.Fields[0].Name = typed + "=" },
+		tui.PlaceFieldValue: func(f *tui.Form) { f.Fields[1].Value = typed + "\t" },
+	} {
+		bad := form
+		bad.Name, bad.Sites = "other", []tui.SiteInput{{Text: "example.com"}}
+		bad.Fields = []tui.FieldInput{form.Fields[0], form.Fields[1]}
+		refused(&bad)
+		_, err := client.Save(t.Context(), bad, ask)
+		var at *tui.FieldError
+		if !errors.As(err, &at) || at.Place != place || strings.Contains(at.Message, "zqx") {
+			t.Errorf("place %d: %#v", place, err)
+		}
+	}
+}
