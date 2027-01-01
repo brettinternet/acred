@@ -4,7 +4,7 @@
 // page alone, until it hides. Nothing here may log a value or keep one.
 
 import type { Reveal, Viewed } from "./messages";
-import { $, askSecret, element, fail, isolated, say, send, spelled } from "./ui";
+import { $, askSecret, element, fail, isolated, reveal, say, send, spelled, whole } from "./ui";
 
 const LABELS: Record<string, string> = {
   username: "Username",
@@ -23,23 +23,45 @@ export interface Ways {
   now?: boolean; // the form at once, over a list to go back to
 }
 
+const values = $("values");
 const edit = $<HTMLButtonElement>("edit");
 const close = $<HTMLButtonElement>("close");
 
 let opened = 0; // so that a slow answer does not draw over a later one
 let hiders: (() => void)[] = []; // one for each value that may be shown
+let waiting = false; // for a value that was asked for
 
 const hideAll = () => hiders.forEach((hide) => hide());
 // A page that is kept to go back to keeps no value.
 addEventListener("pagehide", hideAll);
 
-// Says "Copied" on the button for a moment.
+// While a value is waited for, only "Back" and "Hide" do anything. The others
+// keep the focus, so they are not disabled.
+function mark(): void {
+  for (const button of values.querySelectorAll("button"))
+    button.ariaDisabled = waiting && button.textContent !== "Hide" ? "true" : null;
+  edit.disabled = waiting;
+}
+values.addEventListener(
+  "click",
+  (event) => {
+    if ((event.target as Element).closest('[aria-disabled="true"]')) event.stopPropagation();
+  },
+  true,
+);
+
+// Says "Copied" on the button for a moment, and in the status, which is read out.
 function copied(button: HTMLButtonElement): () => void {
   let timer: number | undefined;
   return () => {
     button.textContent = "Copied";
+    say("Copied");
     clearTimeout(timer);
-    timer = setTimeout(() => (button.textContent = "Copy"), 2000);
+    timer = setTimeout(() => {
+      button.textContent = "Copy";
+      const status = $("account").querySelector("[role=status]")!;
+      if (status.textContent === "Copied") say("");
+    }, 2000);
   };
 }
 
@@ -81,26 +103,24 @@ function item(label: string | Node, values: (string | Node)[], buttons: HTMLButt
   return row;
 }
 
-// Asks the host for one value, during which nothing else of the view can be
-// pressed. Nothing is returned where it refused, or the view was left.
-async function asked<Op extends Reveal["op"]>(
-  op: Op,
-  viewed: Viewed,
-  field: string,
-  pressed: HTMLButtonElement,
-) {
+// Asks the host for one value. Nothing is returned where it refused, or the view
+// was left, by which its answer is dropped.
+async function asked<Op extends Reveal["op"]>(op: Op, viewed: Viewed, field: string) {
   const own = opened;
-  const buttons = $("account").querySelectorAll("button");
   // A code may be waited for, as a fill waits.
   say(viewed.asks ? "Waiting for approval…" : field === "totp" ? "Waiting for a TOTP code…" : "");
-  buttons.forEach((button) => (button.disabled = true));
+  waiting = true;
+  mark();
   const { alias, saved_at } = viewed;
   const { result, error } = await askSecret({ op, alias, field, saved_at });
   if (own !== opened) return;
-  buttons.forEach((button) => (button.disabled = false));
-  pressed.focus();
+  waiting = false;
+  mark();
   say("");
-  if (error) fail(error.message);
+  if (error) {
+    fail(error.message);
+    reveal();
+  }
   return result;
 }
 
@@ -121,7 +141,7 @@ function secret(viewed: Viewed, name: string, label: string | Node, command: boo
     const button = action("Copy", what);
     const done = copied(button);
     button.onclick = async () => {
-      if (await asked("copy", viewed, name, button)) done();
+      if (await asked("copy", viewed, name)) done();
     };
     buttons.push(button);
   }
@@ -137,16 +157,17 @@ function secret(viewed: Viewed, name: string, label: string | Node, command: boo
     left.textContent = "";
     show.textContent = "Show";
     show.ariaLabel = `Show ${what}`;
+    mark();
   };
   hiders.push(hide);
   show.onclick = async () => {
     if (timer !== undefined) return hide();
-    const result = await asked("show", viewed, name, show);
+    const result = await asked("show", viewed, name);
     if (!result) return;
     const ends = result.expires_at ? Date.parse(result.expires_at) : undefined;
     const until = Math.min(Date.now() + SHOWN_FOR, ends ?? Infinity);
     place.className = "shown";
-    if (ends === undefined) place.replaceChildren(isolated(result.value));
+    if (ends === undefined) place.replaceChildren(whole(result.value));
     else {
       // In two halves, which the style keeps apart: a selection takes no space.
       const half = Math.ceil(result.value.length / 2);
@@ -157,6 +178,7 @@ function secret(viewed: Viewed, name: string, label: string | Node, command: boo
     }
     show.textContent = "Hide";
     show.ariaLabel = `Hide ${what}`;
+    mark();
     // By the clock, which a computer that slept does not lose.
     const tick = () => {
       if (Date.now() >= until) hide();
@@ -183,6 +205,7 @@ function leave(): void {
   opened++;
   hideAll();
   hiders = [];
+  waiting = false;
   $("account").hidden = true;
 }
 
@@ -190,7 +213,7 @@ export async function openAccount(alias: string, ways: Ways): Promise<void> {
   leave();
   const own = opened;
   $("account-name").replaceChildren(isolated(alias));
-  $("values").replaceChildren();
+  values.replaceChildren();
   $("form").hidden = true;
   $("account").hidden = false;
   say("");
@@ -208,7 +231,7 @@ export async function openAccount(alias: string, ways: Ways): Promise<void> {
     close.focus();
     return;
   }
-  $("values").replaceChildren(...shown(result));
+  values.replaceChildren(...shown(result));
   edit.disabled = false;
   edit.onclick = () => {
     leave();
@@ -216,7 +239,7 @@ export async function openAccount(alias: string, ways: Ways): Promise<void> {
   };
   if (!ways.back || ways.now) edit.click();
   else {
-    const first = [...$("values").querySelectorAll("button")].find((b) => b.textContent === "Copy");
-    (first ?? $("values").querySelector("button") ?? edit).focus();
+    const first = [...values.querySelectorAll("button")].find((b) => b.textContent === "Copy");
+    (first ?? values.querySelector("button") ?? edit).focus();
   }
 }

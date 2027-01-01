@@ -68,16 +68,29 @@ const code = (hidden: string) =>
 
 // Text to draw, with each hidden character as its code, highlighted as nothing
 // that was typed is, and read in its own direction.
-const visible = (text: string) =>
-  text.split(HIDDEN).map((part, i) => (i % 2 ? element("mark", code(part), { dir: "ltr" }) : part));
+const visible = (text: string, hidden = HIDDEN) =>
+  text.split(hidden).map((part, i) => (i % 2 ? element("mark", code(part), { dir: "ltr" }) : part));
+
+// A value of several lines, as a key or recovery codes, draws its line breaks
+// and tabs as they are, so that selecting it gives the value.
+const HIDDEN_IN_VALUE = /(?![\t\n]|\r\n)([^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}])/gu;
 
 // The same where only a string goes, as in a title or an accessible name.
 export const spelled = (text: string) => text.replace(HIDDEN, (hidden) => `⟨${code(hidden)}⟩`);
 
 // A name or a username, which never reorders what is beside it.
 export function isolated(text: string): HTMLElement {
+  return apart(visible(text));
+}
+
+// A value as it is, in its own direction.
+export function whole(value: string): HTMLElement {
+  return apart(visible(value, HIDDEN_IN_VALUE));
+}
+
+function apart(parts: (string | HTMLElement)[]): HTMLElement {
   const own = element("bdi", "");
-  own.append(...visible(text));
+  own.append(...parts);
   return own;
 }
 

@@ -257,6 +257,32 @@ func TestExtensionCopy(t *testing.T) {
 	}
 }
 
+// A username that a command prints takes no approval, so the extension has no
+// command run for it, whatever the setting.
+func TestExtensionRunsNoUsernameCommand(t *testing.T) {
+	h := startBrowserHost(t, "", true)
+	ran := filepath.Join(t.TempDir(), "ran")
+	err := (&vault.Service{Store: h.store}).Save(t.Context(), vault.Account{
+		Alias: "work", Origins: []string{"https://bank.example"},
+		UsernameCommand: "touch " + vault.ShellQuote(ran) + "; echo made-up-name",
+		Password:        "made-up-password", CreatedVia: vault.CreatedViaCLI, // gitleaks:allow
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	of := h.sends()
+	for _, setting := range []string{"", revealConfirm, revealAllow, revealDeny} {
+		h.revealSetting(setting)
+		for _, op := range []string{confirm.Show, confirm.Copy} {
+			h.wants(h.send(op, of("username")), acrederr.NotPermitted)
+		}
+	}
+	h.untouched(ran)
+	if len(h.asks) != 0 || h.board.holds() != "" {
+		t.Errorf("asked %d, copied %q", len(h.asks), h.board.holds())
+	}
+}
+
 // view says what is possible, and neither under deny or where nobody can be
 // asked.
 func TestExtensionViewSaysWhatMayBeDone(t *testing.T) {

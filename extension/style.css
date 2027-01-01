@@ -205,7 +205,8 @@ button:hover {
   background: var(--wash);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   background: none;
   color: var(--quiet);
 }
@@ -348,14 +349,28 @@ dd {
   margin: 0;
 }
 
+/* At the first line of a value of many, and in the middle of a row of one. */
 dl .tools {
   display: flex;
   grid-area: 1 / 2 / span 2;
+  align-self: start;
+  margin-top: 4px;
 }
 
-/* As wide as the other word it may say, so that nothing moves. */
+/* As wide as the longest word it may say, at any font size, so that nothing
+   moves. */
 dl .tools button {
-  min-width: 4.25em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+dl .tools button::after {
+  height: 0;
+  overflow: hidden;
+  content: "Copied" / "";
+  visibility: hidden;
 }
 
 /* The seconds a shown code has left. */

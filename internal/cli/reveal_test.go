@@ -298,3 +298,30 @@ func TestRevealIgnoresTheSettingForAgents(t *testing.T) {
 		}
 	}
 }
+
+// A kept code is handed out only while it is valid, which a clock that was set
+// back does not extend, and is gone once it ends.
+func TestKeptCodeEnds(t *testing.T) {
+	const period = 30 * time.Second
+	c, key, now := &codes{}, codeOf{alias: "work"}, time.Now().Round(0)
+	c.put(key, revealed{Until: now.Add(period)}, time.Hour)
+	for at, want := range map[time.Duration]bool{
+		0: true, period - time.Second: true, period: false, -time.Second: false, -2 * time.Hour: false,
+	} {
+		if _, ok := c.get(key, now.Add(at), period); ok != want {
+			t.Errorf("after %v: kept %v", at, ok)
+		}
+	}
+	c.put(key, revealed{Until: now}, time.Millisecond)
+	for deadline := time.Now().Add(answerWithin); ; time.Sleep(time.Millisecond) {
+		c.mu.Lock()
+		kept := len(c.given)
+		c.mu.Unlock()
+		if kept == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("an ended code is still held")
+		}
+	}
+}

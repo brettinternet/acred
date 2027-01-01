@@ -209,7 +209,7 @@ func (d Dependencies) extensionGrant(setting string) grant {
 // removal is done with it.
 func (d Dependencies) extensionRevealGrant(setting, secrets string) grant {
 	g := d.extensionGrant(setting)
-	g.reveal, g.codesToo, g.secrets, g.secretsSetting = true, true, secrets, extensionRevealKey
+	g.reveal, g.inBrowser, g.secrets, g.secretsSetting = true, true, secrets, extensionRevealKey
 	g.approve = func(ctx context.Context, change confirm.Change) error {
 		return d.ask(ctx, change, confirmTimeout)
 	}

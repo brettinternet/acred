@@ -90,8 +90,14 @@ func TestPersonShowsAndCopies(t *testing.T) {
 			t.Fatalf("asked %+v", got)
 		}
 		p.shows(t, "Waiting for approval…")
-		if p.x.Eval(t, popup, `function () { return [...document.querySelectorAll("#account button")].every((b) => b.disabled) }`) != "true" {
-			t.Fatal("a button can be pressed while the person is asked")
+		if p.x.Eval(t, popup, `function () {
+			const usable = [...document.querySelectorAll("#account button")]
+				.filter((b) => !b.disabled && b.ariaDisabled !== "true")
+				.map((b) => b.textContent);
+			return usable.every((t) => t === "‹" || t === "Hide") && usable.includes("‹") &&
+				document.activeElement !== document.body;
+		}`) != "true" {
+			t.Fatal("another button can be pressed while the person is asked, or the focus was lost")
 		}
 	}
 

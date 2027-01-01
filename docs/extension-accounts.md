@@ -34,13 +34,13 @@ How a person looks at, edits, and uses a stored account in the popup. Opening an
 
 - The order is username, password, TOTP code, further fields, sites. What the account does not have is left out.
 - The username and the further fields that are not secret are in view. A secret is eight bullets whatever its length, and a code six.
-- **Copy** changes to "Copied" for two seconds.
-- **Show** changes to "Hide". A shown value hides again after 45 seconds, when the person leaves the view, and when the popup closes. It is in `ui-monospace`, which tells `l` from `1`.
+- **Copy** changes to "Copied" for two seconds, which the status says too, for a screen reader.
+- **Show** changes to "Hide". A shown value hides again after 45 seconds, when the person leaves the view, and when the popup closes. It is in `ui-monospace`, which tells `l` from `1`, and draws its line breaks and tabs.
 - **TOTP** shows and copies the current code, with the seconds it has left. The TOTP secret never leaves acred.
-- A value that comes from a [command](design.md#other-credential-managers) says "From a command" in place of its value. For a password or code, "Show" and "Copy" run the command, and opening the account does not.
+- A value that comes from a [command](design.md#other-credential-managers) says "From a command" in place of its value. For a password or code, "Show" and "Copy" run the command, and opening the account does not. A username that a command prints has neither.
 - The focus starts on the first "Copy", and `Tab` reaches the rest in order. Each button is named for its field, such as "Copy password".
 
-While the person is asked, the view says "Waiting for approval…", or, waiting for a code without asking, "Waiting for a TOTP code…", and its buttons are disabled.
+While the person is asked, the view says "Waiting for approval…", or, waiting for a code without asking, "Waiting for a TOTP code…", and of its buttons only "Back" and "Hide" work. Leaving does not withdraw the question: nothing is then shown, and an approved copy is still made.
 
 ## Edit and add
 
@@ -146,7 +146,7 @@ To be made in `design.md` as each part is built:
 - **An account changes only as a whole**, apart from [adding a passkey](design.md#registering), and a stored secret cannot be pointed at a new origin without supplying it again. The second part becomes: without supplying it again, or approving that origin outside the browser. MCP and `account add` keep the rule as it is, and the [terminal UI](tui.md#changing-accounts) asks in the terminal.
 - **`view` sends the username of the account that was asked for**, whatever its sites. `list` goes on sending usernames only for the site in the tab.
 - **`reveal`** is in the extension's grant too, as `extension.reveal` says, as it is in the [terminal UI](design.md#showing-and-copying)'s. MCP's does not have it.
-- **Trust boundaries.** An agent that debugs a browser with the extension can call all of this from the worker. It can read the username and plain fields of any account whose name it knows, and `list` gives the names and sites of all. Under `confirm` it can raise a question, and read the value if the person approves it. Under `allow` it can read every stored secret except TOTP secrets. It can already fill an account and read the page, so `allow` makes an existing way shorter; the default is what a person with an agent in the same browser should keep.
+- **Trust boundaries.** An agent that debugs a browser with the extension can call all of this from the worker. It can read the username, unless a command prints it, and plain fields of any account whose name it knows, and `list` gives the names and sites of all. Under `confirm` it can raise a question, and read the value if the person approves it. Under `allow` it can read every password, secret field, and current code, stored or from a command, and no TOTP secret. It can already fill an account and read the page, so `allow` makes an existing way shorter; the default is what a person with an agent in the same browser should keep.
 - **Snapshots.** A shown value is plaintext to an agent that takes a snapshot of the popup or its window at that moment. That is why it hides by itself, and why copying does not go through the browser.
 - **Deferred** no longer lists changing the password of an existing account.
 

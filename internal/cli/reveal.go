@@ -69,7 +69,7 @@ func (o operations) view(ctx context.Context, alias string) (accountDetail, erro
 			value.Value, value.Command = account.Username, account.UsernameCommand != ""
 		case name == vault.FieldTOTP:
 			value.Secret, value.Command = true, account.TOTPCommand != ""
-			if o.grant.codesToo {
+			if o.grant.inBrowser {
 				value.Off, value.Asks = withheld, !withheld && o.grant.secrets == revealConfirm
 			}
 		case name == vault.FieldPasskey:
@@ -133,8 +133,12 @@ func (o operations) reveal(
 		if summary.Username != "" {
 			return revealed{Value: summary.Username}, nil
 		}
+		// A command prints it, which takes no approval and so does not run here.
+		if o.grant.inBrowser {
+			return none, notPermitted("a username that a command prints is not shown or copied here", nil)
+		}
 	case field == vault.FieldTOTP:
-		if o.grant.codesToo {
+		if o.grant.inBrowser {
 			if err := o.allowSecret(ctx, operation, accounts, summary, field); err != nil {
 				return none, err
 			}
@@ -249,7 +253,7 @@ func (o operations) askToReveal(ctx context.Context, change confirm.Change) erro
 	return notPermitted("acred cannot ask for a confirmation: "+err.Error(), nil)
 }
 
-// codes keeps the code handed out for each account while it is valid, so that
+// codes keeps the code handed out for each account until it ends, so that
 // asking again takes no further period.
 type codes struct {
 	mu    sync.Mutex
@@ -261,17 +265,21 @@ type codeOf struct {
 	savedAt time.Time
 }
 
-func (c *codes) get(key codeOf, now time.Time) (revealed, bool) {
+// get returns the code of key while it is valid: its end is ahead, and no
+// further than its period, which it would be by a clock that was set back.
+func (c *codes) get(key codeOf, now time.Time, period time.Duration) (revealed, bool) {
 	if c == nil {
 		return revealed{}, false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	code, ok := c.given[key]
-	return code, ok && now.Before(code.Until)
+	left := code.Until.Sub(now)
+	return code, ok && left > 0 && left <= period
 }
 
-func (c *codes) put(key codeOf, code revealed) {
+// put keeps a code for as long as it has left.
+func (c *codes) put(key codeOf, code revealed, left time.Duration) {
 	if c == nil {
 		return
 	}
@@ -281,6 +289,14 @@ func (c *codes) put(key codeOf, code revealed) {
 		c.given = map[codeOf]revealed{}
 	}
 	c.given[key] = code
+	time.AfterFunc(left, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		// A later code of the same account stays.
+		if c.given[key].Until.Equal(code.Until) {
+			delete(c.given, key)
+		}
+	})
 }
 
 // code is the current TOTP code, of a period of the queue that no fill is given.
@@ -294,7 +310,7 @@ func (o operations) code(
 		now = o.deps.Queue.Now
 	}
 	key := codeOf{summary.Alias, summary.SavedAt}
-	if code, ok := o.deps.codes.get(key, now()); ok {
+	if code, ok := o.deps.codes.get(key, now(), summary.TOTPPeriod); ok {
 		return code, nil
 	}
 	// The queue of the fills, so that the markers are shared.
@@ -323,7 +339,7 @@ func (o operations) code(
 		}
 		// A period shorter than the margin never has that much left.
 		if code.Until.Sub(now()) >= min(codeMargin, summary.TOTPPeriod/2) {
-			o.deps.codes.put(key, code)
+			o.deps.codes.put(key, code, code.Until.Sub(now()))
 			return code, nil
 		}
 	}
