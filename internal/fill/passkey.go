@@ -3,6 +3,7 @@ package fill
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
@@ -38,6 +39,11 @@ const FieldNewPasskey = "new-passkey"
 // that does not call it, or does not get an answer.
 const passkeyTTL = 5 * time.Minute
 
+// passkeyClaim is how long the page keeps a request for the call that took it
+// to sign, should that call die. A call signs only in the first half, so that
+// its answer is in the page before another can take the request.
+const passkeyClaim = 30 * time.Second
+
 // ErrNotReplaced is what Options.Replace returns when the person says no.
 var ErrNotReplaced = errors.New("the passkey was not replaced")
 
@@ -62,7 +68,7 @@ type PasskeyResult struct {
 // passkeyRequest is what the page asked for. All of it is the page's to choose.
 type passkeyRequest struct {
 	ID           int      `json:"id"`
-	RP           string   `json:"rp"`
+	RP           *string  `json:"rp"` // nil if the page named none
 	Challenge    string   `json:"challenge"`
 	User         string   `json:"user"`
 	Algorithms   []int    `json:"algorithms"`
@@ -74,7 +80,8 @@ type passkeyRequest struct {
 
 type passkeyReply struct {
 	Unsupported bool             `json:"unsupported"`
-	Gone        *bool            `json:"gone"` // of a request; absent from a reply that does not say
+	Gone        *bool            `json:"gone"`  // of a request; absent from a reply that does not say
+	Taken       bool             `json:"taken"` // another call has the request
 	Requests    []passkeyRequest `json:"requests"`
 }
 
@@ -82,9 +89,10 @@ type passkeyReply struct {
 type passkeyArgs struct {
 	Method string `json:"method"` // "create" or "get", of navigator.credentials
 
-	TTL  int64  `json:"ttl,omitempty"` // milliseconds
-	ID   int    `json:"id,omitempty"`
-	Name string `json:"name,omitempty"` // of a DOMException
+	TTL   int64  `json:"ttl,omitempty"`   // milliseconds
+	Claim string `json:"claim,omitempty"` // names the call, as the one a request is taken for
+	ID    int    `json:"id,omitempty"`
+	Name  string `json:"name,omitempty"` // of a DOMException
 
 	CredentialID      string `json:"credentialId,omitempty"`
 	ClientDataJSON    string `json:"clientDataJSON,omitempty"`
@@ -206,12 +214,28 @@ func changed(was, now vault.AccountSummary) error {
 		now.Alias, then)
 }
 
+// relyingParty is the relying party ID of a request on a page at pageOrigin.
+// The browser takes a request that names none as one of the page's host, and
+// refuses an empty name.
+func relyingParty(pageOrigin string, request passkeyRequest) (string, error) {
+	if request.RP == nil {
+		return origin.RelyingPartyID(pageOrigin, "")
+	}
+	if *request.RP == "" {
+		return "", errors.New("the relying party ID is empty")
+	}
+	return origin.RelyingPartyID(pageOrigin, *request.RP)
+}
+
 // held is acred in one document's navigator.credentials.create() or get().
 type held struct {
 	// request is the one waiting request of the page, or nil if it has not asked.
 	request *passkeyRequest
 	// run runs one operation of the passkey script in that document.
 	run func(op string, args passkeyArgs) (passkeyReply, error)
+	// release gives a request that was taken back to the page, also for a call
+	// that was cancelled or ran out of time.
+	release func(id int)
 	// refuse fails the page's calls and returns err.
 	refuse func(name string, err error) (Result, error)
 }
@@ -245,11 +269,17 @@ func (f *Filler) hold(ctx context.Context, s *session, pageOrigin, method string
 		return none, &acrederr.Error{Code: acrederr.Navigated, Message: "the page navigated before acred was in it"}
 	}
 	var h held
+	claim := rand.Text()
+	h.release = func(id int) {
+		callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.timeout)
+		defer cancel()
+		_, _ = main.Call(callCtx, "release", passkeyArgs{Method: method, ID: id, Claim: claim})
+	}
 	h.run = func(op string, args passkeyArgs) (passkeyReply, error) {
 		callCtx, cancel := context.WithTimeout(ctx, s.timeout)
 		defer cancel()
 		var reply passkeyReply
-		args.Method = method
+		args.Method, args.Claim = method, claim
 		raw, err := main.Call(callCtx, op, args)
 		if err != nil {
 			return reply, s.fail(ctx, err)
@@ -331,7 +361,7 @@ func (f *Filler) signIn(
 	}
 	request, run, refuse := *held.request, held.run, held.refuse
 
-	rpID, err := origin.RelyingPartyID(result.Origin, request.RP)
+	rpID, err := relyingParty(result.Origin, request)
 	if err != nil {
 		return refuse("SecurityError", passkeyRefused("%s: %v", result.Origin, err))
 	}
@@ -354,19 +384,32 @@ func (f *Filler) signIn(
 	prep, cancelPrep := beforeWriting(ctx, asked, opts)
 	defer cancelPrep()
 	late := func() bool { return ctx.Err() == nil && errors.Is(prep.Err(), context.DeadlineExceeded) }
-	gone := passkeyRefused("the page stopped waiting for the passkey, so nothing was signed. " +
-		"Press the site's button and try again")
-	// The question above may have outlasted the request or the document, so
-	// this comes before the key is read and anything is signed.
-	pending, err := run("pending", passkeyArgs{ID: request.ID})
+	// The request is taken, so that no other call signs it, and given back by
+	// one that ends without sending an answer. The question above may have
+	// outlasted the request or the document, so this comes before the key is
+	// read and anything is signed. The page counts the claim by the clock, which
+	// runs on while the computer sleeps.
+	claimed := time.Now().Round(0)
+	sent := false
+	defer func() {
+		if !sent {
+			held.release(request.ID)
+		}
+	}()
+	taken, err := run("take", passkeyArgs{ID: request.ID, TTL: passkeyClaim.Milliseconds()})
 	if late() {
 		return none, OutOfTime(account)
 	}
 	if err != nil {
 		return none, err
 	}
-	if pending.Gone == nil || *pending.Gone {
-		return none, gone
+	if taken.Taken {
+		return none, passkeyRefused("another call is signing this request of the page, so this one signed nothing; "+
+			"if that call stopped, run this again in %.0f seconds", passkeyClaim.Seconds())
+	}
+	if taken.Gone == nil || *taken.Gone {
+		return none, passkeyRefused("the page's request for the passkey is over, so this call signed nothing: " +
+			"another call answered it, or the page stopped waiting; check whether it signed in before trying again")
 	}
 	secret, err := f.Accounts.Reveal(prep, account)
 	if late() {
@@ -374,6 +417,9 @@ func (f *Filler) signIn(
 	}
 	if err != nil {
 		return none, ofAccount(account.Alias, err)
+	}
+	if time.Since(claimed) >= passkeyClaim/2 {
+		return none, passkeyRefused("reading the passkey took too long, so nothing was signed; run this again")
 	}
 	clientData := passkey.ClientData(passkey.Get, request.Challenge, result.Origin)
 	signed, err := passkey.Sign(rpID, own.Algorithm, secret.Passkey.PrivateKey, clientData,
@@ -388,6 +434,7 @@ func (f *Filler) signIn(
 	if late() {
 		return none, OutOfTime(account)
 	}
+	sent = true
 	s.passkey = "acred answered the page's passkey request, so check whether it signed in"
 	answered, err := run("answer", passkeyArgs{
 		ID: request.ID, CredentialID: encode(own.CredentialID), UserHandle: encode(secret.Passkey.UserHandle),
@@ -441,13 +488,17 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	}
 	request, run, refuse := *held.request, held.run, held.refuse
 
-	rpID, err := origin.RelyingPartyID(result.Origin, request.RP)
+	rpID, err := relyingParty(result.Origin, request)
 	if err != nil {
 		return refuse("SecurityError", passkeyRefused("%s: %v", result.Origin, err))
 	}
 	challenge, challengeErr := base64.RawURLEncoding.DecodeString(request.Challenge)
 	user, userErr := base64.RawURLEncoding.DecodeString(request.User)
-	if challengeErr != nil || userErr != nil || len(challenge) == 0 || len(challenge) > 1024 || len(user) == 0 || len(user) > 64 {
+	if userErr == nil && len(user) > 64 {
+		// As the browser refuses it.
+		return refuse("TypeError", passkeyRefused("the request's user ID is over 64 bytes"))
+	}
+	if challengeErr != nil || userErr != nil || len(challenge) == 0 || len(challenge) > 1024 || len(user) == 0 {
 		return refuse("NotSupportedError",
 			passkeyRefused("the request needs a challenge of at most 1024 bytes and a user ID of 1 to 64"))
 	}
