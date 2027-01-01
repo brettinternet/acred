@@ -5,7 +5,7 @@ status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T04:05:18Z
-updated: 2027-01-01T05:23:37Z
+updated: 2027-01-01T05:33:01Z
 ---
 
 When an account is withheld from an agent because it changed during the call, the message that takes the place of the error says less than acred knows, or something that did not happen.
@@ -23,10 +23,14 @@ By the verifier of ACRED-103, by trying it, with `withheld` in `internal/fill/fi
 
 ## Acceptance criteria
 
-- [ ] The message for a withheld account says that the form was submitted or that values may be in the page only where that may be so
+- [x] The message for a withheld account says that the form was submitted or that values may be in the page only where that may be so
+  Evidence: ran 2b57f8ffbb34: sh -c 'mise exec -- go test ./internal/fill/ -count=1 -v -run "Withheld|AccountGone|DeniedAccount|PasskeyNotUndone|PasskeyAccountDenied"'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 2b57f8ffbb34: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 2b57f8ffbb34: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(Now|f)?\("'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 2b57f8ffbb34: 2b57f8f: docs/design.md (failure contract and Registering) updated for withheld messages, unreadable store, and a passkey whose account is gone; rg of README, docs, comments and CLI help found no other statement made false; no command or flag added
