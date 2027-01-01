@@ -912,6 +912,9 @@ function acred(op, arg) {
   }
 
   function fill() {
+    // The clearing of a fill that was given up must win over it, whichever of
+    // the two arrives first.
+    if (realm.chosen.emptied) return refuse("no_field", "the fill was given up");
     const changed = recheck();
     if (changed.code) return changed;
     const chosen = realm.chosen;

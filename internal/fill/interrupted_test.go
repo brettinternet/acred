@@ -181,6 +181,32 @@ func testInterruptedFill(t *testing.T, start func(*testing.T) chrometest.Transpo
 	}
 	browser := start(t)
 
+	// The native host clears for a client that is gone, and its clearing must win
+	// over a fill that gets to the page after it.
+	t.Run("cleared before the fill arrives", func(t *testing.T) {
+		id, page := browser.Open(t, server.URL+"/plain")
+		realm, err := browser.Browser.Open(t.Context(), page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer realm.Close()
+		args := map[string]any{
+			"have": []string{"username", "password"}, "digits": 6, "username": username, "password": password,
+		}
+		var reply json.RawMessage
+		for _, op := range []string{"detect", "clear", "fill"} {
+			if reply, err = realm.Call(t.Context(), op, args); err != nil {
+				t.Fatalf("%s: %v", op, err)
+			}
+		}
+		if !strings.Contains(string(reply), acrederr.NoField) {
+			t.Errorf("fill = %s, want a refusal", reply)
+		}
+		if got := browser.Eval(t, id, chrometest.Values); got != `["",""]` {
+			t.Errorf("values = %s", got)
+		}
+	})
+
 	cleared := fmt.Sprintf(`[%q,""]`, username)
 	kept := fmt.Sprintf(`[%q,%q]`, username, password)
 	tests := []struct {

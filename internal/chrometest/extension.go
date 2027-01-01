@@ -65,6 +65,12 @@ func HostStore() vault.Options {
 // the built manifest holds access to hosts from the start.
 func PrepareExtension(t *testing.T, hosts ...string) (dir string, profile map[string][]byte) {
 	t.Helper()
+	return prepareExtension(t, "./internal/chrometest/testhost", hosts)
+}
+
+// prepareExtension is PrepareExtension with the package the host is built from.
+func prepareExtension(t *testing.T, host string, hosts []string) (dir string, profile map[string][]byte) {
+	t.Helper()
 	SkipWithoutExtensions(t)
 	// Not under t.TempDir, so that the socket's path is short enough.
 	work, err := os.MkdirTemp("/tmp", "acred-x-")
@@ -74,7 +80,7 @@ func PrepareExtension(t *testing.T, hosts ...string) (dir string, profile map[st
 	t.Cleanup(func() { _ = os.RemoveAll(work) })
 
 	acred := filepath.Join(work, "acred")
-	build := exec.Command("go", "build", "-o", acred, "./internal/chrometest/testhost")
+	build := exec.Command("go", "build", "-o", acred, host)
 	build.Dir = root()
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
@@ -145,6 +151,20 @@ func StartExtension(t *testing.T, hosts ...string) Extension {
 func StartExtensionWith(t *testing.T, flags []string, hosts ...string) Extension {
 	t.Helper()
 	dir, profile := PrepareExtension(t, hosts...)
+	return startExtension(t, flags, dir, profile)
+}
+
+// StartAcredExtension is StartExtension with acred as it is released for the
+// host, which stops on a signal as it does there. It asks the real person, so a
+// test must give it nothing to ask about.
+func StartAcredExtension(t *testing.T, hosts ...string) Extension {
+	t.Helper()
+	dir, profile := prepareExtension(t, "./cmd/acred", hosts)
+	return startExtension(t, nil, dir, profile)
+}
+
+func startExtension(t *testing.T, flags []string, dir string, profile map[string][]byte) Extension {
+	t.Helper()
 	var clicks *pipe
 	flags = append(append([]string{"--load-extension=" + dir}, pipeFlags...), flags...)
 	chrome := start(t, flags, profile, func(cmd *exec.Cmd) func() {
