@@ -2,7 +2,10 @@ package vault
 
 import (
 	"errors"
+	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Causes of a store failure, wrapped by the *acrederr.Error a store returns, so
@@ -35,8 +38,18 @@ func (r *Remedy) Error() string { return r.Problem + "; " + r.Fix }
 
 func (r *Remedy) Unwrap() error { return r.Cause }
 
-// ShellQuote writes s as one word of a POSIX shell command.
+// HidesCharacters reports whether text, drawn as it is, would not show all of
+// what it holds.
+func HidesCharacters(text string) bool {
+	return strings.ContainsFunc(text, func(c rune) bool { return !unicode.IsGraphic(c) })
+}
+
+// ShellQuote writes s as one word of a POSIX shell command, one that hides
+// characters with those as the escapes of $'...'.
 func ShellQuote(s string) string {
+	if HidesCharacters(s) {
+		return escapedWord(s)
+	}
 	plain := func(r rune) bool {
 		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-", r)
 	}
@@ -44,6 +57,32 @@ func ShellQuote(s string) string {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// escapedWord writes s as a word of $'...', with each byte of a hidden character
+// as three octal digits. bash reads that as far back as 3.2, where it does not
+// read \u, and no digit that follows is taken for a part of it, as ksh takes
+// one that follows \xHH.
+func escapedWord(s string) string {
+	var b strings.Builder
+	b.WriteString("$'")
+	for len(s) > 0 {
+		c, size := utf8.DecodeRuneInString(s)
+		switch {
+		case c == '\\' || c == '\'':
+			b.WriteByte('\\')
+			b.WriteRune(c)
+		case unicode.IsGraphic(c):
+			b.WriteString(s[:size])
+		default:
+			for _, part := range []byte(s[:size]) {
+				fmt.Fprintf(&b, `\%03o`, part)
+			}
+		}
+		s = s[size:]
+	}
+	b.WriteString("'")
+	return b.String()
 }
 
 // StoreInfo names a store and says what it guarantees.

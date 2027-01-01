@@ -33,7 +33,7 @@ export const element = <Tag extends keyof HTMLElementTagNameMap>(
   Object.assign(document.createElement(tag), { textContent: text }, properties);
 
 // A character that would not be seen, or would move those beside it, as
-// hidesCharacters in internal/cli counts them.
+// HidesCharacters in internal/vault counts them.
 const HIDDEN = /([^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}])/gu;
 
 const code = (hidden: string) =>

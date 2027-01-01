@@ -415,10 +415,10 @@ func listIncoming(out io.Writer, incoming []vault.Incoming) error {
 	return w.Flush()
 }
 
-// shown is a name or site from a file, quoted if drawn as it is it would not
-// show all of itself. A site holds only printable ASCII.
+// shown is a name, or other text of a store or a file, as text prints it: quoted
+// if drawn as it is it would not show all of itself.
 func shown(text string) string {
-	if hidesCharacters(text) {
+	if vault.HidesCharacters(text) {
 		return strconv.Quote(text)
 	}
 	return text

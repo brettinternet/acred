@@ -96,7 +96,7 @@ func checkAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 		w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(w, "NAME\tFIELD\tSTATUS")
 		for _, c := range checks {
-			fmt.Fprintf(w, "%s\t%s\t%s\n", c.Alias, c.Field, c.Status)
+			fmt.Fprintf(w, "%s\t%s\t%s\n", shown(c.Alias), c.Field, c.Status)
 		}
 		err = w.Flush()
 	}

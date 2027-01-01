@@ -224,11 +224,11 @@ func (c tuiClient) Fill(ctx context.Context, opts fill.Options) (fill.Result, er
 		result, err = c.operations().fill(ctx, c.deps.bound(c.binding), opts)
 	}
 	if err != nil {
-		shown := drawable(err)
-		if alias, ok := payloadOf(err).Details["alias"].(string); ok && !strings.Contains(shown.Message, strconv.Quote(alias)) {
-			shown.Message = alias + ": " + shown.Message
+		failure := drawable(err)
+		if alias, ok := payloadOf(err).Details["alias"].(string); ok && !strings.Contains(failure.Message, strconv.Quote(alias)) {
+			failure.Message = shown(alias) + ": " + failure.Message
 		}
-		return fill.Result{}, shown
+		return fill.Result{}, failure
 	}
 	return result, nil
 }
