@@ -10,6 +10,7 @@ import (
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/managers"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -238,3 +239,9 @@ func TestFormStays(t *testing.T) {
 	}
 	screenText(m)
 }
+
+func (c *fakeClient) Managers() []string { return nil }
+func (c *fakeClient) Items(context.Context, string) ([]managers.Item, error) {
+	return nil, nil
+}
+func (c *fakeClient) Pick(context.Context, managers.Item) (Picked, error) { return Picked{}, nil }

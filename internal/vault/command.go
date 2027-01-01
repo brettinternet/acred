@@ -35,7 +35,7 @@ func RunCommand(ctx context.Context, field, command string, env ...string) (stri
 	cmd.Env = append(os.Environ(), env...)
 	// Do not wait on a process that outlives the shell and holds stdout open.
 	cmd.WaitDelay = time.Second
-	killGroup(cmd)
+	KillGroup(cmd)
 	// Kill at once, even when the shell has exited and left a writer behind.
 	stdout.kill = func() { _ = cmd.Cancel() }
 

@@ -198,6 +198,10 @@ One form adds and edits. Adding starts with nothing saved. A changed name rename
 
 An account saved or edited here has `created_via` `cli`. The rules of an edit, which are what is kept, what is removed, and what counts as a new site, are [those of design.md](design.md#editing-an-account), in one implementation that the extension is to use.
 
+### From another password manager
+
+When adding an account, `ctrl+t` on Username, Password, or TOTP secret also offers `From 1Password…` and `From Bitwarden…`, each where its command, `op` or `bw`, is installed. `enter` lists the manager's logins, typing filters them by name, username, and site, and `enter` fills the form with one: its name, made into one that no account has, its sites, and a command each for the username, password, and TOTP code it has. Nothing is saved until `ctrl+s`, which asks for the approval that a command takes. The values stay in the manager, so a password changed there is right here too. A site that would be refused if typed is left out, and the form says how many were. A manager that is locked is named with the command that unlocks it; run it, and start acred again. [design.md](design.md#choosing-an-item) says what is read, and when.
+
 ## Status
 
 The checks of [`acred doctor`](design.md#doctor), with the same messages, codes, and fixes, wrapped to the window. They run after each read of the store, so opening Status reads nothing, and `r` runs them again.

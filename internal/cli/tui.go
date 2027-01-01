@@ -65,8 +65,9 @@ func tuiCommand(deps Dependencies, out io.Writer) *urfave.Command {
 		Description: `acred with no arguments does the same at a terminal. It shows the accounts and
 how many open tabs of the bound browser each may be filled on. Enter signs in
 with the selected one, F chooses what to fill, and o opens it to show or copy
-its values. a adds an account, e edits one, and d removes one. s shows what
-doctor finds. Press ? in it for the keys.
+its values. a adds an account, e edits one, and d removes one. Where op or bw
+is installed, a new account can be made from an item of 1Password or
+Bitwarden. s shows what doctor finds. Press ? in it for the keys.
 
 A password or secret field is shown or copied as tui.reveal says: confirm, the
 default, asks with Touch ID each time, and refuses over SSH and wherever it

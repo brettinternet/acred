@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -119,6 +120,8 @@ type formRow struct {
 	input  lineInput // the value
 	name   lineInput // of a new further field
 	source Source
+	from   string // the manager an item is to be chosen from, else empty
+	picked bool   // a chosen item put it there
 	secret bool   // it is masked when typed
 	choice string // of a site, or the setting for agents
 	err    string
@@ -204,6 +207,9 @@ type form struct {
 	passkey *formRow // nil without one, and else its relying party
 
 	sites, fields []*formRow
+	managers      []string // installed, for a new account
+	picker        *picker  // of one of them, else nil
+	refused       int      // sites of a chosen item that were left out
 	focus         *formRow
 	onName        bool // the focus is on the name of a new field
 	allowHTTP     bool
@@ -228,9 +234,10 @@ type question struct {
 
 type (
 	openedMsg struct {
-		run    int
-		values []Value
-		err    error
+		run      int
+		values   []Value
+		managers []string
+		err      error
 	}
 	nameMsg struct {
 		run        int
@@ -269,10 +276,15 @@ func (m *model) openForm(a *vault.AccountSummary) tea.Cmd {
 		// Before anything is typed for a save that would fail.
 		err := client.Writable(ctx)
 		var values []Value
-		if err == nil && alias != "" {
+		var installed []string
+		switch {
+		case err != nil:
+		case alias != "":
 			values, err = client.View(ctx, alias)
+		default:
+			installed = client.Managers()
 		}
-		return openedMsg{run, values, err}
+		return openedMsg{run, values, installed, err}
 	}
 }
 
@@ -288,7 +300,7 @@ func (m *model) opened(msg openedMsg) tea.Cmd {
 		m.failed = msg.err
 		return nil
 	}
-	f.loading = false
+	f.loading, f.managers = false, msg.managers
 	row := func(kind rowKind) *formRow { return &formRow{kind: kind} }
 	f.name, f.addSite, f.allow = row(rowName), row(rowAddSite), row(rowAllowHTTP)
 	f.username, f.password, f.totp = row(rowUsername), row(rowPassword), row(rowTOTP)
@@ -590,6 +602,9 @@ func (m *model) moveFocus(delta int) {
 
 func (m *model) formKey(key, text string) tea.Cmd {
 	f := m.form
+	if f.picker != nil {
+		return m.pickerKey(key, text)
+	}
 	if key == "esc" {
 		switch {
 		case f.loading:
@@ -616,6 +631,9 @@ func (m *model) formKey(key, text string) tea.Cmd {
 	case "ctrl+s":
 		return m.save(false)
 	case "enter":
+		if r.from != "" {
+			return m.openPicker(r.from)
+		}
 		switch r.kind {
 		case rowAddSite, rowAddField:
 			m.addRow(r.kind)
@@ -655,7 +673,7 @@ func (m *model) formKey(key, text string) tea.Cmd {
 				}
 				return nil
 			}
-			if r.source != Generated {
+			if r.source != Generated && r.from == "" {
 				r.edit(key, text)
 			}
 		}
@@ -670,6 +688,13 @@ func (m *model) paste(content string) tea.Cmd {
 		return nil
 	}
 	line := strings.TrimSuffix(strings.TrimSuffix(content, "\n"), "\r")
+	if f.picker != nil {
+		if !f.picker.waiting() {
+			line, _, _ = strings.Cut(line, "\n")
+			m.filterItems("", line)
+		}
+		return nil
+	}
 	if strings.ContainsAny(line, "\r\n") {
 		m.message = "Nothing pasted: it has several lines"
 		return nil
@@ -680,7 +705,7 @@ func (m *model) paste(content string) tea.Cmd {
 	case f.onName:
 		taken, _ = r.name.edit("", line)
 	case r.kind == rowAddSite || r.kind == rowAddField || r.kind == rowAllowHTTP || r.kind == rowAgents ||
-		r.source == Generated:
+		r.source == Generated || r.from != "":
 		return nil
 	default:
 		taken = r.edit("", line)
@@ -783,7 +808,17 @@ func (m *model) cycle(r *formRow) {
 		if sources(r.kind) == nil {
 			return
 		}
-		next := after(sources(r.kind), r.source)
+		next, from := after(sources(r.kind), r.source), ""
+		// After the sources of a new account come the managers, and then typing.
+		switch i := slices.Index(f.managers, r.from); {
+		case r.from != "" && i+1 < len(f.managers):
+			next, from = Typed, f.managers[i+1]
+		case r.from != "":
+			next = Typed
+		case next == Typed && len(f.managers) > 0:
+			from = f.managers[0]
+		}
+		r.from, r.picked = from, false
 		// What was typed as one thing is not taken for, or drawn as, another.
 		r.source, r.input, r.edited, r.show, r.err = next, lineInput{}, false, false, ""
 		if r.saved && next == r.savedSource {
@@ -801,6 +836,15 @@ func (m *model) save(anyway bool) tea.Cmd {
 	f := m.form
 	for _, r := range m.rows() {
 		r.err, r.show = "", false
+	}
+	// A manager that is shown and no item of it chosen is not saved as no value.
+	for _, r := range []*formRow{f.username, f.password, f.totp} {
+		if r.from != "" {
+			r.err = "no item is chosen"
+			m.focusOn(r, false)
+			m.message = "Not saved"
+			return nil
+		}
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	f.saving, f.declined, f.cancelled, f.cancel = true, false, false, cancel
@@ -1036,7 +1080,15 @@ func (m *model) noteOf(r *formRow) string {
 		return ""
 	case rowPasskey:
 		return "kept"
-	case rowAddSite, rowAddField, rowAllowHTTP:
+	case rowAddSite:
+		switch f.refused {
+		case 0:
+			return ""
+		case 1:
+			return "1 site left out"
+		}
+		return strconv.Itoa(f.refused) + " sites left out"
+	case rowAddField, rowAllowHTTP:
 		return ""
 	}
 	switch {
@@ -1125,6 +1177,8 @@ func (m *model) valueOf(r *formRow, focused bool) []span {
 		return plain(r.input.text)
 	}
 	switch {
+	case r.from != "":
+		return []span{{"From " + r.from + "…", t.text}}
 	case r.source == Generated:
 		return []span{{"••••••••", t.muted}, {mark, t.text}}
 	case r.asSaved() && r.savedText == "":
@@ -1145,6 +1199,9 @@ func (m *model) valueOf(r *formRow, focused bool) []span {
 // formBody draws the form in at most height rows, the focused row in view.
 func (m *model) formBody(height int) []string {
 	t, f := m.theme, m.form
+	if f.picker != nil {
+		return m.pickerBody()
+	}
 	title := "add account"
 	if f.alias != "" {
 		title = "edit " + f.alias
@@ -1292,7 +1349,17 @@ func (m *model) formHelp() []span {
 		key("esc", "back")
 		return spans
 	}
+	if p := f.picker; p != nil {
+		if !p.waiting() {
+			key("enter", "choose")
+		}
+		key("esc", "back")
+		return spans
+	}
 	r := f.focus
+	if r.from != "" {
+		key("enter", "choose")
+	}
 	key("ctrl+s", "save")
 	switch {
 	case sources(r.kind) != nil:
