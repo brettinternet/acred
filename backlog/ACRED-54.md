@@ -1,7 +1,7 @@
 ---
 id: ACRED-54
 title: Rename an account
-status: todo
+status: done
 type: feature
 priority: high
 labels: [cli, security]
@@ -14,7 +14,7 @@ files:
   - internal/confirm/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:57:09Z
+updated: 2027-01-01T00:29:02Z
 ---
 
 Rename an account without entering its secrets again.
@@ -47,13 +47,20 @@ Keeping the old name as an alias, and renaming a named field.
 
 ## Acceptance criteria
 
-- [ ] acred account edit github --name work renames the account, and it signs in under the new name with everything it had
-- [ ] A name that is taken or breaks the rules is refused, and changes nothing
-- [ ] A one-time code used under the old name is not given out again under the new one
-- [ ] A rename that fails halfway loses no account and says what is left
+- [x] acred account edit github --name work renames the account, and it signs in under the new name with everything it had
+  Evidence: ran d6a4c09e33d3: mise exec -- go test -count=1 ./internal/cli -run TestRenameKeepsTheAccount
+- [x] A name that is taken or breaks the rules is refused, and changes nothing
+  Evidence: ran d6a4c09e33d3: mise exec -- go test -count=1 ./internal/cli -run TestRenameRefused
+- [x] A one-time code used under the old name is not given out again under the new one
+  Evidence: ran d6a4c09e33d3: mise exec -- go test -count=1 ./internal/cli -run 'TestRenameGivesNoCodeAgain|TestRenameDuringAFill'
+- [x] A rename that fails halfway loses no account and says what is left
+  Evidence: ran d6a4c09e33d3: mise exec -- go test -count=1 ./internal/cli -run TestRenameFailingHalfway
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran d6a4c09e33d3: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran d6a4c09e33d3: sh -c 'base="$(git merge-base main HEAD)"; test -z "$(git diff --diff-filter=D --name-only "$base" HEAD -- "*_test.go")" && test -z "$(git diff "$base" HEAD -- "*_test.go" | grep -E "^-[^-]|^\+.*\.Skip")"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed d6a4c09e33d3: Independent check: ran fills with a password command, a TOTP command, an approval, and a turn wait across a rename against the design.md sentences; a half-finished rename with --store file; a same-name rename; searched README, docs, and help for the old statements.
