@@ -8,7 +8,7 @@ labels: [extension, security]
 parent: ACRED-51
 blocked_by: [ACRED-59]
 created: 2027-01-01T12:41:33Z
-updated: 2027-01-01T12:41:33Z
+updated: 2027-01-01T14:33:54Z
 ---
 
 "Change password" in the popup refuses many real forms that a person finds plain, because the site marks no input with `autocomplete`.
@@ -45,3 +45,9 @@ These saved the account and filled nothing: a reset page that shows the new pass
 - [ ] task ci passes on the final commit
 - [ ] No test was deleted, skipped, or weakened
 - [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+
+## Notes
+
+### Decided by the owner (2027-01-01)
+- A form without marks is filled where every one of its password inputs says by its own label, name, or placeholder, as a whole phrase, which it is: the current, the new, or the confirmation. One unclear input refuses the form, and nothing is saved.
+- The rule for a whole phrase is the one that ACRED-59 ends with for the current password. Languages: English, German, French, and Spanish.
