@@ -122,7 +122,8 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 		Description: "Fill a saved account into the browser. Without only, sign in: fill the username, password, " +
 			"and one-time code fields the page shows, with the account's named fields among them, and submit " +
 			"(submit defaults to true). With only, fill " +
-			"exactly those fields and do not submit (submit defaults to false); their values stay in the page. " +
+			"exactly those fields and do not submit (submit defaults to false). A fill that succeeds without " +
+			"submitting leaves its values in the page. " +
 			"To register, list new-password, with username if the form asks: it writes the account's password " +
 			"into the new password field and its confirmation, which signing in never does. " +
 			"Without alias, proceed only if exactly one open tab (or the target) is on an origin of exactly one " +

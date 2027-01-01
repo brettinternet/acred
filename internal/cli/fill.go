@@ -68,8 +68,9 @@ func fillCommand(deps Dependencies, out io.Writer) *urfave.Command {
 		ArgsUsage: "[name]",
 		Description: `Without --only, a fill signs in: it fills the sign-in fields the page shows
 (username, password, TOTP code, and the account's further fields) and
-submits. With --only it fills exactly the fields listed and does not submit, so
-their values stay in the page. --submit and --no-submit override either default.
+submits. With --only it fills exactly the fields listed and does not submit.
+--submit and --no-submit override either default. A fill that succeeds without
+submitting leaves its values in the page.
 Without a name, exactly one open tab (or the --target one) must be on a
 site of exactly one saved account.
 
@@ -106,7 +107,7 @@ file, ~/.config/acred/config.yaml.`,
 			&urfave.StringSliceFlag{Name: "only", Usage: "fill only these fields: " + strings.Join(fill.OnlyNames(), ", ") + ", or further fields (repeatable)"},
 			&urfave.StringFlag{Name: "target", Usage: "page or tab target ID (default: the one tab on an allowed site)"},
 			&urfave.BoolFlag{Name: "submit", Usage: "submit the form, as a fill without --only does"},
-			&urfave.BoolFlag{Name: "no-submit", Usage: "fill without submitting; the values stay in the page"},
+			&urfave.BoolFlag{Name: "no-submit", Usage: "fill without submitting"},
 			&urfave.BoolFlag{Name: "yes", Usage: "with new-passkey, replace the account's passkey without asking"},
 		),
 		Action: func(ctx context.Context, cmd *urfave.Command) error {
