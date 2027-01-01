@@ -3,6 +3,7 @@ package cli
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -420,6 +421,39 @@ func TestImportListsWhatIsNotTaken(t *testing.T) {
 {"type":1,"name":"b","login":{"username":"ann","password":"x","totp":"`+importSeed+`","uris":[{"uri":"b.example"}]}}]}`))
 	mustContain(t, all, `the field "pin", which the account here is not given (1): pin`,
 		"the TOTP secret, which the account here is not given (1): cmd", "already here 2")
+
+	// Nothing that is dropped is dropped without a word.
+	all = h.importRun(t, ExitOK, []string{""}, exportFile(t,
+		"name,title,url,url,username,username,password,password,totp,otpauth\n"+
+			"c,d,c.example,c2.example,ann,bo,x,Second-pass,"+importSeed+","+importSteam+"\n"))
+	mustContain(t, all, "another name column (1): c", "another address column (1): c", "another username column (1): c",
+		"another password column (1): c", "another TOTP column (1): c")
+
+	var sites []string
+	for i := range 101 {
+		sites = append(sites, fmt.Sprintf(`{"uri":"s%d.example"}`, i))
+	}
+	item := func(uris []string) string {
+		return `{"type":1,"name":"many","fields":[{"name":"odd","value":"` + importPIN + `","type":7}],` +
+			`"login":{"password":"x","uris":[` + strings.Join(uris, ",") + `]}}`
+	}
+	all = h.importRun(t, ExitOK, []string{""}, exportFile(t,
+		`{"encrypted":false,"items":[`+item(sites[:100])+`,`+item([]string{sites[0], sites[100]})+`,{"type":8,"name":"id"}]}`))
+	mustContain(t, all, `the field "odd", which is of an unknown type`, "the sites after the first 100 (1): many",
+		"passport, which is not a login (1): id")
+
+	all = h.importRun(t, ExitOK, []string{""}, onePUX(t, `{"accounts":[{"vaults":[{"items":[
+{"categoryUuid":"001","overview":{"title":"bad","url":"bad.example"},"details":{"loginFields":[
+{"value":["`+importPIN+`"],"designation":"password"}]}},
+{"categoryUuid":"001","overview":{"title":"odd","url":"odd.example"},"details":{"loginFields":[
+{"value":{"a":"`+importPIN+`"},"designation":"username"},{"value":"x","designation":"password"},
+{"value":"Second-pass","designation":"password"}],
+"sections":[{"fields":[{"title":"code","value":{"totp":{"a":"`+importSeed+`"}}}]}]}},
+{"categoryUuid":"001","overview":{"title":"js","url":"javascript:`+importUserPw+`"},"details":{}},
+{"categoryUuid":"001","overview":{"title":"semi","url":"a.example;`+importUserPw+`"},"details":{}},
+{"categoryUuid":"001","overview":{"title":"port","url":"a.example:`+importUserPw+`"},"details":{}}]}]}]}`))
+	mustContain(t, all, "skipped: its password cannot be read", "a username that is not text (1): odd",
+		"a second password (1): odd", "a TOTP secret that is not text (1): odd")
 }
 
 func TestImportRefusals(t *testing.T) {
@@ -433,6 +467,27 @@ func TestImportRefusals(t *testing.T) {
 	h.importRun(t, ExitUsage, nil, path)
 	h.deps.IsTerminal = func(io.Writer) bool { return true }
 	h.importRun(t, ExitError, nil, exportFile(t, "url,password\n\"https://a.example\",\""+importBroken+"\"x\n"))
+	// A CR alone ends no line: not one after another, where a value would be
+	// read as the name of a column, nor all of them, where nothing would be.
+	const header = "name,url,username,password,note"
+	row := func(password string) string { return "one,https://a.example,ann," + password + ",x" }
+	for _, export := range []string{
+		header + "\r" + row("Second-pass") + "\n" + row(importBroken) + "\r" + row("Second-pass") + "\n",
+		header + "\r" + row("Second-pass") + "\r",
+	} {
+		mustContain(t, h.importRun(t, ExitError, nil, exportFile(t, export)), "line 1 of the file has a CR")
+	}
+	all := h.importRun(t, ExitError, nil, exportFile(t, "url,password,Second-pass\n"))
+	mustContain(t, all, "no login was found")
+	if strings.Contains(all, "delete") {
+		t.Errorf("a file of which nothing was read is said to be done with: %s", all)
+	}
+	// A CR inside quotes is a part of the value.
+	mustContain(t, h.importRun(t, ExitOK, nil, exportFile(t, "url,password\nhttps://a.example,\"Second-pass\rx\"\n")),
+		"a password has no control characters")
+	// A first line may hold values, so only known names of columns are printed.
+	mustContain(t, h.importRun(t, ExitOK, []string{""}, exportFile(t, "url,password,GUID,Second-pass\nhttps://a.example,x,1,y\n")),
+		"columns that acred does not read: guid and 1 other\n")
 	// A no to the one question adds nothing.
 	h.importRun(t, ExitOK, []string{""}, path)
 	if got := h.names(t); len(got) != 0 {

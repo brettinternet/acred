@@ -31,15 +31,13 @@ type Imported struct {
 	// Twice says that an earlier login of the file is this one, which has its
 	// sites.
 	Twice bool
+	// SitesOver says that the login, twice in the file, has more sites than one
+	// can gather, and that some are left out.
+	SitesOver bool
 }
 
 // maxMergedSites bounds the sites that one login twice in a file can gather.
 const maxMergedSites = 100
-
-// sameValues reports whether two logins of a file are one.
-func sameValues(a, b Account) bool {
-	return a.Password == b.Password && sameTOTP(a, b) && maps.Equal(a.SecretValues, b.SecretValues)
-}
 
 func sameTOTP(a, b Account) bool {
 	x, y := a.TOTP, b.TOTP
@@ -50,33 +48,52 @@ func sameTOTP(a, b Account) bool {
 		bytes.Equal(x.Secret(), y.Secret())
 }
 
+// mergeKey is what two logins of a file that are one have alike, one site at a
+// time.
+type mergeKey struct{ username, password, rest, site string }
+
+func keyOf(a Account) mergeKey {
+	var rest strings.Builder
+	if t := a.TOTP; t != nil {
+		fmt.Fprintf(&rest, "%v %d %v %q", t.Algorithm(), t.Digits(), t.Period(), t.Secret())
+	}
+	for _, name := range slices.Sorted(maps.Keys(a.SecretValues)) {
+		fmt.Fprintf(&rest, " %q=%q", name, a.SecretValues[name])
+	}
+	return mergeKey{username: strings.ToLower(a.Username), password: a.Password, rest: rest.String()}
+}
+
 // mergeTwice marks each login that an earlier one of the file is, and gives the
 // earlier one its sites.
 func mergeTwice(imported []Imported) {
-	// The first logins of the file, by username, password, and site.
-	firsts := map[[3]string][]*Imported{}
+	firsts := map[mergeKey]*Imported{}
 	for i := range imported {
 		in := &imported[i]
-		a := in.Account
-		key := func(site string) [3]string { return [3]string{strings.ToLower(a.Username), a.Password, site} }
+		key := keyOf(in.Account)
+		at := func(site string) mergeKey { key.site = site; return key }
 		var first *Imported
-		for _, site := range a.Origins {
-			if n := slices.IndexFunc(firsts[key(site)], func(f *Imported) bool { return sameValues(a, f.Account) }); n >= 0 {
-				first = firsts[key(site)][n]
+		for _, site := range in.Account.Origins {
+			if first = firsts[at(site)]; first != nil {
 				break
 			}
 		}
 		if first == nil {
-			for _, site := range a.Origins {
-				firsts[key(site)] = append(firsts[key(site)], in)
+			for _, site := range in.Account.Origins {
+				firsts[at(site)] = in
 			}
 			continue
 		}
 		in.Twice = true
-		for _, site := range a.Origins {
-			if !slices.Contains(first.Account.Origins, site) && len(first.Account.Origins) < maxMergedSites {
+		for _, site := range in.Account.Origins {
+			switch {
+			case slices.Contains(first.Account.Origins, site):
+			case len(first.Account.Origins) >= maxMergedSites:
+				first.SitesOver = true
+			default:
 				first.Account.Origins = append(slices.Clip(first.Account.Origins), site)
-				firsts[key(site)] = append(firsts[key(site)], first)
+				if firsts[at(site)] == nil {
+					firsts[at(site)] = first
+				}
 			}
 		}
 	}
@@ -134,7 +151,13 @@ func (l storedLogins) of(login Account) []*AccountSummary {
 // new one whose name is taken gets a number. The secret of an account is read
 // only to compare such a login.
 func (s *Service) CompareImport(ctx context.Context, accounts []Account) ([]Imported, error) {
-	stored, err := s.List(ctx, "")
+	listing, err := s.List(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	// One that cannot be read could be a login of the file, which would then be
+	// added a second time.
+	stored, err := listing.Whole()
 	if err != nil {
 		return nil, err
 	}

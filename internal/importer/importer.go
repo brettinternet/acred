@@ -31,8 +31,10 @@ type File struct {
 	Logins []Login
 	// Other are the entries that are not logins.
 	Other []Other
-	// Columns are the columns of a CSV file that hold something and are not read.
-	Columns []string
+	// Columns are the columns of a CSV file that hold something and are not read,
+	// of those whose names a known export has. OtherColumns counts the rest.
+	Columns      []string
+	OtherColumns int
 	// OnDisk says that the file read was a regular one, and not a pipe.
 	OnDisk bool
 }

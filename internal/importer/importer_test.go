@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -93,5 +94,17 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte("url,username,password,totp\nhttps://a.example,a,b,c\n"))
 	f.Add([]byte(`{"encrypted":false,"items":[{"type":1,"login":{"uris":[{"uri":"a","match":4}]},"fields":[{"type":2}]}]}`))
 	f.Add(archive(f, "export.data", `{"accounts":[{"vaults":[{"items":[{"categoryUuid":"001","details":{"sections":[{"fields":[{"value":{"totp":"A"}}]}]}}]}]}]}`))
-	f.Fuzz(func(t *testing.T, data []byte) { _, _ = Parse(data) })
+	f.Add([]byte("name,url,username,password,$\rone,$,$,$,$\n"))
+	f.Add([]byte("url,password,$,guid\n$,$,$,$\n"))
+	// Each "$" of the input is a value, which no error and no name of a column
+	// may hold.
+	f.Fuzz(func(t *testing.T, data []byte) {
+		file, err := Parse(bytes.ReplaceAll(data, []byte("$"), []byte(canary)))
+		if err != nil && strings.Contains(err.Error(), canary) {
+			t.Errorf("the error holds a value: %v", err)
+		}
+		if slices.ContainsFunc(file.Columns, func(c string) bool { return strings.Contains(c, canary) }) {
+			t.Errorf("columns = %q", file.Columns)
+		}
+	})
 }

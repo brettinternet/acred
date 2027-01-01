@@ -20,7 +20,35 @@ var (
 	noteColumns  = []string{"note", "notes", "extra"}
 	totpColumns  = []string{"totp", "otpauth"}
 	readColumns  = slices.Concat(titleColumns, noteColumns, totpColumns, []string{"url", "username", "password", "group"})
+	// knownColumns are the columns of the known exports that are not read. No
+	// other name of a column is repeated: the first line of a file may hold
+	// values, so what it says is not taken to be names.
+	knownColumns = []string{
+		"httpRealm", "formActionOrigin", "guid", "timeCreated", "timeLastUsed", "timePasswordChanged",
+		"grouping", "fav", "Icon", "Last Modified", "Created",
+	}
 )
+
+// loneCR is the line of the first CR outside quotes that no LF follows, or 0.
+// The reader takes such a CR for a part of a value, and with it the next line.
+// It is not taken for the end of a line either: no export that acred knows has
+// one. Quotes pair in every file that the reader accepts.
+func loneCR(data []byte) int {
+	line, quoted := 1, false
+	for i, c := range data {
+		switch c {
+		case '"':
+			quoted = !quoted
+		case '\n':
+			line++
+		case '\r':
+			if !quoted && i+1 < len(data) && data[i+1] != '\n' {
+				return line
+			}
+		}
+	}
+	return 0
+}
 
 // parseCSV reads a CSV file by the names of its columns, without regard to case.
 // It takes one that names a url and a password column.
@@ -29,21 +57,22 @@ func parseCSV(data []byte) (File, error) {
 	if bytes.Count(data, []byte(",")) > maxValues {
 		return File{}, errors.New("the CSV file holds too many values to import")
 	}
+	if line := loneCR(data); line > 0 {
+		return File{}, fmt.Errorf("line %d of the file has a CR with no LF after it; nothing was imported. "+
+			"Save the file with LF or CRLF line ends", line)
+	}
 	r := csv.NewReader(bytes.NewReader(data))
 	r.FieldsPerRecord = -1 // checked here, so that one line does not stop the rest
 	header, err := r.Read()
 	if err != nil || len(header) > maxColumns {
 		return File{}, errUnknown
 	}
-	column := map[string]int{}
+	columns := map[string][]int{} // by name
 	for i, name := range header {
 		name = strings.ToLower(strings.TrimSpace(name))
-		if _, ok := column[name]; !ok {
-			column[name] = i
-		}
+		columns[name] = append(columns[name], i)
 	}
-	_, url := column["url"]
-	if _, password := column["password"]; !url || !password {
+	if columns["url"] == nil || columns["password"] == nil {
 		return File{}, errUnknown
 	}
 	var file File
@@ -74,11 +103,21 @@ func parseCSV(data []byte) (File, error) {
 			})
 			continue
 		}
-		first := func(names ...string) string {
+		// values are those of the columns of one thing, by the order of its names.
+		values := func(names ...string) []string {
+			var found []string
 			for _, name := range names {
-				if i, ok := column[name]; ok && record[i] != "" {
-					return record[i]
+				for _, i := range columns[name] {
+					if record[i] != "" {
+						found = append(found, record[i])
+					}
 				}
+			}
+			return found
+		}
+		first := func(names ...string) string {
+			if found := values(names...); len(found) > 0 {
+				return found[0]
 			}
 			return ""
 		}
@@ -96,6 +135,18 @@ func parseCSV(data []byte) (File, error) {
 			Title: first(titleColumns...), Username: first("username"), Password: first("password"),
 			TOTP: first(totpColumns...),
 		}
+		for _, thing := range []struct {
+			what  string
+			names []string
+		}{
+			{"name", titleColumns}, {"username", []string{"username"}}, {"password", []string{"password"}},
+			{"address", []string{"url"}}, {"TOTP", totpColumns},
+		} {
+			found := values(thing.names...)
+			if slices.ContainsFunc(found, func(v string) bool { return v != found[0] }) {
+				login.left("another " + thing.what + " column")
+			}
+		}
 		// LastPass writes this where a login has no address.
 		if url != "" && url != "http://" {
 			login.Sites = []Site{{URL: url}}
@@ -110,8 +161,16 @@ func parseCSV(data []byte) (File, error) {
 		file.Logins = append(file.Logins, login)
 	}
 	for i, name := range header {
-		if unread[i] {
-			file.Columns = append(file.Columns, strings.TrimSpace(name))
+		if !unread[i] {
+			continue
+		}
+		name = strings.TrimSpace(name)
+		known := slices.IndexFunc(knownColumns, func(k string) bool { return strings.EqualFold(k, name) })
+		switch {
+		case known < 0:
+			file.OtherColumns++
+		case !slices.Contains(file.Columns, knownColumns[known]):
+			file.Columns = append(file.Columns, knownColumns[known])
 		}
 	}
 	return file, nil

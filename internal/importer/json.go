@@ -61,7 +61,13 @@ func decode(data []byte, v any) error {
 }
 
 // The kinds of item of a Bitwarden export, by their numbers.
-var bitwardenKinds = map[int]string{2: "secure note", 3: "card", 4: "identity", 5: "SSH key"}
+var bitwardenKinds = map[int]string{
+	2: "secure note", 3: "card", 4: "identity", 5: "SSH key",
+	6: "bank account", 7: "driving licence", 8: "passport",
+}
+
+// unknownKind is an entry whose kind acred does not know.
+const unknownKind = "entry of an unknown kind"
 
 type bitwardenItem struct {
 	Type         int     `json:"type"`
@@ -118,7 +124,7 @@ func parseBitwarden(data []byte) (File, error) {
 		if item.Type != 1 {
 			kind, ok := bitwardenKinds[item.Type]
 			if !ok {
-				kind = "item that is not a login"
+				kind = unknownKind
 			}
 			file.Other = append(file.Other, Other{Title: item.Name, Kind: kind})
 			continue
@@ -148,6 +154,8 @@ func parseBitwarden(data []byte) (File, error) {
 				login.Fields = append(login.Fields, Field{Name: f.Name, Value: f.Value})
 			case f.Type == 2 || f.Type == 3:
 				login.left(fmt.Sprintf("the field %q, which is not text", f.Name))
+			case f.Type != 0 && f.Type != 1:
+				login.left(fmt.Sprintf("the field %q, which is of an unknown type", f.Name))
 			}
 		}
 		if item.Notes != "" {
@@ -228,11 +236,10 @@ func empty(v json.RawMessage) bool {
 	return false
 }
 
-// text is a JSON value that is a string, and "" for any other.
-func text(v json.RawMessage) string {
-	var s string
-	_ = json.Unmarshal(v, &s)
-	return s
+// readText is a JSON value that is a string, or "" where there is none. ok is
+// false for any other.
+func readText(v json.RawMessage) (s string, ok bool) {
+	return s, len(v) == 0 || json.Unmarshal(v, &s) == nil
 }
 
 // parseExportData reads export.data of a 1PUX file.
@@ -260,7 +267,7 @@ func parseExportData(data []byte) (File, error) {
 				if item.Category != onePasswordLogin {
 					kind, ok := onePasswordKinds[item.Category]
 					if !ok {
-						kind = "item that is not a login"
+						kind = unknownKind
 					}
 					file.Other = append(file.Other, Other{Title: item.Overview.Title, Kind: kind})
 					continue
@@ -286,16 +293,30 @@ func (item onePasswordItem) login() Login {
 		}
 	}
 	for _, f := range item.Details.LoginFields {
+		var to *string
 		switch f.Designation {
 		case "username":
-			login.Username = text(f.Value)
+			to = &login.Username
 		case "password":
-			login.Password = text(f.Value)
+			to = &login.Password
 		default:
 			// What the browser extension saw on the page beside them.
 			if !empty(f.Value) {
 				login.left("other inputs of the sign-in form")
 			}
+			continue
+		}
+		value, ok := readText(f.Value)
+		switch {
+		case !ok && f.Designation == "password":
+			// Without it the login would be added as one that has none.
+			login.Skip = "its password cannot be read"
+		case !ok:
+			login.left("a username that is not text")
+		case *to == "":
+			*to = value
+		case value != "" && value != *to:
+			login.left("a second " + f.Designation)
 		}
 	}
 	for _, section := range item.Details.Sections {
@@ -303,10 +324,15 @@ func (item onePasswordItem) login() Login {
 			for kind, value := range field.Value {
 				switch {
 				case empty(value):
-				case kind == "totp" && login.TOTP == "":
-					login.TOTP = text(value)
 				case kind == "totp":
-					login.left("a second TOTP secret")
+					switch seed, ok := readText(value); {
+					case !ok:
+						login.left("a TOTP secret that is not text")
+					case login.TOTP == "":
+						login.TOTP = seed
+					default:
+						login.left("a second TOTP secret")
+					}
 				case kind == "passkey":
 					login.left("a passkey")
 				default:

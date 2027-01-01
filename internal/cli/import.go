@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -81,6 +82,10 @@ func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	if err != nil {
 		return err
 	}
+	// A file of which nothing was read may still hold passwords.
+	if len(file.Logins)+len(file.Other) == 0 {
+		return errors.New("no login was found in the file; nothing was imported")
+	}
 	ops := operations{deps, terminalGrant}
 	allowHTTP := cmd.Bool("allow-http")
 	plan, err := ops.compareImport(ctx, file, agents, allowHTTP)
@@ -152,6 +157,8 @@ type importPlan struct {
 	rows    []importRow // one for each login, in the order of the file
 	other   []importer.Other
 	columns []string
+	// otherColumns counts the columns not read whose names are not printed.
+	otherColumns int
 }
 
 // compareImport is what importing file would do. It writes nothing.
@@ -166,7 +173,8 @@ func (o operations) compareImport(
 	if err != nil {
 		return none, err
 	}
-	plan := importPlan{rows: make([]importRow, len(file.Logins)), other: file.Other, columns: file.Columns}
+	plan := importPlan{rows: make([]importRow, len(file.Logins)), other: file.Other,
+		columns: file.Columns, otherColumns: file.OtherColumns}
 	var made []vault.Account
 	var at []int // the row of each of made
 	for i, login := range file.Logins {
@@ -193,6 +201,10 @@ func (o operations) compareImport(
 		row := &plan.rows[at[n]]
 		row.Imported = in
 		row.name, row.sites = in.Account.Alias, in.Account.Origins
+		over := fmt.Sprintf("the sites after the first %d", maxImportSites)
+		if in.SitesOver && !slices.Contains(row.left, over) {
+			row.left = append(row.left, over)
+		}
 		switch {
 		case in.Twice:
 			row.skip = "the file has it twice"
@@ -321,20 +333,27 @@ func splitsPassword(url string) bool {
 	return strings.Contains(before, ":") && strings.Contains(after, "@")
 }
 
+// A scheme, and a host with a port if any, of which an address of a file may be
+// printed.
+var (
+	shownScheme = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)?$`)
+	shownHost   = regexp.MustCompile(`^(\[[0-9A-Fa-f:.]+\]|[\p{L}\p{M}\p{N}._*-]+)(:[0-9]{1,5})?$`)
+)
+
 // siteShown is what may be printed of a site of a file: its scheme and host, and
 // not what can hold a secret, as user info, a path, and a query can. It is "" if
-// that is not clear, as where an "@" follows the host, which then may be part of
-// a password.
+// that is not clear: where an "@" follows the host, which then may be part of a
+// password, and where what stands for the host is not one.
 func siteShown(url string) string {
 	scheme, host, after := authority(url)
 	if strings.Contains(after, "@") {
 		return ""
 	}
 	host = host[strings.LastIndexByte(host, '@')+1:]
-	if host == "" || strings.ContainsAny(host, " \t\r\n") || len(scheme)+len(host) > maxShown {
+	if !shownScheme.MatchString(scheme) || !shownHost.MatchString(host) || len(scheme)+len(host) > maxShown {
 		return ""
 	}
-	return shown(scheme + host)
+	return scheme + host
 }
 
 // cut is the start of a text of a file, short enough to print.
@@ -391,19 +410,20 @@ func listImport(out io.Writer, plan importPlan) error {
 	if err := w.Flush(); err != nil {
 		return err
 	}
-	if len(what) == 0 && len(plan.columns) == 0 {
+	if len(what) == 0 && len(plan.columns) == 0 && plan.otherColumns == 0 {
 		return nil
 	}
 	fmt.Fprintln(out, "Left out of the file:")
 	for _, thing := range what {
 		fmt.Fprintf(out, "  %s (%d): %s\n", shown(thing), len(of[thing]), strings.Join(of[thing], ", "))
 	}
-	if len(plan.columns) > 0 {
-		columns := make([]string, len(plan.columns))
-		for i, c := range plan.columns {
-			columns[i] = cut(c)
-		}
-		fmt.Fprintf(out, "  columns that acred does not read: %s\n", shownNames(columns))
+	switch named, n := strings.Join(plan.columns, ", "), plan.otherColumns; {
+	case named != "" && n > 0:
+		fmt.Fprintf(out, "  columns that acred does not read: %s and %s\n", named, counted(n, "other"))
+	case named != "":
+		fmt.Fprintf(out, "  columns that acred does not read: %s\n", named)
+	case n > 0:
+		fmt.Fprintf(out, "  %s that acred does not read\n", counted(n, "column"))
 	}
 	return nil
 }
@@ -486,4 +506,12 @@ func (o operations) importLogins(
 		}
 	}
 	return added, changed, nil
+}
+
+// counted is n of a word.
+func counted(n int, word string) string {
+	if n != 1 {
+		word += "s"
+	}
+	return fmt.Sprintf("%d %s", n, word)
 }
