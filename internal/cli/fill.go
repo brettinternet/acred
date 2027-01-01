@@ -58,7 +58,7 @@ func (d Dependencies) accounts() (*vault.Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &vault.Service{Store: store}, nil
+	return &vault.Service{Store: store, Reach: d.reach}, nil
 }
 
 func fillCommand(deps Dependencies, out io.Writer) *urfave.Command {

@@ -17,6 +17,8 @@ type Service struct {
 	Store Store
 	// Now is the clock for SavedAt. Nil means time.Now.
 	Now func() time.Time
+	// Reach is what an acred command must add to reach Store, for remedies.
+	Reach string
 }
 
 // Save validates a whole account and creates or replaces its item in one write.
@@ -124,7 +126,10 @@ func (s *Service) CheckKey() error {
 // means says so.
 func (s *Service) summary(alias string, metadata []byte) (AccountSummary, error) {
 	summary, err := decodeSummary(alias, metadata)
-	if store, ok := s.Store.(interface{ undecodable(string) error }); ok && err != nil && !errors.Is(err, errPasskeyFieldName) {
+	if errors.Is(err, errPasskeyFieldName) {
+		return summary, passkeyFieldRemedy(alias, s.Reach, err)
+	}
+	if store, ok := s.Store.(interface{ undecodable(string) error }); ok && err != nil {
 		err = store.undecodable(alias)
 	}
 	return summary, err

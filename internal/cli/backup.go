@@ -288,7 +288,7 @@ func restoreBackup(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 	if err != nil {
 		return vault.Explain(noRestore, err)
 	}
-	if err := listIncoming(out, incoming); err != nil {
+	if err := listIncoming(out, incoming, deps.reach); err != nil {
 		return err
 	}
 	var left []string
@@ -374,7 +374,7 @@ func (o operations) restore(ctx context.Context, chosen []vault.Incoming) (int, 
 
 // listIncoming prints what a restore would change. It holds no value of an
 // account.
-func listIncoming(out io.Writer, incoming []vault.Incoming) error {
+func listIncoming(out io.Writer, incoming []vault.Incoming, reach string) error {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "NAME\tSITES\tHERE\tNOTES")
 	for _, in := range incoming {
@@ -393,10 +393,15 @@ func listIncoming(out io.Writer, incoming []vault.Incoming) error {
 			notes = append(notes, "runs commands on this computer")
 		}
 		if len(in.Tokens) > 0 {
-			notes = append(notes, "tokens: "+strings.Join(in.Tokens, ", "))
+			notes = append(notes, "tokens: "+shownNames(in.Tokens))
 		}
 		if len(in.MissingTokens) > 0 {
-			notes = append(notes, "not saved here: "+strings.Join(in.MissingTokens, ", ")+" (acred token add)")
+			how := "acred token add" + reach
+			if slices.ContainsFunc(in.MissingTokens, func(name string) bool { return vault.ValidateNewAlias(name) != nil }) {
+				// Its account names it, so a token under a new name is not enough.
+				how += " takes no such name: save under another, then the account again with --token"
+			}
+			notes = append(notes, "not saved here: "+shownNames(in.MissingTokens)+" ("+how+")")
 		}
 		if in.LoosensAgents() {
 			notes = append(notes, fmt.Sprintf("lets agents do more: %s, here %s", in.Account.Agents, in.Here.Agents))
@@ -423,6 +428,14 @@ func shown(text string) string {
 		return strconv.Quote(text)
 	}
 	return text
+}
+
+func shownNames(names []string) string {
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = shown(name)
+	}
+	return strings.Join(quoted, ", ")
 }
 
 // approvals are what writing in takes the person's approval for: letting agents

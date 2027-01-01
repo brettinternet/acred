@@ -303,7 +303,7 @@ func (a Account) checkValues() error {
 		return errors.New("a token is for a command, and the account has none")
 	}
 	for variable, name := range a.Tokens {
-		if !ValidVariable(variable) || !ValidTokenName(name) {
+		if !ValidVariable(variable) || !ReachableTokenName(name) {
 			return errors.New("a token is given as a variable and a token name")
 		}
 	}
@@ -429,6 +429,16 @@ func decodeStrict(b []byte, v any) error {
 // to passkeys.
 var errPasskeyFieldName = errors.New("a further field is named passkey or new-passkey, which are now reserved")
 
+// passkeyFieldRemedy adds to err, which is errPasskeyFieldName, what to do about
+// the account. reach is as for Export.
+func passkeyFieldRemedy(alias, reach string, err error) error {
+	if ValidateAlias(alias) != nil {
+		return fmt.Errorf("%w; %s", err, NoCommand)
+	}
+	return fmt.Errorf("%w: remove it with %s, then add it again with acred account add%s and another name for that field",
+		err, AccountCommand("acred account rm", alias, reach), reach)
+}
+
 // decodeSummary reads an item's metadata. Stored origins were checked against
 // --allow-http when saved, so they are read back with http allowed.
 func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
@@ -458,8 +468,7 @@ func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 	named := namedFields(m.Values, m.SecretFields)
 	for _, name := range named {
 		if strings.EqualFold(name, FieldPasskey) || strings.EqualFold(name, "new-passkey") {
-			return fail(fmt.Errorf("%w: remove it with %s, then add it again with acred account add "+
-				"and another name for that field", errPasskeyFieldName, AccountCommand("acred account rm", alias, "")))
+			return fail(errPasskeyFieldName)
 		}
 	}
 	if err := CheckFieldNames(named); err != nil {

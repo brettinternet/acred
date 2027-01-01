@@ -24,18 +24,7 @@ import (
 // so the two never collide, and no operation on accounts reaches a token.
 const tokenPrefix = "token/"
 
-const (
-	maxTokenName = 64
-	maxToken     = 4096 // bytes
-)
-
-// ValidTokenName reports whether a token can have the name. It is shown in
-// questions and messages as it is.
-func ValidTokenName(name string) bool {
-	return name != "" && len(name) <= maxTokenName && strings.IndexFunc(name, func(c rune) bool {
-		return c > unicode.MaxASCII || !unicode.IsLetter(c) && !unicode.IsDigit(c) && !strings.ContainsRune("._-", c)
-	}) < 0
-}
+const maxToken = 4096 // bytes
 
 // ValidVariable reports whether name can be the environment variable a command
 // gets a token in.
@@ -69,8 +58,8 @@ var ErrTokenChanged = errors.New("the token changed")
 // PutToken creates or replaces a token. asked is what TokenVersion gave when the
 // person was asked, and the token is written only if that still holds.
 func (s *Service) PutToken(ctx context.Context, name, value string, asked []byte) error {
-	if !ValidTokenName(name) {
-		return errors.New("not a token name")
+	if err := ValidateNewAlias(name); err != nil {
+		return err
 	}
 	if err := CheckToken(value); err != nil {
 		return err
@@ -101,7 +90,7 @@ func (s *Service) PutToken(ctx context.Context, name, value string, asked []byte
 // TokenVersion is what changes with each save of a token, or nil without one of
 // the name. It does not read the token.
 func (s *Service) TokenVersion(ctx context.Context, name string) ([]byte, error) {
-	if !ValidTokenName(name) {
+	if !ReachableTokenName(name) {
 		return nil, nil
 	}
 	meta, err := s.Store.Metadata(ctx, tokenPrefix+name)
@@ -157,7 +146,7 @@ func (s *Service) TokenMayBeNamed(ctx context.Context, name string) bool {
 
 // DeleteToken removes a token. It returns ErrNotFound without one.
 func (s *Service) DeleteToken(ctx context.Context, name string) error {
-	if !ValidTokenName(name) {
+	if !ReachableTokenName(name) {
 		return ErrNotFound
 	}
 	unlock, err := s.Store.Lock(ctx)
@@ -178,8 +167,8 @@ func (s *Service) environment(ctx context.Context, a Account, field string) ([]s
 		if errors.Is(err, ErrNotFound) {
 			return nil, &acrederr.Error{
 				Code: acrederr.SourceFailed,
-				Message: fmt.Sprintf("the %s command did not run, since its token is not saved; save it with %s",
-					field, AccountCommand("acred token add", name, "")),
+				Message: fmt.Sprintf("the %s command did not run, since its token is not saved; %s",
+					field, s.saveToken(name, variable, false)),
 				Details: map[string]any{"field": field, "status": fmt.Sprintf("not run: token %q is not saved", name)},
 			}
 		}
@@ -191,12 +180,30 @@ func (s *Service) environment(ctx context.Context, a Account, field string) ([]s
 		if decodeStrict(sec, &token) != nil || CheckToken(token.Token) != nil {
 			return nil, &acrederr.Error{
 				Code:    acrederr.StoreDenied,
-				Message: "a token of this account cannot be read; save it again with " + AccountCommand("acred token add", name, ""),
+				Message: "a token of this account cannot be read; " + s.saveToken(name, variable, true),
 			}
 		}
 		env = append(env, variable+"="+token.Token)
 	}
 	return env, nil
+}
+
+// saveToken says what gets a command its token again, where the one that an
+// account names in variable is not saved or, with saved, cannot be read.
+func (s *Service) saveToken(name, variable string, saved bool) string {
+	if ValidateNewAlias(name) == nil {
+		again := "save it with "
+		if saved {
+			again = "save it again with "
+		}
+		return again + AccountCommand("acred token add", name, s.Reach)
+	}
+	advice := "acred token add takes no such name, since " + NameRule + ": save a token with acred token add <name>" +
+		s.Reach + ", then this account again with --token " + variable + "=<name>"
+	if saved && ReachableTokenName(name) {
+		advice += "; remove the old one with " + AccountCommand("acred token rm", name, s.Reach)
+	}
+	return advice
 }
 
 // RunCommand runs the command of a that prints its username or password, with

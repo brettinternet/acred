@@ -397,6 +397,16 @@ func TestBackupKeepsWhatASaveWouldNowRefuse(t *testing.T) {
 	}
 }
 
+// bashArgs is the arguments of a printed acred command, as bash reads it.
+func bashArgs(t *testing.T, command string) []string {
+	t.Helper()
+	words, err := exec.CommandContext(t.Context(), "bash", "-c", `printf '%s\0' `+command).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(string(words), "\x00"), "\x00")[1:]
+}
+
 // An account under a name that a save no longer takes is used and renamed, by
 // the command that a backup prints for it; no backup or restore takes the name.
 func TestNameThatASaveRefuses(t *testing.T) {
@@ -433,13 +443,7 @@ func TestNameThatASaveRefuses(t *testing.T) {
 			t.Errorf("%q: stderr = %q, want the rule", name, errOut)
 		}
 
-		// The command as bash reads it, less "acred".
-		command := strings.Replace(want, "<new name>", "renamed", 1)
-		words, err := exec.CommandContext(t.Context(), "bash", "-c", `printf '%s\0' `+command).Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		h.run(t, ExitOK, strings.Split(strings.TrimSuffix(string(words), "\x00"), "\x00")[1:]...)
+		h.run(t, ExitOK, bashArgs(t, strings.Replace(want, "<new name>", "renamed", 1))...)
 		h.backUp(t)
 	}
 }

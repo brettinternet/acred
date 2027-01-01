@@ -16,8 +16,6 @@ import (
 // The token commands are the terminal's alone, so no client's operations have
 // them. Nothing here prints a token's value.
 
-const tokenNameRules = `a token name is 1 to 64 letters, digits, ".", "_", and "-"`
-
 func tokenCommand(deps Dependencies, out, errOut io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:  "token",
@@ -39,8 +37,20 @@ which can read it while a command runs, or run acred with a PATH of its own.`,
 				Name:      "add",
 				Usage:     "Save a token, or replace one",
 				ArgsUsage: "<name>",
+				// A name that starts with a hyphen is read as an option. It is not
+				// repeated, since it may be the token.
+				OnUsageError: func(_ context.Context, _ *urfave.Command, err error, _ bool) error {
+					message := err.Error()
+					if strings.HasPrefix(message, "flag provided but not defined: ") {
+						message = "token add has no such option; if that is the token's name, " + vault.NameRule
+					}
+					return &usageError{msg: message}
+				},
 				Description: `It asks for the value without showing it, then takes your approval, or where
 acred cannot ask for it, as on Linux and over SSH, your yes at the terminal.
+
+A name is 1 to 64 ASCII letters, digits, ".", "_", "-", "@", or "+", and
+starts with a letter or digit.
 
    acred token add op-work`,
 				Flags: []urfave.Flag{storeFlag()},
@@ -65,6 +75,8 @@ acred cannot ask for it, as on Linux and over SSH, your yes at the terminal.
 				Description: `It asks before removing. In a script, or with --json, pass --yes. The commands
 of the accounts that name it fail until it is saved again.
 
+A name that starts with a hyphen goes after "--".
+
    acred token rm op-work`,
 				Flags: []urfave.Flag{
 					storeFlag(),
@@ -78,17 +90,24 @@ of the accounts that name it fail until it is saved again.
 	}
 }
 
-// tokenName is the one argument of add and rm. No error quotes it, since the
-// token itself may be typed there by mistake.
+// tokenName is the one argument of add and rm. No error quotes it unless a token
+// is saved under it, since the token itself may be typed there by mistake.
 func tokenName(cmd *urfave.Command) (string, error) {
 	if cmd.Args().Len() != 1 {
 		return "", &usageError{msg: "expected exactly one <name> argument"}
 	}
-	name := cmd.Args().First()
-	if !vault.ValidTokenName(name) {
-		return "", &usageError{msg: tokenNameRules}
+	return cmd.Args().First(), nil
+}
+
+// refusedTokenName is token add's refusal of name, which says how to remove a
+// token that is stored under it.
+func refusedTokenName(ctx context.Context, accounts *vault.Service, name string) error {
+	message := vault.NameRule
+	if saved, err := accounts.TokenVersion(ctx, name); saved != nil || errors.Is(err, vault.ErrDamaged) {
+		message += "; remove the token saved under this one with " +
+			vault.AccountCommand("acred token rm", name, accounts.Reach)
 	}
-	return name, nil
+	return &usageError{msg: message}
 }
 
 func tokenStore(ctx context.Context, cmd *urfave.Command, deps Dependencies) (Dependencies, *vault.Service, error) {
@@ -108,6 +127,9 @@ func addToken(ctx context.Context, cmd *urfave.Command, deps Dependencies, out i
 	deps, accounts, err := tokenStore(ctx, cmd, deps)
 	if err != nil {
 		return err
+	}
+	if vault.ValidateNewAlias(name) != nil {
+		return refusedTokenName(ctx, accounts, name)
 	}
 	if !deps.Prompter.Terminal() {
 		return &usageError{msg: "token add needs a terminal, and stdin is not one"}
@@ -193,6 +215,9 @@ func removeToken(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 	if err != nil {
 		return err
 	}
+	if !vault.ReachableTokenName(name) {
+		return errUnknownToken
+	}
 	// A damaged token may still be removed.
 	switch saved, err := accounts.TokenVersion(ctx, name); {
 	case errors.Is(err, vault.ErrDamaged):
@@ -237,7 +262,7 @@ func parseTokens(cmd *urfave.Command) (map[string]string, error) {
 	var tokens map[string]string
 	for _, given := range cmd.StringSlice("token") {
 		variable, name, ok := strings.Cut(given, "=")
-		if _, twice := tokens[variable]; twice || !ok || !vault.ValidVariable(variable) || !vault.ValidTokenName(name) {
+		if _, twice := tokens[variable]; twice || !ok || !vault.ValidVariable(variable) || !vault.ReachableTokenName(name) {
 			return nil, &usageError{msg: "--token takes variable=name, each variable once: " +
 				"an environment variable and a saved token's name"}
 		}
