@@ -40,6 +40,9 @@ func TestPersonUsername(t *testing.T) {
 		{"invite beside marked", `<input type="email" name="invite[email]">` + marked + fresh},
 		{"change with one marked", marked + change},
 		{"change with none marked", plain + change},
+		{"unmarked confirmation in Spanish", marked +
+			`<input type="password" autocomplete="new-password"` + secret + `>` +
+			`<input type="password" aria-label="Repetir contraseña"` + secret + `>`},
 		{"unmarked confirmation in a nested name", marked +
 			`<input type="password" name="user[password]" autocomplete="new-password"` + secret + `>` +
 			`<input type="password" name="user[password2]"` + secret + `>`},

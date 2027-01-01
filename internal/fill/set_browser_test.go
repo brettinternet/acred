@@ -104,6 +104,10 @@ var setForms = []struct{ name, sets, want, html string }{
 	{"your-current-marked-new", "change", "- -", f(l("Your current password", pw(nw)), l("New password", pw(nw)))},
 	{"enter-old-marked-new", "change", "- -", f(l("Enter your old password", pw(nw)), l("New password", pw(nw)))},
 	{"oldpassword-run-marked-new", "change", "- -", f(l("Password", pw(nw+` name="oldpassword"`)), l("New password", pw(nw+` name="newpassword"`)))},
+	// A confirmation that shows what is typed.
+	{"de-shown-confirm", "change", "- - -", f(l("Aktuelles Passwort", pw(cur)), l("Neues Passwort", pw(nw)), l("Passwort bestätigen", txt(`type="text"`)))},
+	{"fr-shown-confirm", "create", "- -", f(l("Mot de passe", pw(nw)), l("Confirmer le mot de passe", txt(`type="text"`)))},
+	{"es-shown-email-confirm", "create", "n -", f(l("Contraseña", pw(nw)), l("Confirmar correo", txt(`type="text"`)))},
 	{"readonly-new", "change", "- - -", f(l("Current password", pw(cur)), l("New password", pw(nw+" readonly")), l("Confirm", pw(nw+" readonly")))},
 	{"disabled-current", "change", "- - -", f(l("Current password", pw(cur+" disabled")), l("New password", pw(nw)), l("Confirm", pw(nw)))},
 	{"disabled-unmarked-current", "change", "- - -", f(l("Current password", pw("disabled")), l("New password", pw(nw)), l("Confirm", pw(nw)))},

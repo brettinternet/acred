@@ -229,11 +229,15 @@ function acred(op, arg) {
     return { ...refusal, newPassword: true, retry: { only, submit: false } };
   }
 
-  // Whether a name, ID, label, or placeholder of el says it repeats a password:
-  // a word for repeating beside one for a password, or by itself.
+  // Whether a name, ID, label, or placeholder of el says it repeats a password, in
+  // English, German, French, or Spanish: a word for repeating beside one for a
+  // password, or by itself.
   function repeatsPassword(el) {
-    const again = /^(confirm(ation)?|repeat|retype|reenter|again|verify)$/i;
-    const secret = /^(password|passwd|passphrase|passcode|pwd|pw|pass)$/i;
+    const english = /^(confirm(ation)?|repeat|retype|reenter|again|verify)$/;
+    // "Password check" and "Password verification" may be of something else.
+    const again = (word) =>
+      wordKinds.confirm.test(word) ||
+      (wordKinds.weak.test(word) && !/^(check|re|verification)$/.test(word));
     // A name or ID may run them together, such as confirmNewPassword or re_password.
     const run =
       /(conf(irm)?|repeat|retype|reenter|verify)(new)?(pass|pwd|pw)|(pass(word|wd)?|pwd|pw)(conf|repeat|again)|^re(new)?(pass|pwd|pw)/;
@@ -241,16 +245,26 @@ function acred(op, arg) {
       return true;
     }
     return [el.name, el.id, label(el), el.placeholder].some((text) => {
-      const words = text
-        .replace(/([a-z])([A-Z])/g, "$1 $2")
-        .split(/[^a-z0-9]+/i)
-        .filter(Boolean)
-        .join(" ")
-        .replace(/\bre (type|enter)\b/gi, "re$1")
-        .split(" ");
+      const words = apart(plain(text).match(/[a-z]+|\d+/g) ?? []);
+      // Whether every word is known, and they name a confirmation.
+      const known = () => phrase(text, true) === "confirm";
+      const repeating = words.filter(again);
+      if (!repeating.length) {
+        // "Vérification du mot de passe", and not the code of one.
+        return (
+          words.includes("verification") &&
+          words.some((word) => /^(motdepasse|mdp)$/.test(word)) &&
+          known()
+        );
+      }
+      if (repeating.length === words.length) return true;
+      // "Clave" may be any key, and "Pass" a passport or a ticket where the words
+      // are not English, so each counts only where the rest is known.
+      const doubtful = (word) =>
+        word === "clave" || (word === "pass" && !repeating.some((other) => english.test(other)));
+      const named = (word) => isSecret(word) || /^(passphrase|passcode)$/.test(word);
       return (
-        words.some((word) => again.test(word)) &&
-        (words.some((word) => secret.test(word)) || words.every((word) => again.test(word)))
+        words.some((word) => named(word) && !doubtful(word)) || (words.some(doubtful) && known())
       );
     });
   }
@@ -343,13 +357,14 @@ function acred(op, arg) {
     return marked.length === 1 ? marked[0] : undefined;
   }
 
-  // Without accents, and with the words of a camel-cased name apart.
+  // Without accents or ß, and with the words of a camel-cased name apart.
   const plain = (text) =>
     text
       .normalize("NFD")
       .replace(/\p{M}/gu, "")
       .replace(/([a-z])([A-Z])/g, "$1 $2")
-      .toLowerCase();
+      .toLowerCase()
+      .replace(/ß/g, "ss");
 
   // A node's text as a person reads it: not that of a button or an icon in it.
   const unread =
@@ -376,7 +391,7 @@ function acred(op, arg) {
   // Spanish, each to match a whole word.
   const word = (words) => new RegExp(`^(?:${words})$`);
   const wordKinds = {
-    secret: word("password|passwd|passwort|pass|pwd|psw|pw|kennwort|motdepasse|contrasena"),
+    secret: word("password|passwd|passwort|pass|pwd|psw|pw|kennwort|motdepasse|mdp|contraseni?a"),
     filler: word(
       "your|the|a|an|enter|type|choose|create|account|user|login|ihr(?:es|en|e)?|dein(?:es|en|e)?|das" +
         "|eine?|votre|ton|le|une?|du|de|su|tu|el|la|una|del",
@@ -388,11 +403,15 @@ function acred(op, arg) {
     ),
     new: word("new|neu(?:es|er|en|em|e)?|nouveau|nouvel|nuev[oa]"),
     confirm: word(
-      "confirm(?:ation|acion|ez|ar|er|e)?|repeat|retype|reenter|best(?:a|ae)tig(?:en|ung)" +
-        "|wiederhol(?:ung|en|t|e)|wdh|repeter|repetez|ressaisir|retapez|repetir|repetida|repite|repita",
+      "confirm(?:ation|acion|ez|ar|er|e|a)?|repeat|retype|reenter|best(?:a|ae)tig(?:en|ung|e)" +
+        "|wiederhol(?:ung|en|t|e)|wdh|repeter|repetez|ressaisir|ressaisissez|retaper|retapez" +
+        "|repetir|repetida|repite|repita|reingres(?:ar|e|a)|reescrib(?:ir|e|a)",
     ),
     // These repeat a password only where it is named: "Verification" may be of a code.
-    weak: word("verify|verification|verificar|verifier|check|again|re"),
+    weak: word(
+      "verify|verification|verificacion|verific(?:ar|a|que)|verifi(?:er|ez)|check|again|re" +
+        "|erneut|nochmals?|nuevamente",
+    ),
   };
   const isSecret = (text) => wordKinds.secret.test(text);
   // A small word of German, French, or Spanish may say something in English, as
@@ -400,8 +419,8 @@ function acred(op, arg) {
   // language's word for a password.
   const onlyBeside = [
     [word("passwort|kennwort"), word("ihr(?:es|en|e)?|dein(?:es|en|e)?|das|eine?|alt")],
-    [word("motdepasse"), word("votre|ton|le|une?|du|de")],
-    [word("contrasena|clave"), word("su|tu|el|la|una|del|de|actual")],
+    [word("motdepasse|mdp"), word("votre|ton|le|une?|du|de")],
+    [word("contraseni?a|clave"), word("su|tu|el|la|una|del|de|actual")],
   ];
   // What else a name or ID may hold, which says only how the form was built.
   const nameFiller = word("update|change|reset|signup|register|input|field|txt|ember|mat|mui|id");
@@ -424,22 +443,31 @@ function acred(op, arg) {
     }
   }
 
+  // words with a phrase for one thing as one word, and those written together
+  // apart.
+  function apart(words) {
+    const whole = words
+      .join(" ")
+      .replace(/\bmot de passe\b/g, "motdepasse")
+      .replace(/\bre (type|enter)\b/g, "re$1")
+      .replace(/\b(noch (ein)?mal|(de|a) nouveau|de nuevo|otra vez|vuelv[ae] a)\b/g, "again");
+    return whole
+      .split(" ")
+      .filter(Boolean)
+      .flatMap((word) => {
+        const split = splitWord(word, 3);
+        // Written together, the words have to name the password.
+        return split?.some(isSecret) ? split : word;
+      });
+  }
+
   // The words of a text, those written together apart, marks of a required
   // field and of a least length aside.
   function wordsOf(text) {
     const aside =
       /\((required|erforderlich|obligatoire|obligatorio)\)|\b(at least|minimum|min\b\.?|mindestens|mind\.|au moins|al menos|minimo)( of)? ?\d{1,3}\+?( ?(characters?|chars|zeichen|caracteres))?( (minimum|min|minimo))?|\b\d{1,3}\+? ?(characters?|chars|zeichen|caracteres)( (minimum|min|minimo|or more))?/g;
     const said = plain(text.replace(/([A-Z])(?=[A-Z][a-z])/g, "$1 ")).replace(aside, " ");
-    const whole = (said.match(/\p{L}+/gu) ?? [])
-      .join(" ")
-      .replace(/\bmot de passe\b/g, "motdepasse")
-      .replace(/\bre (type|enter)\b/g, "re$1");
-    const words = whole.split(" ").filter(Boolean);
-    return words.flatMap((word) => {
-      const split = splitWord(word, 3);
-      // Written together, the words have to name the password.
-      return split?.some(isSecret) ? split : word;
-    });
+    return apart(said.match(/\p{L}+/gu) ?? []);
   }
 
   // What the words of a text say: "current", "new", "confirm", or "password"

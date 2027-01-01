@@ -573,9 +573,40 @@ func TestRepeatedPasswordWords(t *testing.T) {
 		`placeholder="Software Enterprise Ltd"`:      false,
 		`aria-label="Search again"`:                  false,
 		`aria-label="Phone (we text you to verify)"`: false,
+
+		`aria-label="Passwort bestätigen"`:               true,
+		`aria-label="PASSWORT BESTÄTIGEN"`:               true,
+		`aria-label="Bestätige dein Paßwort"`:            true,
+		`placeholder="Passwortwiederholung"`:             true,
+		`placeholder="Kennwort erneut eingeben"`:         true,
+		`name="passwortWiederholen"`:                     true,
+		`id="neuespasswortwiederholen2"`:                 true,
+		`placeholder="Wiederholen"`:                      true,
+		`aria-label="Confirmez votre mot de passe"`:      true,
+		`placeholder="Saisir à nouveau le mot de passe"`: true,
+		`aria-label="Vérification du mot de passe"`:      true,
+		`name="confirmation_mot_de_passe"`:               true,
+		`name="confirmationmotdepasse"`:                  true,
+		`name="mdp_confirm"`:                             true,
+		`aria-label="Confirma tu contraseña"`:            true,
+		`placeholder="Vuelva a escribir la contraseña"`:  true,
+		`id="confirmarContrasena"`:                       true,
+		`aria-label="Repetir clave"`:                     true,
+		`aria-label="E-Mail bestätigen"`:                 false,
+		`aria-label="PIN wiederholen"`:                   false,
+		`aria-label="Pass-Nr. bestätigen"`:               false,
+		`aria-label="Passwort-Hinweis"`:                  false,
+		`aria-label="Confirmer l'adresse e-mail"`:        false,
+		`aria-label="Code de vérification"`:              false,
+		`aria-label="Confirmer la réponse de sécurité"`:  false,
+		`aria-label="Confirmar correo" name="reemail"`:   false,
+		`aria-label="Repetir código"`:                    false,
+		`aria-label="Confirmar clave del producto"`:      false,
+		`aria-label="Nombre del nuevo usuario"`:          false,
+		`aria-label="Password verification code"`:        false,
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte("<!doctype html>" + newPassword + "<input " + r.URL.Query().Get("other") + ">"))
 	}))
 	t.Cleanup(server.Close)
