@@ -6,7 +6,7 @@ type: bug
 priority: medium
 labels: [tooling, cdp]
 created: 2027-01-01T16:46:15Z
-updated: 2027-01-01T16:48:46Z
+updated: 2027-01-01T17:40:17Z
 ---
 
 Now and then the headless Chromium of a browser test never opens its debugging port, and the test fails after 30 seconds with "Chrome did not start: no browser is running with profile …". It ends a run of 12 to 20 minutes, and with it a merge.
@@ -26,12 +26,18 @@ Now and then the headless Chromium of a browser test never opens its debugging p
 
 ## Acceptance criteria
 
-- [ ] A browser that does not open its debugging port is ended and started once more, and the log of the test says so
-- [ ] A browser that does not start at all fails the test with what it wrote
-- [ ] No browser of a test outlives its test program, also when that is killed
+- [x] A browser that does not open its debugging port is ended and started once more, and the log of the test says so
+  Evidence: ran 7f2a82d19942: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v -run "^TestStartAgain$" ./internal/chrometest/ | grep -- "--- PASS: TestStartAgain"' # TestStartAgain: a fake browser hangs on the first start; the log says it is started once more
+- [x] A browser that does not start at all fails the test with what it wrote
+  Evidence: ran 7f2a82d19942: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v -run "^TestStartFails$" ./internal/chrometest/ | grep -- "--- PASS: TestStartFails"' # TestStartFails: a browser that exits or hangs fails the test with what it wrote, after two tries
+- [x] No browser of a test outlives its test program, also when that is killed
+  Evidence: ran 7f2a82d19942: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v -run "DiesWithTestProgram$" ./internal/chrometest/ | grep -c -- "--- PASS: .*DiesWithTestProgram" | grep -x 2' # SIGKILL of the test program ends its browsers, running and hung; also passed on Linux with Debian Chromium in a container
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 7f2a82d19942: mise exec task -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 7f2a82d19942: sh -c 'b="$(git merge-base main HEAD)"; test -z "$(git diff --diff-filter=D --name-only "$b" HEAD)" && ! git diff "$b" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*t\.Skip"' # No test file deleted, no test removed or skipped
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 7f2a82d19942: docs/development.md states the retry and the lifetime of test browsers; no command, help, README, or design.md contract changed; full task test:browser passed on 7f2a82d
