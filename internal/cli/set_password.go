@@ -43,10 +43,14 @@ type passwordFill struct {
 	change  bool
 }
 
-// run fills, with ready as fill.NewPassword.Ready.
+// ready is fill.NewPassword.Ready.
+type ready = func(
+	context.Context, string, int, func(context.Context) error,
+) (vault.AccountSummary, error)
+
+// run fills.
 func (p passwordFill) run(
-	ctx context.Context, account vault.AccountSummary,
-	ready func(context.Context, string, int) (vault.AccountSummary, error),
+	ctx context.Context, account vault.AccountSummary, ready ready,
 ) (fill.Result, error) {
 	browser, err := opened(p.connect(ctx))
 	if err != nil {
@@ -103,7 +107,9 @@ func (p passwordFill) saveAndFill(
 	save func(context.Context, operations, int) (accountView, error),
 ) (any, error) {
 	var saved *savedPassword
-	ready := func(ctx context.Context, page string, length int) (vault.AccountSummary, error) {
+	saveFirst := func(
+		ctx context.Context, page string, length int, stillThere func(context.Context) error,
+	) (vault.AccountSummary, error) {
 		var none vault.AccountSummary
 		// An approval of the save stands for the fill that follows it.
 		approved := false
@@ -115,6 +121,10 @@ func (p passwordFill) saveAndFill(
 			}
 			return func(ctx context.Context, change confirm.Change) error {
 				err := ask(ctx, change)
+				// The page may have left while the person was asked.
+				if err == nil {
+					err = stillThere(ctx)
+				}
 				// A question about agents' use alone is not one about the save.
 				approved = approved || err == nil && change.Operation != confirm.SetWebsite
 				return err
@@ -122,6 +132,12 @@ func (p passwordFill) saveAndFill(
 		}
 		ops := p.ops.operations
 		ops.grant.approve, ops.grant.loosen = noted(ops.grant.approve), noted(ops.grant.loosen)
+		// Under extension.save allow nothing asks.
+		if ops.grant.approve == nil {
+			if err := stillThere(ctx); err != nil {
+				return none, err
+			}
+		}
 		_, saveErr := save(ctx, ops, length)
 		// A save that failed although the account was written and is in use is a
 		// save, of which the failure is told with what can be done.
@@ -158,7 +174,7 @@ func (p passwordFill) saveAndFill(
 		}
 		return summary, nil
 	}
-	result, err := p.run(ctx, account, ready)
+	result, err := p.run(ctx, account, saveFirst)
 	if p.change || saved != nil {
 		p.record(ctx, account.Alias, result, err)
 	}
@@ -272,7 +288,9 @@ func refillFromExtension(
 		return nil, err
 	}
 	p := passwordFill{ops, connect, in.Tab, in.Change}
-	result, err := p.run(ctx, account, func(ctx context.Context, page string, _ int) (vault.AccountSummary, error) {
+	result, err := p.run(ctx, account, func(
+		ctx context.Context, page string, _ int, _ func(context.Context) error,
+	) (vault.AccountSummary, error) {
 		if page == "" {
 			return account, nil
 		}

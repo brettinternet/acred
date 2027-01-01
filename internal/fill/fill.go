@@ -262,7 +262,8 @@ type Result struct {
 	Filled    []string `json:"filled"` // field names
 	Submitted bool     `json:"submitted"`
 	// Steps is how many pages of a sign-in were filled, and Ended why it ended.
-	// Both are left out of a fill that is one step by its options.
+	// Both are left out of a fill that is one step by its options, and of one that
+	// sets a password.
 	Steps int    `json:"steps,omitempty"`
 	Ended string `json:"ended,omitempty"`
 	// AskedFor is the field that a page asked for again.
@@ -446,9 +447,11 @@ type scriptReply struct {
 	Loading     bool `json:"loading"` // the document has not loaded
 	Leaving     bool `json:"leaving"` // a navigation is under way
 	// Absent says that no form of the page sets a password, and Limit is the
-	// fewest characters that an input of a new one takes, or 0 for no limit.
+	// most characters that an input of a new one takes, or 0 for no limit, and
+	// Least the fewest that one asks for.
 	Absent bool `json:"absent"`
 	Limit  int  `json:"limit"`
+	Least  int  `json:"least"`
 	// Advice is about the options of a fill, for a caller that has them.
 	Advice string `json:"advice"`
 	Empty  bool   `json:"empty"` // the document has nothing to fill

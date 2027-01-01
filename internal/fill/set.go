@@ -2,6 +2,7 @@ package fill
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -22,14 +23,19 @@ type NewPassword struct {
 	// Ready is called once the page is checked, before anything is read or
 	// written, with the origin that is to be filled, empty where nothing is, and
 	// the length of the password to make for it. It saves the account where that
-	// is to be done, and returns it as it is to be filled.
-	Ready func(ctx context.Context, origin string, length int) (vault.AccountSummary, error)
+	// is to be done, and returns it as it is to be filled. stillThere checks the
+	// page again, which is called between an approval and the save.
+	Ready func(
+		ctx context.Context, origin string, length int, stillThere func(context.Context) error,
+	) (vault.AccountSummary, error)
 }
 
 // SetPassword fills a form that sets or changes a password. The page is read
 // before Ready, so that a form that is unclear or takes too short a password is
 // refused before anything is saved. A result with nothing filled is of a new
-// account on a page with no such form, or of another site.
+// account on a page with no such form, of another site, or that cannot be read.
+// The form is one fill: it is not submitted or followed, so the result has no
+// Steps and no Ended.
 func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result, err error) {
 	s := &session{timeout: f.CallTimeout}
 	if s.timeout <= 0 {
@@ -45,7 +51,19 @@ func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result
 			result, err = Result{Origin: s.page}, s.leaves(err)
 		}
 	}()
+	account := in.Account
+	result = Result{Alias: account.Alias, Target: in.TargetID}
+	// Nothing to fill: a new account is saved all the same.
+	unfilled := func() (Result, error) {
+		_, err := in.Ready(ctx, "", vault.GeneratedLength, func(context.Context) error { return nil })
+		return result, err
+	}
 	if s.realm, err = f.open(ctx, s, in.TargetID, Options{TargetID: in.TargetID, Person: true}); err != nil {
+		// The browser lets no script into its own pages, a web store, or an error
+		// page, and the extension may have no access to one.
+		if !in.Change && (acrederr.IsCode(err, acrederr.Navigated) || acrederr.IsCode(err, acrederr.NotPermitted)) {
+			return unfilled()
+		}
 		return Result{}, err
 	}
 	defer s.realm.Close()
@@ -54,16 +72,13 @@ func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result
 	if err != nil {
 		return Result{}, err
 	}
-	s.page = reply.Origin
-	account := in.Account
-	result = Result{Alias: account.Alias, Target: in.TargetID, Origin: reply.Origin}
+	s.page, result.Origin = reply.Origin, reply.Origin
 	// A new account may be saved on a page it is not for, and fills nothing there.
 	if fit := account.Fit(reply.Origin, true); !fit.Allowed() {
 		if in.Change {
 			return Result{}, notOnSite(account, reply.Origin, fit, "")
 		}
-		_, err := in.Ready(ctx, "", vault.GeneratedLength)
-		return result, err
+		return unfilled()
 	}
 
 	args := scriptArgs{
@@ -77,8 +92,7 @@ func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result
 		return Result{}, err
 	}
 	if reply.Absent {
-		_, err := in.Ready(ctx, "", vault.GeneratedLength)
-		return result, err
+		return unfilled()
 	}
 	length := vault.GeneratedLength
 	if reply.Limit > 0 {
@@ -91,8 +105,25 @@ func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result
 				reply.Limit, vault.MinGeneratedLength),
 		}
 	}
+	if reply.Least > length {
+		return Result{}, &acrederr.Error{
+			Code: acrederr.NoField,
+			Message: fmt.Sprintf("the site takes no password shorter than %d characters, and acred makes one of %d",
+				reply.Least, length),
+		}
+	}
 	result.Filled = reply.Filled
-	if account, err = in.Ready(ctx, result.Origin, length); err != nil {
+	stillThere := func(ctx context.Context) error {
+		_, err := s.call(ctx, "check", args)
+		if refused, ok := errors.AsType[*acrederr.Error](err); ok {
+			return &acrederr.Error{
+				Code:    refused.Code,
+				Message: "the page changed before the save, so nothing was saved; try again",
+			}
+		}
+		return err
+	}
+	if account, err = in.Ready(ctx, result.Origin, length, stillThere); err != nil {
 		return Result{}, err
 	}
 	// The page may have left while the person was asked.

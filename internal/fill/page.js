@@ -407,6 +407,7 @@ function acred(op, arg) {
         : undefined;
     const secrets = current ? [current, ...passwords] : passwords;
     const limits = passwords.map((el) => el.maxLength).filter((max) => max >= 0);
+    const least = passwords.map((el) => el.minLength).filter((min) => min > 0);
     return {
       username: marksUser,
       current,
@@ -422,6 +423,7 @@ function acred(op, arg) {
         "new-password",
       ],
       limit: limits.length ? Math.min(...limits) : 0,
+      least: least.length ? Math.max(...least) : 0,
     };
   }
 
@@ -1102,6 +1104,9 @@ function acred(op, arg) {
   function selfSubmitted() {
     const { submitted, fresh } = realm.chosen;
     if (submitted) return true;
+    // A form that sets a password is not one to send itself as it is written:
+    // one that only went away was not filled.
+    if (arg.sets) return false;
     if (!left(sent()) || holding().length) return false;
     return fresh === undefined ? !replaced() : !allInputs().some(takesNew);
   }
@@ -1441,7 +1446,7 @@ function acred(op, arg) {
         return { filled: got.filled, stale: true };
       }
       realm.chosen = got;
-      return { filled: got.filled, more: got.more, limit: got.limit };
+      return { filled: got.filled, more: got.more, limit: got.limit, least: got.least };
     }
     case "ready":
       return { loading: document.readyState !== "complete", leaving: Boolean(realm.leaving) };

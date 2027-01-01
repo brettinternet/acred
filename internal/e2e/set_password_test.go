@@ -152,6 +152,21 @@ func (p person) generated(t *testing.T, name string, length int) string {
 	return got
 }
 
+// takesAway has the page remove its form as the first input of it is written.
+const takesAway = `window.form = document.forms[0];
+	form.addEventListener("input", () => form.remove(), { once: true })`
+
+// formGone removes the tab's form, until formBack.
+func (p person) formGone(t *testing.T, tab string) {
+	t.Helper()
+	p.x.Eval(t, tab, `function () { window.form = document.forms[0]; form.remove() }`)
+}
+
+func (p person) formBack(t *testing.T, tab string) {
+	t.Helper()
+	p.x.Eval(t, tab, `function () { document.body.append(form) }`)
+}
+
 // approve answers yes to the one question, which is returned.
 func approve(t *testing.T) confirm.Change {
 	t.Helper()
@@ -212,15 +227,34 @@ func TestPersonSignsUp(t *testing.T) {
 		t.Fatal("saved a password the site cannot take")
 	}
 
-	// The fill fails after the save: the popup says so, and fills again.
+	// Nor is one that the site takes for too short.
+	p.visit(t, id, "/register", `document.querySelector("[type=password]").minLength = 25`)
+	p.generate(t, "toolong")
+	p.shows(t, "The site takes no password shorter than 25 characters, and acred makes one of 24.")
+	notAsked(t)
+	if p.stored(t, "toolong") != nil {
+		t.Fatal("saved a password the site cannot take")
+	}
+
+	// The form leaves while the person is asked: nothing is saved.
 	p.visit(t, id, "/register", "")
-	p.generate(t, "unfilled")
+	p.generate(t, "gone")
 	question(t)
-	p.x.Eval(t, id, `function () { window.form = document.forms[0]; form.remove() }`)
+	p.formGone(t, id)
 	answer(t, true)
+	p.shows(t, "The page changed before the save, so nothing was saved; try again.")
+	notAsked(t)
+	if p.stored(t, "gone") != nil {
+		t.Fatal("saved for a page that cannot be filled")
+	}
+
+	// It leaves during the fill: saved, said, and filled again.
+	p.visit(t, id, "/register", takesAway)
+	p.generate(t, "unfilled")
+	approve(t)
 	p.shows(t, "The new password is saved, but", "Fill again")
 	made := p.generated(t, "unfilled", vault.GeneratedLength)
-	p.x.Eval(t, id, `function () { document.body.append(form) }`)
+	p.formBack(t, id)
 	p.pressButton(t, "Fill again")
 	p.left(t, id, "confirm", "unfilled@example.com", made, made)
 	p.untold(t, short, made)
@@ -307,19 +341,28 @@ func TestPersonChangesPassword(t *testing.T) {
 	p.untold(t, made, next)
 }
 
-// TestPersonFillsAgainAfterAChange changes a password whose page moves the form
-// away meanwhile.
+// TestPersonFillsAgainAfterAChange changes a password whose page takes the form
+// away: while the person is asked, and during the fill.
 func TestPersonFillsAgainAfterAChange(t *testing.T) {
 	p := newRecorded(t)
 	id := p.x.OpenTab(t, p.approved+"/change")
 	p.visit(t, id, "/change", "")
 	p.changePassword(t, alias)
 	question(t)
-	p.x.Eval(t, id, `function () { window.form = document.forms[0]; form.remove() }`)
+	p.formGone(t, id)
 	answer(t, true)
+	p.shows(t, "The page changed before the save, so nothing was saved; try again.")
+	notAsked(t)
+	if got := p.stored(t, alias); got.Password != password || len(got.Previous) != 0 {
+		t.Fatal("changed the password for a page that cannot be filled")
+	}
+
+	p.visit(t, id, "/change", takesAway)
+	p.changePassword(t, alias)
+	approve(t)
 	p.shows(t, "The new password is saved, but", "Fill again", "Put old one back")
 	made := p.generated(t, alias, vault.GeneratedLength)
-	p.x.Eval(t, id, `function () { document.body.append(form) }`)
+	p.formBack(t, id)
 	p.pressButton(t, "Fill again")
 	p.left(t, id, "username", "", password, made, made)
 	p.untold(t, made)
