@@ -260,6 +260,8 @@ func startTool(t *testing.T, kind toolKind, dir string) *browserTool {
 			filepath.Join(toolsDir, "chrome-devtools-mcp/out/Default/gen/src/bin/chrome-devtools-mcp.js"),
 			"--headless", "--userDataDir=.acred/profile", "--executablePath=" + chrome,
 			"--chromeArg=--remote-debugging-port=0", "--chromeArg=--use-mock-keychain",
+			// Puppeteer adds its own --disable-features to this one.
+			"--chromeArg=" + chrometest.NoSignCopy,
 			"--no-usage-statistics", "--no-performance-crux",
 			"--experimentalInteropTools", // get_tab_id
 			"--no-page-id-routing",       // act on the selected tab, as Playwright MCP does
@@ -268,7 +270,10 @@ func startTool(t *testing.T, kind toolKind, dir string) *browserTool {
 			args = append(args, "--chromeArg=--no-sandbox")
 		}
 	case playwright:
-		// Playwright MCP has no flag for a browser argument.
+		// Playwright MCP has no flag for a browser argument. Its browser still
+		// makes a code signature copy: Playwright passes a --disable-features
+		// of its own, which chrometest.NoSignCopy would replace, and that list
+		// changes with its version.
 		chromeArgs := []string{"--remote-debugging-port=0", "--use-mock-keychain"}
 		config, err := json.Marshal(map[string]any{"browser": map[string]any{"launchOptions": map[string]any{"args": chromeArgs}}})
 		if err != nil {
