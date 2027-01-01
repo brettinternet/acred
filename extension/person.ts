@@ -70,13 +70,16 @@ export async function status(): Promise<Status> {
   return { name, ...state, missing: state.error === NO_HOST, ...progress() };
 }
 
-const activeTab = async () =>
-  (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+// Of the window named, or else of the one the person was last on.
+async function activeTab(windowId?: number) {
+  const of = windowId ? { windowId } : { lastFocusedWindow: true };
+  return (await chrome.tabs.query({ active: true, ...of }))[0];
+}
 
 // The accounts that may be filled on the active tab, by the address the browser
 // gives for it, and the name and sites of the others.
-export async function list(): Promise<Replies["list"]> {
-  const url = webURL((await activeTab())?.url);
+export async function list(windowId?: number): Promise<Replies["list"]> {
+  const url = webURL((await activeTab(windowId))?.url);
   const page = url?.origin ?? "";
   const answered = await ask("list", { url: page });
   return answered.error ? answered : { result: { ...answered.result, page } };
@@ -197,7 +200,12 @@ export function reveal(port: chrome.runtime.Port): void {
 // Fills in the active tab: the account named, or else the one that fits. It goes
 // on if the popup closes. At once is the shortcut or the menu, which open the
 // list if no one account fits.
-export async function fill(alias: string, atOnce: boolean): Promise<void> {
+export async function fill(
+  alias: string,
+  atOnce: boolean,
+  windowId?: number,
+  page?: string,
+): Promise<void> {
   if (filling) return;
   // Before anything is awaited, so that the popup's next question finds it.
   const running: Fill = { alias };
@@ -209,8 +217,8 @@ export async function fill(alias: string, atOnce: boolean): Promise<void> {
   let left = "nothing was filled"; // what an unexpected failure leaves behind
   try {
     changed();
-    const tab = await activeTab();
-    if (!pattern(tab?.url)) {
+    const tab = await activeTab(windowId);
+    if (!pattern(tab?.url) || (page !== undefined && webURL(tab!.url)?.origin !== page)) {
       choose = atOnce;
       // Chosen from a list of a page the tab has since left: the click's access
       // ended with it.

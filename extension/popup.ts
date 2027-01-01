@@ -2,10 +2,24 @@
 // those of other sites, to open only.
 
 import { openAccount, type Away } from "./account";
-import { openForm, windowed } from "./form";
-import type { Failure, Other, Refused, Running } from "./messages";
+import { openForm } from "./form";
+import type { Failure, Other, Refused, Running, Viewed } from "./messages";
 import { pattern, webURL } from "./origins";
-import { $, element, ended, fail, isolated, reveal, say, send, spelled } from "./ui";
+import {
+  $,
+  element,
+  ended,
+  fail,
+  from,
+  given,
+  isolated,
+  openWindow,
+  reveal,
+  say,
+  send,
+  spelled,
+  windowed,
+} from "./ui";
 
 let site: URL | null = null; // the URL of the tab, if it is a web page
 // As the list was last read: the names of the accounts of other sites, whether
@@ -179,10 +193,12 @@ function otherRow({ alias, origins }: Other): HTMLElement {
 }
 
 async function list(): Promise<void> {
-  const { result, error } = await send({ op: "list" });
+  const { result, error } = await send({ op: "list", window: from });
   $("accounts").ariaBusy = $("others").ariaBusy = null;
   stuck(error);
   if (error) return;
+  // A window stays as its tab changes, and is headed by what is listed now.
+  if (windowed && result.page !== site?.origin) await headed(webURL(result.page));
   others = new Set(result.others.map(({ alias }) => alias));
   here = result.page === site?.origin;
   addable = !!result.add;
@@ -210,7 +226,7 @@ async function list(): Promise<void> {
       fill.append(named, side);
       fill.onclick = async () => {
         say("");
-        const { error } = await send({ op: "fill", alias });
+        const { error } = await send({ op: "fill", alias, window: from, page: site?.origin });
         // With no answer, what runs would not tell whether this fill did.
         if (error) await showFailure({ alias, message: error.message });
         else await follow({ op: "fill", alias });
@@ -364,6 +380,7 @@ search.onkeydown = (event) => {
 };
 
 $("add").onclick = $("first").onclick = add;
+$("list-window").onclick = () => void openWindow([["list", ""]]);
 $("settings").onclick = async () => {
   await chrome.runtime.openOptionsPage();
   window.close();
@@ -387,32 +404,40 @@ async function access(): Promise<void> {
   $("access").hidden = false;
 }
 
+// The site of the tab, which the list is headed by.
+async function headed(url: URL | null): Promise<void> {
+  site = url;
+  $("site").textContent = url ? short(url.origin) : "acred";
+  $("access").hidden = true;
+  if (url) await access();
+}
+
 void (async () => {
   // Chrome allows a popup 600px, which its Page zoom makes more or fewer of the page's.
   void chrome.tabs.getZoomSettings().then(({ defaultZoomFactor = 1 }) => {
     const tallest = `${Math.floor(600 / defaultZoomFactor)}px`;
     document.documentElement.style.setProperty("--tallest", tallest);
   });
-  if (windowed) {
-    document.body.className = "page";
+  if (windowed) document.body.className = "page";
+  const account = given.get("account");
+  // A window opened on the form closes once that is done with.
+  if (windowed && (account === null ? !given.has("list") : given.has("edit"))) {
     $("list").hidden = true;
-    const given = new URLSearchParams(location.hash.slice(1));
-    const account = given.get("account");
-    const [added] = given.getAll("site");
     const done = () => window.close();
     if (account === null) {
-      openForm({ name: given.get("name") ?? "", sites: given.getAll("site") }, done);
+      openForm({ name: given.get("name") ?? "", sites: given.getAll("site") }, done, true);
     } else {
-      await openAccount(account, { edit: (viewed) => openForm({ viewed, add: added }, done) });
+      const [add] = given.getAll("site");
+      const edit = (viewed: Viewed) => openForm({ viewed, add }, done, true);
+      await openAccount(account, { back: done, edit, now: true });
     }
     return;
   }
-  // The click that opened this popup lets it read the tab's address.
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  site = webURL(tab?.url);
-  if (site) {
-    $("site").textContent = short(site.origin);
-    await access();
+  if (!windowed) {
+    // The click that opened this popup lets it read the tab's address.
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    await headed(webURL(tab?.url));
   }
-  await load();
+  if (account === null) await load();
+  else open(account, false, undefined, list());
 })();

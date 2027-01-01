@@ -9,7 +9,19 @@
 import type { Account, Agents, Match, Replies, Request, Viewed } from "./messages";
 import { webURL } from "./origins";
 import { codes, reads } from "./scan";
-import { $, element, fail, isolated, reveal, say, send, spelled } from "./ui";
+import {
+  $,
+  element,
+  fail,
+  from,
+  isolated,
+  openWindow,
+  reveal,
+  say,
+  send,
+  spelled,
+  windowed,
+} from "./ui";
 
 const form = $<HTMLFormElement>("save");
 const { alias, username, password, totp, agents } = form.elements as HTMLFormControlsCollection & {
@@ -44,14 +56,9 @@ const valueOf = (box: Element) => box.querySelector<HTMLInputElement>(".value")!
 const isSecret = (box: Element) =>
   box.querySelector<HTMLInputElement>(".secret")?.checked ?? !box.hasAttribute("data-plain");
 
-// Only a window has an address that says what to open.
-export const windowed = location.hash !== "";
-
 // The browser window whose active tab "Scan" pictures: the one the popup is on,
-// also for the window that the popup opens.
-const pictured = windowed
-  ? Number(new URLSearchParams(location.hash.slice(1)).get("from")) || undefined
-  : chrome.windows.WINDOW_ID_CURRENT;
+// also for a window that the popup opened.
+const pictured = windowed ? from : chrome.windows.WINDOW_ID_CURRENT;
 let scans = false; // whether there is such a window, and the browser reads QR codes
 
 // Draws what belongs to a value: a secret is masked until it is shown, and "Show"
@@ -393,10 +400,11 @@ function show(given: Given): void {
   }
 }
 
-export function openForm(given: Given, done: (saved?: string) => void): void {
+// A form that is alone, as in a window opened on it, has nowhere to go back to.
+export function openForm(given: Given, done: (saved?: string) => void, alone = false): void {
   left = done;
   show(given);
-  back.hidden = apart.hidden = windowed;
+  back.hidden = alone;
   $("list").hidden = $("account").hidden = true;
   $("form").hidden = false;
   say("");
@@ -413,26 +421,19 @@ function leave(saved?: string): void {
 }
 back.onclick = () => leave();
 
-// A popup closes when it loses the focus, as when the person leaves to copy
-// something, and a window does not. The name of an account, or that and the
-// sites of a new one, go there, and never what else was typed. It opens where
-// the popup is.
-apart.onclick = async () => {
-  const fields = new URLSearchParams(
+apart.onclick = () => {
+  const site = (value: string): [string, string] => ["site", value];
+  void openWindow(
     viewed
-      ? [["account", viewed.alias], ...(adding ? [["site", adding]] : [])]
-      : [["name", alias.value], ...sites().map((site) => ["site", site])],
+      ? [["account", viewed.alias], ["edit", ""], ...(adding ? [site(adding)] : [])]
+      : // Not a site with a password in it, which the host would refuse.
+        [
+          ["name", alias.value],
+          ...sites()
+            .filter((each) => !each.includes("@"))
+            .map(site),
+        ],
   );
-  fields.set("from", String((await chrome.windows.getCurrent()).id));
-  await chrome.windows.create({
-    url: `popup.html#${fields}`,
-    type: "popup",
-    width: 400,
-    height: 600,
-    left: Math.round(screenX),
-    top: Math.round(screenY),
-  });
-  window.close();
 };
 
 const busy = (running: boolean) => {

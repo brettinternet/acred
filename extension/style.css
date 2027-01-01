@@ -74,7 +74,7 @@ body.page {
 }
 
 /* A window has the height it has. */
-.page > :is(#account, #form) {
+.page > :is(#list, #account, #form) {
   max-height: 100vh;
 }
 
@@ -85,6 +85,28 @@ footer {
   gap: 8px;
   min-height: 48px;
   padding: 8px 8px 8px 16px;
+}
+
+/* "Open in window", which a window has no use for. */
+button.window {
+  display: grid;
+  flex: none;
+  place-content: center;
+  width: 32px;
+  padding: 0;
+  color: var(--quiet);
+}
+
+.window svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+}
+
+.page .window {
+  display: none;
 }
 
 header:has(> button:first-child:not([hidden])) {

@@ -112,9 +112,12 @@ export interface Status extends Progress {
 export type Request =
   | { op: "state" }
   | { op: "seen" } // the failure was shown
-  | { op: "list" }
+  // window is the browser window whose active tab is meant, for a page that has a
+  // window of its own.
+  | { op: "list"; window?: number }
   | { op: "view"; alias: string }
-  | { op: "fill"; alias: string }
+  // page is the origin the account was listed for, which the tab must still be at.
+  | { op: "fill"; alias: string; window?: number; page?: string }
   | { op: "save"; account: Account }
   | { op: "remove"; account: { alias: string } }
   // From the settings page alone. The file is in base64, and dropped once sent.
