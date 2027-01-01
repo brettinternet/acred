@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -398,5 +399,121 @@ func TestSignInWithPasskey(t *testing.T) {
 	wantError(t, err, acrederr.PageUnresponsive)
 	if !strings.Contains(err.Error(), "check whether it signed in") || strings.Contains(err.Error(), "nothing") {
 		t.Fatal(err)
+	}
+}
+
+// onRegistration tells of the first wait for the registration lock. With early,
+// the wait before that one, for a read, is over at once, as when it came before
+// the other registration saved.
+type onRegistration struct {
+	vault.Store
+	asked chan struct{}
+	once  sync.Once
+	early bool
+}
+
+func (s *onRegistration) LockRegistration(ctx context.Context) (func(), error) {
+	if s.early {
+		s.early = false
+		return func() {}, nil
+	}
+	s.once.Do(func() { close(s.asked) })
+	return s.Store.LockRegistration(ctx)
+}
+
+// A registration that runs between another's save and its answer would take the
+// other's key, which no site confirmed, for the old one and put that back.
+func TestOverlappingRegistrations(t *testing.T) {
+	fx := newFixture(t)
+	first := &pageWorld{fakeBrowser: fx.browser}
+	fx.filler.Browser = first
+	register := func(f *Filler) error {
+		_, err := f.Fill(t.Context(), Options{
+			Alias: "site", Only: []string{FieldNewPasskey},
+			Authorize: func(vault.AccountSummary) error { return nil },
+			Replace:   func(context.Context, vault.AccountSummary) error { return nil },
+		})
+		return err
+	}
+	credential := func() string {
+		t.Helper()
+		summary, err := fx.filler.Accounts.Lookup(t.Context(), "site")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(summary.Passkey.CredentialID)
+	}
+	if err := register(fx.filler); err != nil {
+		t.Fatal(err)
+	}
+	had := credential()
+
+	// The second runs on a page of its own, and neither page confirms. With
+	// early it reads the first one's key as the account's.
+	first.odd = true
+	for _, early := range []bool{false, true} {
+		store := &onRegistration{Store: fx.filler.Accounts.Store, asked: make(chan struct{}), early: early}
+		other := *fx.filler
+		other.Accounts = &vault.Service{Store: store}
+		other.Browser = &pageWorld{fakeBrowser: newFixture(t).browser, odd: true}
+		second := make(chan error, 1)
+		first.during = func() {
+			go func() { second <- register(&other) }()
+			<-store.asked
+			// Long enough for a second call that does not wait to finish.
+			select {
+			case err := <-second:
+				second <- err
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		wants := []string{"was kept", "was kept"}
+		if early {
+			wants[1] = "another one than when this call began; check on the site"
+		}
+		for i, err := range []error{register(fx.filler), <-second} {
+			wantError(t, err, acrederr.PasskeyRefused)
+			if !strings.Contains(err.Error(), wants[i]) {
+				t.Error(early, err)
+			}
+		}
+		if credential() != had {
+			t.Fatal(early, "the account holds a passkey that no site confirmed")
+		}
+	}
+}
+
+// A passkey that the store does not take back is left to the person, who can
+// act only on an error that says what to do, also once the account is gone.
+func TestPasskeyNotUndone(t *testing.T) {
+	for _, hadOne := range []bool{false, true} {
+		fx := newFixture(t)
+		page := &pageWorld{fakeBrowser: fx.browser}
+		fx.filler.Browser = page
+		register := func() error {
+			_, err := fx.filler.Fill(t.Context(), Options{
+				Alias: "site", Only: []string{FieldNewPasskey},
+				Authorize: func(vault.AccountSummary) error { return nil },
+				Replace:   func(context.Context, vault.AccountSummary) error { return nil },
+			})
+			return err
+		}
+		if hadOne {
+			if err := register(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		page.gone = true
+		page.during = func() {
+			if err := fx.filler.Accounts.Delete(t.Context(), "site"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err := register()
+		for _, todo := range []string{"acred account add", "acred fill site --only new-passkey"} {
+			if err == nil || !strings.Contains(err.Error(), todo) {
+				t.Errorf("had one = %v: %v, want %q in it", hadOne, err, todo)
+			}
+		}
 	}
 }

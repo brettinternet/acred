@@ -131,6 +131,9 @@ func (f *Filler) unconfirmed(
 	}
 	// A cancelled call puts it back too.
 	ctx = context.WithoutCancel(ctx)
+	// What to do when the store does not take that write.
+	const advice = "if acred account list no longer shows %q, add it again with acred account add; " +
+		"then run acred fill %s --only new-passkey at the terminal and press the site's button"
 	// A rename or a setting for agents changed since the key was saved must not
 	// cost the old one. A new name the client does not reach is not told to it.
 	name := saved.Alias
@@ -145,13 +148,14 @@ func (f *Filler) unconfirmed(
 		if !opts.reaches(saved.Alias) {
 			err = errors.New("it could not be written")
 		}
+		todo := fmt.Sprintf(advice, name, vault.ShellQuote(name))
 		if previous == nil {
 			return passkeyKept(err, "the page stopped waiting, and the passkey saved in account %q, which the site "+
-				"does not have, could not be taken out", name)
+				"does not have, could not be taken out; %s", name, todo)
 		}
 		return passkeyKept(err, "the old passkey of account %q is lost: the page did not confirm the new one, and the old "+
-			"one could not be put back; sign in to the site by other means, run the command again to add a passkey, "+
-			"and remove the others there", name)
+			"one could not be put back; sign in to the site by other means; %s; then remove the other passkeys "+
+			"there", name, todo)
 	}
 	if previous == nil {
 		return passkeyRefused("the page stopped waiting for the passkey, so none was saved; " +
@@ -178,6 +182,22 @@ func (f *Filler) holder(ctx context.Context, saved vault.AccountSummary) (vault.
 		return accounts[i], true
 	}
 	return saved, false
+}
+
+// changed refuses a registration for the account, which is no longer as this
+// call read it, and says what is known of its passkey, whoever changed it.
+func changed(was, now vault.AccountSummary) error {
+	then := "it has no passkey; run the command again"
+	switch {
+	case now.Passkey == nil:
+	case was.Passkey != nil && bytes.Equal(was.Passkey.CredentialID, now.Passkey.CredentialID):
+		then = "it still has the passkey it had; run the command again"
+	default:
+		then = "its passkey is another one than when this call began; check on the site whether it lists " +
+			"one saved just now, and run the command again if not"
+	}
+	return passkeyRefused("account %q changed while this call was under way, so no passkey was saved by it; %s",
+		now.Alias, then)
 }
 
 // held is acred in one document's navigator.credentials.create() or get().
@@ -474,12 +494,31 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	if err != nil {
 		return none, err
 	}
-	// The question above may have outlasted the request.
-	gone := passkeyRefused("the page stopped waiting for the passkey, so none was saved; " +
-		"run the command again and press the site's button")
+	// One registration at a time, from the save until the key is confirmed or
+	// taken back, so that none replaces a key still waiting to be.
+	unlock, err := f.Accounts.Store.LockRegistration(prep)
+	if err == nil {
+		defer unlock()
+	}
 	if late() {
 		return none, OutOfTime(account)
 	}
+	if err != nil {
+		return none, ofAccount(account.Alias, err)
+	}
+	now, err := f.Accounts.Lookup(prep, account.Alias)
+	if late() {
+		return none, OutOfTime(account)
+	}
+	if err != nil {
+		return none, ofAccount(account.Alias, err)
+	}
+	if !now.SavedAt.Equal(account.SavedAt) {
+		return refuse("NotAllowedError", changed(account, now))
+	}
+	// The question and the wait above may have outlasted the request.
+	gone := passkeyRefused("the page stopped waiting for the passkey, so none was saved; " +
+		"run the command again and press the site's button")
 	pending, err := run("pending", passkeyArgs{ID: request.ID})
 	if err != nil {
 		return none, err

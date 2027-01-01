@@ -452,6 +452,17 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		submit = *opts.Submit
 	}
 
+	// A registration under way is waited for, so that the account is read as it
+	// left it. One that saves after this wait may still be read before it ends:
+	// register refuses if the account then differs.
+	if slices.Equal(opts.Only, []string{FieldNewPasskey}) {
+		unlock, err := f.Accounts.Store.LockRegistration(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		unlock()
+	}
+
 	var account vault.AccountSummary
 	// The shortcut and the menu name no account, so a refusal says which.
 	defer func() {

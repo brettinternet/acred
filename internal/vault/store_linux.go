@@ -159,22 +159,43 @@ func (s *secretServiceStore) Get(ctx context.Context, alias string) ([]byte, []b
 
 // Put creates the new item before deleting the others, so an interruption
 // leaves a complete account. It deletes only items that existed before the
-// create, so two concurrent Puts cannot delete each other's item.
+// create, so two concurrent Puts cannot delete each other's item. Once it has
+// begun to write it ends, whether or not ctx is cancelled.
 func (s *secretServiceStore) Put(ctx context.Context, alias string, metadata, secret []byte) error {
-	return s.with(ctx, func(c secretClient) error {
+	writing := false
+	err := s.with(ctx, func(c secretClient) error {
 		old, err := findItems(ctx, c, aliasAttributes(alias))
 		if err != nil {
 			return err
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		writing = true
+		// Each call and prompt still has a time limit of its own.
+		ctx := context.WithoutCancel(ctx)
 		attrs := aliasAttributes(alias)
 		attrs[attrMetadata] = string(metadata)
 		created, err := c.create(ctx, application+": "+alias, attrs, secret)
 		if err != nil {
-			return err
+			// Mapped here, where the caller's cancel does not hide it.
+			return storeError(ctx, err)
 		}
 		old = slices.DeleteFunc(old, func(it secretItem) bool { return it.path == created })
-		return deleteItems(ctx, c, alias, old)
+		if err := deleteItems(ctx, c, alias, old); err != nil {
+			return &acrederr.Error{
+				Code: acrederr.StoreUnavailable,
+				Message: "the new item was saved and is the one in use, but an older one could not be removed " +
+					"from the keyring; save again, or restart GNOME Keyring or KWallet",
+				Err: err,
+			}
+		}
+		return nil
 	})
+	if !writing && errors.Is(err, context.Canceled) {
+		return fmt.Errorf("the save was cancelled before it wrote, so the item is as it was: %w", err)
+	}
+	return err
 }
 
 // Delete removes every item for the alias.

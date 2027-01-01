@@ -88,7 +88,7 @@ func (d Dependencies) selectStore(ctx context.Context, cmd *urfave.Command) (Dep
 			return d, refused
 		}
 	}
-	// Of both the save lock and the TOTP queue. Only the file sets it, so that the
+	// Of both the locks and the TOTP queue. Only the file sets it, so that the
 	// processes that read one share them whatever their environment, and a
 	// relative one is beside the file, not under each working directory.
 	if dir := values[cacheDirKey]; dir != "" {

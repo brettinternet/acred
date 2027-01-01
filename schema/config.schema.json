@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "properties": {
     "cache-dir": {
-      "description": "Directory of the save lock and the TOTP queue; processes that do not share it share neither. Without it, the user cache directory. A relative path resolves against the directory of this file; ~ and variables are not expanded.",
+      "description": "Directory of the locks and the TOTP queue; processes that do not share it share neither. Without it, the user cache directory. A relative path resolves against the directory of this file; ~ and variables are not expanded.",
       "type": "string",
       "minLength": 1
     },

@@ -35,6 +35,7 @@ type fakeSecretService struct {
 	unlockErr, searchErr, deleteErr error
 	attributesErr                   error
 	afterSearch                     func() // runs once, as another process would
+	whileCreating                   func()
 }
 
 // gnome-keyring's answer for a deleted item's path.
@@ -93,7 +94,13 @@ func (f *fakeSecretService) secret(_ context.Context, path dbus.ObjectPath) ([]b
 	return it.secret, nil
 }
 
-func (f *fakeSecretService) create(_ context.Context, label string, attrs map[string]string, secret []byte) (dbus.ObjectPath, error) {
+func (f *fakeSecretService) create(ctx context.Context, label string, attrs map[string]string, secret []byte) (dbus.ObjectPath, error) {
+	if hook := f.whileCreating; hook != nil {
+		hook()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if f.items == nil {
 		f.items = make(map[dbus.ObjectPath]fakeItem)
 	}
@@ -109,7 +116,10 @@ func (f *fakeSecretService) create(_ context.Context, label string, attrs map[st
 	return path, nil
 }
 
-func (f *fakeSecretService) delete(_ context.Context, path dbus.ObjectPath) error {
+func (f *fakeSecretService) delete(ctx context.Context, path dbus.ObjectPath) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if f.deleteErr != nil {
 		return f.deleteErr
 	}
@@ -204,6 +214,38 @@ func TestSecretServiceInterruptedPut(t *testing.T) {
 	if len(f.items) != 0 {
 		t.Fatalf("Delete left %d items", len(f.items))
 	}
+}
+
+// A save that has begun to write ends, so that a cancelled one does not leave a
+// new item in use and report only that it was cancelled.
+func TestSecretServiceCancelledPut(t *testing.T) {
+	f := &fakeSecretService{}
+	s := f.store()
+	if err := s.Put(t.Context(), "github", meta(1), []byte("v1")); err != nil {
+		t.Fatal(err)
+	}
+	holds := func(want string) {
+		t.Helper()
+		_, secret, err := s.Get(context.Background(), "github")
+		if err != nil || string(secret) != want || len(f.items) != 1 {
+			t.Fatalf("secret = %s, %v, of %d items; want %s alone", secret, err, len(f.items), want)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	f.afterSearch = cancel
+	err := s.Put(ctx, "github", meta(2), []byte("v2"))
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "as it was") {
+		t.Fatalf("cancelled before writing: %v", err)
+	}
+	holds("v1")
+
+	ctx, cancel = context.WithCancel(t.Context())
+	f.whileCreating = cancel
+	if err := s.Put(ctx, "github", meta(3), []byte("v3")); err != nil {
+		t.Fatalf("cancelled while writing: %v", err)
+	}
+	holds("v3")
 }
 
 // Another process replaces or removes the item between a search and its use.
