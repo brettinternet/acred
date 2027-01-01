@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/activity"
 	"github.com/brettinternet/acred/internal/chrometest"
+	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -129,8 +131,17 @@ form.addEventListener("submit", (e) => {
 		if r.URL.Query().Has("form") {
 			body += `<form method="post" action="/own">` + userInputs + `<button>Sign in</button></form>`
 		}
+		var sandbox string
+		if r.URL.Query().Has("sandbox") {
+			sandbox = fmt.Sprintf(`sandbox="%s"`, r.URL.Query().Get("sandbox"))
+		}
 		for _, src := range r.URL.Query()["src"] {
-			body += fmt.Sprintf(`<iframe src="%s" style="%s"></iframe>`, src, r.URL.Query().Get("style"))
+			body += fmt.Sprintf(`<iframe src="%s" style="%s" %s></iframe>`, src, r.URL.Query().Get("style"), sandbox)
+		}
+		if give, ok := ownFrames[r.URL.Query().Get("own")]; ok {
+			body += `<iframe onload="document.title = 'loaded'"></iframe><script>
+const frame = document.querySelector("iframe"), form = '<form>` + userInputs + `</form>';
+` + give + `</script>`
 		}
 		body += `<script>onmessage = () => (document.querySelector("iframe").style.opacity = 0)</script>`
 		_, _ = io.WriteString(w, body)
@@ -143,6 +154,14 @@ const (
 	passwordInput = `<input name="password" type="password" autocomplete="current-password">`
 	userInputs    = userInput + passwordInput
 )
+
+// ownFrames gives a frame a form and no address of its own.
+var ownFrames = map[string]string{
+	"srcdoc":      `frame.srcdoc = form;`,
+	"about:blank": `frame.contentDocument.body.innerHTML = form;`,
+	"blob":        `frame.src = URL.createObjectURL(new Blob([form], {type: "text/html"}));`,
+	"data":        `frame.src = "data:text/html," + encodeURIComponent(form);`,
+}
 
 func (f *framed) received() []string {
 	f.mu.Lock()
@@ -174,6 +193,7 @@ func (e *env) save(t *testing.T, origins ...string) {
 func TestFrames(t *testing.T) {
 	overTransports(t, func(t *testing.T, e *env, browser chrometest.Transport) {
 		f := newFramed(t)
+		e.deps.Activity = &activity.Log{Path: filepath.Join(t.TempDir(), "activity.jsonl")}
 		open := func(t *testing.T, address string) string {
 			t.Helper()
 			_, page := browser.Open(t, address)
@@ -191,6 +211,10 @@ func TestFrames(t *testing.T) {
 				eventually(t, "both steps", func() bool {
 					return slices.Equal(f.received()[before:], []string{"/code", "/done"})
 				})
+				entries, err := e.deps.Activity.Entries()
+				if err != nil || len(entries) == 0 || entries[0].Origin != f.page || entries[0].Frame != frame {
+					t.Errorf("recorded %+v, %v", entries, err)
+				}
 			})
 		}
 
@@ -214,6 +238,29 @@ func TestFrames(t *testing.T) {
 			}
 			if got := f.received()[before:]; len(got) != 0 {
 				t.Errorf("the provider received %v", got)
+			}
+		})
+
+		// Over CDP such a frame takes the origin of the page that made it, and the
+		// extension is not let into one. Neither fills it.
+		for kind := range ownFrames {
+			t.Run("no address of its own: "+kind, func(t *testing.T) {
+				e.save(t, f.page)
+				target, page := browser.Open(t, f.page+"/?own="+url.QueryEscape(kind))
+				eventually(t, "the frame", func() bool {
+					return browser.Eval(t, target, `function () { return document.title }`) == `"loaded"`
+				})
+				e.cli(t, acrederr.NoField, "fill", alias, "--target", page, "--no-submit")
+			})
+		}
+
+		t.Run("sandboxed", func(t *testing.T) {
+			e.save(t, f.page, f.cross)
+			address := f.around(f.cross+"/signin") + "&sandbox=allow-forms+allow-scripts"
+			e.cli(t, acrederr.NoField, "fill", alias, "--target", open(t, address), "--no-submit")
+			got := e.cli(t, "", "fill", alias, "--target", open(t, address+"+allow-same-origin"), "--no-submit")
+			if got.Frame != f.cross {
+				t.Errorf("answered %s", got.raw)
 			}
 		})
 
@@ -318,6 +365,34 @@ func TestFrames(t *testing.T) {
 			}
 		})
 	})
+}
+
+// A frame that is open gets nothing once the person takes back the site of the
+// page around it, though its own site stays allowed.
+func TestExtensionFrameLosesThePagesGrant(t *testing.T) {
+	newEnv(t)
+	x := chrometest.StartExtension(t, "127.0.0.1", "localhost")
+	f := newFramed(t)
+	transport := chrometest.Transport{Chrome: x.Chrome, Browser: x.Client}
+	_, page := transport.Open(t, f.around(f.cross+"/signin"))
+	frames, err := x.Client.Frames(t.Context(), page)
+	if err != nil || len(frames) != 1 {
+		t.Fatalf("Frames = %v, %v", frames, err)
+	}
+	realm, err := x.Client.OpenFrame(t.Context(), page, frames[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer realm.Close()
+	if _, err := realm.Call(t.Context(), "origin", nil); err != nil {
+		t.Fatal(err)
+	}
+	settings := x.OpenTab(t, "chrome://extensions/")
+	x.EvalMain(t, settings, fmt.Sprintf(
+		`chrome.developerPrivate.removeHostPermission(%q, "http://127.0.0.1/*")`, extension.ID))
+	if _, err := realm.Call(t.Context(), "origin", nil); !acrederr.IsCode(err, acrederr.NotPermitted) {
+		t.Fatalf("Call after the page's site was taken back = %v", err)
+	}
 }
 
 // The click's access does not reach a frame of another origin: a person's fill

@@ -116,9 +116,9 @@ func (o recorded) fill(
 	ctx context.Context, connect func(context.Context) (Browser, error), opts fill.Options,
 ) (fill.Result, error) {
 	// The account and the page, which a refusal or a result may leave out.
-	var alias, page string
+	var alias, page, frame string
 	var sent []string
-	opts.Found = func(a, p string, s []string) { alias, page, sent = a, p, s }
+	opts.Found = func(a, p, f string, s []string) { alias, page, frame, sent = a, p, f, s }
 	ops, seen := o.watched()
 	result, err := ops.fill(ctx, connect, opts)
 	// A passkey fill that waits for the page has signed nothing yet.
@@ -138,7 +138,7 @@ func (o recorded) fill(
 			page, _ = coded.Details["origin"].(string)
 		}
 	}
-	e := activity.Entry{Operation: "fill", Alias: alias, Origin: page, Fields: fields, Result: resultOf(err)}
+	e := activity.Entry{Operation: "fill", Alias: alias, Origin: page, Frame: frame, Fields: fields, Result: resultOf(err)}
 	switch {
 	case err == nil:
 		endedAs(&e, result)
@@ -382,7 +382,7 @@ can write the file can change it.`,
 				}
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 					e.Time.Local().Format("2006-01-02 15:04:05"), shown(client), shown(e.Operation), name,
-					e.Origin, shown(strings.Join(e.Fields, ",")), e.Result)
+					e.Site(), shown(strings.Join(e.Fields, ",")), e.Result)
 			}
 			return w.Flush()
 		},

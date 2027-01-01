@@ -60,7 +60,7 @@ func (m *model) visibleActivity() []activity.Entry {
 	}
 	var kept []activity.Entry
 	for _, e := range m.log.entries {
-		texts := append([]string{e.Client, e.ClientName, e.Operation, e.Alias, e.Origin, e.Result}, e.Fields...)
+		texts := append([]string{e.Client, e.ClientName, e.Operation, e.Alias, e.Origin, e.Frame, e.Result}, e.Fields...)
 		if slices.ContainsFunc(texts, func(text string) bool {
 			return strings.Contains(strings.ToLower(text), want)
 		}) {
@@ -214,7 +214,7 @@ func (m *model) activityBody() []string {
 			{{clientText(e), t.text}},
 			{{e.Operation, t.text}},
 			{{accountsText(e), t.text}},
-			{{strings.TrimPrefix(e.Origin, "https://"), t.muted}},
+			{{strings.ReplaceAll(e.Site(), "https://", ""), t.muted}},
 			{{strings.Join(e.Fields, " "), t.muted}},
 			{{e.Result, result}},
 		}
@@ -240,7 +240,7 @@ func (m *model) activityBody() []string {
 	}
 	// The selected entry whole, as its columns are cut in a narrow window.
 	e := shown[m.log.cursor]
-	who := []string{e.Client, e.ClientName, e.Operation, accountsText(e), e.Origin}
+	who := []string{e.Client, e.ClientName, e.Operation, accountsText(e), e.Site()}
 	what := []string{strings.Join(e.Fields, " "), e.Result, e.Time.Local().Format("Jan 2 15:04")}
 	line := func(parts []string, s style) string {
 		parts = slices.DeleteFunc(parts, func(part string) bool { return part == "" })

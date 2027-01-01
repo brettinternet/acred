@@ -56,10 +56,11 @@ type Options struct {
 	Person bool
 	// Found, if set, is told, as the fill ends, the account it was about, the
 	// fields of the pages that were sent, or may have been, and the
-	// origin of its page, each empty if it did not come to that. Where the fill
+	// origin of its page, and that of the frame it took where that is another, each
+	// empty if it did not come to that. Where the fill
 	// named no tab and only one was open, that one's is the page. It may name an
 	// account that the result does not, so it is not for the client.
-	Found func(alias, origin string, sent []string)
+	Found func(alias, origin, frame string, sent []string)
 	// Reaches reports whether the client reaches the account of this name. An
 	// account it does not reach is as one turned off for agents. Nil reaches all.
 	Reaches func(alias string) bool
@@ -67,7 +68,7 @@ type Options struct {
 	// Approve asks the person before an agent's fill of an account set to
 	// confirm, and before a person's under AskPerson, naming the page's origin.
 	// Nil is a client that cannot ask, which may not make such a fill.
-	Approve func(ctx context.Context, account vault.AccountSummary, origin string) error
+	Approve func(ctx context.Context, account vault.AccountSummary, origin, frame string) error
 	// Widen asks the person before an agent uses an account on another host of
 	// its website, adds that origin on a yes, and returns the account as it is
 	// then. Its question stands for Approve's too. Nil, or ErrCannotAsk, is a
@@ -126,7 +127,9 @@ func turnedOff(alias string) error {
 // approve has a fill approved where it takes that, which is an agent's of an
 // account set to confirm and a person's under AskPerson, and reports whether it
 // asked.
-func approve(ctx context.Context, account vault.AccountSummary, origin string, opts Options) (bool, error) {
+func approve(
+	ctx context.Context, account vault.AccountSummary, origin, frame string, opts Options,
+) (bool, error) {
 	takes := account.Agents == vault.AgentsConfirm
 	if opts.Person {
 		takes = opts.AskPerson
@@ -146,7 +149,7 @@ func approve(ctx context.Context, account vault.AccountSummary, origin string, o
 		ctx, cancel = context.WithDeadline(ctx, opts.Deadline)
 		defer cancel()
 	}
-	return true, opts.Approve(ctx, account, origin)
+	return true, opts.Approve(ctx, account, origin, frame)
 }
 
 // ErrCannotAsk is a Widen with no way to ask the person.
@@ -156,10 +159,10 @@ var ErrCannotAsk = errors.New("there is no way to ask the person here")
 // reports whether it asked, with the account as it is then. On another host of
 // its website the one question is whether agents may use the account there.
 func consent(
-	ctx context.Context, account vault.AccountSummary, origin string, opts Options,
+	ctx context.Context, account vault.AccountSummary, origin, frame string, opts Options,
 ) (bool, vault.AccountSummary, error) {
 	if opts.Person || account.Fit(origin, false) != vault.FitAsk {
-		asked, err := approve(ctx, account, origin, opts)
+		asked, err := approve(ctx, account, origin, frame, opts)
 		return asked, account, err
 	}
 	if opts.Widen == nil {
@@ -434,6 +437,7 @@ type scriptReply struct {
 	Empty  bool   `json:"empty"` // the document has nothing to fill
 	Shown  []int  `json:"shown"` // the places of the shown frames
 	Index  int    `json:"index"` // the place of this frame, or -1
+	Web    bool   `json:"web"`   // the address of this frame is http or https
 	At     *int   `json:"at"`    // the place of the remembered frame while shown, or -1
 }
 
@@ -443,8 +447,10 @@ type session struct {
 	realm Realm // the document being filled
 	// top is the realm of the main frame and frame the origin of the document
 	// being filled, both only while that is a frame.
-	top       Realm
-	frame     string
+	top   Realm
+	frame string
+	// framed is the first frame taken that is of another origin than its page.
+	framed    string
 	timeout   time.Duration
 	inPage    bool     // the secret may be in the page
 	wrote     bool     // the page was sent values to fill
@@ -873,7 +879,7 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 	// The person is asked once nothing else can refuse the fill, and before a
 	// TOTP step is reserved, a command runs, or the secret is read.
 	var asked bool
-	if asked, account, err = consent(ctx, account, result.Origin, opts); err != nil {
+	if asked, account, err = consent(ctx, account, result.Origin, s.frame, opts); err != nil {
 		return Result{}, err
 	}
 	if asked {

@@ -19,6 +19,14 @@ func TestTextShowsTheWholeChange(t *testing.T) {
 	if err != nil || text != `fill the account "work" on https://github.com` {
 		t.Fatalf("Text = %q, %v", text, err)
 	}
+	// The password goes to the frame's site, so the question names it too.
+	text, err = Change{
+		Operation: SignIn, Alias: "work", Origins: []string{"https://app.example"}, Frame: "https://id.example",
+	}.Text()
+	want = `let an agent sign in to https://app.example with the account "work", in a frame of https://id.example`
+	if err != nil || text != want {
+		t.Fatalf("Text = %q, %v; want %q", text, err, want)
+	}
 	// A further field's name cannot pose as another clause of an edit.
 	text, err = Change{
 		Operation: Edit, Alias: "work", Origins: []string{"https://github.com"},

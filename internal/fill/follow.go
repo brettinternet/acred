@@ -219,7 +219,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 			if s.submitted || s.pressed {
 				give(s.filled)
 			}
-			opts.Found(s.account.Alias, page, sent)
+			opts.Found(s.account.Alias, page, s.framed, sent)
 		}()
 	}
 	// Deferred first, so that it says what the withholding below left.

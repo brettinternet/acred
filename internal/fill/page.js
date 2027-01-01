@@ -1299,7 +1299,7 @@ function acred(op, arg) {
     case "frames":
       return frames();
     case "place":
-      return { index: place() };
+      return { index: place(), web: /^https?:$/.test(location.protocol) };
     case "detect": {
       const got = detect();
       if (got.code) return got;

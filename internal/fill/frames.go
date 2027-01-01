@@ -51,7 +51,7 @@ func (f *Filler) inFrames(
 			if err = s.stillShown(ctx); err == nil {
 				got, err = s.call(ctx, "detect", args)
 				if !got.Empty && (err == nil || got.Code != "" && !got.NewPassword) {
-					s.frame = origin.Origin
+					s.took(origin.Origin)
 					return got, err
 				}
 			}
@@ -95,6 +95,12 @@ func (f *Filler) inFrames(
 			return false, err
 		}
 		reached++
+		// A frame without an address of its own, such as about:srcdoc or a
+		// blob, is not filled, whatever origin it took from who made it. Nor is
+		// one with no origin, as a sandboxed one.
+		if !place.Web || !strings.HasPrefix(origin.Origin, "http") {
+			return false, nil
+		}
 		if account.Fit(origin.Origin, false) != vault.FitExact {
 			others = append(others, origin.Origin)
 			return false, nil
@@ -128,7 +134,8 @@ func (f *Filler) inFrames(
 	case loading:
 		return scriptReply{}, errLoading
 	case len(found) == 1:
-		s.realm, s.top, s.frame = found[0].realm, main, found[0].origin
+		s.realm, s.top = found[0].realm, main
+		s.took(found[0].origin)
 		if err := s.stillShown(ctx); err != nil {
 			return scriptReply{}, err
 		}
@@ -260,6 +267,14 @@ func (f *Filler) frameFilled(
 	}
 	s.revoked = true
 	return &acrederr.Error{Code: acrederr.NotPermitted, Message: "acred has no access to what the frame shows now"}
+}
+
+// took says that the session goes on in a frame of origin.
+func (s *session) took(origin string) {
+	s.frame = origin
+	if s.framed == "" && origin != s.page {
+		s.framed = origin
+	}
 }
 
 // stillShown refuses a frame that the page has hidden, moved, or taken out, and

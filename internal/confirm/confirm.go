@@ -57,6 +57,9 @@ type Change struct {
 	Alias     string   `json:"alias"`
 	NewAlias  string   `json:"new_alias,omitempty"` // the name that a Rename, or a Save, gives
 	Origins   []string `json:"origins"`             // none of a Show, Copy, Backup, Export, or Import
+	// Frame is the site of the frame that a SignIn or Fill writes to, where it is
+	// another than the page's.
+	Frame string `json:"frame,omitempty"`
 	// Added are those of Origins that a Save or Edit adds to an account while it
 	// keeps a stored secret.
 	Added []string `json:"added,omitempty"`
@@ -140,6 +143,9 @@ func (c Change) Text() (string, error) {
 			return "", errors.New("a site cannot be shown")
 		}
 	}
+	if strings.ContainsFunc(c.Frame, unshowable) {
+		return "", errors.New("a site cannot be shown")
+	}
 	origins := strings.Join(c.Origins, ", ")
 	var text string
 	switch {
@@ -207,6 +213,9 @@ func (c Change) Text() (string, error) {
 		text = "let agents use the account " + alias + " anywhere on " + origins
 	default:
 		return "", errors.New("unknown operation")
+	}
+	if c.Frame != "" {
+		text += ", in a frame of " + c.Frame
 	}
 	if c.Command {
 		text += ", which runs a command on this computer"
