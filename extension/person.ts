@@ -290,6 +290,27 @@ export function reveal(port: chrome.runtime.Port): void {
   port.onMessage.addListener(once);
 }
 
+// Whether the page that follows a sign-in, given a moment, shows that the site
+// took the password: "done" does not, since a page may show its form again. A
+// page that cannot be read does not either.
+async function passwordGone(tabId: number): Promise<boolean> {
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  try {
+    const frames = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: () => {
+        const asks = (root: Document | ShadowRoot): boolean =>
+          !!root.querySelector("input[type=password i]") ||
+          [...root.querySelectorAll("*")].some((el) => !!el.shadowRoot && asks(el.shadowRoot));
+        return asks(document);
+      },
+    });
+    return frames.every((frame) => frame.result === false);
+  } catch {
+    return false;
+  }
+}
+
 // Fills in the active tab: the account named, or else the one that fits. It goes
 // on if the popup closes. At once is the shortcut or the menu, which open the
 // list if no one account fits.
@@ -342,6 +363,14 @@ export async function fill(
       // the menu, which named none.
       running.alias = answered.result?.alias ?? (alias || String(error?.details?.alias ?? ""));
       done = !!submitted && (how ?? "done") === "done";
+      // A password that was saved and not filled is the site's once it signed in,
+      // and "Change password" then makes another. A frame of another origin, which
+      // may not be read, keeps it.
+      const { filled = [], frame } = answered.result ?? {};
+      const signedIn = done && !frame && filled.includes("password");
+      if (signedIn && unfilled.has(running.alias) && (await passwordGone(tab!.id!))) {
+        unfilled.delete(running.alias);
+      }
     }
   } catch {
     error = unavailable(`the extension failed; ${left}`).error;

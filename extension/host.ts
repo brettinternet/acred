@@ -60,7 +60,8 @@ let retry: number | undefined;
 let asked = 1; // the hello is 1
 const waiting = new Map<
   number,
-  { op: ExtensionRequest["op"]; resolve: (answer: Answer<any>) => void }
+  // fills says that a new password may be on its way to the page.
+  { op: ExtensionRequest["op"]; fills: boolean; resolve: (answer: Answer<any>) => void }
 >();
 
 const brand = () => {
@@ -138,7 +139,7 @@ export function wake(): void {
 
 function drop(): void {
   host = undefined;
-  for (const { op, resolve } of waiting.values()) {
+  for (const { op, fills, resolve } of waiting.values()) {
     const left = ["save", "remove", "use", "change"].includes(op)
       ? "; the change may not have been made"
       : op === "import"
@@ -146,7 +147,11 @@ function drop(): void {
         : ["view", "show", "copy"].includes(op)
           ? ""
           : "; values may still be in the page";
-    resolve(unavailable(`the connection to acred was lost${left}`));
+    // Nothing says how far it got.
+    const sent = fills
+      ? "; the site may have the new password; look at the page before another try, which could lock the account"
+      : "";
+    resolve(unavailable(`the connection to acred was lost${left}${sent}`));
   }
   waiting.clear();
   operations.dropped();
@@ -228,9 +233,12 @@ export async function ask<Op extends keyof PersonResults>(
   if (!state.connected) {
     return unavailable(`acred is not connected: ${state.error || "no answer"}`);
   }
+  // A save fills only a password that is made, and only into a tab.
+  const saved = args as { tab?: string; generate_password?: boolean } | undefined;
+  const fills = op === "change" || op === "refill" || (!!saved?.tab && !!saved.generate_password);
   return new Promise((resolve) => {
     const id = ++asked;
-    waiting.set(id, { op, resolve });
+    waiting.set(id, { op, fills, resolve });
     try {
       host!.postMessage({ id, op, args });
     } catch {

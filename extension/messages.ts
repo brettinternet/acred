@@ -244,6 +244,8 @@ export interface PersonResults {
   // ended is set for a sign-in, which acred follows through its pages.
   fill: {
     alias: string;
+    filled?: string[]; // the fields, and never their values
+    frame?: string; // that of another origin which got the password
     submitted: boolean;
     ended?: string;
     advice?: string; // how it ended, and what to do

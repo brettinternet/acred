@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/brettinternet/acred/internal/chrometest"
@@ -464,6 +465,46 @@ func TestPersonFillsAgainAfterAChange(t *testing.T) {
 		t.Fatal("made another password")
 	}
 	p.untold(t, made)
+
+	// Choosing the account fills what was not filled, so another is made next.
+	p.visit(t, id, "/change", takesAway)
+	p.changePassword(t, alias)
+	approve(t)
+	p.shows(t, "The new password is saved, but", "Restore old password")
+	unset := p.stored(t, alias).Password
+	// The site refuses it and shows its form again, so it is kept.
+	p.visit(t, id, "/login", "")
+	p.choose(t, alias)
+	p.closes(t)
+	p.visit(t, id, "/change", takesAway)
+	p.changePassword(t, alias)
+	approve(t)
+	p.shows(t, "The new password is saved, but", "Restore old password")
+	if p.stored(t, alias).Password != unset {
+		t.Fatal("forgot a password the site refused")
+	}
+
+	// One it took is the site's, so another is made next.
+	p.app.Password = unset
+	p.visit(t, id, "/login", "")
+	p.choose(t, alias)
+	p.closes(t)
+	p.visit(t, id, "/change", "")
+	p.changePassword(t, alias)
+	approve(t)
+	p.closes(t)
+	if p.stored(t, alias).Password == unset {
+		t.Fatal("filled the same password again, and made none")
+	}
+
+	// With the host gone, it is not known how far a change got.
+	p.visit(t, id, "/change", "")
+	p.changePassword(t, alias)
+	question(t)
+	if err := syscall.Kill(hostProcess(t, os.Getenv("HOME")), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	p.shows(t, "The connection to acred was lost", "the site may have the new password")
 }
 
 // TestPersonChangesTwoPasswordsInTurn presses "Change password" for two accounts
