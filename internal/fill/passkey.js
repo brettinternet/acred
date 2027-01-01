@@ -1,10 +1,12 @@
 // The passkey script, which runs in the page's own world, since the page has to
-// call what it puts in place of navigator.credentials.create(). Page scripts can
+// call what it puts in place of navigator.credentials.create() or get(), as
+// arg.method says. Page scripts can
 // read and change all of it, so acred trusts nothing it returns and sends it no
 // secret.
 function acredPasskey(op, arg) {
   "use strict";
-  const key = Symbol.for("acred.passkey");
+  const { method } = arg;
+  const key = Symbol.for(`acred.passkey.${method}`);
   const credentials = navigator.credentials;
   let hook = window[key];
 
@@ -22,21 +24,22 @@ function acredPasskey(op, arg) {
       .buffer;
   const declined = () => new DOMException("The request timed out.", "NotAllowedError");
 
-  // Puts acred's create() in place for ttl milliseconds, or until the requests
-  // it holds are over.
+  // Puts acred's method in place for ttl milliseconds, or until the requests it
+  // holds are over.
   const install = (ttl) => {
-    const own = Object.getOwnPropertyDescriptor(credentials, "create");
-    const original = credentials.create;
+    const own = Object.getOwnPropertyDescriptor(credentials, method);
+    const original = credentials[method];
     // Numbered from a random start, so that an answer for a request of an
     // earlier installation cannot go to one of this.
     const [first] = crypto.getRandomValues(new Uint32Array(1));
     const h = { waiting: new Map(), next: first, until: Date.now() + ttl };
 
     h.remove = () => {
+      h.removed = true;
       clearTimeout(h.timer);
-      if (credentials.create === create) {
-        if (own) Object.defineProperty(credentials, "create", own);
-        else delete credentials.create;
+      if (credentials[method] === replacement) {
+        if (own) Object.defineProperty(credentials, method, own);
+        else delete credentials[method];
       }
       if (window[key] === h) delete window[key];
     };
@@ -57,9 +60,44 @@ function acredPasskey(op, arg) {
       h.remove();
     };
 
-    const create = function create(options) {
-      // A conditional request registers without the person asking to.
-      if (!options?.publicKey || options.mediation === "conditional") {
+    // What the page asks for, as acred reads it.
+    const asked = (publicKey) => {
+      const challenge = encode(publicKey.challenge);
+      // An entry of another type matches no passkey, and still limits the list.
+      const ids = (list) =>
+        Array.from(list ?? [], (c) => (c.type === "public-key" ? encode(c.id) : ""));
+      if (method === "get") {
+        return {
+          challenge,
+          rp: String(publicKey.rpId ?? ""),
+          allowed: ids(publicKey.allowCredentials),
+          verification: String(publicKey.userVerification ?? ""),
+        };
+      }
+      return {
+        challenge,
+        rp: String(publicKey.rp?.id ?? ""),
+        user: encode(publicKey.user.id),
+        // 0 is no algorithm.
+        algorithms: Array.from(publicKey.pubKeyCredParams ?? [], (p) =>
+          p.type === "public-key" ? Number(p.alg) : 0,
+        ),
+        excluded: Array.from(publicKey.excludeCredentials ?? [], (c) => encode(c.id)),
+        verification: String(publicKey.authenticatorSelection?.userVerification ?? ""),
+        attachment: String(publicKey.authenticatorSelection?.authenticatorAttachment ?? ""),
+        credProps: Boolean(publicKey.extensions?.credProps),
+      };
+    };
+
+    const replacement = function (options) {
+      // A conditional or silent request is made without the person asking to. A
+      // page may also have kept this function after acred left.
+      if (
+        !options?.publicKey ||
+        options.mediation === "conditional" ||
+        options.mediation === "silent" ||
+        h.removed
+      ) {
         return original.call(credentials, options);
       }
       if (Date.now() >= h.until) {
@@ -73,20 +111,7 @@ function acredPasskey(op, arg) {
           return;
         }
         const id = h.next++;
-        const request = {
-          id,
-          rp: String(publicKey.rp?.id ?? ""),
-          challenge: encode(publicKey.challenge),
-          user: encode(publicKey.user.id),
-          // 0 is no algorithm.
-          algorithms: Array.from(publicKey.pubKeyCredParams ?? [], (p) =>
-            p.type === "public-key" ? Number(p.alg) : 0,
-          ),
-          excluded: Array.from(publicKey.excludeCredentials ?? [], (c) => encode(c.id)),
-          verification: String(publicKey.authenticatorSelection?.userVerification ?? ""),
-          attachment: String(publicKey.authenticatorSelection?.authenticatorAttachment ?? ""),
-          credProps: Boolean(publicKey.extensions?.credProps),
-        };
+        const request = { id, ...asked(publicKey) };
         // A site aborts its earlier call just before it makes the next, which
         // acred is still there to take.
         const abort = () => {
@@ -115,10 +140,10 @@ function acredPasskey(op, arg) {
     h.timer = setTimeout(() => {
       if (!h.waiting.size) h.remove();
     }, ttl);
-    Object.defineProperty(credentials, "create", {
+    Object.defineProperty(credentials, method, {
       configurable: true,
       writable: true,
-      value: create,
+      value: replacement,
     });
     window[key] = h;
     return h;
@@ -134,18 +159,43 @@ function acredPasskey(op, arg) {
       return Object.create(prototype, properties);
     };
     const clientDataJSON = decode(answer.clientDataJSON);
-    const attestationObject = decode(answer.attestationObject);
     const authenticatorData = decode(answer.authenticatorData);
-    const publicKey = decode(answer.publicKey);
     const extensions = () => (request.credProps ? { credProps: { rk: true } } : {});
-    const response = own(AuthenticatorAttestationResponse.prototype, {
-      clientDataJSON,
-      attestationObject,
-      getAuthenticatorData: () => authenticatorData,
-      getPublicKey: () => publicKey,
-      getPublicKeyAlgorithm: () => answer.algorithm,
-      getTransports: () => ["internal"],
-    });
+    let response;
+    let json;
+    if (method === "get") {
+      response = own(AuthenticatorAssertionResponse.prototype, {
+        clientDataJSON,
+        authenticatorData,
+        signature: decode(answer.signature),
+        userHandle: decode(answer.userHandle),
+      });
+      json = {
+        clientDataJSON: answer.clientDataJSON,
+        authenticatorData: answer.authenticatorData,
+        signature: answer.signature,
+        userHandle: answer.userHandle,
+      };
+    } else {
+      const attestationObject = decode(answer.attestationObject);
+      const publicKey = decode(answer.publicKey);
+      response = own(AuthenticatorAttestationResponse.prototype, {
+        clientDataJSON,
+        attestationObject,
+        getAuthenticatorData: () => authenticatorData,
+        getPublicKey: () => publicKey,
+        getPublicKeyAlgorithm: () => answer.algorithm,
+        getTransports: () => ["internal"],
+      });
+      json = {
+        clientDataJSON: answer.clientDataJSON,
+        attestationObject: answer.attestationObject,
+        authenticatorData: answer.authenticatorData,
+        publicKey: answer.publicKey,
+        publicKeyAlgorithm: answer.algorithm,
+        transports: ["internal"],
+      };
+    }
     return own(PublicKeyCredential.prototype, {
       id: answer.credentialId,
       rawId: decode(answer.credentialId),
@@ -159,14 +209,7 @@ function acredPasskey(op, arg) {
         type: "public-key",
         authenticatorAttachment: "platform",
         clientExtensionResults: extensions(),
-        response: {
-          clientDataJSON: answer.clientDataJSON,
-          attestationObject: answer.attestationObject,
-          authenticatorData: answer.authenticatorData,
-          publicKey: answer.publicKey,
-          publicKeyAlgorithm: answer.algorithm,
-          transports: ["internal"],
-        },
+        response: json,
       }),
     });
   };
@@ -177,7 +220,7 @@ function acredPasskey(op, arg) {
   }
   switch (op) {
     case "wait":
-      if (typeof credentials?.create !== "function") return { unsupported: true };
+      if (typeof credentials?.[method] !== "function") return { unsupported: true };
       hook ??= install(arg.ttl);
       return { requests: Array.from(hook.waiting.values(), (entry) => entry.request) };
     case "pending":

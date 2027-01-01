@@ -242,7 +242,8 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 }
 
 // approveFill asks the person before an agent uses an account set to confirm.
-func (d Dependencies) approveFill(ctx context.Context, change confirm.Change) error {
+// signsPasskey says that it is to sign in with the account's passkey.
+func (d Dependencies) approveFill(ctx context.Context, change confirm.Change, signsPasskey bool) error {
 	_, err := change.Text()
 	if err == nil {
 		err = d.ask(ctx, change, agentAskTimeout)
@@ -254,9 +255,12 @@ func (d Dependencies) approveFill(ctx context.Context, change confirm.Change) er
 	switch {
 	case errors.Is(err, confirm.ErrUnavailable):
 		why = "acred has no way to ask the person here; the person can sign in from the popup or the terminal UI"
-		// Neither of those adds a passkey.
-		if change.Operation == confirm.AddPasskey {
+		// Neither of those adds a passkey, or signs in with one.
+		switch {
+		case change.Operation == confirm.AddPasskey:
 			why = "acred has no way to ask the person here, so no agent can add a passkey to it here"
+		case signsPasskey:
+			why = "acred has no way to ask the person here, so no agent can sign in with its passkey here"
 		}
 	case errors.Is(err, errDeclined), errors.Is(err, errUnanswered):
 		why = err.Error()

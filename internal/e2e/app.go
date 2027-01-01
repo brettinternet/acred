@@ -37,6 +37,8 @@ type App struct {
 
 	challenges map[string]passkeyOptions // by the challenge issued
 	passkeys   []Passkey
+	requests   map[string]passkeyOptions // of sign-ins, by the challenge issued
+	signIns    []PasskeySignIn
 }
 
 // Post is one form submission the application received.
@@ -214,6 +216,8 @@ func (a *App) Approved() http.Handler {
 	})
 	mux.HandleFunc("GET /passkey/options", a.getPasskeyOptions)
 	mux.HandleFunc("POST /passkey/register", a.postPasskey)
+	mux.HandleFunc("GET /passkey/request", a.getPasskeyRequest)
+	mux.HandleFunc("POST /passkey/login", a.postPasskeyLogin)
 	mux.HandleFunc("POST /login", a.postPassword)
 	mux.HandleFunc("POST /login/account", func(w http.ResponseWriter, r *http.Request) {
 		ok := r.PostFormValue("account") == AccountID && a.passwordOK(r)

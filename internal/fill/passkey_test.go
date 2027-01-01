@@ -21,6 +21,11 @@ type pageWorld struct {
 	odd    bool // its reply to the answer says nothing
 	sent   []string
 	during func() // runs while the answer is on its way
+
+	ops      []string
+	allowed  []string // of a sign-in
+	replaced bool     // another document took the place of the one acred is in
+	busy     bool     // it does not reply to the answer in time, and may still take it
 }
 
 func (p *pageWorld) Open(context.Context, string) (Realm, error) { return p, nil }
@@ -37,8 +42,15 @@ func (m mainPage) Call(_ context.Context, op string, arg any) (json.RawMessage, 
 		return nil, err
 	}
 	m.p.sent = append(m.p.sent, string(data))
+	m.p.ops = append(m.p.ops, op)
+	if m.p.replaced && op != "wait" {
+		return nil, ErrGone
+	}
 	if op == "answer" && m.p.during != nil {
 		m.p.during()
+	}
+	if op == "answer" && m.p.busy {
+		return nil, context.DeadlineExceeded
 	}
 	gone := op == "answer" && m.p.gone
 	reply := passkeyReply{Gone: &gone}
@@ -46,7 +58,7 @@ func (m mainPage) Call(_ context.Context, op string, arg any) (json.RawMessage, 
 		reply.Gone = nil
 	}
 	if op == "wait" {
-		reply.Requests = []passkeyRequest{{ID: 1, RP: m.p.rp, Challenge: "Y2hhbGxlbmdl", User: "dXNlcg"}}
+		reply.Requests = []passkeyRequest{{ID: 1, RP: m.p.rp, Challenge: "Y2hhbGxlbmdl", User: "dXNlcg", Allowed: m.p.allowed}}
 	}
 	return json.Marshal(reply)
 }
@@ -183,5 +195,110 @@ func TestRegisterPasskey(t *testing.T) {
 	wantError(t, replace(nil), acrederr.PasskeyRefused)
 	if got := account(); string(got.Passkey.CredentialID) != string(kept) || got.Agents != vault.AgentsDeny {
 		t.Fatalf("agents = %q, or the old passkey was lost", got.Agents)
+	}
+}
+
+// Nothing is signed for a request, a document, or a question that did not pass,
+// and the private key is read only for one that did.
+func TestSignInWithPasskey(t *testing.T) {
+	fx := newFixture(t)
+	page := &pageWorld{fakeBrowser: fx.browser}
+	fx.filler.Browser = page
+	_, err := fx.filler.Fill(t.Context(), Options{
+		Alias: "site", Only: []string{FieldNewPasskey},
+		Authorize: func(vault.AccountSummary) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary, err := fx.filler.Accounts.Lookup(t.Context(), "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary, err = fx.filler.Accounts.SetAgents(t.Context(), summary, vault.AgentsConfirm); err != nil {
+		t.Fatal(err)
+	}
+	account, err := fx.filler.Accounts.Reveal(t.Context(), summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	yes := func(context.Context, vault.AccountSummary, string) error { return nil }
+	declined := errors.New("declined")
+	for name, c := range map[string]struct {
+		rp       string
+		allowed  []string
+		approve  func(context.Context, vault.AccountSummary, string) error
+		deadline time.Duration
+		signs    bool
+	}{
+		"another relying party":  {rp: "other.com", approve: yes},
+		"a public suffix":        {rp: "com", approve: yes},
+		"a list without its key": {allowed: []string{"b3RoZXI"}, approve: yes},
+		"declined": {approve: func(context.Context, vault.AccountSummary, string) error {
+			return declined
+		}},
+		"no way to ask": {},
+		"a replaced document": {approve: func(context.Context, vault.AccountSummary, string) error {
+			page.replaced = true
+			return nil
+		}},
+		"no time left": {deadline: 50 * time.Millisecond, approve: func(ctx context.Context, _ vault.AccountSummary, _ string) error {
+			<-ctx.Done()
+			return nil
+		}},
+		"approved": {approve: yes, signs: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			page.rp, page.allowed, page.replaced, page.sent, page.ops = c.rp, c.allowed, false, nil, nil
+			asked := 0
+			opts := Options{Alias: "site", Only: []string{vault.FieldPasskey}}
+			if c.approve != nil {
+				opts.Approve = func(ctx context.Context, a vault.AccountSummary, origin string) error {
+					asked++
+					if reads := fx.store.n; reads != 0 {
+						t.Errorf("%d secret reads before the question", reads)
+					}
+					return c.approve(ctx, a, origin)
+				}
+			}
+			if c.deadline != 0 {
+				opts.Deadline = time.Now().Add(c.deadline)
+			}
+			fx.store.n = 0
+			result, err := fx.filler.Fill(t.Context(), opts)
+			answers := 0
+			for _, op := range page.ops {
+				if op == "answer" {
+					answers++
+				}
+			}
+			if !c.signs {
+				if err == nil || answers != 0 || fx.store.n != 0 {
+					t.Fatalf("err = %v, %d answers, %d secret reads", err, answers, fx.store.n)
+				}
+				return
+			}
+			if err != nil || answers != 1 || asked != 1 || result.Passkey.Status != PasskeySigned {
+				t.Fatalf("result = %+v, err = %v, %d answers, asked %d times", result, err, answers, asked)
+			}
+			key := base64.RawURLEncoding.EncodeToString(account.Passkey.PrivateKey)
+			output, _ := json.Marshal(result)
+			for _, text := range append(page.sent, string(output)) {
+				// The end of the key, since its start names only the algorithm.
+				if strings.Contains(text, key[len(key)/2:][:30]) || strings.Contains(text, testPassword) {
+					t.Fatalf("a secret left acred: %s", text)
+				}
+			}
+		})
+	}
+
+	// A signed answer that got no reply may still arrive, so the error does not
+	// say that nothing reached the page.
+	page.rp, page.allowed, page.replaced, page.busy = "", nil, false, true
+	_, err = fx.filler.Fill(t.Context(), Options{Alias: "site", Only: []string{vault.FieldPasskey}, Approve: yes})
+	wantError(t, err, acrederr.PageUnresponsive)
+	if !strings.Contains(err.Error(), "check whether it signed in") || strings.Contains(err.Error(), "nothing") {
+		t.Fatal(err)
 	}
 }

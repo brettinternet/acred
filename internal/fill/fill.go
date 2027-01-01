@@ -138,7 +138,7 @@ type Result struct {
 	Origin    string   `json:"origin"`
 	Filled    []string `json:"filled"` // field names
 	Submitted bool     `json:"submitted"`
-	// Passkey is set by a fill of FieldNewPasskey alone.
+	// Passkey is set by a fill of vault.FieldPasskey or FieldNewPasskey alone.
 	Passkey *PasskeyResult `json:"passkey,omitempty"`
 }
 
@@ -163,7 +163,9 @@ const FieldNewPassword = "new-password" // gitleaks:allow (a field name)
 // OnlyNames lists the names that may be listed to be filled, in the order they
 // are filled.
 func OnlyNames() []string {
-	return []string{vault.FieldUsername, vault.FieldPassword, FieldNewPassword, vault.FieldTOTP, FieldNewPasskey}
+	return []string{
+		vault.FieldUsername, vault.FieldPassword, FieldNewPassword, vault.FieldTOTP, vault.FieldPasskey, FieldNewPasskey,
+	}
 }
 
 // valueOf returns the name of the account's value that field is filled with.
@@ -196,8 +198,10 @@ func ParseOnly(names []string) ([]string, error) {
 	if listed[vault.FieldPassword] && listed[FieldNewPassword] {
 		return nil, fmt.Errorf("%s and %s are the same stored value; name one", vault.FieldPassword, FieldNewPassword)
 	}
-	if listed[FieldNewPasskey] && len(listed)+len(named) > 1 {
-		return nil, fmt.Errorf("list %s alone", FieldNewPasskey)
+	for _, alone := range []string{vault.FieldPasskey, FieldNewPasskey} {
+		if listed[alone] && len(listed)+len(named) > 1 {
+			return nil, fmt.Errorf("list %s alone", alone)
+		}
 	}
 	only := slices.DeleteFunc(known, func(f string) bool { return !listed[f] })
 	return append(only, named...), nil
@@ -232,7 +236,7 @@ func scriptFields(account vault.AccountSummary) []scriptField {
 	var fields []scriptField
 	for _, name := range account.Fields {
 		// A passkey is in no input.
-		if slices.Contains(OnlyNames(), name) || name == vault.FieldPasskey {
+		if slices.Contains(OnlyNames(), name) {
 			continue
 		}
 		fields = append(fields, scriptField{
@@ -442,6 +446,9 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}
 	if slices.Equal(opts.Only, []string{FieldNewPasskey}) {
 		return f.register(ctx, s, account, Result{Alias: alias, Target: targetID, Origin: reply.Origin}, opts)
+	}
+	if slices.Equal(opts.Only, []string{vault.FieldPasskey}) {
+		return f.signIn(ctx, s, account, Result{Alias: alias, Target: targetID, Origin: reply.Origin}, opts)
 	}
 	if opts.Only, err = resolveOnly(account, opts.Only); err != nil {
 		return Result{}, err
