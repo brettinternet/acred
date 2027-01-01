@@ -264,6 +264,10 @@ type scriptArgs struct {
 	Username string        `json:"username,omitempty"`
 	Password string        `json:"password,omitempty"`
 	Code     string        `json:"code,omitempty"`
+	// Unanswered tells "clear" that a call ran out, not that the fill failed or
+	// was given up: a page that has submitted by itself is then left to send its
+	// values.
+	Unanswered bool `json:"unanswered,omitempty"`
 }
 
 // scriptReply is what the page script returns. A Code is a refusal.
@@ -604,13 +608,16 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	hasSecret := args.Code != "" || args.Password != "" ||
 		slices.ContainsFunc(args.Named, func(f scriptField) bool { return f.Secret && f.Value != "" })
 
-	// A fill that was to submit and failed, by a script error or a caller giving
-	// up, must not leave the secret behind. An acrederr refusal has either
-	// cleared it in the page or found a page that cannot be reached.
+	// A fill that did not end, by a refusal, a script error, a deadline, or a
+	// caller giving up, must not leave the secret behind, whether or not it was
+	// to submit. The page script clears only what this fill wrote. The exception
+	// is a page that stops answering in a fill that is to submit: it may still be
+	// signing in, and is left alone.
 	s.inPage = hasSecret
 	defer func() {
-		if _, refused := errors.AsType[*acrederr.Error](err); err != nil && !refused && submit && s.inPage {
-			_, _ = s.call(context.WithoutCancel(ctx), "clear", scriptArgs{})
+		unanswered := acrederr.IsCode(err, acrederr.PageUnresponsive)
+		if err != nil && s.inPage && !(unanswered && submit) {
+			_, _ = s.call(context.WithoutCancel(ctx), "clear", scriptArgs{Unanswered: unanswered})
 		}
 	}()
 

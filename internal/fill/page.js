@@ -76,6 +76,9 @@ function acred(op, arg) {
   // A field that takes one character of a code.
   const single = (el) => el.getAttribute("maxlength") === "1";
 
+  // An input that can be a box of a split code.
+  const isBox = (el) => single(el) && ["text", "tel", "number", "password"].includes(el.type);
+
   // A masked code: a password input that says otp, 2fa, or mfa as a word of its
   // own, as "rootpassword" does not.
   function maskedCode(el) {
@@ -124,7 +127,7 @@ function acred(op, arg) {
     // Single-character boxes are only ever filled as a whole row.
     const rows = new Map();
     for (const el of inputs) {
-      if (!single(el) || !["text", "tel", "number", "password"].includes(el.type)) continue;
+      if (!isBox(el)) continue;
       const owner = el.form || el.getRootNode();
       rows.set(owner, [...(rows.get(owner) || []), el]);
     }
@@ -833,14 +836,14 @@ function acred(op, arg) {
 
   // The inputs that hold a secret this fill has written and must not leave
   // behind, whichever they are: a password or a secret named field. None when
-  // the fill writes neither. A weak password may also be the username, or what
-  // an input held all along, which is no copy of it.
+  // the fill writes neither. A weak password may also be the username, and what
+  // an input held all along, as typed by the person, is no copy of it.
   const holding = () => {
-    const { written, before } = realm.chosen;
+    const { written, wrote, before } = realm.chosen;
     if (!written) return [];
     return allInputs().filter((el) => {
       const v = value.get.call(el);
-      return written.includes(v) && (el.type === "password" || before.get(el) !== v);
+      return written.includes(v) && (wrote.has(el) || before.get(el) !== v);
     });
   };
 
@@ -873,16 +876,37 @@ function acred(op, arg) {
   // What to say after clear().
   const cleared = () => {
     const back = holding();
-    if (!back.length) return "the secret fields were cleared";
+    if (!back.length) {
+      return realm.chosen.wrote?.size ? "the secret fields were cleared" : "no secret was written";
+    }
     const fresh = back.every((el) => value.get.call(el) === realm.chosen.fresh);
     let what = "a secret value";
     if (fresh) what = "the new password";
     return `the page put ${what} back, so it is still in the page`;
   };
 
+  // Empties the inputs this fill put a secret in, and those holding a copy. A
+  // chosen input it has not reached may hold what the person typed.
   function clear() {
-    for (const el of new Set([...realm.chosen.secrets, ...holding()])) {
-      if (el.isConnected && value.get.call(el) !== "") set(el, "");
+    const { wrote = new Set(), code, before, otp } = realm.chosen;
+    // A click that is still to come would send the form without the values.
+    realm.chosen.emptied = true;
+    // A page may copy a code, or replace its input.
+    const codes = code
+      ? allInputs().filter((el) => value.get.call(el) === code && before.get(el) !== code)
+      : [];
+    // A page may render new boxes for a split code, which keep its digits.
+    const boxes =
+      code && otp.length > 1 && otp.some((el) => wrote.has(el) && !el.isConnected)
+        ? allInputs().filter((el) => {
+            const v = value.get.call(el);
+            // Also one the page has locked while it checks: it shows the digit.
+            return !before.has(el) && isBox(el) && shown(el) && v !== "" && code.includes(v);
+          })
+        : [];
+    // An input the page took out may be put back, so it is emptied too.
+    for (const el of new Set([...wrote, ...holding(), ...codes, ...boxes])) {
+      if (value.get.call(el) !== "") set(el, "");
     }
     return {};
   }
@@ -899,11 +923,17 @@ function acred(op, arg) {
     if (created) chosen.fresh = arg.password;
     if (chosen.passwords.length) secrets.push(arg.password);
     if (secrets.length) chosen.written = secrets;
+    chosen.code = arg.code;
     chosen.before = new Map(allInputs().map((el) => [el, value.get.call(el)]));
     if (chosen.username) chosen.before.set(chosen.username, arg.username);
     for (const { field, el } of chosen.named) {
       if (!field.secret) chosen.before.set(el, values.get(field.name));
     }
+    chosen.wrote = new Set();
+    const put = (el, v) => {
+      chosen.wrote.add(el);
+      set(el, v);
+    };
     // A handler for an earlier field may have changed a later one, so each
     // named field's type is checked again as it is set.
     const setNamed = (secret) =>
@@ -911,7 +941,7 @@ function acred(op, arg) {
         .filter((n) => n.field.secret === secret)
         .every(({ field, el, type }) => {
           if (el.type !== type) return false;
-          set(el, values.get(field.name));
+          (secret ? put : set)(el, values.get(field.name));
           return true;
         });
     const moved = () => {
@@ -929,12 +959,12 @@ function acred(op, arg) {
         clear();
         return settle().then(() => refuse("no_field", `the new password changed; ${cleared()}`));
       }
-      set(el, arg.password);
+      put(el, arg.password);
     }
     if (!setNamed(true)) return moved();
     if (arg.code !== undefined) {
       const split = chosen.otp.length > 1;
-      chosen.otp.forEach((el, i) => set(el, split ? arg.code[i] : arg.code));
+      chosen.otp.forEach((el, i) => put(el, split ? arg.code[i] : arg.code));
     }
     const checked = created || chosen.named.length > 0;
     if (selfSubmitted()) return { submitted: true };
@@ -1054,6 +1084,7 @@ function acred(op, arg) {
         if (button) listen(button, "click", (e) => (realm.chosen.click = e), true);
         // From a timer, so that this call returns even if a handler opens a dialog.
         setTimeout(() => {
+          if (realm.chosen.emptied) return;
           if (button) HTMLElement.prototype.click.call(button);
           else HTMLFormElement.prototype.requestSubmit.call(form);
         }, 0);
@@ -1090,6 +1121,7 @@ function acred(op, arg) {
       // blocked.
       return { left: left(sent()) || (!realm.chosen.secrets.length && !blocked()) };
     case "clear":
-      return giveUpWaiting();
+      // A submit seen by a page that stopped answering may still be on its way.
+      return arg.unanswered && realm.chosen.submitted ? {} : giveUpWaiting();
   }
 }
