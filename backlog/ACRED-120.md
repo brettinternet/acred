@@ -1,11 +1,11 @@
 ---
 id: ACRED-120
 title: Do not name an account that was denied during a call that succeeds
-status: in-progress
+status: done
 type: bug
 priority: medium
 created: 2027-01-01T04:05:18Z
-updated: 2027-01-01T04:36:42Z
+updated: 2027-01-01T04:51:25Z
 ---
 
 ACRED-103 keeps the name of an account from an agent that did not name it, when the account is denied, renamed, or removed during the call and the call then fails. A call that succeeds still gives the name.
@@ -22,15 +22,15 @@ ACRED-103 keeps the name of an account from an agent that did not name it, when 
 ## Acceptance criteria
 
 - [x] A fill that names no account does not name one that was denied, renamed, or removed during the call, also when it succeeds
-  Evidence: ran 03e0c5a1e877: sh -c 'mise exec -- go test -count=1 -v -run "TestAccountGoneDuringAFill|TestAccountDeniedAfterTheWriteIsNotNamed|TestAccountDeniedDuringTheQuestionIsNotNamed|TestPasskeyOfADeniedAccountIsNotNamed|TestPasskeyAccountDeniedAfterTheAnswer" ./internal/fill/ ./internal/cli/ | grep -E "^(--- |ok|FAIL)"; mise exec -- go test -count=1 ./internal/fill/ ./internal/cli/'
+  Evidence: ran f0127725e278: sh -c 'mise exec -- go test -count=1 -v -run "TestAccountGoneDuringAFill|TestAccountDeniedAfterTheWriteIsNotNamed|TestAccountDeniedDuringTheQuestionIsNotNamed|TestPasskeyOfADeniedAccountIsNotNamed|TestPasskeyAccountDeniedAfterTheAnswer" ./internal/fill/ ./internal/cli/ | grep -E "^(--- |ok|FAIL)"; mise exec -- go test -count=1 ./internal/fill/ ./internal/cli/'
 - [x] An account denied before anything is written to the page is not filled, or docs/design.md says why it is
-  Evidence: ran 03e0c5a1e877: sh -c 'mise exec -- go test -count=1 -run "TestAccountGoneDuringAFill|TestPasskeyOfADeniedAccountIsNotNamed" ./internal/fill/ && grep -q "The line is the first write to the page" docs/design.md'
+  Evidence: ran f0127725e278: sh -c 'mise exec -- go test -count=1 -run "TestAccountGoneDuringAFill|TestPasskeyOfADeniedAccountIsNotNamed" ./internal/fill/ && grep -q "The line is the first write to the page" docs/design.md'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 03e0c5a1e877: mise exec -- task ci
+  Evidence: ran f0127725e278: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 03e0c5a1e877: sh -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $base HEAD -- "*_test.go")" && ! git diff $base HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(f|Now)?\("'
+  Evidence: ran f0127725e278: sh -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $base HEAD -- "*_test.go")" && ! git diff $base HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(f|Now)?\("'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 03e0c5a1e877: docs/design.md: section "An account that changes during a fill", at the end of "What agents may do with an account", states the line; tab selection, field detection, rename and --json shape text link to it; task check:format passes. README, examples, and command help make no statement the change falsifies (reviewed).
+  Evidence: claimed f0127725e278: Read by the supervisor at 03e0c5a: the sections that name this behavior against fill.go and passkey.go.
