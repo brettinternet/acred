@@ -19,10 +19,10 @@ type Service struct {
 	Store Store
 	// Now is the clock for SavedAt. Nil means time.Now.
 	Now func() time.Time
-	// Reach is what an acred command must add to reach Store, for remedies.
 	// Seen, if set, is told of each stored item that a read of the accounts
 	// showed, with its sites where the read said them.
-	Seen  func(alias string, origins []string)
+	Seen func(alias string, origins []string)
+	// Reach is what an acred command must add to reach Store, for remedies.
 	Reach string
 }
 
