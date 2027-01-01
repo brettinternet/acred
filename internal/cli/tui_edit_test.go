@@ -71,6 +71,24 @@ func TestTUISavesAsAccountAddDoes(t *testing.T) {
 		t.Errorf("renamed = %+v", renamed)
 	}
 
+	// A site added to it is named in a question, which nothing above was, and a
+	// generated password is one of account add's.
+	asked = nil
+	more := edit
+	more.Alias, more.Name, more.SavedAt = "renamed", "renamed", renamed.SavedAt
+	more.Sites = []tui.SiteInput{edit.Sites[0], {Text: "other.example"}}
+	more.Password = tui.Input{Source: tui.Generated}
+	if _, err := client.Save(t.Context(), more, ask); err != nil {
+		t.Fatalf("another site: %v", err)
+	}
+	if !reflect.DeepEqual(asked, []string{"Also fill renamed on https://other.example?"}) {
+		t.Errorf("asked %q", asked)
+	}
+	renamed = whole(t, h.store, "renamed")
+	if len(renamed.Password) != 24 || renamed.PasswordCommand != "" {
+		t.Errorf("generated %d characters, command %q", len(renamed.Password), renamed.PasswordCommand)
+	}
+
 	// A blank TOTP secret does not remove the saved one unsaid.
 	blank := edit
 	blank.Alias, blank.Name, blank.SavedAt, blank.TOTP = "renamed", "renamed", renamed.SavedAt, tui.Input{Text: " "}

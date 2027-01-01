@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
@@ -46,7 +45,7 @@ func paste(t *testing.T, m *model, text string) {
 // fails and one that succeeds.
 func TestFormDrawsNoSecret(t *testing.T) {
 	client := formAccount(t)
-	client.refusals = []error{errors.New("the store is busy")}
+	client.refusals = []error{&FieldError{Place: PlacePassword, Message: "the store is busy"}}
 	m := start(t, client)
 	press(t, m, "e", "tab", "tab", "tab", "tab")
 	secrets := []string{"qzx-password-one-qzx", "jvq-totp-value-jvq", "wkz-pin-value-wkz", "xqj-new-field-xqj"}
