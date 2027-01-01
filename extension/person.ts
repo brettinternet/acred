@@ -326,10 +326,6 @@ export async function fill(
       left = "values may still be in the page";
       const answered = await ask("fill", { tab: running.tab, alias });
       error = answered.error;
-      // What was saved and not filled is filled now, so "Change password" makes another.
-      if (answered.result?.filled?.some((field) => field.endsWith("password"))) {
-        unfilled.delete(answered.result.alias);
-      }
       choose =
         atOnce && ["ambiguous_account", "no_matching_account"].includes(error?.code as string);
       // A sign-in that got past its first page says how it ended. One that did
@@ -346,6 +342,13 @@ export async function fill(
       // the menu, which named none.
       running.alias = answered.result?.alias ?? (alias || String(error?.details?.alias ?? ""));
       done = !!submitted && (how ?? "done") === "done";
+      // What was saved and not filled now is, so "Change password" makes another:
+      // as a new password, or to sign in. Not into a form's current password,
+      // which is left to the person and says nothing of what the site has.
+      const filled = answered.result?.filled ?? [];
+      if (filled.includes("new-password") || (done && filled.includes("password"))) {
+        unfilled.delete(running.alias);
+      }
     }
   } catch {
     error = unavailable(`the extension failed; ${left}`).error;

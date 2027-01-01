@@ -168,6 +168,13 @@ var setForms = []struct{ name, sets, want, html string }{
 	{"two-confirmations", "change", "- - -", f(l(`Current password`, pw(``)), l(`Confirm password`, pw(``)), l(`Confirm new password`, pw(``)))},
 	{"plain-beside-current", "change", "- - -", f(l(`Current password`, pw(``)), l(`Password`, pw(``)), l(`Confirm password`, pw(``)))},
 	{"new-beside-verify", "change", "- -", f(l(`New password`, pw(nw)), l(`Verify your identity`, pw(nw)))},
+	{"confirm-first-no-current", "change", "- -", f(l(`Confirm your password`, pw(``)), l(`New password`, pw(``)))},
+	{"password2-says-new", "change", "- -", f(l(`Password`, pw(nw+` name="password1"`)), l(`New password`, pw(nw+` name="password2"`)))},
+	{"mixed-marks-unclear", "change", "- - -", f(l(`Current password`, pw(``)), l(`New password`, pw(nw)), l(`Confirm with your transaction password`, pw(``)))},
+	{"aria-hidden-label", "change", "- - -", f(l(`Current password`, pw(``)), l(`New password`, pw(``)), `<label for=q aria-hidden="true">Transaction PIN</label><input id=q type=password name=verification>`)},
+	{"framework-names", "create", "n n", f(l(`Password`, pw(`id="mat-input-1"`)), l(`Confirm password`, pw(`id=":r2:-form-item"`)))},
+	{"wordy-change", "change", "o n n", f(l(`Current password`, pw(``)), l(`Enter a new password (6 characters minimum)`, pw(``)), l(`Confirmation du mot de passe (erforderlich)`, pw(`name="re_password"`)))},
+	{"password2-signup", "create", "n n", f(l(`Password`, pw(`name="password1"`)), l(`Password`, pw(`name="password2"`)))},
 }
 
 // TestSetPassword fills each form, and fails where a password would go into an

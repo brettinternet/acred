@@ -352,7 +352,8 @@ function acred(op, arg) {
       .toLowerCase();
 
   // A node's text as a person reads it: not that of a button or an icon in it.
-  const unread = 'button, [role="button"], svg, [aria-hidden="true"], select, textarea';
+  const unread =
+    'button, [role="button"], svg, mat-icon, [class*="material-icons"], [class*="material-symbols"], select, textarea';
   const reading = (node) => {
     if (node.nodeType === Node.TEXT_NODE) return node.data;
     if (node.nodeType !== Node.ELEMENT_NODE || node.matches(unread)) return "";
@@ -376,9 +377,10 @@ function acred(op, arg) {
   const secretWords = "password|passwd|passwort|pass|pwd|psw|pw|kennwort|motdepasse|contrasena";
   const secret = new RegExp(secretWords);
   const fillerWords =
-    "your|the|enter|type|account|user|login|ihr(?:es|en|e)?|dein(?:es|en|e)?|das|votre|ton|le|su|tu|el|la";
+    "your|the|a|an|enter|type|choose|create|account|user|login|ihr(?:es|en|e)?|dein(?:es|en|e)?|das|ein(?:e)?" +
+    "|votre|ton|le|un|une|du|de|su|tu|el|la|una|del";
   // What a name or ID may hold besides.
-  const nameWords = "input|field|form|txt|ember|mat|id|ap|i|reset";
+  const nameWords = "input|field|form|item|txt|ember|mat|mui|signup|register|reset|id|ap|i|r";
   const kindWords = {
     current:
       "current|cur|old|existing|previous|(?:aktuell|bisherig|derzeitig|jetzig|vorherig|alt)(?:es|er|en|em|e)?" +
@@ -388,7 +390,7 @@ function acred(op, arg) {
     confirm:
       "confirm(?:ation|acion|ez|ar|er|e)?|repeat|retype|reenter|verify|verification|check|again" +
       "|best(?:a|ae)tig(?:en|ung)|wiederhol(?:ung|en|t|e)|wdh|repeter|repetez|ressaisir|retapez" +
-      "|repetir|repetida|repite|repita",
+      "|repetir|repetida|repite|repita|re(?=pass|pwd|pw)",
   };
   const squeeze = (text) => plain(text).replace(/[\s\p{P}\p{S}]+/gu, "");
 
@@ -397,10 +399,12 @@ function acred(op, arg) {
   // undefined for anything else.
   function phrase(text, ofName) {
     const aside =
-      /\(required\)|(at least|mindestens|au moins|al menos) \d+( (characters|zeichen|caracteres))?/g;
+      /\((required|erforderlich|obligatoire|obligatorio)\)|(at least|minimum|mindestens|au moins|al menos) \d+( (characters|zeichen|caracteres))?|\d+ (characters|zeichen|caracteres) minimum/g;
     const said = squeeze(plain(text).replace(aside, ""));
     // A name of one or two letters says nothing.
     if (said.length < (ofName ? 3 : 1)) return "";
+    // Nor does one that a framework made, such as mat-input-1.
+    if (ofName && new RegExp(`^(?:${nameWords})*$`).test(said)) return "";
     const whole = (any, one) => new RegExp(`^(?:${any})*(?:${one})(?:${any})*$`).test(said);
     if (whole(kindWords.new, kindWords.confirm)) return "confirm";
     // Read by a person, all but a lone "confirm" has to name the password.
@@ -420,12 +424,9 @@ function acred(op, arg) {
   // answer's.
   function says(el) {
     const read = told(el);
-    // A form's prefix and numbers say nothing, but password2 says it repeats.
+    // A form's prefix and numbers say nothing.
     const named = [el.name, el.id].map((text) =>
-      text
-        .replace(/^.*\[([^\]]+)\]$/, "$1")
-        .replace(/(pass(word|wd)?|pwd|pw)[_-]?2$/i, "$1confirm")
-        .replace(/\p{N}/gu, ""),
+      text.replace(/^.*\[([^\]]+)\]$/, "$1").replace(/\p{N}/gu, ""),
     );
     const kinds = new Set([
       ...read.map((text) => phrase(text, false)),
@@ -437,7 +438,9 @@ function acred(op, arg) {
     // A confirmation is of a new password.
     if (kinds.has("confirm")) kinds.delete("new");
     if (kinds.size > 1) return;
-    const [kind = "password"] = kinds;
+    // password2 says it repeats, where nothing says more.
+    const second = [el.name, el.id].some((text) => /(pass(word|wd)?|pwd|pw)[_-]?2\]?$/i.test(text));
+    const [kind = second ? "confirm" : "password"] = kinds;
     // "Current" in a name and no word of a password anywhere may be of another
     // thing.
     const ofPassword = () => [...read, ...named].some((text) => secret.test(squeeze(text)));
@@ -490,8 +493,10 @@ function acred(op, arg) {
     const isNew = (kind) => kind === "new" || (arg.sets === "create" && kind === "password");
     const marked = passwords.some(asksForNew);
     const one = kinds.filter(isNew).length;
-    const again = kinds.filter((kind) => kind === "confirm").length;
-    if (!marked && (one !== 1 || one + again !== kinds.length)) return unclear(passwords);
+    const unsaid = passwords.some(
+      (el, i) => !asksForNew(el) && kinds[i] !== "confirm" && !isNew(kinds[i]),
+    );
+    if (unsaid || (!marked && one !== 1)) return unclear(passwords);
     let current;
     if (arg.sets === "change") {
       const rest = typed.filter((el) => el.form === first.form && !passwords.includes(el));
@@ -501,10 +506,10 @@ function acred(op, arg) {
       const told = !other || (rest.length === 1 && (isCurrent(other) || calledCurrent(other)));
       if (!told) return unclear([...rest, ...passwords]);
       current = other;
-      // With no current one, the first of two may be it, marked as new to keep a
-      // browser from filling it.
+      // With no current one, the first of two may be it, whatever it says of
+      // confirming and however it is marked.
       const pair = ["new", "password"].includes(kinds[0]) && kinds[1] === "confirm";
-      if (!current && marked && passwords.length === 2 && !pair) return unclear(passwords);
+      if (!current && passwords.length === 2 && !pair) return unclear(passwords);
       // One that cannot be filled must not be left to pass for filled.
       const held = every.filter(
         (el) =>
