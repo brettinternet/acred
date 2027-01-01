@@ -261,6 +261,8 @@ func cannotAsk(change confirm.Change) error {
 	switch {
 	case setting != saveAllow:
 		return notPermitted("acred cannot ask you to confirm here, so nothing changed; extension.save is confirm", nil)
+	case len(change.Added) > 0 && change.Fixed:
+		return notPermitted(nothing+"a passkey or command stays, so add the site with acred tui in a terminal", nil)
 	case len(change.Added) > 0:
 		return notPermitted(nothing+"type every secret again, or add the site with acred in a terminal", nil)
 	}

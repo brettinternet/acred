@@ -45,6 +45,27 @@ func CheckSiteMatch(site, match string) error {
 	return nil
 }
 
+// canonicalMatch returns match by the canonical form of each site, every one of
+// them one of origins, which are canonical. A site given two choices, as by two
+// spellings, is refused: which holds would be by the order of a map.
+func canonicalMatch(match map[string]string, origins []string) (map[string]string, error) {
+	if len(match) == 0 {
+		return nil, nil
+	}
+	canonical := make(map[string]string, len(match))
+	for _, site := range slices.Sorted(maps.Keys(match)) {
+		r, err := origin.ParseAccountOrigin(site, true)
+		if err != nil || !slices.Contains(origins, r.String()) {
+			return nil, errors.New("a choice is for a site that the account does not have")
+		}
+		if _, twice := canonical[r.String()]; twice {
+			return nil, errors.New("one site is given two choices")
+		}
+		canonical[r.String()] = match[site]
+	}
+	return canonical, nil
+}
+
 // Fit is how an account fits the origin of a page, best first.
 type Fit int
 

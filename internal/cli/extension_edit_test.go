@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/brettinternet/acred/internal/acrederr"
@@ -83,7 +84,7 @@ func TestExtensionEditKeepsWhatItKeeps(t *testing.T) {
 	id := h.send("save", h.edit(map[string]any{"password": typedPassword, "keep": []string{"username", "totp", "pin"}}))
 	q := h.question()
 	want := confirm.Change{
-		Operation: confirm.Edit, Alias: "work", Origins: before.Origins, Changed: []string{"password"},
+		Operation: confirm.Edit, Alias: "work", Origins: before.Origins, Changed: []string{"password"}, Fixed: true,
 	}
 	if !reflect.DeepEqual(q.change, want) {
 		t.Fatalf("asked %+v, want %+v", q.change, want)
@@ -112,7 +113,7 @@ func TestExtensionEditAsksOnce(t *testing.T) {
 	q := h.question()
 	text, err := q.change.Text()
 	const want = `let the account "work" also be filled on https://other.example, change its password, ` +
-		`add "office", remove its TOTP secret and "company", remove the site http://intranet.example from it, ` +
+		`remove its TOTP secret and "company", add "office" to it, remove the site http://intranet.example from it, ` +
 		`rename it to "job", let agents use it, asking you each time, and let agents use it anywhere on bank.example`
 	if err != nil || text != want {
 		t.Fatalf("asked %q, %v; want %q", text, err, want)
@@ -167,7 +168,11 @@ func TestExtensionEditAsksUnderAllow(t *testing.T) {
 	t.Run("nobody to ask", func(t *testing.T) {
 		h := startBrowserHost(t, "allow", false)
 		h.hold()
-		h.wants(h.send("save", h.edit(adding)), acrederr.NotPermitted)
+		// The account has a command, which cannot be typed again.
+		said := h.wants(h.send("save", h.edit(adding)), acrederr.NotPermitted).Error.Message
+		if !strings.Contains(said, "acred tui") {
+			t.Fatalf("advised %q", said)
+		}
 		if len(h.account("work").Origins) != 2 {
 			t.Fatal("added with no way to ask")
 		}
@@ -183,6 +188,24 @@ func TestExtensionEditAsksUnderAllow(t *testing.T) {
 			t.Fatalf("saved %+v", a)
 		}
 	})
+}
+
+// A request that says one thing twice is refused before anyone is asked, so that
+// what is written cannot differ from what would have been asked about.
+func TestExtensionRefusesWhatIsGivenTwice(t *testing.T) {
+	h := startBrowserHost(t, "allow", true)
+	h.hold()
+	// Two spellings of one site, which the order of a map would choose between.
+	twice := map[string]string{"https://bank.example": "host", "https://bank.example:443": "website-agents"}
+	h.wants(h.send("save", h.edit(map[string]any{"match": twice})), "error")
+	added := extensionArgs("new")
+	added["match"] = twice
+	h.wants(h.send("save", added), "error")
+	// encoding/json takes either of two keys that differ in case.
+	h.wants(h.send("save", h.edit(map[string]any{"Keep": []string{"username"}})), "usage")
+	if a := h.account("work"); len(a.Match) != 0 || a.Password != "kept-password" || h.account("new") != nil {
+		t.Fatalf("saved: %+v", a)
+	}
 }
 
 // An edit lands only over the account that was viewed, and an added account

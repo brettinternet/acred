@@ -57,7 +57,7 @@ One form for both, with a "Save" button.
 
 ### Another site
 
-Adding a site keeps the stored secrets, as people expect. It is the one edit that decides where a password may go, so **the person approves it outside the browser, even where `extension.save` is `allow`**. The question names the new site. Where acred cannot ask, the save is refused, and entering every secret again is the way.
+Adding a site keeps the stored secrets, as people expect. It is the one edit that decides where a password may go, so **the person approves it outside the browser, even where `extension.save` is `allow`**. The question names the new site. Where acred cannot ask, the save is refused, and entering every secret again is the way, or `acred tui` where a passkey or a command stays, which cannot be entered again.
 
 A site counts as new unless the account has exactly that one, so a wider or narrower pattern does too. Removing a site is an ordinary change.
 

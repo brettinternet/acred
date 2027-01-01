@@ -67,10 +67,19 @@ type Change struct {
 	Sites   []string `json:"sites,omitempty"`
 	Dropped []string `json:"dropped,omitempty"`
 	// Websites are the domains that a Save or Edit newly lets agents use the
-	// account anywhere on, and Covers says that an Edit changes the choice of a
-	// site otherwise.
+	// account anywhere on.
 	Websites []string `json:"websites,omitempty"`
-	Covers   bool     `json:"covers,omitempty"`
+	// Of the sites that stay, by what an Edit makes their choice: those filled
+	// only on themselves, the domains a person may then fill anywhere on, and
+	// those that agents are no longer to use the whole website of.
+	Narrowed  []string `json:"narrowed,omitempty"`
+	Widened   []string `json:"widened,omitempty"`
+	Withdrawn []string `json:"withdrawn,omitempty"`
+	// Exposed names the further fields that are no longer secret.
+	Exposed []string `json:"exposed,omitempty"`
+	// Fixed says that a value an Edit keeps cannot be typed again: a passkey or
+	// what a command prints.
+	Fixed bool `json:"fixed,omitempty"`
 	// Replaces says that a save is of an alias that has an account, or of a token
 	// that is saved or that accounts name.
 	Replaces bool `json:"replaces"`
@@ -121,7 +130,7 @@ func (c Change) Text() (string, error) {
 		c.Operation != Export && len(c.Origins) == 0 {
 		return "", errors.New("a change names no site")
 	}
-	for _, o := range slices.Concat(c.Origins, c.Added, c.Sites, c.Dropped, c.Websites) {
+	for _, o := range slices.Concat(c.Origins, c.Added, c.Sites, c.Dropped, c.Websites, c.Narrowed, c.Widened, c.Withdrawn) {
 		if o == "" || strings.ContainsFunc(o, unshowable) {
 			return "", errors.New("a site cannot be shown")
 		}
@@ -207,30 +216,30 @@ func (c Change) Text() (string, error) {
 // which names the account.
 func (c Change) edit(alias, newAlias, origins string) string {
 	account := "the account " + alias
-	// values says what happens to the values, where the, before the built-in
-	// ones, is "the" or "its". A further field's name is quoted and escaped, so
-	// that it cannot pose as another clause.
+	// A further field's name is quoted and escaped, so that it cannot pose as
+	// another clause. the, before the built-in values, is "the" or "its".
+	named := func(names []string, the string) string {
+		items := make([]string, len(names))
+		for i, name := range names {
+			switch name {
+			case "username", "password":
+				items[i] = the + " " + name
+			case "totp":
+				items[i] = the + " TOTP secret"
+			default:
+				items[i] = strconv.QuoteToASCII(name)
+			}
+		}
+		return phrase(items)
+	}
+	// values says which values are changed and which are removed.
 	values := func(the string) []string {
 		var clauses []string
-		for _, v := range []struct {
-			verb  string
-			names []string
-		}{{"change ", c.Changed}, {"add ", c.Given}, {"remove ", c.Removed}} {
-			if len(v.names) == 0 {
-				continue
-			}
-			named := make([]string, len(v.names))
-			for i, name := range v.names {
-				switch name {
-				case "username", "password":
-					named[i] = the + " " + name
-				case "totp":
-					named[i] = the + " TOTP secret"
-				default:
-					named[i] = strconv.QuoteToASCII(name)
-				}
-			}
-			clauses = append(clauses, v.verb+phrase(named))
+		if len(c.Changed) > 0 {
+			clauses = append(clauses, "change "+named(c.Changed, the))
+		}
+		if len(c.Removed) > 0 {
+			clauses = append(clauses, "remove "+named(c.Removed, the))
 		}
 		return clauses
 	}
@@ -239,7 +248,7 @@ func (c Change) edit(alias, newAlias, origins string) string {
 	case len(c.Added) > 0:
 		clauses = append([]string{"let " + account + " also be filled on " + strings.Join(c.Added, ", ")},
 			values("its")...)
-	case len(c.Changed)+len(c.Given)+len(c.Removed) > 0:
+	case len(c.Changed)+len(c.Removed) > 0:
 		clauses = []string{strings.Join(values("the"), " and ") + " of " + account + " for " + origins}
 	}
 	// add appends a clause about the account, which the first one names.
@@ -255,6 +264,16 @@ func (c Change) edit(alias, newAlias, origins string) string {
 			return "the site " + s[0]
 		}
 		return "the sites " + strings.Join(s, ", ")
+	}
+	if len(c.Given) > 0 {
+		add("add "+named(c.Given, "the")+" to ", "")
+	}
+	if len(c.Exposed) > 0 {
+		them := "it"
+		if len(c.Exposed) > 1 {
+			them = "them"
+		}
+		add("stop keeping "+named(c.Exposed, "the")+" secret in ", ", so agents can list "+them)
 	}
 	if len(c.Sites) > 0 {
 		add("add "+sites(c.Sites)+" to ", "")
@@ -276,8 +295,14 @@ func (c Change) edit(alias, newAlias, origins string) string {
 	if len(c.Websites) > 0 {
 		add("let agents use ", " anywhere on "+strings.Join(c.Websites, ", "))
 	}
-	if c.Covers {
-		add("change how much of a website ", " covers")
+	if len(c.Narrowed) > 0 {
+		add("let ", " be filled only on "+strings.Join(c.Narrowed, ", "))
+	}
+	if len(c.Widened) > 0 {
+		add("let ", " be filled anywhere on "+strings.Join(c.Widened, ", "))
+	}
+	if len(c.Withdrawn) > 0 {
+		add("let agents use ", " only on "+strings.Join(c.Withdrawn, ", "))
 	}
 	switch len(clauses) {
 	case 0:

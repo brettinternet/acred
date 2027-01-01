@@ -1,7 +1,8 @@
 // The form that adds, edits, and removes an account through the worker and the
 // host. It is a view of the popup, and not a page of its own, since a popup that
 // navigates loses the keyboard. It is given no stored secret: a saved one is
-// eight bullets that are not its value, and what is left so is named to keep.
+// eight bullets that are not its value, and what is left so is named to keep. A
+// bullet is never sent in a value: see settle.
 // It keeps nothing: what was typed stays in its inputs until a change is made or
 // the form is left.
 
@@ -30,7 +31,8 @@ const rows = $("fields"); // those being added
 const more = $<HTMLButtonElement>("more");
 const another = $<HTMLButtonElement>("another");
 
-const BULLETS = "••••••••"; // not a value, which the page never has
+const BULLET = "•";
+const BULLETS = BULLET.repeat(8); // not a value, which the page never has
 
 const clone = (id: string) =>
   $<HTMLTemplateElement>(id).content.firstElementChild!.cloneNode(true) as HTMLElement;
@@ -59,6 +61,22 @@ function draw(box: Element, shown = box.querySelector(".show")?.textContent === 
   input.placeholder = removed ? "Removed when saved" : "";
   const restore = box.querySelector<HTMLButtonElement>(".restore");
   if (restore) restore.hidden = !removed;
+}
+
+// A saved secret is kept only while its input holds exactly the bullets and was
+// not touched. Some changes tell nothing before they are made, and some nothing
+// at all, so this is asked at every input and again as the form is sent. Bullets
+// beside anything else are neither the saved secret nor a new one: the input
+// starts over, and the person is told. Returns false then.
+function settle(box: Element): boolean {
+  const input = valueOf(box);
+  if (input.dataset.was !== BULLETS || !isSecret(box)) return true;
+  if (input.dataset.kept !== undefined && input.value === BULLETS) return true;
+  delete input.dataset.kept;
+  if (!input.value.includes(BULLET)) return true;
+  input.value = "";
+  fail(`${BULLET} stands for what is saved; type the whole new value`);
+  return false;
 }
 
 // Puts a stored value into its input: a secret as the bullets that stand for it,
@@ -95,9 +113,7 @@ const maskAll = () => boxes().forEach((box) => draw(box, false));
 form.addEventListener("input", ({ target }) => {
   const box = (target as Element).closest(".shows");
   if (!box) return;
-  const input = valueOf(box);
-  // What was set with no key, as by a password manager.
-  if (input.value !== BULLETS) delete input.dataset.kept;
+  settle(box);
   draw(box);
 });
 
@@ -257,6 +273,13 @@ function values():
   const given: Record<string, string> = {};
   const names = new Set<string>();
   for (const box of boxes()) {
+    // What was set with no event.
+    if (!settle(box)) {
+      draw(box);
+      valueOf(box).focus();
+      reveal();
+      return;
+    }
     const named = (box as HTMLElement).dataset.field;
     if (named === undefined) continue; // a field being added
     const input = valueOf(box);
@@ -442,7 +465,11 @@ other.onclick = async () => {
     siteOf(row).value ? [[exact(siteOf(row).value), matchOf(row).value as Match] as const] : [],
   );
   rows.replaceChildren(); // out of the form, whose reset would empty them
+  const setting = agents.value as Agents;
   show({ viewed: result });
+  // As for a site: a choice that was made goes along, and "allow" is what a new
+  // form offers.
+  if (setting !== "allow") agents.value = setting;
   for (const [input, value] of typed) {
     if (!value || input.disabled) continue;
     delete input.dataset.kept;
@@ -474,6 +501,15 @@ form.onsubmit = (event) => {
   const match: [string, Match][] = siteRows()
     .filter((row) => !matchOf(row).hidden)
     .map((row) => [exact(siteOf(row).value), matchOf(row).value as Match]);
+  if (
+    match.some(([site, choice]) =>
+      match.some(([other, another]) => other === site && another !== choice),
+    )
+  ) {
+    fail("one site is given two choices");
+    reveal();
+    return;
+  }
   const account: Account = {
     alias: alias.value,
     origins: sites(),

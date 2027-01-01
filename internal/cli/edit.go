@@ -10,6 +10,7 @@ import (
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/origin"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -26,6 +27,11 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 	var none accountView
 	if !o.grant.edit || !o.grant.save.permitted() {
 		return none, refuse("edit")
+	}
+	// Once, for the question and for the write.
+	edit, err := edit.Normalized()
+	if err != nil {
+		return none, err
 	}
 	name := edit.Account.Alias
 	if err := o.grant.mayName(name); err != nil {
@@ -204,7 +210,11 @@ func editQuestion(old, account vault.Account, change confirm.Change) confirm.Cha
 	for _, name := range slices.Compact(names) {
 		was, wasSecret, had := field(old, name)
 		is, isSecret, has := field(account, name)
-		compare(name, had, has, was == is && wasSecret == isSecret)
+		exposed := had && has && wasSecret && !isSecret
+		if exposed {
+			change.Exposed = append(change.Exposed, name)
+		}
+		compare(name, had, has, was == is && (wasSecret == isSecret || exposed))
 	}
 	for _, site := range account.Origins {
 		if !slices.Contains(old.Origins, site) && !slices.Contains(change.Added, site) {
@@ -220,11 +230,24 @@ func editQuestion(old, account vault.Account, change confirm.Change) confirm.Cha
 		change.Agents = account.Agents
 	}
 	choice := func(a vault.Account, site string) string { return cmp.Or(a.Match[site], vault.MatchWebsite) }
-	change.Covers = slices.ContainsFunc(account.Origins, func(site string) bool {
+	for _, site := range account.Origins {
 		was, is := choice(old, site), choice(account, site)
+		if !slices.Contains(old.Origins, site) || was == is {
+			continue
+		}
+		switch is {
+		case vault.MatchHost:
+			change.Narrowed = append(change.Narrowed, site)
+		case vault.MatchWebsite:
+			if was == vault.MatchWebsiteAgents {
+				change.Withdrawn = append(change.Withdrawn, site)
+			} else if domain, ok := origin.Website(site); ok {
+				change.Widened = append(change.Widened, domain)
+			}
+		}
 		// Newly for agents is said by its website.
-		return slices.Contains(old.Origins, site) && was != is && is != vault.MatchWebsiteAgents
-	})
+	}
+	change.Fixed = old.Passkey != nil || old.HasCommand()
 	return change
 }
 

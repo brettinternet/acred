@@ -353,20 +353,18 @@ func (a Account) Validate(allowHTTP bool) (Account, error) {
 		}
 	}
 	a.Origins = origins
-	if len(a.Match) > 0 {
-		match := map[string]string{}
-		for site, choice := range a.Match {
-			r, err := origin.ParseAccountOrigin(site, true)
-			if err != nil || !slices.Contains(origins, r.String()) {
-				return Account{}, errors.New("a choice is for a site that the account does not have")
-			}
-			if err := CheckSiteMatch(r.String(), choice); err != nil {
+	match, err := canonicalMatch(a.Match, origins)
+	if err != nil {
+		return Account{}, err
+	}
+	for _, site := range origins {
+		if choice, given := match[site]; given {
+			if err := CheckSiteMatch(site, choice); err != nil {
 				return Account{}, err
 			}
-			match[r.String()] = choice
 		}
-		a.Match = match
 	}
+	a.Match = match
 	if err := a.checkValues(); err != nil {
 		return Account{}, err
 	}

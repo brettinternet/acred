@@ -29,6 +29,19 @@ func TestTextShowsTheWholeChange(t *testing.T) {
 	if err != nil || text != want {
 		t.Fatalf("Text = %q, %v; want %q", text, err, want)
 	}
+	// A choice of a site says the site and which way, and a field that agents
+	// can list from now on is said to be.
+	text, err = Change{
+		Operation: Edit, Alias: "work", Origins: []string{"https://github.com"},
+		Given: []string{"office"}, Exposed: []string{"pin"}, Narrowed: []string{"https://a.example"},
+		Widened: []string{"github.com"}, Withdrawn: []string{"https://b.example"},
+	}.Text()
+	want = `add "office" to the account "work" of https://github.com, stop keeping "pin" secret in it, ` +
+		`so agents can list it, let it be filled only on https://a.example, let it be filled anywhere on ` +
+		`github.com, and let agents use it only on https://b.example`
+	if err != nil || text != want {
+		t.Fatalf("Text = %q, %v; want %q", text, err, want)
+	}
 	for _, c := range []Change{
 		{Operation: Edit, Alias: "a", Origins: origins, Added: []string{"https://bank.example \u202e"}},
 		{Operation: Edit, Alias: "a", Origins: origins, Changed: []string{strings.Repeat("\u00e9", 80)}},

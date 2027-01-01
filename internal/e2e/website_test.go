@@ -114,6 +114,7 @@ func TestPopupAcrossAWebsite(t *testing.T) {
 			elements.alias.value = "second";
 			elements.username.value = "other";
 			elements.password.value = "typed anew";
+			elements.agents.value = "deny";
 			const site = document.querySelector("#sites select");
 			site.value = "host";
 			document.getElementById("more").click();
@@ -129,14 +130,14 @@ func TestPopupAcrossAWebsite(t *testing.T) {
 	p.x.Eval(t, popup, `function () { document.getElementById("other").click() }`)
 	// The account's own form, with what was typed, its site, and the tab's, which
 	// keeps the choice made for it.
-	want := fmt.Sprintf(`["Edit apex","%s","website","%s","host","pin","2468","typed anew"]`, apex, gist)
+	want := fmt.Sprintf(`["Edit apex","deny","%s","website","%s","host","pin","2468","typed anew"]`, apex, gist)
 	var got string
 	eventually(t, "the account's form", func() bool {
 		got = p.x.Eval(t, popup, `function () {
 			const sites = [...document.querySelectorAll("#sites .site")].flatMap((row) =>
 				[row.querySelector("input").value, row.querySelector("select").value]);
 			const fields = [...document.querySelectorAll("#fields input:not([type=checkbox])")].map((input) => input.value);
-			return [document.getElementById("title").textContent, ...sites, ...fields, document.getElementById("password").value];
+			return [document.getElementById("title").textContent, document.querySelector("#save select[name=agents]").value, ...sites, ...fields, document.getElementById("password").value];
 		}`)
 		return got == want
 	})

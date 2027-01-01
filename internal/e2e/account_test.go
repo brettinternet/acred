@@ -287,7 +287,7 @@ func TestPersonEditsAccount(t *testing.T) {
 	p.shows(t, "Waiting for approval…")
 	want := confirm.Change{
 		Operation: confirm.Edit, Alias: "work", Origins: []string{p.approved},
-		Changed: []string{"pin"}, Removed: []string{"answer"},
+		Changed: []string{"pin"}, Removed: []string{"answer"}, Fixed: true,
 	}
 	if got := question(t); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("asked %+v, want %+v", got, want)
@@ -316,7 +316,7 @@ func TestPersonEditsAccount(t *testing.T) {
 		}`) == "true"
 	})
 	want = confirm.Change{
-		Operation: confirm.Edit, Alias: "work", NewAlias: "job", Origins: []string{p.approved}, Agents: "deny",
+		Operation: confirm.Edit, Alias: "work", NewAlias: "job", Origins: []string{p.approved}, Agents: "deny", Fixed: true,
 	}
 	if got := question(t); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("asked %+v, want %+v", got, want)
@@ -328,6 +328,53 @@ func TestPersonEditsAccount(t *testing.T) {
 		got.SecretValues["pin"] != "2468" {
 		t.Fatalf("stored = %v", got)
 	}
+}
+
+// TestPersonEditsSecretsByScript changes a saved secret without the events that
+// typing fires: bullets are never saved as part of a value, and the saved secret
+// is not kept under an input that shows another.
+func TestPersonEditsSecretsByScript(t *testing.T) {
+	p := newEditor(t)
+	saving(t, "allow")
+	p.x.OpenTab(t, p.approved+"/login")
+	p.x.Click(t, p.approved+"/login")
+	p.shows(t, alias)
+	popup := p.x.Popup(t)
+	p.x.Eval(t, popup, `function () { document.querySelector('[aria-label="Open `+alias+`"]').click() }`)
+	f := p.change(t, alias)
+	// An insertion amid the bullets, which fires input and no beforeinput.
+	f.focus(t, "#password")
+	f.x.Eval(t, f.page, `function () {
+		document.getElementById("password").setSelectionRange(4, 4);
+		document.execCommand("insertText", false, "exec");
+	}`)
+	p.shows(t, "stands for what is saved; type the whole new value.")
+	if got := f.x.Eval(t, f.page, `function () { return document.getElementById("password").value }`); got != `""` {
+		t.Fatalf("the input holds %s", got)
+	}
+	// Set with no event: bullets beside something else are not sent.
+	send := func(value string) {
+		t.Helper()
+		f.x.Eval(t, f.page, fmt.Sprintf(`function () {
+			const input = document.getElementById("password");
+			input.value = %q;
+			document.getElementById("submit").click();
+		}`, value))
+	}
+	send("••••silent")
+	if got := f.x.Eval(t, f.page, `function () { return document.getElementById("password").value }`); got != `""` {
+		t.Fatalf("the input holds %s", got)
+	}
+	if got := p.stored(t, alias); got.Password != password {
+		t.Fatalf("stored = %v", got)
+	}
+	// And anything else is what is saved, as the input shows it.
+	f.x.Eval(t, f.page, `function () { document.querySelector("[data-field=password] .restore").click() }`)
+	send("set-silently")
+	eventually(t, "the password set with no event", func() bool {
+		got := p.stored(t, alias)
+		return got != nil && got.Password == "set-silently"
+	})
 }
 
 // TestPersonChangesAccounts saves, replaces, and removes in the popup under each

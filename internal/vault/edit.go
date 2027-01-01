@@ -28,11 +28,31 @@ type Edit struct {
 	AllowHTTP bool
 }
 
+// Normalized returns e with its sites, and the choice for each, in canonical
+// form. A client that asks about an edit normalizes it once, so that what is
+// asked about and what is written are one value.
+func (e Edit) Normalized() (Edit, error) {
+	origins, _, err := parseOrigins(e.Account.Origins, true)
+	if err != nil {
+		return Edit{}, err
+	}
+	match, err := canonicalMatch(e.Account.Match, origins)
+	if err != nil {
+		return Edit{}, err
+	}
+	e.Account.Origins, e.Account.Match = origins, match
+	return e, nil
+}
+
 // Apply returns the account that the edit makes of old. What is given is
 // checked as in any save; see validate for what is kept. A passkey stays, and so
 // do the tokens while there is a command. Its errors quote no value.
 func (e Edit) Apply(old Account) (Account, error) {
 	var none Account
+	e, err := e.Normalized()
+	if err != nil {
+		return none, err
+	}
 	a := e.Account
 	a.Values, a.SecretValues = maps.Clone(a.Values), maps.Clone(a.SecretValues)
 	for _, name := range e.Keep {
@@ -84,7 +104,7 @@ func (e Edit) Apply(old Account) (Account, error) {
 			return none, err
 		}
 	}
-	a, err := e.validate(a, old)
+	a, err = e.validate(a, old)
 	if err != nil {
 		return none, err
 	}
@@ -94,41 +114,29 @@ func (e Edit) Apply(old Account) (Account, error) {
 // validate is Validate of the account that the edit makes, without asking about
 // what stays as old has it: reading permits some of that and saving does not,
 // such as a wildcard whose host became a public suffix, and the account goes on
-// working. So Validate is given a stand-in for each such thing. It returns a
-// with canonical sites.
+// working. So Validate is given a stand-in for each such thing. The sites and
+// choices of a are canonical.
 func (e Edit) validate(a, old Account) (Account, error) {
 	const stand = "kept"
 	var none Account
-	origins, _, err := parseOrigins(a.Origins, true)
-	if err != nil {
-		return none, err
-	}
 	// One that is over already may keep or drop sites, and not gain any.
-	if len(origins) > MaxSites && len(origins) >= len(old.Origins) && !slices.Equal(origins, old.Origins) {
+	if len(a.Origins) > MaxSites && len(a.Origins) >= len(old.Origins) && !slices.Equal(a.Origins, old.Origins) {
 		return none, errSites
 	}
-	var match map[string]string
-	for site, choice := range a.Match {
-		r, err := origin.ParseAccountOrigin(site, true)
-		if err != nil || !slices.Contains(origins, r.String()) {
-			return none, errors.New("a choice is for a site that the account does not have")
+	for _, site := range a.Origins {
+		choice, given := a.Match[site]
+		if !given || slices.Contains(old.Origins, site) && choice == cmp.Or(old.Match[site], MatchWebsite) {
+			continue
 		}
-		site = r.String()
-		if !slices.Contains(old.Origins, site) || choice != cmp.Or(old.Match[site], MatchWebsite) {
-			if err := CheckSiteMatch(site, choice); err != nil {
-				return none, err
-			}
+		if err := CheckSiteMatch(site, choice); err != nil {
+			return none, err
 		}
-		if match == nil {
-			match = map[string]string{}
-		}
-		match[site] = choice
 	}
 
 	probe := a
 	probe.Match, probe.Tokens = nil, nil // the tokens are old's
 	probe.Values, probe.SecretValues = maps.Clone(a.Values), maps.Clone(a.SecretValues)
-	probe.Origins = slices.DeleteFunc(slices.Clone(origins), func(o string) bool { return slices.Contains(old.Origins, o) })
+	probe.Origins = slices.DeleteFunc(slices.Clone(a.Origins), func(o string) bool { return slices.Contains(old.Origins, o) })
 	if len(probe.Origins) == 0 {
 		probe.Origins = []string{"https://kept.invalid"}
 	}
@@ -164,7 +172,6 @@ func (e Edit) validate(a, old Account) (Account, error) {
 	if _, err := probe.Validate(true); err != nil {
 		return none, err
 	}
-	a.Origins, a.Match = origins, match
 	return a, nil
 }
 
