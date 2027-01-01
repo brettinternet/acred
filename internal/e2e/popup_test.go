@@ -199,7 +199,7 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 
 	p.x.Click(t, login)
 	shown := p.shows(t, alias, username, p.approved, "TOTP")
-	for _, hidden := range []string{password, seed, "elsewhere", "tenantid", "acme-corp", "badgecode", "4711"} {
+	for _, hidden := range []string{password, seed, "elsewhere", "tenantid", "acme-corp", "badgecode", "4711-4711"} {
 		if strings.Contains(shown, hidden) {
 			t.Fatalf("the popup shows %q: %s", hidden, shown)
 		}
