@@ -842,7 +842,7 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 				port.disconnect();
 				resolve({ result, error });
 			});
-			port.postMessage({ id: 1, op: "hello", args: { protocol: 11, script: "", name: "direct", product: "" } });
+			port.postMessage({ id: 1, op: "hello", args: { protocol: 12, script: "", name: "direct", product: "" } });
 			port.postMessage({ id: 2, op: "save", args: %s });
 		})`, extension.HostName, account))
 	}
