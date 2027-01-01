@@ -427,7 +427,8 @@ func (o operations) secondCopy(ctx context.Context, account vault.Account) error
 }
 
 // checkSites refuses a name or sites that may not be saved, in the words of the
-// popup, which shows the refusal. It repeats neither.
+// popup, which shows the refusal. It repeats no name, and no more of a site than
+// its origin.
 func checkSites(name string, sites []string) error {
 	if vault.ValidateNewAlias(name) != nil {
 		return &usageError{msg: aliasRules}
@@ -437,8 +438,11 @@ func checkSites(name string, sites []string) error {
 	}
 	rules, bad, err := parseAccountOrigins(sites, false)
 	if err != nil {
-		return &usageError{msg: fmt.Sprintf("site %d: want https://host with no path; "+
-			"for http on another computer use acred account add", bad+1)}
+		if site, err := origin.ParseAccountOrigin(sites[bad], true); err == nil {
+			return &usageError{msg: httpSite(bad+1, site, len(sites) == 1)}
+		}
+		return &usageError{msg: fmt.Sprintf("site %d: want https://host; "+
+			"for http, run acred account add --allow-http in a terminal", bad+1)}
 	}
 	for i, r := range rules {
 		if r.ValidateNew() != nil {
@@ -446,6 +450,23 @@ func checkSites(name string, sites []string) error {
 		}
 	}
 	return nil
+}
+
+// messageRoom is about what the two lines that the popup keeps for a message
+// hold.
+const messageRoom = 90
+
+// httpSite refuses site n, which is http on another computer, and which only
+// account add saves, with an option that it asks for only when refusing. So the
+// refusal gives the command with it, and with the site where that is the only
+// one, since an account of the others too takes more, and where it fits.
+func httpSite(n int, site origin.Rule, only bool) string {
+	const command = "acred account add --allow-http"
+	message := fmt.Sprintf("site %d is http; run %s --site %s", n, command, vault.ShellQuote(site.String()))
+	if only && len(message) <= messageRoom {
+		return message
+	}
+	return fmt.Sprintf("site %d is http; run %s in a terminal", n, command)
 }
 
 func removeFromExtension(ctx context.Context, ops operations, args json.RawMessage) (any, error) {
