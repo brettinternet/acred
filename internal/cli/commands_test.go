@@ -226,6 +226,7 @@ func TestAccountCommands(t *testing.T) {
 
 func TestCommandAccountCommands(t *testing.T) {
 	h := newHarness(t)
+	h.approveSaves()
 	// Only the fields without a command are prompted for.
 	h.prompt.answers = []string{"ann", testSeed}
 	h.run(t, ExitOK, "account", "add", "mixed", "--site", "https://example.com", "--password-command", "echo pw")
@@ -806,6 +807,7 @@ func TestUsernamesAreForPeople(t *testing.T) {
 	}
 	ran := filepath.Join(t.TempDir(), "ran")
 	h.prompt.answers = []string{testPassword, ""}
+	h.approveSaves()
 	h.run(t, ExitOK, "account", "add", "command", "--site", "https://example.com", "--username-command", "touch "+ran)
 	// Saved when the secret held the username.
 	meta := `{"origins":["https://example.com"],"fields":["username","password"],"created_via":"cli","saved_at":"2026-01-01T00:00:00Z"}`

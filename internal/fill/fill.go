@@ -514,7 +514,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		case command == "":
 			return stored, nil
 		}
-		return vault.RunCommand(ctx, field, command)
+		return f.Accounts.RunCommand(ctx, *secret, field)
 	}
 	reveal := func() error {
 		account, err := f.Accounts.Reveal(ctx, account)
@@ -582,7 +582,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	case reservation == nil:
 	case secret.TOTPCommand != "":
 		// The command prints the current code; the reserved step has begun.
-		if args.Code, err = vault.RunTOTPCommand(ctx, secret.TOTPCommand, args.Digits); err != nil {
+		if args.Code, err = f.Accounts.RunTOTPCommand(ctx, *secret, args.Digits); err != nil {
 			return Result{}, err
 		}
 	default:

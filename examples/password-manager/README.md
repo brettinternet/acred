@@ -25,7 +25,8 @@ TOTP secret  JBSWY3DPEHPK3PXP
 Press Ctrl-C to stop.
 ```
 
-Back in the first, save the commands. There is nothing to type:
+Back in the first, save the commands. There is nothing to type, but saving a command takes your
+approval: the system's dialog on macOS, and elsewhere a `y` at the terminal.
 
 ```console
 $ acred account add example --site localhost:8765 --username-command './op read op://dev/example/username' --password-command './op read op://dev/example/password' --totp-command './op read "op://dev/example/one-time password?attribute=otp"'

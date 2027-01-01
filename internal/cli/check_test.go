@@ -7,6 +7,7 @@ import (
 
 func TestAccountCheck(t *testing.T) {
 	h := newHarness(t)
+	h.approveSaves()
 	add := func(alias string, flags ...string) {
 		t.Helper()
 		// Skip whatever is not a command.

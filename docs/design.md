@@ -186,7 +186,7 @@ The queue and the save lock live in `acred` under the user cache directory: `~/L
 Each account is one item in the secret store, so policy and secret cannot drift apart, and the [configuration file](#configuration) holds no account data. The item has two parts:
 
 - Its metadata holds what acred needs before it may fill, and what a list shows: the origins, the names of the fields it can fill, the username or that a command prints it, the TOTP digits and period, where the account was created, when it was saved, its [setting for agents](#what-agents-may-do-with-an-account) unless that is `allow`, and any further fields that are not secret. It is kept in the item's attributes.
-- Its secret holds the password, the TOTP secret, the values of secret further fields, and the [commands](#other-credential-managers), that of the username included.
+- Its secret holds the password, the TOTP secret, the values of secret further fields, the [commands](#other-credential-managers), that of the username included, and the names of the [tokens](#tokens) they get.
 
 An account can also hold a [passkey](#passkeys), whose private key and user ID are in the secret, and whose relying party ID, credential ID, and algorithm are metadata; a list shows it as the field `passkey`.
 
@@ -291,11 +291,35 @@ A fill runs a command through `sh -c` only after the page has passed every check
 
 A TOTP command prints a current code, which is what these tools offer, so the TOTP secret stays in the manager. The account is taken to use 6-digit codes and a 30-second period, and the value must be exactly 6 digits, with no other spaces or lines. The queue still applies, and the command runs once the reserved period begins. The origins always stay in acred; it does not adopt a manager's own URL matching.
 
-Two consequences follow. The manager's unlock model applies, so the "no separate unlock" property holds only for the built-in store: Bitwarden, for instance, needs `BW_SESSION` in acred's environment. And whatever acred can run, an agent with a shell in the same environment can run too, with access to the whole vault, so point acred at a vault or service account that holds only what agents may use. A command that fails, cannot start, times out, prints nothing or too much, or, for TOTP, prints anything but a code is `source_failed`, reported without its output.
+Two consequences follow. The manager's unlock model applies, so the "no separate unlock" property holds only for the built-in store: Bitwarden, for instance, needs `BW_SESSION`, from acred's environment or a [token](#tokens). And whoever has what opens the other manager has all that it opens, so point acred at a vault or service account that holds only what agents may use. A command that fails, cannot start, times out, prints nothing or too much, or, for TOTP, prints anything but a code is `source_failed`, reported without its output.
 
-`acred account check [<name>]` tries commands without a browser, so that a mistyped reference, a locked manager, or a missing session shows before a fill. It runs each command of the named account, or of every account, as a fill would, and prints for each `ok` or the `status` that the fill's `source_failed` would report. It never prints a value or anything from a command's stdout or stderr, and so not the command's own error. A TOTP command passes only with a code of 6 digits; no step of the queue is reserved. The command strings are kept only in the secret, so the check reads the secret of each account it looks at, and stops at one it cannot read. It exits with status 1 if a command failed. It needs a terminal, and is a usage error without one. It is not an MCP tool, and `doctor` still reads no secret.
+`acred account check [<name>]` tries commands without a browser, so that a mistyped reference, a locked manager, or a missing session shows before a fill. It runs each command of the named account, or of every account, as a fill would, and prints for each `ok` or the `status` that the fill's `source_failed` would report. It never prints a value or anything from a command's stdout or stderr, and so not the command's own error. A TOTP command passes only with a code of 6 digits; no step of the queue is reserved. The command strings are kept only in the secret, so the check reads the secret of each account it looks at, and the tokens it names, and stops at one it cannot read. It exits with status 1 if a command failed. It needs a terminal, and is a usage error without one. It is not an MCP tool, and `doctor` still reads no secret.
 
 Commands are registered only at the terminal; an account saved any other way cannot hold one. Nothing received over MCP is ever executed.
+
+Saving an account that has a command, new or over another, takes the person's approval, as [letting agents do more](#what-agents-may-do-with-an-account) does, since a command can be written to hand over whatever it can reach. Where acred can ask outside the terminal it does, in a line such as `replace the account "bank" with one for https://bank.example, which runs a command on this computer with the token "op-work"`. The line cannot show the command, so approve only what you are saving yourself. Elsewhere it asks `[y/N]` at the terminal, and refuses without a terminal or with `--json`. An account whose line [cannot be shown whole](#the-confirmation), for its name, sites, and tokens, is not saved with a command: use a shorter name, fewer sites, or fewer tokens.
+
+#### Tokens
+
+A command such as `op read` needs what opens the other manager, such as `OP_SERVICE_ACCOUNT_TOKEN` or `BW_SESSION`. In the environment of `acred mcp`, which an agent's harness starts, an agent reads it. A token is that value kept in the [store](#stores) instead:
+
+```
+acred token add op-work
+acred account add github --site github.com \
+  --token OP_SERVICE_ACCOUNT_TOKEN=op-work \
+  --password-command 'op read op://dev/github/password'
+```
+
+- `acred token add <name>` asks for the value without echo, and needs a terminal. It creates the token or replaces it, and either takes the approval described above: `save the token "op-work" for account commands` or `replace the token "op-work" that account commands get`. Without that, an agent could swap one of two tokens that a command uses, such as the address of a server, and be sent the other.
+- `acred token list` shows the names, and nothing shows a value. `acred token rm <name>` asks first, or takes `--yes`, and needs no approval.
+- A name is 1 to 64 letters, digits, `.`, `_`, and `-`. A value is at most 4096 bytes with no control characters.
+- `--token <VARIABLE>=<name>`, repeatable, gives an account's commands the token in that variable, in place of any variable of the same name in acred's environment. It needs a command and a token that is saved. It is set only by `account add`, which asks for the approval above, and replacing the account without it drops it. Two accounts of one manager name two tokens for the same variable. A command gets no token its account does not name.
+- A token is read only when a command of the account is about to run, after the page has passed every check, and goes into that command's environment alone: not into acred's own, and into no argument, message, or listing. It is what the command then does with it that counts: its output is filled.
+- A replaced token is what the next run gets. Removing one that an account names is allowed, and the account keeps the name: its commands are then not run, and fail with `source_failed` naming the token, as `account check` shows, until it is saved again.
+- A token is an item in the store under `token/<name>`. No account name holds a `/`, so no account collides with it, and no operation on accounts lists, reads, or removes it. A backup or export of accounts, neither of which is implemented, holds no token, since one can be made again in the other manager.
+- The MCP server, the extension, and the terminal UI cannot save, list, or remove a token. Their fills, and `account check`, run commands with it as above.
+
+**What this keeps from an agent.** With the macOS keychain no other process can read the stored item, so the token is not in an agent's environment or in any file, and an agent that has only the MCP server gets nothing of it. With Secret Service and the [file store](#file-store) any process of the user can read it (with the file store, one that can read the key file), so the only limit is what the token opens. On no store does it contain an agent with a shell. While a command runs, the token is in its environment, which other processes of the user can read, on macOS too (`ps -E`). And acred runs the command through `sh -c` with the rest of its own environment, so such an agent can run `acred account check` or a fill with a `PATH` of its own, or replace the program that the command runs, and be handed the token without any question. Scope the token in the other manager all the same. An agent that debugs the browser still reads what is filled.
 
 ### What agents may do with an account
 
@@ -315,7 +339,7 @@ Each account has a setting for agents, with the words of [`extension.save`](#cha
 - Where acred cannot ask, `confirm` refuses, and the message says that the person can sign in from the popup or the terminal UI. That is so on Linux, in a session with no authentication dialog, and over SSH, which acred tells by `SSH_CONNECTION` or `SSH_TTY`.
 - A value that acred does not know counts as `deny`.
 
-Letting agents do more, from `deny` to `confirm` or `allow`, or from `confirm` to `allow`, takes the person's approval, with `account edit` and with an `account add` that replaces the account: `let agents use the account "work" of https://github.com without asking you`, or `, asking you each time`. Where acred cannot ask outside the terminal, it asks `[y/N]` at the terminal, and refuses without a terminal or with `--json`. An account whose question [cannot be shown whole](#the-confirmation) is neither filled under `confirm` nor let do more; remove it and add it again with a shorter name or fewer sites. The other direction takes none. No other save changes the setting: the [extension](#changing-accounts) and [`save_account`](#account-changes-over-mcp) have no way to set it, the extension's replacement keeps it, and `save_account` replaces no account that is not `allow`, whatever `--allow-overwrite` says. Removing an account removes its setting with its secrets.
+Letting agents do more, from `deny` to `confirm` or `allow`, or from `confirm` to `allow`, takes the person's approval, with `account edit` and with an `account add` that replaces the account: `let agents use the account "work" of https://github.com without asking you`, or `, asking you each time`. Where acred cannot ask outside the terminal, it asks `[y/N]` at the terminal, and refuses without a terminal or with `--json`. On a Mac, a session that is logged in at the screen never gets that question: where the dialog cannot be shown to it, as with `SSH_CONNECTION` or `SSH_TTY` set, acred refuses, since a process can bring that about and then answer itself. A terminal multiplexer started at the desktop and reached over SSH is refused the same way; use a session of the SSH connection itself. This goes for every approval that falls back to the terminal, those of [commands](#other-credential-managers) and tokens too. An account whose question [cannot be shown whole](#the-confirmation) is neither filled under `confirm` nor let do more; remove it and add it again with a shorter name or fewer sites. The other direction takes none. No other save changes the setting: the [extension](#changing-accounts) and [`save_account`](#account-changes-over-mcp) have no way to set it, the extension's replacement keeps it, and `save_account` replaces no account that is not `allow`, whatever `--allow-overwrite` says. Removing an account removes its setting with its secrets.
 
 **The setting guards against mistakes and against an agent that a page has misled. It contains nothing.** An agent with a shell can work the terminal UI, which is a person's, answer the `[y/N]` where that is how acred asks, change the store where the store lets it, or point acred at [a browser of its own](#between-the-agent-and-the-browser). An agent that debugs a browser can use what a `confirm` fill the person approved leaves signed in, and with the extension can operate the popup, which fills as a person.
 
@@ -328,19 +352,23 @@ acred doctor
 acred account add [<name>] [--site <site>]... [--allow-http] [--generate-password]
         [--field <name>=<value>]... [--secret-field <name>]...
         [--username-command <cmd>] [--password-command <cmd>] [--totp-command <cmd>]
+        [--token <variable>=<name>]...
         [--agents allow|confirm|deny]
 acred account edit <name> --name <new>
 acred account edit <name> --agents allow|confirm|deny
 acred account list|ls [--url <url>]
 acred account check [<name>]
 acred account rm|remove <name> [--yes]
+acred token add <name>
+acred token list|ls
+acred token rm|remove <name> [--yes]
 acred example-site [--port <n>] [--lookalike-port <n>]
 acred extension install|uninstall [--browser <name>]
 acred fill [<name>] [--only <field>[,<field>...]] [--target <id>] [--submit | --no-submit] [--yes]
 acred mcp [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-overwrite]
 ```
 
-`fill`, `mcp`, `doctor`, and `tui` accept `--cdp-endpoint`, `--user-data-dir`, and `--extension`. These and the `account` commands accept `--store <name>`, which selects the [store](#stores).
+`fill`, `mcp`, `doctor`, and `tui` accept `--cdp-endpoint`, `--user-data-dir`, and `--extension`. These and the `account` and `token` commands accept `--store <name>`, which selects the [store](#stores).
 
 | Scenario                       | Command                                        |
 | ------------------------------ | ---------------------------------------------- |
@@ -360,7 +388,7 @@ Failures carry a stable code and the facts needed to recover: `browser_unavailab
 
 A wrong name is `unknown_account` even when no browser is running.
 
-On success, `--json` prints `{"alias", "origins", "fields", "values", "created_via"}` for `account add`, where `values`, the further fields that are not secret, is left out when there are none, and `agents`, the [setting for agents](#what-agents-may-do-with-an-account), when it is `allow`, the same object for `account edit`, `{"accounts":[…]}` of the same objects for `account list`, `{"checks":[{"alias", "field", "status"}]}` for `account check` (with no error document after it when a command failed), `{"removed":<alias>}` for `account rm`, `{"installed":[…]}` for `extension install`, `{"removed":[…], "kept":[…]}` for `extension uninstall`, and `{"alias", "target", "origin", "filled", "submitted"}` for a fill, with `passkey` for [`new-passkey`](#registering).
+On success, `--json` prints `{"alias", "origins", "fields", "values", "created_via"}` for `account add`, where `values`, the further fields that are not secret, is left out when there are none, and `agents`, the [setting for agents](#what-agents-may-do-with-an-account), when it is `allow`, the same object for `account edit`, `{"accounts":[…]}` of the same objects for `account list`, `{"checks":[{"alias", "field", "status"}]}` for `account check` (with no error document after it when a command failed), `{"removed":<alias>}` for `account rm`, `{"token":<name>}` for `token add`, `{"tokens":[<name>,…]}` for `token list`, `{"removed":<name>}` for `token rm`, `{"installed":[…]}` for `extension install`, `{"removed":[…], "kept":[…]}` for `extension uninstall`, and `{"alias", "target", "origin", "filled", "submitted"}` for a fill, with `passkey` for [`new-passkey`](#registering).
 
 ### Terminal UI
 
@@ -414,6 +442,8 @@ ok    store    keychain (default): answers a metadata listing
 fail  browser  /work/app/.acred/profile (default): there is no profile directory, so no browser was started with it  [browser_unavailable]
       fix: start the browser with --user-data-dir=/work/app/.acred/profile --remote-debugging-port=0
 ```
+
+A passing `store` check also says whether the store keeps a stored [token](#tokens) from other processes of the user, as only the macOS keychain does.
 
 Each check is `{"name", "status", "code", "message", "fix", "details"}`: a status of `ok`, `warn`, or `fail`, the stable failure code where one applies, and a fix the user can act on as written. `--json` prints `{"checks":[…]}`. The exit status is 1 if any check failed, with the report still on stdout and no error document after it. A bad command line is a usage error, as elsewhere. So is a broken configuration file, but `doctor` still reports it: the report holds the `config` check alone, failed with code `usage`, a message naming the file and key, and a fix, and the exit status is 2. The other checks do not run, since no setting can be trusted and none may fall back to its default.
 
@@ -472,6 +502,7 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 - Keep secrets out of the model's view by default. A fill returns only after the password or code has left the page, so a snapshot taken afterward does not contain it. What remains: the username stays visible, login request bodies are readable through network inspection, and a page, or a script an agent put there before the fill, can copy a value elsewhere. With submit off the values stay in the page, where Playwright MCP snapshots show a password in plaintext and Chrome DevTools MCP shows one bullet per character.
 - Any local process can attach to a debugging port. The dedicated profile limits exposure to the sessions signed in there.
 - acred never emits a TOTP secret, only codes, and never a passkey's private key.
+- A [token](#tokens) keeps what opens another manager out of an agent's environment, and on the macOS keychain keeps the stored item out of reach. It does not contain an agent with a shell, which chooses the environment acred runs a command in, and an agent that debugs the browser still reads what the command's value fills.
 - The [terminal UI](#showing-and-copying) hands a stored secret back to whoever works it. A process that can run acred at a pseudo-terminal, such as an agent with a shell, can read usernames, codes, and, as `tui.reveal` allows, passwords and secret further fields. `confirm` does not hold against such an agent, since it can set `tui.reveal` for itself, by flag, variable, or file. It could already fill into a browser of its own making and read the page, so this makes an existing way shorter rather than opening the first. `confirm` guards against accidents, habit, and someone at an unlocked computer. An agent with the MCP server and no shell cannot work the terminal UI, but one that can run script in its browser can still read what is filled there.
 - A shown value is on the screen for anything that reads the terminal, such as `tmux capture-pane`, a session recorder, or an agent in the same pane. A copied one is on the clipboard for every program that may read it, until it is cleared.
 - A secret passes through the native host and the extension's worker on its way to the page, and from the extension's form to the host in a save. Neither logs it or keeps it outside the store, an error never repeats a username, password, TOTP secret, or field name or value, and the host sends a stored secret nowhere but into a realm whose origin acred checked.
@@ -623,7 +654,7 @@ What the confirmation does not hold against:
 
 #### The confirmation
 
-The host builds what is shown, from values it has validated: the operation, the name, every origin, and whether a save replaces an account. It is one line, such as `replace the account "bank" with one for https://bank.example`. That of a [rename](#renaming-an-account), which the extension has no request for yet, names both names and no site: `rename the account "github" to "work"`. A name is quoted, with anything but printable ASCII written as `\uXXXX`, so that no invisible, lookalike, or right-to-left character can forge or hide part of it. A name over 64 characters so written, or a line over 400, is refused and not cut, since macOS cuts a long reason without saying so. Such an account is changed at the terminal.
+The host builds what is shown, from values it has validated: the operation, the name, every origin, and whether a save replaces an account. It is one line, such as `replace the account "bank" with one for https://bank.example`. That of a [rename](#renaming-an-account), which the extension has no request for yet, names both names and no site: `rename the account "github" to "work"`. A name is quoted, with anything but printable ASCII written as `\uXXXX`, so that no invisible, lookalike, or right-to-left character can forge or hide part of it. A name over 64 characters so written, or a line over 400, is refused and not cut, since macOS cuts a long reason without saying so. Such an account is changed at the terminal, which [saves no command](#other-credential-managers) for it either.
 
 - One question is open at a time among all the hosts, terminal UIs, and other acred processes of a user, those [about agents](#what-agents-may-do-with-an-account) included. Another change asked for meanwhile is refused, not queued.
 - The host writes what it asked about. It asks before it takes the save lock, which is never held while a person answers, and under the lock requires the account to be as it was when asked: absent, or saved at the same time. Otherwise the change is refused, to be asked for again. `extension.save` is read again after the answer, so a `deny` set meanwhile holds.
@@ -701,7 +732,7 @@ The site lists the algorithms it accepts, in its order of preference. WebAuthn L
 
 ## Stores
 
-A store keeps two opaque values per account name, the metadata and the secret, and never interprets them, so the origin rules stay acred's whatever holds the bytes. The contract is `vault.Store`: list and read metadata, read one whole item, create or replace one whole item, delete, and lock out other savers. One test suite runs against the in-memory store of the tests, the file store, and Secret Service; the keychain, which tests never touch, has tests of its own.
+A store keeps two opaque values per name, the metadata and the secret, and never interprets them; the names are those of the accounts and, as `token/<name>`, of the [tokens](#tokens), so the origin rules stay acred's whatever holds the bytes. The contract is `vault.Store`: list and read metadata, read one whole item, create or replace one whole item, delete, and lock out other savers. One test suite runs against the in-memory store of the tests, the file store, and Secret Service; the keychain, which tests never touch, has tests of its own.
 
 | Name             | Keeps accounts in                  | Default on |
 | ---------------- | ---------------------------------- | ---------- |
@@ -713,7 +744,7 @@ A store is selected by `--store`, else `ACRED_STORE`, else `store.type` in the [
 
 `store.path` (`ACRED_STORE_PATH`) and `store.key-file` (`ACRED_STORE_KEY_FILE`) are separate settings, each from its variable or else the file, so one may come from each. They have no flags. They are the file store's alone and are ignored, not refused, when another store is selected, so that a flag or variable can choose another store without editing the file. Setting them does not select the file store. An empty variable counts as unset. A key given in either, where its path belongs, is a usage error that does not repeat it, unless it starts like a path, in something other than `/` that exists.
 
-A credential manager with its own data model does not become a store. It is reached per field through [commands](#other-credential-managers), which keeps the origins in acred.
+A credential manager with its own data model does not become a store. It is reached per field through [commands](#other-credential-managers), which keeps the origins in acred, and what opens it can be a [token](#tokens) in the store.
 
 ### File store
 
@@ -730,7 +761,7 @@ The key file holds 32 random bytes in standard base64, with an optional trailing
 
 The directory is `$XDG_DATA_HOME/acred/vault` by default, or `~/.local/share/acred/vault`; a relative `XDG_DATA_HOME` or `HOME` is ignored, and with neither there is no default. acred creates it with mode 0700 at the first save and writes files with mode 0600. It refuses, with `store_denied`, a directory that is a symbolic link, that another user owns, or that its group or others can use.
 
-Each account is one file, named for the SHA-256 of its name, so that names differing only in case or Unicode normalization never share one. It holds a format version, the name, the metadata, and the secret sealed with AES-256-GCM under a random nonce. Everything before the nonce, each part preceded by its length, is the associated data. Opening it therefore fails, with `store_denied`, if the version, name, metadata, or secret was changed or the key is another, and nothing is filled. Metadata that was changed beyond reading fails the same way before that. A listing does not open the seal: it shows changed metadata as it stands, and a file it cannot parse, or one under another account's file name, fails the whole listing with `store_denied`, naming the file. The error names the file, and the account if the file still shows it; deleting the file and adding the account again repairs it, as does `account rm` when the name is known.
+Each account, and each [token](#tokens), is one file, named for the SHA-256 of its name, so that names differing only in case or Unicode normalization never share one. It holds a format version, the name, the metadata, and the secret sealed with AES-256-GCM under a random nonce. Everything before the nonce, each part preceded by its length, is the associated data. Opening it therefore fails, with `store_denied`, if the version, name, metadata, or secret was changed or the key is another, and nothing is filled. Metadata that was changed beyond reading fails the same way before that. A listing does not open the seal: it shows changed metadata as it stands, and a file it cannot parse, or one under another account's file name, fails the whole listing with `store_denied`, naming the file. The error names the file, and the account if the file still shows it; deleting the file and adding the account again repairs it, as does `account rm` when the name is known.
 
 A save writes a temporary file in the directory, syncs it, renames it over the account's, and syncs the directory, so a replacement is atomic. A listing ignores what an interrupted save leaves, and a later save or removal deletes it once it is an hour old.
 
@@ -756,7 +787,7 @@ macOS and Linux are release targets. Linux needs a running keyring, which headle
 
 ### Linux
 
-acred talks to `org.freedesktop.secrets` on the D-Bus session bus named by `DBUS_SESSION_BUS_ADDRESS`, and never starts a bus itself. Each account is one item in the default collection, labelled `acred: <name>`, with the attributes `application` (`acred`), `alias`, and `metadata`, and the secret JSON as its `application/json` body. Items are searched by `application` and `alias` only. Every operation unlocks the collection first, which may show the keyring's prompt; a dismissed prompt, or one unanswered for two minutes, is `store_denied`, and a missing bus, provider, or default collection, or a call unanswered for 25 seconds, is `store_unavailable`. An item the keyring reports as missing but still lists is a failure, never a completed read or removal.
+acred talks to `org.freedesktop.secrets` on the D-Bus session bus named by `DBUS_SESSION_BUS_ADDRESS`, and never starts a bus itself. Each account, and each [token](#tokens), is one item in the default collection, labelled `acred: <name>`, with the attributes `application` (`acred`), `alias`, and `metadata`, and the secret JSON as its `application/json` body. Items are searched by `application` and `alias` only. Every operation unlocks the collection first, which may show the keyring's prompt; a dismissed prompt, or one unanswered for two minutes, is `store_denied`, and a missing bus, provider, or default collection, or a call unanswered for 25 seconds, is `store_unavailable`. An item the keyring reports as missing but still lists is a failure, never a completed read or removal.
 
 The Secret Service cannot change an item's attributes and secret in one step when the attributes differ, so a replacement creates the new item and then deletes the ones that were there before. An interruption in between, or two concurrent saves that do not share the lock described under account changes over MCP, can leave more than one complete item. Reads take the one with the newest `saved_at`, and the next save or removal of the account deletes the rest.
 

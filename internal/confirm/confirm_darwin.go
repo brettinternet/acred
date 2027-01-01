@@ -69,6 +69,27 @@ func (localAuthentication) Available() error {
 	return nil
 }
 
+// sessionHasGraphicAccess of <Security/AuthSession.h>, and
+// callerSecuritySession, which names the caller's own.
+const (
+	sessionHasGraphicAccess = 0x0010
+	callerSecuritySession   = -1
+)
+
+// AtScreen reports whether the process is in a session at the screen, which one
+// opened over SSH is not, whatever the environment says. Where the system does
+// not say, it is taken to be.
+func (localAuthentication) AtScreen() bool {
+	security, err := purego.Dlopen("/System/Library/Frameworks/Security.framework/Security", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		return true
+	}
+	var sessionGetInfo func(session int32, id, attributes *uint32) int32
+	purego.RegisterLibFunc(&sessionGetInfo, security, "SessionGetInfo")
+	var id, attributes uint32
+	return sessionGetInfo(callerSecuritySession, &id, &attributes) != 0 || attributes&sessionHasGraphicAccess != 0
+}
+
 func (localAuthentication) Confirm(ctx context.Context, change Change) error {
 	text, err := change.Text()
 	if err != nil {

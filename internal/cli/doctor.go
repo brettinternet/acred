@@ -204,10 +204,14 @@ func checkStore(ctx context.Context, deps Dependencies, readErr error) check {
 		err = accounts.CheckKey()
 	}
 	if err == nil {
-		if fileStore {
-			say("answers a metadata listing; " + protection + " " + selected.KeyFile)
-		} else {
-			say("answers a metadata listing")
+		switch {
+		case fileStore:
+			say("answers a metadata listing; " + protection + " " + selected.KeyFile +
+				", and any process that can read it can read a token")
+		case info.SameUserAccess == "denied":
+			say("answers a metadata listing; keeps a stored token from other processes of your user")
+		default:
+			say("answers a metadata listing; other processes of your user can read a token")
 		}
 		return result
 	}

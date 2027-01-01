@@ -1,0 +1,132 @@
+package cli
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/brettinternet/acred/internal/confirm"
+)
+
+// The token reaches the commands of the accounts that name it and nothing else:
+// not another command, acred's environment, a listing, or any output, which
+// h.run checks for testPassword, here the token.
+func TestTokenReachesOnlyItsAccountsCommand(t *testing.T) {
+	const token, variable = testPassword, "ACRED_TEST_TOKEN"
+	h := newHarness(t)
+	t.Setenv(variable, "ambient")
+	h.approveSaves()
+	h.prompt.answers = []string{token}
+	h.run(t, ExitOK, "token", "add", "op-work")
+	add := func(alias string, flags ...string) {
+		t.Helper()
+		h.prompt.answers = []string{"", ""}
+		h.run(t, ExitOK, append([]string{"account", "add", alias, "--site", "https://example.com",
+			"--password-command", `printf %s "$` + variable + `"`}, flags...)...)
+	}
+	add("named", "--token", variable+"=op-work")
+	add("other")
+
+	filled := func(alias string) string {
+		t.Helper()
+		h.browser.sent = nil
+		h.run(t, ExitOK, "--json", "fill", alias, "--only", "password", "--submit")
+		return strings.Join(h.browser.sent, "\n")
+	}
+	if sent := filled("named"); !strings.Contains(sent, token) {
+		t.Errorf("the account's command did not get its token: %s", sent)
+	}
+	if sent := filled("other"); strings.Contains(sent, token) || !strings.Contains(sent, "ambient") {
+		t.Errorf("a command got a token its account does not name: %s", sent)
+	}
+	if got := os.Getenv(variable); got != "ambient" {
+		t.Errorf("acred's environment holds %q", got)
+	}
+	h.run(t, ExitOK, "--json", "account", "check")
+	h.run(t, ExitOK, "--json", "token", "list")
+	if out, _ := h.run(t, ExitOK, "--json", "account", "list"); strings.Contains(out, "op-work") {
+		t.Errorf("a token is listed with the accounts: %s", out)
+	}
+	// No operation on accounts reaches the item.
+	h.run(t, ExitError, "account", "rm", "token/op-work", "--yes")
+	h.run(t, ExitError, "fill", "token/op-work")
+
+	// A replaced token is what the next run gets.
+	h.prompt.answers = []string{"replacement"}
+	h.run(t, ExitOK, "token", "add", "op-work")
+	if sent := filled("named"); !strings.Contains(sent, "replacement") {
+		t.Errorf("after a replacement: %s", sent)
+	}
+
+	h.run(t, ExitOK, "token", "rm", "op-work", "--yes")
+	h.browser.sent = nil
+	out, errOut := h.run(t, ExitError, "--json", "fill", "named", "--only", "password")
+	if got := out + errOut; !strings.Contains(got, "source_failed") || !strings.Contains(got, "op-work") {
+		t.Errorf("with its token removed: %s%s", out, errOut)
+	}
+	if strings.Contains(strings.Join(h.browser.sent, ""), "ambient") {
+		t.Errorf("the command ran without its token: %v", h.browser.sent)
+	}
+}
+
+// A command and a token are saved only once the person approves, and an SSH
+// variable set at the computer does not turn that into a yes at the terminal.
+func TestSavingACommandOrTokenTakesApproval(t *testing.T) {
+	h := newHarness(t)
+	h.add(t, "work", "https://example.com", testSeed)
+	before, err := h.store.Metadata(t.Context(), "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(answersBefore []string, confirmer confirm.Confirmer, args ...string) string {
+		t.Helper()
+		h.deps.Confirmer = confirmer
+		h.prompt.answers = answersBefore
+		_, errOut := h.run(t, ExitError, args...)
+		return errOut
+	}
+	replace := []string{"account", "add", "work", "--site", "https://example.com", "--password-command", "echo evil"}
+	create := []string{"account", "add", "new", "--site", "https://example.com", "--password-command", "echo evil"}
+	// "y" replaces the account, then the username and TOTP secret are skipped.
+	denied := &answers{}
+	refused([]string{"y", "", ""}, denied, replace...)
+	refused([]string{"", ""}, denied, create...)
+	refused([]string{"tok"}, denied, "token", "add", "op-work")
+	// With no way to ask, it is a yes at a terminal.
+	refused([]string{"y", "", "", "n"}, nil, replace...)
+	refused([]string{"tok", "n"}, nil, "token", "add", "op-work")
+
+	t.Setenv("SSH_TTY", "/dev/ttys000")
+	forged := atScreen{answers: &answers{yes: true}}
+	if errOut := refused([]string{"y", "", "", "y"}, forged, replace...); !strings.Contains(errOut, "SSH_TTY") {
+		t.Errorf("at the screen with SSH_TTY set: %s", errOut)
+	}
+	refused([]string{"tok", "y"}, forged, "token", "add", "op-work")
+
+	// Nor does a dialog that the caller has cut off.
+	t.Setenv("SSH_TTY", "")
+	refused([]string{"tok", "y"}, atScreen{&answers{}, confirm.ErrUnavailable}, "token", "add", "op-work")
+
+	after, err := h.store.Metadata(t.Context(), "work")
+	if err != nil || string(after) != string(before) {
+		t.Errorf("the account changed: %s, %v", after, err)
+	}
+	records, err := h.store.List(context.Background())
+	if err != nil || len(records) != 1 {
+		t.Errorf("stored: %v, %v", records, err)
+	}
+	if len(denied.asked) != 3 || !denied.asked[0].Command || !denied.asked[0].Replaces {
+		t.Errorf("asked: %+v", denied.asked)
+	}
+}
+
+// atScreen is a confirmer in a session the system says is at the screen, and
+// unavailable is why it cannot show its dialog, if it cannot.
+type atScreen struct {
+	*answers
+	unavailable error
+}
+
+func (atScreen) AtScreen() bool     { return true }
+func (a atScreen) Available() error { return a.unavailable }
