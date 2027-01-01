@@ -1,7 +1,7 @@
 ---
 id: ACRED-49
 title: View and edit an account in the extension
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [extension, security]
@@ -17,7 +17,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T17:33:18Z
-updated: 2027-01-01T07:24:00Z
+updated: 2027-01-01T08:05:55Z
 ---
 
 Open a stored account in the popup, see what it holds, and change only what needs changing.
@@ -81,27 +81,27 @@ Showing and copying secrets, renaming a field, setting a command, editing over M
 ## Acceptance criteria
 
 - [x] Opening an account shows its username, its named fields that are not secret, and its sites, and of each secret only that it is there or comes from a command
-  Evidence: ran cdc1340aba38: sh -c 'out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionViewSendsNoSecret)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionViewSendsNoSecret; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done && out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -v -tags browser ./internal/e2e -run '\''^(TestPersonEditsAccount)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestPersonEditsAccount; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
+  Evidence: ran 6d79a86cb94d: sh -c 'out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionViewSendsNoSecret)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionViewSendsNoSecret; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done && out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -v -tags browser ./internal/e2e -run '\''^(TestPersonEditsAccount)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestPersonEditsAccount; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
 - [x] Changing one value keeps every other one, including the TOTP secret, secret named fields, commands, and http sites allowed at the terminal, without any being sent to the browser
-  Evidence: ran cdc1340aba38: sh -c 'out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionEditKeepsWhatItKeeps)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionEditKeepsWhatItKeeps; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done && out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -v -tags browser ./internal/e2e -run '\''^(TestPersonEditsAccount)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestPersonEditsAccount; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
+  Evidence: ran 6d79a86cb94d: sh -c 'out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionEditKeepsWhatItKeeps)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionEditKeepsWhatItKeeps; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done && out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -v -tags browser ./internal/e2e -run '\''^(TestPersonEditsAccount)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestPersonEditsAccount; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
 - [x] A saved secret that is left alone is kept, one typed over is replaced, and one that is cleared is marked as removed and can be restored before saving
-  Evidence: ran cdc1340aba38: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -v -tags browser ./internal/e2e -run '\''^(TestPersonEditsAccount|TestPersonEditsSecretsByScript)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestPersonEditsAccount TestPersonEditsSecretsByScript; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
+  Evidence: ran 6d79a86cb94d: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -v -tags browser ./internal/e2e -run '\''^(TestPersonEditsAccount|TestPersonEditsSecretsByScript)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestPersonEditsAccount TestPersonEditsSecretsByScript; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
 - [x] Adding a site while keeping a stored secret takes an approval outside the browser that names the site, under confirm and allow alike, and is refused where acred cannot ask
-  Evidence: ran cdc1340aba38: sh -c 'out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionEditAsksUnderAllow|TestExtensionEditAsksOnce)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionEditAsksUnderAllow TestExtensionEditAsksOnce; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
+  Evidence: ran 6d79a86cb94d: sh -c 'out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionEditAsksUnderAllow|TestExtensionEditAsksOnce)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionEditAsksUnderAllow TestExtensionEditAsksOnce; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
 - [x] The approval of an edit names every value that changes or is removed, and no value
-  Evidence: ran cdc1340aba38: sh -c 'out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionEditAsksOnce|TestEditQuestionSaysTheChoice)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionEditAsksOnce TestEditQuestionSaysTheChoice; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done && mise exec -- go test ./internal/confirm -count=1'
+  Evidence: ran 6d79a86cb94d: sh -c 'out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionEditAsksOnce|TestEditQuestionSaysTheChoice)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionEditAsksOnce TestEditQuestionSaysTheChoice; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done && mise exec -- go test ./internal/confirm -count=1'
 - [x] An edit is refused if the account changed since it was opened, and adding an account under a name that is taken is refused
-  Evidence: ran cdc1340aba38: sh -c 'out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionEditRefusesAChangedAccount)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionEditRefusesAChangedAccount; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
+  Evidence: ran 6d79a86cb94d: sh -c 'out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionEditRefusesAChangedAccount)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionEditRefusesAChangedAccount; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
 - [x] MCP cannot keep a stored value or replace an account that was edited in the extension without --allow-overwrite
-  Evidence: ran cdc1340aba38: sh -c 'out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionEditFromMCP)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionEditFromMCP; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
+  Evidence: ran 6d79a86cb94d: sh -c 'out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionEditFromMCP)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionEditFromMCP; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
 - [x] The name, the setting for agents, and how much of a website each site covers can be changed in the form without entering a secret
-  Evidence: ran cdc1340aba38: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -v -tags browser ./internal/e2e -run '\''^(TestPersonEditsAccount)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestPersonEditsAccount; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done && out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionEditAsksUnderAllow|TestExtensionRefusesWhatIsGivenTwice)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionEditAsksUnderAllow TestExtensionRefusesWhatIsGivenTwice; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
+  Evidence: ran 6d79a86cb94d: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -v -tags browser ./internal/e2e -run '\''^(TestPersonEditsAccount)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestPersonEditsAccount; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done && out=$(mise exec -- go test -v ./internal/cli -run '\''^(TestExtensionEditAsksUnderAllow|TestExtensionRefusesWhatIsGivenTwice)$'\'' -count=1) || { echo "$out"; exit 1; }; for t in TestExtensionEditAsksUnderAllow TestExtensionRefusesWhatIsGivenTwice; do echo "$out" | grep -q -- "--- PASS: $t " || exit 1; done'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran cdc1340aba38: sh -c 'mise exec -- task ci'
+  Evidence: ran 6d79a86cb94d: sh -c 'mise exec -- task ci'
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran cdc1340aba38: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip(f|Now)?\("'
+  Evidence: ran 6d79a86cb94d: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip(f|Now)?\("'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed cdc1340aba38: Read by an independent checker at 9ba7d1a, who found the docs true apart from the wording of a changed choice; the supervisor read that fix at 9bb3ecd against the code.
+  Evidence: claimed 6d79a86cb94d: Read by an independent checker at 9ba7d1a, who found the docs true apart from the wording of a changed choice; the supervisor read that fix, and the rebase over ACRED-77, against the code.
