@@ -1502,7 +1502,7 @@ Read in the source in January 2027; no real manager imported a file, which is a 
 
 ## Platforms
 
-Any Chromium-based browser that honors the two flags fits, on any operating system. Tested: Google Chrome 159 on macOS and Linux, ungoogled Chromium 159 on macOS, and Debian's Chromium 156 on Linux; CI is set up to run the browser tests on Linux against Chrome and a Chromium 159 snapshot. Firefox and Safari do not speak CDP, and the Firefox and WebKit builds Playwright drives use a private protocol that a second client cannot join, so they are out of scope.
+Any Chromium-based browser that honors the two flags fits, on any operating system. Tested: Google Chrome 159 on macOS and Linux, ungoogled Chromium 159 on macOS, and Debian's Chromium 156 on Linux; CI is set up to run the browser tests against Chrome on macOS and Linux, and on Linux against a Chromium 159 snapshot too. Firefox and Safari do not speak CDP, and the Firefox and WebKit builds Playwright drives use a private protocol that a second client cannot join, so they are out of scope.
 
 The secret stores, the save lock, how a secret command is run and killed, and the extension's socket are the operating-system-specific code. These are the default stores:
 
