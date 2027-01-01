@@ -259,6 +259,21 @@ func decodeSecret(s string) ([]byte, error) {
 	return b, nil
 }
 
+// Text is the configuration as another manager takes it, for an export only: the
+// base32 secret where the rest is the default, and else an otpauth URI under
+// label. Never print or log it.
+func (c Config) Text(label string) string {
+	secret := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(c.secret)
+	if c.algorithm == SHA1 && c.digits == DefaultDigits && c.period == DefaultPeriod {
+		return secret
+	}
+	query := url.Values{
+		"secret": {secret}, "algorithm": {c.algorithm.String()},
+		"digits": {strconv.Itoa(c.digits)}, "period": {strconv.Itoa(int(c.period / time.Second))},
+	}
+	return (&url.URL{Scheme: "otpauth", Host: "totp", Path: "/" + label, RawQuery: query.Encode()}).String()
+}
+
 // Step returns the time step containing t: floor(unix time / period).
 func (c Config) Step(t time.Time) int64 { return stepAt(t, c.period) }
 

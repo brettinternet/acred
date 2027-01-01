@@ -190,6 +190,36 @@ func TestUnknownAccount(t *testing.T) {
 	}
 }
 
+func testTOTP(t *testing.T, bytes int) *totp.Config {
+	t.Helper()
+	c, err := totp.New(make([]byte, bytes), totp.SHA1, totp.DefaultDigits, totp.DefaultPeriod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &c
+}
+
+// An account stored over the limits of a save can still be edited.
+func TestEditKeepsWhatIsOverTheLimits(t *testing.T) {
+	old := testAccount(t)
+	old.Password, old.TOTP = strings.Repeat("p", MaxSecretLength+1), testTOTP(t, MaxSecretLength)
+	old.Origins = nil
+	for i := range MaxSites + 1 {
+		old.Origins = append(old.Origins, fmt.Sprintf("https://host%d.example", i))
+	}
+	edit := Edit{
+		Account: Account{Alias: "renamed", Origins: old.Origins, CreatedVia: CreatedViaCLI},
+		Keep:    []string{FieldPassword, FieldTOTP},
+	}
+	if _, err := edit.Apply(old); err != nil {
+		t.Fatal(err)
+	}
+	edit.Account.Origins = append(slices.Clone(old.Origins), "https://one-more.example")
+	if _, err := edit.Apply(old); err == nil {
+		t.Fatal("a site was added to an account over the limit")
+	}
+}
+
 func TestSaveValidation(t *testing.T) {
 	ctx := context.Background()
 	tests := map[string]func(*Account){
@@ -208,6 +238,14 @@ func TestSaveValidation(t *testing.T) {
 		"no values":          func(a *Account) { a.Username, a.Password, a.TOTP = "", "", nil },
 		"zero TOTP":          func(a *Account) { a.TOTP = &totp.Config{} },
 		"unknown created_by": func(a *Account) { a.CreatedVia = "web" },
+		"password too long":  func(a *Account) { a.Password = strings.Repeat("p", MaxSecretLength+1) },
+		"TOTP too long":      func(a *Account) { a.TOTP = testTOTP(t, MaxSecretLength) },
+		"too many sites": func(a *Account) {
+			for i := range MaxSites + 1 {
+				a.Origins = append(a.Origins, fmt.Sprintf("https://host%d.example", i))
+			}
+		},
+		"site too long": func(a *Account) { a.Origins = []string{"https://" + strings.Repeat("a.", MaxSite/2) + "example"} },
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {

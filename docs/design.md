@@ -2,7 +2,7 @@
 
 acred is a local Go CLI that fills and submits saved credentials and TOTP codes in Chrome. A thin Model Context Protocol (MCP) server exposes the same actions to coding agents. Once an account is configured and the OS permits access, sign-in requires no keyboard shortcut or separate vault unlock, and no browser extension unless the browser to fill has [no debugging port](#browser-extension).
 
-Everything stays on the machine: secrets live in the operating system's secret store, or in [encrypted files](#file-store) if the user chooses, and leave the machine only in a [backup](#backup) that the user makes. The browser is reached over loopback, and acred talks to no network service.
+Everything stays on the machine: secrets live in the operating system's secret store, or in [encrypted files](#file-store) if the user chooses, and leave the machine only in a [backup](#backup) or an [export](#export) that the user makes. The browser is reached over loopback, and acred talks to no network service.
 
 ## How it works
 
@@ -214,6 +214,8 @@ A fill looks the item up directly by name and reads only the metadata until the 
 
 The username is in the metadata, and only there, so that a list can tell two accounts of one site apart without reading a secret. One being saved is at most 512 bytes of UTF-8 with no control characters, and a refusal does not repeat it. An account saved while the secret still held the username lists without one, and still fills it; saving it again moves the username.
 
+A password being saved is at most 4096 bytes, a TOTP secret at most 4096 characters in base32 or as an `otpauth://` URI, and an account has at most 100 sites of at most 512 bytes each, whichever client saves it, so that [`import`](#import) reads back what [`export`](#export) writes. An account stored with more is still read, filled, backed up, and restored, and an [edit](#editing-an-account) that leaves such a value alone is not refused for it.
+
 People are shown it, in the [popup](#filling-as-a-person), in the [terminal UI](#terminal-ui), and by `account list` when its output is a terminal, as `from a command` where a command prints it; no command runs to list. Agents are not given it: `list_accounts`, the answer of `save_account`, `--json` output, and a list to a pipe leave it out. That keeps it out of a transcript, and is no [boundary](#trust-boundaries) against an agent with a shell.
 
 Metadata is not confidential. The file store keeps it readable, and a Linux keyring may store attributes unencrypted, so usernames and the list of origins can be readable on disk there.
@@ -247,6 +249,7 @@ What reads the accounts does as follows:
 | the popup and the terminal UI                                                   | give the others, and a line naming it; in the terminal UI, Status says why                                                           |
 | [`backup`](#backup)                                                             | is refused for an account                                                                                                            |
 | [`import`](#import)                                                             | is refused for an account, which could be a login of the file                                                                        |
+| [`export`](#export)                                                             | is refused for an account                                                                                                            |
 | [`restore`](#restoring)                                                         | reads accounts by name, and is refused where one it would replace cannot be read                                                     |
 | `account add`, a rename, and the [terminal UI's form](tui.md#changing-accounts) | are refused where the file or metadata is that of the name to be taken; a name that is only suggested may instead be the next number |
 | the form's offer of an open tab's site                                          | is made from the accounts that can be read                                                                                           |
@@ -280,7 +283,7 @@ A name is 1 to 64 ASCII letters, digits, `.`, `_`, `-`, `@`, or `+`, and starts 
 
 The rule holds for every account, not only one that a question names today, since any account can come to be asked about: the popup asks before it saves or removes, `confirm` before each fill, and a command or a whole website before a save and a restore. [A question](#the-confirmation) is printable ASCII, so any other character takes six or more of its 64, and `café` reads as `caf\u00e9`: a name taken by `account add` would later be refused by a fill, a rename, or a backup, or not be known by the person asked. A name is also a command argument, where a leading `-` is read as an option and spaces and quotes need quoting, and it is matched by [`--account`](#which-accounts-a-server-uses) globs, where `*`, `?`, and `[` are not themselves. A question can still be too long for an account's sites and tokens; that is refused where it arises.
 
-An account stored under another name, as an earlier build could save one, is listed, filled, changed, renamed, and removed, so long as the name holds no whitespace, control characters, or path separators and is not `.` or `..`. No save under its name replaces it, except an [edit](#editing-an-account) that keeps the name, and no backup or restore takes it: a backup stops, names it, and prints the rename. A command that acred prints for a name that starts with a hyphen has it after `--`, as in `acred account edit --name <new name> -- -work`. Without `--` it is read as an option: a command on a stored account or token that has no such option says so, and adds that a name that starts with a hyphen goes after `--`. Where no command reaches the name, acred prints none and says to remove the item with the store's own tools.
+An account stored under another name, as an earlier build could save one, is listed, filled, changed, renamed, and removed, so long as the name holds no whitespace, control characters, or path separators and is not `.` or `..`. No save under its name replaces it, except an [edit](#editing-an-account) that keeps the name, and no backup, restore, or export takes it: a backup or an export stops, names it, and prints the rename. A command that acred prints for a name that starts with a hyphen has it after `--`, as in `acred account edit --name <new name> -- -work`. Without `--` it is read as an option: a command on a stored account or token that has no such option says so, and adds that a name that starts with a hyphen goes after `--`. Where no command reaches the name, acred prints none and says to remove the item with the store's own tools.
 
 ### One account across a website
 
@@ -509,13 +512,14 @@ acred token rm|remove <name> [--yes]
 acred backup <file>
 acred restore <file>
 acred import <file> [--agents allow|confirm|deny] [--allow-http]
+acred export <file>
 acred example-site [--port <n>] [--lookalike-port <n>]
 acred extension install|uninstall [--browser <name>]
 acred fill [<name>] [--only <field>[,<field>...]] [--target <id>] [--submit | --no-submit] [--yes]
 acred mcp [--account <glob>]... [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-overwrite]
 ```
 
-`fill`, `mcp`, `doctor`, and `tui` accept `--cdp-endpoint`, `--user-data-dir`, and `--extension`. These, the `account` and `token` commands, [`backup` and `restore`](#backup), and [`import`](#import) accept `--store <name>`, which selects the [store](#stores).
+`fill`, `mcp`, `doctor`, and `tui` accept `--cdp-endpoint`, `--user-data-dir`, and `--extension`. These, the `account` and `token` commands, [`backup` and `restore`](#backup), [`import`](#import), and [`export`](#export) accept `--store <name>`, which selects the [store](#stores).
 
 | Scenario                       | Command                                        |
 | ------------------------------ | ---------------------------------------------- |
@@ -549,7 +553,7 @@ On success, `--json` prints `{"alias", "origins", "fields", "values", "created_v
 
 `o` or `y` opens an account: its username, its further fields that are not secret, and its sites, and of each secret only that it is there or comes from a command, which is not run. A value can be copied, or shown, where it stays until 45 seconds have passed, its code ends, or the person leaves the account. The TOTP secret can be neither, only the current code, and a [passkey](#passkeys) is only marked `off`.
 
-A password or secret further field takes what [`tui.reveal`](#configuration) says: `confirm`, the default, asks each time with the [system's dialog](#the-confirmation), `allow` does not ask, and `deny` refuses. It resolves as `--reveal`, else `ACRED_TUI_REVEAL` if not empty, else the file. Over SSH, known by `SSH_CONNECTION` or `SSH_TTY`, the dialog would open on the other computer's screen, so `confirm` refuses there before anything is asked, as it does off macOS and wherever the system says it cannot ask. These values are then marked `off`, and choosing one says why and names the setting. The refusal is `not_permitted` and is decided from the metadata: it comes before the value is read, a command runs, or anything is asked. A username and a TOTP code are never asked about. A [backup](#backup) of every account takes the same setting, once. Whether the dialog opens for a program inside tmux has not been checked.
+A password or secret further field takes what [`tui.reveal`](#configuration) says: `confirm`, the default, asks each time with the [system's dialog](#the-confirmation), `allow` does not ask, and `deny` refuses. It resolves as `--reveal`, else `ACRED_TUI_REVEAL` if not empty, else the file. Over SSH, known by `SSH_CONNECTION` or `SSH_TTY`, the dialog would open on the other computer's screen, so `confirm` refuses there before anything is asked, as it does off macOS and wherever the system says it cannot ask. These values are then marked `off`, and choosing one says why and names the setting. The refusal is `not_permitted` and is decided from the metadata: it comes before the value is read, a command runs, or anything is asked. A username and a TOTP code are never asked about. A [backup](#backup) or an [export](#export) of every account takes the same setting, once. Whether the dialog opens for a program inside tmux has not been checked.
 
 A copy takes the first route that applies:
 
@@ -642,13 +646,13 @@ tui:
 The repository publishes the file's definition as a JSON Schema, [`schema/config.schema.json`](../schema/config.schema.json), which names every key, its values, and its default. The first line of the example points an editor at it for completion and validation. A test fails when the schema and the settings acred reads differ, so a key cannot be added to one and not the other.
 
 - `browser.extension` names an instance to fill. The top-level `extension` is another key: [`extension.save`](#changing-accounts) says what a save or removal from the extension takes, and [`extension.fill`](#asking-before-a-fill) what a fill from it takes. Neither has a flag or variable.
-- `tui.reveal` says what [showing or copying](#showing-and-copying) a password or secret further field takes, and what a [backup](#backup) takes. Its flag is `acred tui --reveal` and its variable `ACRED_TUI_REVEAL`; bare `acred` and `acred backup` take the variable and the file. Any other value is a usage error that does not repeat it.
+- `tui.reveal` says what [showing or copying](#showing-and-copying) a password or secret further field takes, and what a [backup](#backup) and an [export](#export) take. Its flag is `acred tui --reveal` and its variable `ACRED_TUI_REVEAL`; bare `acred`, `acred backup`, and `acred export` take the variable and the file. Any other value is a usage error that does not repeat it.
 - [`cache-dir`](#cache-directory) has no flag or variable either. Every other setting resolves the same way: a flag, then a variable, then the file, then the default. The browser keys carry the names of the flags, and a higher level replaces the browser binding whole. The three `store` keys are resolved one at a time, as described under [stores](#stores).
 - A relative `user-data-dir`, `store.path`, or `store.key-file` resolves against the working directory, as the flag does. A relative [`cache-dir`](#cache-directory) resolves against the directory of the file, so that processes started in different directories still share it. `~` and variables are not expanded, since no shell reads the file. A `cdp-endpoint` follows the [rules of the flag](#browser-binding), and one that is not loopback is a usage error like any other bad value.
 - The file is read strictly. An unknown key, a key given twice, a value of the wrong type, alias, merge key, or second document is refused, and so is a file that cannot be read, is not a regular file, is larger than 64 KiB, or that its group or others may write to, since whoever writes it chooses the browser that receives passwords. Each is a usage error naming the file and, where there is one, the key and line, but no value, which may be a secret put in the wrong place. A value is never converted: `user-data-dir: 9222` is refused. Words such as `yes` and `on` are strings, as in YAML 1.2.
 - An empty file, or one with only comments, sets nothing. So does a missing file, including one that `ACRED_CONFIG` names, which `doctor` warns about. A link to a missing file is an error.
 - An empty `ACRED_CONFIG` counts as unset. A relative `XDG_CONFIG_HOME` is ignored, as the XDG specification says, and so is a relative `HOME`, so the default never depends on the working directory.
-- `account add`, `list`, `check`, and `rm`, `backup`, `restore`, `import`, `fill`, `mcp`, `doctor`, `tui`, `acred` when it opens the terminal UI, and `extension install` and `uninstall` load it first, `mcp` at startup only, and the extension's [native host](#browser-extension) reads it for each request of its pages. `--help`, `--version`, `version`, and shell completion do not read it, so they work while it is being repaired.
+- `account add`, `list`, `check`, and `rm`, `backup`, `restore`, `import`, `export`, `fill`, `mcp`, `doctor`, `tui`, `acred` when it opens the terminal UI, and `extension install` and `uninstall` load it first, `mcp` at startup only, and the extension's [native host](#browser-extension) reads it for each request of its pages. `--help`, `--version`, `version`, and shell completion do not read it, so they work while it is being repaired.
 - Accounts are not in it. Nothing in the file adds an origin or names a secret, so the store remains the only place an account's policy lives.
 - There is no file per workspace. A repository chooses its browser through the arguments of the MCP server it configures, or the environment, and so cannot change a user's file.
 
@@ -661,9 +665,10 @@ The file is as trusted as the user's shell. An agent with a shell can edit it, w
 - Treat agents with a shell or browser debugging access as trusted. With debugging access they can inspect populated fields and use authenticated sessions, and where the acred extension is, operate its pages and ask its host, from its worker, to list and fill, which takes a confirmation they cannot give only under [`extension.fill: confirm`](#asking-before-a-fill), and to [save and remove](#changing-accounts), which by default takes one. A confirmation is only as firm as the [configuration file](#changing-accounts). The origin check guards against phishing, redirects, and mistakes; it does not contain an agent that has a shell. Neither does an account's [setting for agents](#what-agents-may-do-with-an-account), which an agent with a shell, or one that debugs the browser, can get around, nor [`--account`](#which-accounts-a-server-uses), which an agent with a shell can, as can one that debugs a browser with the extension, by working its popup as a person. Prefer dedicated, least-privileged test accounts.
 - Keep secrets out of the model's view by default. A fill that submits and succeeds returns only after the password or code has left its field or acred has cleared it, so a snapshot taken afterward does not contain it; one that fails may [leave it there](#cleanup). What remains: the username stays visible, login request bodies are readable through network inspection, and a page, or a script an agent put there before the fill, can copy a value elsewhere or put a code back. A fill that succeeds with submit off leaves the values in the page, where Playwright MCP snapshots show a password in plaintext and Chrome DevTools MCP shows one bullet per character.
 - Any local process can attach to a debugging port. The dedicated profile limits exposure to the sessions signed in there.
-- acred never emits a TOTP secret, only codes, and never a passkey's private key, except sealed in a [backup](#backup).
+- acred never emits a TOTP secret, only codes, and never a passkey's private key, except sealed in a [backup](#backup), and the TOTP secret in an [export](#export).
 - A [token](#tokens) keeps what opens another manager out of an agent's environment, and on the macOS keychain keeps the stored item out of reach. It does not contain an agent with a shell, which chooses the environment acred runs a command in, and an agent that debugs the browser still reads what the command's value fills.
-- A backup holds what nothing else hands out. An agent with a shell can run `acred backup` at a pseudo-terminal, with `tui.reveal` set to `allow` by variable or file, choose the passphrase, and so have every password, TOTP secret, and private key at once. `confirm` holds against it only where it cannot change the setting, which is not a thing to rely on. The [MCP server](#account-changes-over-mcp) and the extension have no backup and no restore. A restore saves what is in a file, commands included, on the approvals that `account add` takes, and an agent with a pseudo-terminal can answer its questions, and approve where the terminal is how acred asks.
+- An [export](#export) is the one place where acred writes secrets in the clear. An agent with a shell can run `acred export` at a pseudo-terminal, answer its question, and, with `tui.reveal` set to `allow` by variable or file, read every password and TOTP secret from the file. `confirm` holds against it only where it cannot change the setting. The [MCP server](#account-changes-over-mcp), the extension, and the terminal UI have no export.
+- A backup holds whole accounts, passkeys too, which nothing else hands out. An agent with a shell can run `acred backup` at a pseudo-terminal, with `tui.reveal` set to `allow` by variable or file, choose the passphrase, and so have every password, TOTP secret, and private key at once. `confirm` holds against it only where it cannot change the setting, which is not a thing to rely on. The [MCP server](#account-changes-over-mcp) and the extension have no backup and no restore. A restore saves what is in a file, commands included, on the approvals that `account add` takes, and an agent with a pseudo-terminal can answer its questions, and approve where the terminal is how acred asks.
 - The [terminal UI](#showing-and-copying) hands a stored secret back to whoever works it. A process that can run acred at a pseudo-terminal, such as an agent with a shell, can read usernames, codes, and, as `tui.reveal` allows, passwords and secret further fields, can change and remove accounts, and, by answering the question that names the site, can have a stored secret filled on another one. `confirm` does not hold against such an agent, since it can set `tui.reveal` for itself, by flag, variable, or file. It could already fill into a browser of its own making and read the page, so this makes an existing way shorter rather than opening the first. `confirm` guards against accidents, habit, and someone at an unlocked computer. An agent with the MCP server and no shell cannot work the terminal UI, but one that can run script in its browser can still read what is filled there.
 - A shown value is on the screen for anything that reads the terminal, such as `tmux capture-pane`, a session recorder, or an agent in the same pane. A copied one is on the clipboard for every program that may read it, until it is cleared.
 - A secret passes through the native host and the extension's worker on its way to the page, and from the extension's form to the host in a save. Neither logs it or keeps it outside the store, an error never repeats a username, password, TOTP secret, or field name or value, and the host sends a stored secret nowhere but into a realm whose origin acred checked.
@@ -685,7 +690,7 @@ Containment would take acred becoming the agent's only browser tool, with no scr
 
 ## Clients
 
-The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, `remove`, `rename`, `edit`, `view`, `reveal`, `backup`, `restore`, and `import`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
+The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, `remove`, `rename`, `edit`, `view`, `reveal`, `backup`, `restore`, `import`, and `export`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
 
 | Operation | Terminal                | Terminal UI             | MCP server                             | Extension                            |
 | --------- | ----------------------- | ----------------------- | -------------------------------------- | ------------------------------------ |
@@ -700,10 +705,11 @@ The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the 
 | `backup`  | yes                     | no                      | no                                     | no                                   |
 | `restore` | yes                     | no                      | no                                     | no                                   |
 | `import`  | yes                     | no                      | no                                     | no                                   |
+| `export`  | yes                     | no                      | no                                     | no                                   |
 
-[`backup` and `restore`](#backup) are the terminal's alone. A backup writes every stored secret, sealed.
+[`backup` and `restore`](#backup) and [`export`](#export) are the terminal's alone. A backup writes every stored secret, sealed, and an export writes passwords and TOTP secrets in the clear.
 
-`view` returns the username and what the metadata holds, and says which values come from a command. `reveal` returns one value of one account. Only the terminal UI's grant, a person's, has them, so no command prints a stored secret. A password or secret further field takes what `tui.reveal` says, and is `not_permitted` without it. A further client, such as a desktop application, is one more adapter and one more column. It can also run the CLI with `--json`, which prints these documents already.
+`view` returns the username and what the metadata holds, and says which values come from a command. `reveal` returns one value of one account. Only the terminal UI's grant, a person's, has them, so no command prints a stored secret; only an [export](#export) writes passwords to a file that can be read. A password or secret further field takes what `tui.reveal` says, and is `not_permitted` without it. A further client, such as a desktop application, is one more adapter and one more column. It can also run the CLI with `--json`, which prints these documents already.
 
 Each account records the client that saved it. Its `created_via` is `cli`, `mcp`, or `extension`, and `--allow-overwrite` is what lets the MCP server replace an account saved by another. An earlier build refuses to read an account saved by the extension.
 
@@ -849,7 +855,7 @@ On Linux, and elsewhere, `confirm` refuses. A desktop notification with Allow an
 
 ## Passkeys
 
-An account can hold a passkey of its own. acred makes the private key, keeps it in the store, and never sends it to the browser; no operation returns it, and only a [backup](#backup) writes it out, sealed. [Registering](#registering) one and [signing in](#signing-in-with-one) with it work over CDP and [through the extension](#browser-extension), for the CLI and the MCP server. The extension's popup, shortcut, and menu, and the [terminal UI](#terminal-ui), offer neither.
+An account can hold a passkey of its own. acred makes the private key, keeps it in the store, and never sends it to the browser; no operation returns it, and only a [backup](#backup) writes it out, sealed. An [export](#export) leaves it out. [Registering](#registering) one and [signing in](#signing-in-with-one) with it work over CDP and [through the extension](#browser-extension), for the CLI and the MCP server. The extension's popup, shortcut, and menu, and the [terminal UI](#terminal-ui), offer neither.
 
 A passkey is for a secure context on a host name: an `https` page, or a `localhost` name over `http`. acred refuses any other page before it goes into it, such as an `--allow-http` site or an IP address, `127.0.0.1` included, with `passkey_refused`.
 
@@ -1063,7 +1069,7 @@ Limits:
 
 `acred backup <file>` writes every account of the selected store to one encrypted file, and `acred restore <file>` brings them back into the selected store, on this machine or another, whatever the store is. Accounts in the macOS keychain never leave the Mac they were saved on, so this is what survives a lost Mac, and the way to another machine or store.
 
-A backup holds every account whole: values, commands and not what they print, [TOTP secrets](#totp-queue), [passkeys](#passkeys) with their private keys, sites with the [choice](#one-account-across-a-website) of each, further fields, and the [setting for agents](#what-agents-may-do-with-an-account). There is one file with every account, or none: no choice of accounts, and no unencrypted form. It holds no [token](#tokens): an account keeps the names of the tokens its commands get, and each is saved again on the other computer with `acred token add`.
+A backup holds every account whole: values, commands and not what they print, [TOTP secrets](#totp-queue), [passkeys](#passkeys) with their private keys, sites with the [choice](#one-account-across-a-website) of each, further fields, and the [setting for agents](#what-agents-may-do-with-an-account). There is one file with every account, or none: no choice of accounts, and no unencrypted form: to leave acred, there is [`export`](#export). It holds no [token](#tokens): an account keeps the names of the tokens its commands get, and each is saved again on the other computer with `acred token add`.
 
 **The file is as safe as its passphrase.** Whoever has both has every password and TOTP secret, and can try passphrases against a copy of the file for as long as they like. From the outside it says only that it is acred's, and which format.
 
@@ -1071,7 +1077,7 @@ A backup holds every account whole: values, commands and not what they print, [T
 
 Both commands need a terminal and take no `--json`: a passphrase is only ever read from the terminal, without echo, and is never an argument, a variable, or in a log. Neither is an MCP tool, and the extension has neither.
 
-A backup hands out every secret at once, TOTP secrets and private keys too, which nothing else does. So it takes what [showing a password](#showing-and-copying) takes, `tui.reveal`, as `ACRED_TUI_REVEAL` or the [configuration file](#configuration) says, once for the whole file: under `confirm`, the default, the [system's dialog](#the-confirmation) asks `write all 12 accounts to a backup`; under `deny`, and under `confirm` where acred cannot ask, as off macOS and over SSH, it is `not_permitted` and names the setting.
+A backup hands out every secret at once, and private keys, which nothing else hands out. So it takes what [showing a password](#showing-and-copying) takes, `tui.reveal`, as `ACRED_TUI_REVEAL` or the [configuration file](#configuration) says, once for the whole file: under `confirm`, the default, the [system's dialog](#the-confirmation) asks `write all 12 accounts to a backup`; under `deny`, and under `confirm` where acred cannot ask, as off macOS and over SSH, it is `not_permitted` and names the setting.
 
 In this order: acred refuses a file that exists or a directory it cannot make one in, refuses where the setting does, reads every account and stops at one it cannot take, asks for the approval, and asks for the passphrase. A passphrase has at least 12 characters and is typed twice. If none is typed, acred makes one of 6 words, drawn at random from the 7776 of the [EFF's large wordlist](https://www.eff.org/dice) (about 77 bits), separated by spaces, and shows it once. Then it reads the accounts again under the save lock, and stops if their names are not the ones the approval was for.
 
@@ -1210,6 +1216,56 @@ The formats were read in each manager's source or documentation in January 2027.
 | Bitwarden       | web 2026.11.6       | [`encrypted`, `items[]`](https://github.com/bitwarden/clients/blob/main/libs/tools/export-vault-core/src/services/individual-vault-export.service.ts) with [`type` 1 for a login](https://github.com/bitwarden/clients/blob/main/libs/common/src/models/export/cipher.export.ts), `login.uris[].uri` and `match` (4 a regular expression, 5 never), `login.totp`, and [`fields[]`](https://github.com/bitwarden/clients/blob/main/libs/common/src/models/export/field.export.ts) of `type` 0 text, 1 hidden, 2 boolean, 3 linked |
 | 1Password       | 1PUX version 3      | [`accounts[].vaults[].items[]`](https://support.1password.com/1pux-format/), `categoryUuid` `001` for a login, `details.loginFields` by `designation`, `overview.urls`; a section field's value is an object keyed by its kind, [`totp`](https://github.com/bitwarden/clients/blob/main/libs/importer/src/importers/onepassword/types/onepassword-1pux-importer-types.ts) among them                                                                                                                                             |
 
+## Export
+
+`acred export <file>` writes every account of the selected store to one file that other password managers import, so that a person can leave acred. **The file is not encrypted: anyone who can read it has every password and TOTP secret in it.** It is the one place where acred writes secrets in the clear. To keep a copy, use a [backup](#backup), which is sealed and loses nothing.
+
+The file is the JSON of a Bitwarden export, which [`import`](#import) reads too. There is no other format and no choice of accounts. For an agent with a shell this is the shortest way to every password and TOTP secret, as [trust boundaries](#trust-boundaries) says; the MCP server, the extension, and the terminal UI have no export.
+
+### Making one
+
+In this order, and no secret is read before the last step:
+
+1. It is refused without a terminal for stdin and stdout, with `--json`, for `-`, and where anything has the name, a link, a directory, or a device included, or no file can be made beside it.
+2. Whatever the settings, acred says that the file is not encrypted and asks. The default is no.
+3. It takes what [showing a password](#showing-and-copying) takes, `tui.reveal`, once for the whole file: under `confirm` the [system's dialog](#the-confirmation) asks `write all 12 accounts to a file that is not encrypted`; under `deny`, and under `confirm` where acred cannot ask, it is `not_permitted` and names the setting. An account whose metadata cannot be read stops it before the question. A token that cannot be read does not.
+4. It reads the accounts under the save lock, and stops if their names are not those the approval was for, or if one of them cannot be [taken](#what-a-backup-takes), as a backup does. The questions a restore would ask do not matter here.
+
+acred writes no file that `import` would refuse, as one of more than 20000 accounts or 32 MiB, and says so.
+
+No command runs. The new file has mode 0600 and is made as a backup is: it appears only when it is complete, and replaces nothing. A failure leaves no file. A process that is killed while it writes can leave the temporary file, `.acred-export-*`, which holds the secrets in the clear. At the end acred gives the path, and says to delete the file once it was imported; it does not delete it.
+
+### What the file holds
+
+Each account is one login: its name, username, and password; its TOTP secret, as a bare base32 secret, or as an `otpauth://totp/` URI where the digits, period, or algorithm are not 6, 30 seconds, and SHA-1; its further fields, the secret ones as hidden and the others as text; and its sites.
+
+What the file cannot hold is listed by the names of the accounts: a value that a command prints, and the tokens those commands get; a passkey; a site that is a pattern; and the choice `host` or `website-agents` of a site. An account with no username, password, TOTP secret, or field left is left out and listed. The setting for agents is not in the file for any account, which is said once.
+
+### Sites
+
+Bitwarden decides [by a match type of each site](https://bitwarden.com/help/uri-match-detection/) whether it fills there. acred writes each site that is not a pattern as the site and a `/`, with `Starts with` (2), which in Bitwarden holds for the pages of that scheme, host, and port and no other:
+
+| Match type               | Fills on                                                                                       | Against acred                                   |
+| ------------------------ | ---------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Base domain (0), default | every host of the registrable domain, and the person's equivalent domains; any scheme and port | more: `http` for an `https` site, any port      |
+| Host (1)                 | the same host and port, with any scheme                                                        | more: `http` for an `https` site                |
+| Starts with (2)          | an address that starts with the text                                                           | the site itself: **written**                    |
+| Exact (3)                | the one address                                                                                | not a site                                      |
+| Regular expression (4)   | an address that it matches, ignoring case                                                      | could miss the public suffix limit of a pattern |
+
+So a site whose choice is `website`, which acred fills for a person on [its whole website](#one-account-across-a-website), fills in Bitwarden on its own host alone. `host` and `website-agents` are written the same way. A pattern is left out: a regular expression cannot follow where acred's pattern stops, and is not a site to another manager.
+
+Another manager may fill wider than acred does. KeePassXC ignores the match type, and [gives a site](https://github.com/keepassxreboot/keepassxc/blob/e34978152a4acb1952a666ea03c28c6f1e996f96/src/browser/BrowserService.cpp) that is written without a port to every port, and any site to the subdomains of its host, also one whose choice is `host`.
+
+Read back with `acred import`, a site is the same, and an `http` site that is not this machine needs `--allow-http`. Every field is then secret, every choice `website`, and the account `deny` for agents unless `--agents` says otherwise.
+
+### What was checked
+
+Read in the source in January 2027; no real manager imported a file, which is a check by hand.
+
+- Bitwarden's clients at `625c544`: the [export types](https://github.com/bitwarden/clients/tree/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/common/src/models/export), its [JSON importer](https://github.com/bitwarden/clients/blob/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/importer/src/importers/bitwarden/bitwarden-json-importer.ts), which Vaultwarden's web vault uses too, and [how a site matches](https://github.com/bitwarden/clients/blob/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/common/src/vault/models/view/login-uri.view.ts).
+- KeePassXC at `e349781`: its [Bitwarden reader](https://github.com/keepassxreboot/keepassxc/blob/e34978152a4acb1952a666ea03c28c6f1e996f96/src/format/BitwardenReader.cpp). It takes nothing of a file without `folders`, which acred therefore writes, empty. It keeps the sites and ignores their match types; [how its browser integration fills them](#sites) was read too.
+
 ## Platforms
 
 Any Chromium-based browser that honors the two flags fits, on any operating system. Tested: Google Chrome 159 on macOS and Linux, ungoogled Chromium 159 on macOS, and Debian's Chromium 156 on Linux; CI is set up to run the browser tests on Linux against Chrome and a Chromium 159 snapshot. Firefox and Safari do not speak CDP, and the Firefox and WebKit builds Playwright drives use a private protocol that a second client cannot join, so they are out of scope.
@@ -1235,7 +1291,7 @@ Secrets cross the local, per-user bus socket in a `plain` session. The protocol'
 
 ### macOS
 
-acred stores accounts in the Data Protection keychain, not the legacy file-based login keychain that a bare command-line tool is limited to. Items are generic passwords in acred's own access group. They are marked for this device only, so they never sync to iCloud or move to another Mac, except through a [backup](#backup), and readable any time after the first unlock following a restart, so a fill does not depend on the screen being unlocked. There is no access prompt to approve: code outside the access group cannot read the items at all. acred calls Security.framework in process and never shells out to `/usr/bin/security`.
+acred stores accounts in the Data Protection keychain, not the legacy file-based login keychain that a bare command-line tool is limited to. Items are generic passwords in acred's own access group. They are marked for this device only, so they never sync to iCloud or move to another Mac, except through a [backup](#backup) or an [export](#export), and readable any time after the first unlock following a restart, so a fill does not depend on the screen being unlocked. There is no access prompt to approve: code outside the access group cannot read the items at all. acred calls Security.framework in process and never shells out to `/usr/bin/security`.
 
 macOS opens the Data Protection keychain only to code whose signature carries an application identifier and a keychain access group, and honors those entitlements only when a provisioning profile authorizes them. A profile needs a bundle to live in, so on macOS acred ships as a minimal app bundle with a symlink for the command line, the structure Apple documents for command-line tools that need restricted entitlements:
 
@@ -1285,8 +1341,8 @@ internal/cli       commands, flags, output, and the mcp subcommand
 internal/tui       the terminal UI, over an interface that internal/cli implements
 internal/confirm   asking the person in a dialog of the system's
 internal/clipboard the clipboard of the computer the person sits at
-internal/backup    the encrypted file of every account, and its passphrases
-internal/importer  reading the exports of other password managers
+internal/backup    the encrypted file of every account, its passphrases, and making a new file
+internal/importer  reading the exports of other password managers, and writing Bitwarden's
 internal/acrederr  stable failure codes shared by every package
 internal/origin    account origin parsing and matching
 internal/vault     accounts and the stores that keep them; secret commands

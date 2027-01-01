@@ -106,6 +106,29 @@ func (s *Service) Export(ctx context.Context, reach string, check func(Account) 
 	return items, nil
 }
 
+// Names returns the names of every account, sorted, without reading a secret. It
+// refuses where an account cannot be read, as Export does.
+func (s *Service) Names(ctx context.Context) ([]string, error) {
+	listing, err := s.ListOf(ctx, "", func(string) bool { return true })
+	if err == nil {
+		err = everyAccount(listing.Unreadable)
+	}
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(listing.Accounts))
+	for i, a := range listing.Accounts {
+		names[i] = a.Alias
+	}
+	return names, nil
+}
+
+// Account is the account that an item holds.
+func (i Item) Account() (Account, error) {
+	account, _, err := i.read()
+	return account, err
+}
+
 // errPasskeyKey is a passkey that no sign-in could use.
 var errPasskeyKey = errors.New("this account's passkey has a private key that acred cannot sign with")
 

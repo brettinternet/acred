@@ -129,11 +129,7 @@ func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	return err
 }
 
-// Limits on what is taken of one login.
 const (
-	maxImportSites  = 100
-	maxImportSite   = 300  // bytes, above what a host name can be
-	maxImportSecret = 4096 // bytes, of a password or TOTP secret
 	// maxShown is how much of a title, username, or field name of a file is
 	// printed.
 	maxShown = 80
@@ -183,7 +179,7 @@ func (o operations) compareImport(
 		row.skip, row.left = skip, left
 		row.name, row.username, row.sites = cut(login.Title), cut(login.Username), account.Origins
 		if len(row.sites) == 0 {
-			for _, site := range login.Sites[:min(len(login.Sites), maxImportSites)] {
+			for _, site := range login.Sites[:min(len(login.Sites), vault.MaxSites)] {
 				if shownSite := siteShown(site.URL); shownSite != "" {
 					row.sites = append(row.sites, shownSite)
 				}
@@ -201,7 +197,7 @@ func (o operations) compareImport(
 		row := &plan.rows[at[n]]
 		row.Imported = in
 		row.name, row.sites = in.Account.Alias, in.Account.Origins
-		over := fmt.Sprintf("the sites after the first %d", maxImportSites)
+		over := fmt.Sprintf("the sites after the first %d", vault.MaxSites)
 		if in.SitesOver && !slices.Contains(row.left, over) {
 			row.left = append(row.left, over)
 		}
@@ -227,7 +223,7 @@ func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault
 	var left []string
 	// needsHTTP says that a site would be taken with --allow-http.
 	needsHTTP := false
-	for _, site := range login.Sites[:min(len(login.Sites), maxImportSites)] {
+	for _, site := range login.Sites[:min(len(login.Sites), vault.MaxSites)] {
 		reason := site.Refuse
 		var o string
 		if reason == "" {
@@ -240,7 +236,7 @@ func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault
 				}
 			case strings.Contains(o, "*"):
 				reason = "a pattern"
-			case len(o) > maxImportSite:
+			case len(o) > vault.MaxSite:
 				reason = "too long for a site"
 			case splitsPassword(site.URL):
 				reason = `not a site that acred can use, with an "@" after its first "/", "?", or "#"`
@@ -256,8 +252,8 @@ func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault
 			account.Origins = append(account.Origins, o)
 		}
 	}
-	if len(login.Sites) > maxImportSites {
-		left = append(left, fmt.Sprintf("the sites after the first %d", maxImportSites))
+	if len(login.Sites) > vault.MaxSites {
+		left = append(left, fmt.Sprintf("the sites after the first %d", vault.MaxSites))
 	}
 	switch {
 	case login.Skip != "":
@@ -268,10 +264,10 @@ func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault
 		return account, nil, errSiteHTTP.Error()
 	case len(account.Origins) == 0:
 		return account, nil, "it has no site that acred can use"
-	case len(account.Password) > maxImportSecret:
-		return account, nil, fmt.Sprintf("its password is over %d bytes", maxImportSecret)
+	case len(account.Password) > vault.MaxSecretLength:
+		return account, nil, fmt.Sprintf("its password is over %d bytes", vault.MaxSecretLength)
 	}
-	if len(login.TOTP) > maxImportSecret {
+	if len(login.TOTP) > vault.MaxSecretLength {
 		left = append(left, "the TOTP secret, which is too long")
 	} else if seed, err := parseSeed(login.TOTP); err != nil {
 		left = append(left, "the TOTP secret: "+err.Error())
@@ -372,15 +368,7 @@ func cut(text string) string {
 func listImport(out io.Writer, plan importPlan) error {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "NAME\tUSERNAME\tSITES\tIMPORT")
-	// Each thing left out, with the logins that have it, in the order first met.
-	var what []string
-	of := map[string][]string{}
-	leave := func(thing, name string) {
-		if _, ok := of[thing]; !ok {
-			what = append(what, thing)
-		}
-		of[thing] = append(of[thing], shown(name))
-	}
+	var left omissions
 	for _, row := range plan.rows {
 		status := "new"
 		switch {
@@ -401,22 +389,20 @@ func listImport(out io.Writer, plan importPlan) error {
 			fmt.Fprintf(w, "\t\t%s\t\n", site)
 		}
 		for _, thing := range row.left {
-			leave(thing, row.name)
+			left.add(thing, row.name)
 		}
 	}
 	for _, other := range plan.other {
-		leave(other.Kind+", which is not a login", cut(other.Title))
+		left.add(other.Kind+", which is not a login", cut(other.Title))
 	}
 	if err := w.Flush(); err != nil {
 		return err
 	}
-	if len(what) == 0 && len(plan.columns) == 0 && plan.otherColumns == 0 {
+	if len(left.what) == 0 && len(plan.columns) == 0 && plan.otherColumns == 0 {
 		return nil
 	}
 	fmt.Fprintln(out, "Left out of the file:")
-	for _, thing := range what {
-		fmt.Fprintf(out, "  %s (%d): %s\n", shown(thing), len(of[thing]), strings.Join(of[thing], ", "))
-	}
+	left.print(out)
 	switch named, n := strings.Join(plan.columns, ", "), plan.otherColumns; {
 	case named != "" && n > 0:
 		fmt.Fprintf(out, "  columns that acred does not read: %s and %s\n", named, counted(n, "other"))
@@ -426,6 +412,29 @@ func listImport(out io.Writer, plan importPlan) error {
 		fmt.Fprintf(out, "  %s that acred does not read\n", counted(n, "column"))
 	}
 	return nil
+}
+
+// omissions is what an import or an export leaves out: each thing, with the
+// names that have it, in the order first met.
+type omissions struct {
+	what []string
+	of   map[string][]string
+}
+
+func (o *omissions) add(thing, name string) {
+	if _, ok := o.of[thing]; !ok {
+		if o.of == nil {
+			o.of = map[string][]string{}
+		}
+		o.what = append(o.what, thing)
+	}
+	o.of[thing] = append(o.of[thing], shown(name))
+}
+
+func (o omissions) print(out io.Writer) {
+	for _, thing := range o.what {
+		fmt.Fprintf(out, "  %s (%d): %s\n", shown(thing), len(o.of[thing]), strings.Join(o.of[thing], ", "))
+	}
 }
 
 // differing names the values that differ.

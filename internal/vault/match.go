@@ -249,6 +249,9 @@ func (s *Service) AddSite(ctx context.Context, summary AccountSummary, page stri
 	if r.String() != page || summary.Fit(page, false) != FitAsk {
 		return AccountSummary{}, errors.New("this site cannot be added to the account")
 	}
+	if len(summary.Origins) >= MaxSites {
+		return AccountSummary{}, errSites
+	}
 	return s.change(ctx, summary, func(a *Account) {
 		matches := maps.Clone(a.Match)
 		if matches == nil {

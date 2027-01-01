@@ -1,7 +1,7 @@
 // Package confirm asks the person at the computer, outside the browser and the
 // agent, whether to apply a change, to let an agent use an account, to fill one
-// they chose in the browser, to show or copy a secret value, or to write a
-// backup.
+// they chose in the browser, to show or copy a secret value, or to write every
+// account to a backup or an export.
 package confirm
 
 import (
@@ -41,6 +41,8 @@ const (
 	Copy = "copy"
 	// Backup writes every account, secrets and all, to one file.
 	Backup = "backup"
+	// Export writes the accounts to one file that is not encrypted.
+	Export = "export"
 )
 
 // Change is the whole of what is decided: it holds no value of the account.
@@ -48,7 +50,7 @@ type Change struct {
 	Operation string   `json:"operation"` // one of the operations above
 	Alias     string   `json:"alias"`
 	NewAlias  string   `json:"new_alias,omitempty"` // the name that a Rename, or a Save, gives
-	Origins   []string `json:"origins"`             // none of a Show, Copy, or Backup
+	Origins   []string `json:"origins"`             // none of a Show, Copy, Backup, or Export
 	// Added are those of Origins that a Save adds to an account while it keeps a
 	// stored secret.
 	Added []string `json:"added,omitempty"`
@@ -64,7 +66,7 @@ type Change struct {
 	// tokens it gets. The command is not shown.
 	Command  bool     `json:"command,omitempty"`
 	Tokens   []string `json:"tokens,omitempty"`
-	Accounts int      `json:"accounts,omitempty"` // how many a Backup writes
+	Accounts int      `json:"accounts,omitempty"` // how many a Backup or Export writes
 }
 
 // Confirmer asks the person about one change.
@@ -98,7 +100,7 @@ func (c Change) Text() (string, error) {
 	}
 	unshowable := func(r rune) bool { return r <= ' ' || r > '~' || r == ',' || r == '"' }
 	if c.Operation != Show && c.Operation != Copy && c.Operation != SaveToken && c.Operation != Backup &&
-		len(c.Origins) == 0 {
+		c.Operation != Export && len(c.Origins) == 0 {
 		return "", errors.New("a change names no site")
 	}
 	for _, o := range c.Origins {
@@ -117,6 +119,10 @@ func (c Change) Text() (string, error) {
 		text = "write 1 account to a backup"
 	case c.Operation == Backup && c.Accounts > 1:
 		text = "write all " + strconv.Itoa(c.Accounts) + " accounts to a backup"
+	case c.Operation == Export && c.Accounts == 1:
+		text = "write 1 account to a file that is not encrypted"
+	case c.Operation == Export && c.Accounts > 1:
+		text = "write all " + strconv.Itoa(c.Accounts) + " accounts to a file that is not encrypted"
 	case (c.Operation == Show || c.Operation == Copy) && c.Field != "":
 		// A further field's name is quoted and escaped, as the alias is.
 		what := "the password"

@@ -1,7 +1,7 @@
-// Package importer reads the file that another password manager exports. The file
-// may come from anyone: what is decoded is bounded, and no error holds a value of
-// it. The formats, and where each was checked, are under Import in
-// docs/design.md.
+// Package importer reads the file that another password manager exports, and
+// writes one of them, that of Bitwarden. A file that is read may come from
+// anyone: what is decoded is bounded, and no error holds a value of it. The
+// formats, and where each was checked, are under Import in docs/design.md.
 package importer
 
 import (

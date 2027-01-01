@@ -108,3 +108,15 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+// An export that import would refuse is not made.
+func TestBitwardenWritesNothingThatParseRefuses(t *testing.T) {
+	for name, entries := range map[string][]Entry{
+		"entries":   make([]Entry, maxEntries+1),
+		"too large": {{Password: strings.Repeat("a", maxData)}},
+	} {
+		if data, err := Bitwarden(entries); err == nil || data != nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %d bytes, %v", name, len(data), err)
+		}
+	}
+}

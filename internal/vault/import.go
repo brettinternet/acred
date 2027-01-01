@@ -36,9 +36,6 @@ type Imported struct {
 	SitesOver bool
 }
 
-// maxMergedSites bounds the sites that one login twice in a file can gather.
-const maxMergedSites = 100
-
 func sameTOTP(a, b Account) bool {
 	x, y := a.TOTP, b.TOTP
 	if x == nil || y == nil {
@@ -87,7 +84,7 @@ func mergeTwice(imported []Imported) {
 		for _, site := range in.Account.Origins {
 			switch {
 			case slices.Contains(first.Account.Origins, site):
-			case len(first.Account.Origins) >= maxMergedSites:
+			case len(first.Account.Origins) >= MaxSites:
 				first.SitesOver = true
 			default:
 				first.Account.Origins = append(slices.Clip(first.Account.Origins), site)

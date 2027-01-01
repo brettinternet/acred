@@ -27,6 +27,8 @@ type grant struct {
 	// backup permits writing every account, secrets and all, to a backup, and
 	// restore comparing one with the store and writing it back.
 	backup, restore bool
+	// export permits writing every account to a file that is not encrypted.
+	export bool
 	// imports permits adding the logins of another manager's export, and taking
 	// its password and TOTP secret into an account that has one.
 	imports bool
@@ -78,7 +80,7 @@ type shownAccount struct{ account *vault.AccountSummary }
 
 // The terminal is the person at their own shell.
 var terminalGrant = grant{
-	list: true, fill: true, remove: true, rename: true, edit: true, backup: true, restore: true, imports: true, save: savePolicy{unrestricted: true},
+	list: true, fill: true, remove: true, rename: true, edit: true, backup: true, restore: true, imports: true, export: true, save: savePolicy{unrestricted: true},
 }
 
 // mcpGrant is the MCP server's: what --allow-save permits, and no removal.
@@ -87,7 +89,7 @@ func mcpGrant(policy savePolicy) grant {
 }
 
 // operations is what every client of acred calls: list, fill, save, remove,
-// rename, edit, view, reveal, backup, restore, and import, each refused with not_permitted outside the client's
+// rename, edit, view, reveal, backup, restore, import, and export, each refused with not_permitted outside the client's
 // grant.
 type operations struct {
 	deps  Dependencies

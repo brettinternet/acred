@@ -240,9 +240,29 @@ func CheckUsername(username string) error {
 	return nil
 }
 
+// Limits on what is saved, so that acred import reads back what acred export
+// writes. Reading is not held to them.
+const (
+	MaxSites = 100
+	MaxSite  = 512 // bytes, above what a host name can be
+)
+
+// CheckTOTP checks a TOTP secret being saved, as long as another manager is given
+// it under the longest name. Its error never quotes it.
+func CheckTOTP(c *totp.Config) error {
+	if c != nil && len(c.Text(strings.Repeat("a", maxName))) > MaxSecretLength {
+		return fmt.Errorf("a TOTP secret is at most %d characters, in base32 or as an otpauth URI", MaxSecretLength)
+	}
+	return nil
+}
+
 // CheckPassword checks a password being saved. Its error never quotes it. One
-// stored with a control character is still read, filled, and backed up.
+// stored with a control character, or longer than this, is still read, filled,
+// and backed up.
 func CheckPassword(password string) error {
+	if len(password) > MaxSecretLength {
+		return fmt.Errorf("a password is at most %d bytes", MaxSecretLength)
+	}
 	if strings.ContainsFunc(password, unicode.IsControl) {
 		return errors.New("a password has no control characters, such as a tab or a line break")
 	}
@@ -272,6 +292,8 @@ func parseOrigins(raw []string, allowHTTP bool) ([]string, []origin.Rule, error)
 	}
 	return origins, rules, nil
 }
+
+var errSites = fmt.Errorf("an account has at most %d sites", MaxSites)
 
 // checkValues is what a save requires of the values and commands of an account.
 // None of it changes with the date, so a backup and a restore require it too.
@@ -319,7 +341,13 @@ func (a Account) Validate(allowHTTP bool) (Account, error) {
 	if err != nil {
 		return Account{}, err
 	}
+	if len(origins) > MaxSites {
+		return Account{}, errSites
+	}
 	for _, r := range rules {
+		if len(r.String()) > MaxSite {
+			return Account{}, fmt.Errorf("a site is at most %d bytes", MaxSite)
+		}
 		if err := r.ValidateNew(); err != nil {
 			return Account{}, err
 		}
@@ -353,6 +381,9 @@ func (a Account) Validate(allowHTTP bool) (Account, error) {
 			return Account{}, err
 		}
 		a.TOTP = &c
+		if err := CheckTOTP(a.TOTP); err != nil {
+			return Account{}, err
+		}
 	}
 	if a.Agents != "" && !ValidAgents(a.Agents) {
 		return Account{}, fmt.Errorf("the setting for agents must be %s, %s, or %s", AgentsAllow, AgentsConfirm, AgentsDeny)
