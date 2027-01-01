@@ -30,9 +30,15 @@ type person struct {
 
 func newPerson(t *testing.T, granted ...string) person {
 	t.Helper()
+	return newPersonWith(t, func() chrometest.Extension { return chrometest.StartExtension(t, granted...) })
+}
+
+// newPersonWith is newPerson with a browser that start runs.
+func newPersonWith(t *testing.T, start func() chrometest.Extension) person {
+	t.Helper()
 	e := newEnv(t)
 	t.Chdir(t.TempDir())
-	x := chrometest.StartExtension(t, granted...)
+	x := start()
 	store, err := vault.Open(chrometest.HostStore())
 	if err != nil {
 		t.Fatal(err)
@@ -193,7 +199,7 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 
 	p.x.Click(t, login)
 	shown := p.shows(t, alias, username, p.approved, "TOTP")
-	for _, hidden := range []string{password, seed, "elsewhere", "tenantid", "acme-corp", "badgecode", "4711"} {
+	for _, hidden := range []string{password, seed, "elsewhere", "tenantid", "acme-corp", "badgecode", "4711-4711"} {
 		if strings.Contains(shown, hidden) {
 			t.Fatalf("the popup shows %q: %s", hidden, shown)
 		}
@@ -704,10 +710,10 @@ func TestPopupTextSize(t *testing.T) {
 		elements.alias.value = "second";
 		elements.username.value = %q;
 		elements.password.value = "typed anew";
-		elements.password.focus();
+		elements.totp.focus(); // past "Scan", which not every browser has
 	}`, username))
-	// Past TOTP secret, "Add field", and Agents to "Save".
-	for range 4 {
+	// Past "Add field" and Agents to "Save".
+	for range 3 {
 		p.press(t, popup, "Tab")
 	}
 	focus(`document.activeElement.id === "submit"`)

@@ -104,9 +104,18 @@
           </div>
           <div class="shows" data-field="totp">
             <span
-              ><label for="totp">TOTP secret</label
+              ><label id="totp-label" for="totp">TOTP secret</label
               ><span class="tools"
-                ><button type="button" class="restore quiet" hidden>Restore</button></span
+                ><button type="button" class="restore quiet" hidden>Restore</button
+                ><button
+                  type="button"
+                  id="scan"
+                  class="quiet"
+                  aria-labelledby="scan totp-label"
+                  hidden
+                >
+                  Scan
+                </button></span
               ></span
             >
             <input id="totp" class="value" name="totp" type="password" autocomplete="off" />
