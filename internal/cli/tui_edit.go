@@ -1,0 +1,250 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/tui"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+func (c tuiClient) Writable(ctx context.Context) error {
+	accounts, err := c.deps.accounts()
+	if err == nil {
+		err = accounts.CheckKey()
+	}
+	if err != nil {
+		return drawable(err)
+	}
+	return ctx.Err()
+}
+
+// Site is siteOrigin, with the form's words for the refusals that name a flag.
+func (c tuiClient) Site(input string, allowHTTP bool) (string, error) {
+	site, err := siteOrigin(input, allowHTTP)
+	switch {
+	case errors.Is(err, errSiteHTTP):
+		return "", tui.ErrSiteHTTP
+	case errors.Is(err, errSiteSeveral):
+		return "", errors.New("one site to a line; + site adds another")
+	}
+	return site, err
+}
+
+func (c tuiClient) Name(ctx context.Context, site string) (string, error) {
+	accounts, err := c.deps.accounts()
+	if err != nil {
+		return "", err
+	}
+	return freeAlias(ctx, accounts, site)
+}
+
+// Save asks in the terminal UI before a site is added to an account that keeps a
+// secret. What lets agents do more, or runs a new command, is approved as at the
+// terminal.
+func (c tuiClient) Save(ctx context.Context, form tui.Form, ask tui.Ask) (string, error) {
+	edit, err := c.edit(ctx, form)
+	if err != nil {
+		return "", err
+	}
+	o := c.operations()
+	o.grant.approve = func(ctx context.Context, change confirm.Change) error {
+		// The form has shown the rest of the change.
+		if len(change.Added) == 0 {
+			return nil
+		}
+		yes, err := ask(ctx, "Also fill "+edit.Account.Alias+" on "+andList(change.Added)+"?")
+		if err == nil && !yes {
+			err = errDeclined
+		}
+		return err
+	}
+	o.grant.loosen = c.deps.approveMoreOr(func(ctx context.Context, question string, _ func(string) error) (bool, error) {
+		return ask(ctx, question)
+	})
+	saved, err := o.edit(ctx, form.Alias, form.SavedAt, edit)
+	var unfinished *vault.UnfinishedRename
+	var long *unaskableEdit
+	switch {
+	case errors.As(err, &long):
+		at := &tui.FieldError{Place: tui.PlaceName, Message: long.Error()}
+		if long.Site != "" {
+			at.Place, at.Index = tui.PlaceSite, slices.Index(edit.Account.Origins, long.Site)
+		}
+		return "", at
+	case errors.As(err, &unfinished):
+		return "", &vault.UnfinishedRename{Err: drawable(err)}
+	case errors.Is(err, vault.ErrNameTaken):
+		return "", &tui.FieldError{Place: tui.PlaceName, Message: "another account has this name"}
+	// The TUI tells these apart, and their messages repeat nothing.
+	case errors.Is(err, vault.ErrChanged), errors.Is(err, context.Canceled):
+		return "", err
+	case err != nil:
+		return "", drawable(err)
+	}
+	return saved.Alias, nil
+}
+
+// edit reads a form by the rules of account add. A refusal of one thing typed is
+// a *tui.FieldError, which does not repeat it.
+func (c tuiClient) edit(ctx context.Context, form tui.Form) (vault.Edit, error) {
+	var none vault.Edit
+	refuse := func(place tui.Place, index int, message string) (vault.Edit, error) {
+		return none, &tui.FieldError{Place: place, Index: index, Message: message}
+	}
+	accounts, err := c.deps.accounts()
+	if err != nil {
+		return none, drawable(err)
+	}
+	var old vault.AccountSummary
+	if form.Alias != "" {
+		old, err = accounts.Lookup(ctx, form.Alias)
+		if acrederr.IsCode(err, acrederr.UnknownAccount) {
+			return none, vault.ErrChanged
+		}
+		if err != nil {
+			return none, drawable(err)
+		}
+	}
+	account := vault.Account{Agents: form.Agents, CreatedVia: vault.CreatedViaCLI, Match: map[string]string{}}
+	edit := vault.Edit{AllowHTTP: form.AllowHTTP}
+
+	for i, typed := range form.Sites {
+		site := typed.Text
+		// A saved site stays as it is, http included.
+		saved := false
+		for _, o := range old.Origins {
+			saved = saved || o == site
+		}
+		if saved {
+			if _, _, err := parseAccountOrigins([]string{site}, true); err != nil {
+				return refuse(tui.PlaceSite, i, errSite.Error())
+			}
+		} else if site, err = c.Site(site, form.AllowHTTP); err != nil {
+			return refuse(tui.PlaceSite, i, err.Error())
+		}
+		if typed.Match != "" {
+			// A saved choice is not asked about again.
+			if !(saved && typed.Match == old.Choice(site)) && vault.CheckSiteMatch(site, typed.Match) != nil {
+				return refuse(tui.PlaceSite, i, "this site is for its host alone")
+			}
+			account.Match[site] = typed.Match
+		}
+		account.Origins = append(account.Origins, site)
+	}
+	if len(account.Origins) == 0 {
+		return refuse(tui.PlaceSite, 0, "an account needs a site")
+	}
+
+	account.Alias = strings.TrimSpace(form.Name)
+	if account.Alias == "" && form.Alias == "" {
+		if account.Alias, err = freeAlias(ctx, accounts, account.Origins[0]); err != nil {
+			return none, drawable(err)
+		}
+	}
+	// A name that is kept may be one that could not be saved today, which
+	// Apply says.
+	if account.Alias != form.Alias && vault.ValidateNewAlias(account.Alias) != nil {
+		return refuse(tui.PlaceName, 0, vault.NameRule)
+	}
+
+	controlled := func(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }
+	for _, v := range []struct {
+		name           string
+		input          tui.Input
+		place          tui.Place
+		value, command *string
+	}{
+		{vault.FieldUsername, form.Username, tui.PlaceUsername, &account.Username, &account.UsernameCommand},
+		{vault.FieldPassword, form.Password, tui.PlacePassword, &account.Password, &account.PasswordCommand},
+		{vault.FieldTOTP, form.TOTP, tui.PlaceTOTP, nil, &account.TOTPCommand},
+	} {
+		text := v.input.Text
+		switch {
+		case v.input.Keep:
+			edit.Keep = append(edit.Keep, v.name)
+		case v.input.Source == tui.Generated && v.name == vault.FieldPassword:
+			if account.Password, err = vault.GeneratePassword(); err != nil {
+				return none, err
+			}
+		case text == "":
+		// A blank TOTP secret is none, which would remove the saved one unsaid.
+		case v.name == vault.FieldTOTP && v.input.Source == tui.Typed && strings.TrimSpace(text) == "":
+			return refuse(v.place, 0, "the TOTP secret is blank")
+		case v.input.Source == tui.Command:
+			if strings.TrimSpace(text) == "" {
+				return refuse(v.place, 0, "the command is empty")
+			}
+			*v.command = text
+		case v.name == vault.FieldUsername:
+			if err := vault.CheckUsername(text); err != nil {
+				return refuse(v.place, 0, err.Error())
+			}
+			*v.value = text
+		case v.name == vault.FieldPassword:
+			if controlled(text) {
+				return refuse(v.place, 0, "a password has no control characters, such as a tab or a line break")
+			}
+			*v.value = text
+		case controlled(text):
+			return refuse(v.place, 0, "a TOTP secret has no control characters, such as a tab or a line break")
+		default:
+			// parseSeed's errors never hold the seed.
+			if account.TOTP, err = parseSeed(text); err != nil {
+				return refuse(v.place, 0, err.Error())
+			}
+		}
+	}
+
+	account.Values, account.SecretValues = map[string]string{}, map[string]string{}
+	var names []string
+	for i, field := range form.Fields {
+		name := strings.TrimSpace(field.Name)
+		names = append(names, name)
+		if err := vault.CheckFieldNames(names); err != nil {
+			return refuse(tui.PlaceFieldName, i, err.Error())
+		}
+		if field.Keep {
+			edit.Keep = append(edit.Keep, name)
+			continue
+		}
+		values := account.Values
+		if field.Secret {
+			values = account.SecretValues
+		}
+		values[name] = field.Value
+		if err := vault.CheckFields(account.Values, account.SecretValues); err != nil {
+			return refuse(tui.PlaceFieldValue, i, err.Error())
+		}
+	}
+	edit.Account = account
+	if form.Alias != "" {
+		return edit, nil
+	}
+	// A new account has no Apply, which checks the whole.
+	if _, err := account.Validate(form.AllowHTTP); err != nil {
+		return none, drawable(err)
+	}
+	return edit, nil
+}
+
+// Remove removes the account that the person agreed to remove, and no later one
+// of its name.
+func (c tuiClient) Remove(ctx context.Context, summary vault.AccountSummary) error {
+	o := c.operations()
+	// The terminal UI has asked, naming what goes.
+	o.grant.approve, o.grant.shown = nil, &shownAccount{&summary}
+	err := o.remove(ctx, summary.Alias)
+	if acrederr.IsCode(err, acrederr.UnknownAccount) {
+		return vault.ErrChanged
+	}
+	if err != nil && !errors.Is(err, vault.ErrChanged) {
+		return drawable(err)
+	}
+	return err
+}

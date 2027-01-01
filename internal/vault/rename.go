@@ -44,17 +44,25 @@ func (s *Service) Rename(ctx context.Context, summary AccountSummary, alias stri
 	if err != nil {
 		return none, err
 	}
+	account.Alias, account.SavedAt = alias, s.now()
+	return s.move(ctx, summary, account, queue)
+}
+
+// move saves account, which summary describes under another name, under its own,
+// and then removes that one. The caller holds the save lock.
+func (s *Service) move(ctx context.Context, summary AccountSummary, account Account, queue *totp.Queue) (AccountSummary, error) {
+	var none AccountSummary
+	old, alias := summary.Alias, account.Alias
 	if err := s.Free(ctx, alias); err != nil {
 		return none, err
 	}
-	old := account.Alias
-	account.Alias, account.SavedAt = alias, s.now()
 	// Encoded again, not copied: a store may seal the name into the item.
 	meta, sec, err := account.encode()
 	if err != nil {
 		return none, err
 	}
-	if account.TOTP != nil || account.TOTPCommand != "" {
+	// The codes given out under the old name are those of the account as it was.
+	if summary.TOTPPeriod > 0 {
 		release, err := queue.Handover(old, alias, summary.TOTPPeriod)
 		if err != nil {
 			return none, err
@@ -97,7 +105,17 @@ func bothNames(err error, old, alias string) error {
 func Explain(message string, err error) error {
 	coded, ok := errors.AsType[*acrederr.Error](err)
 	if !ok {
-		return fmt.Errorf("%s: %w", message, err)
+		return &UnfinishedRename{fmt.Errorf("%s: %w", message, err)}
 	}
-	return &acrederr.Error{Code: coded.Code, Message: message + ": " + coded.Error(), Details: coded.Details, Err: err}
+	return &UnfinishedRename{
+		&acrederr.Error{Code: coded.Code, Message: message + ": " + coded.Error(), Details: coded.Details, Err: err},
+	}
 }
+
+// UnfinishedRename is a rename that may have left the account under both names,
+// which its error says.
+type UnfinishedRename struct{ Err error }
+
+func (e *UnfinishedRename) Error() string { return e.Err.Error() }
+
+func (e *UnfinishedRename) Unwrap() error { return e.Err }

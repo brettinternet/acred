@@ -47,8 +47,11 @@ const (
 type Change struct {
 	Operation string   `json:"operation"` // one of the operations above
 	Alias     string   `json:"alias"`
-	NewAlias  string   `json:"new_alias,omitempty"` // the name that Rename gives
+	NewAlias  string   `json:"new_alias,omitempty"` // the name that a Rename, or a Save, gives
 	Origins   []string `json:"origins"`             // none of a Show, Copy, or Backup
+	// Added are those of Origins that a Save adds to an account while it keeps a
+	// stored secret.
+	Added []string `json:"added,omitempty"`
 	// Replaces says that a save is of an alias that has an account, or of a token
 	// that is saved or that accounts name.
 	Replaces bool `json:"replaces"`
@@ -125,6 +128,8 @@ func (c Change) Text() (string, error) {
 		text = "rename the account " + alias + " to " + newAlias
 	case c.Operation == Remove:
 		text = "remove the account " + alias + " of " + origins
+	case c.Operation == Save && c.Replaces && c.NewAlias != "":
+		text = "replace the account " + alias + " with one named " + newAlias + " for " + origins
 	case c.Operation == Save && c.Replaces:
 		text = "replace the account " + alias + " with one for " + origins
 	case c.Operation == Save:

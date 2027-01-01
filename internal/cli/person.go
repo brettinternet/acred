@@ -334,6 +334,29 @@ func (d Dependencies) approveFill(ctx context.Context, change confirm.Change, si
 // more with an account, or saving a command or a token: outside the terminal
 // where acred can, and else with a yes at the terminal.
 func (d Dependencies) approveMore(cmd *urfave.Command) func(context.Context, confirm.Change) error {
+	return d.approveMoreOr(func(ctx context.Context, question string, refused func(string) error) (bool, error) {
+		if cmd.Bool("json") || !d.Prompter.Terminal() {
+			err := refused("here it is a yes at a terminal")
+			if coded, ok := errors.AsType[*acrederr.Error](err); ok && cmd.Bool("json") {
+				coded.Details["advice"] = "run it without --json"
+			}
+			return false, err
+		}
+		defer d.Prompter.Close()
+		yes, err := askYesNo(ctx, d.Prompter, question+" [y/N] ")
+		if err != nil {
+			return false, err
+		}
+		// Output needs the terminal restored.
+		return yes, d.Prompter.Close()
+	})
+}
+
+// approveMoreOr is approveMore of a client that takes the yes at the terminal
+// with yes, where it comes to that.
+func (d Dependencies) approveMoreOr(
+	yes func(ctx context.Context, question string, refused func(string) error) (bool, error),
+) func(context.Context, confirm.Change) error {
 	return func(ctx context.Context, change confirm.Change) error {
 		what := "letting agents do more"
 		switch change.Operation {
@@ -371,23 +394,14 @@ func (d Dependencies) approveMore(cmd *urfave.Command) func(context.Context, con
 			}
 			return refused(why)
 		}
-		if cmd.Bool("json") || !d.Prompter.Terminal() {
-			err := refused("here it is a yes at a terminal")
-			if coded, ok := errors.AsType[*acrederr.Error](err); ok && cmd.Bool("json") {
-				coded.Details["advice"] = "run it without --json"
-			}
-			return err
-		}
-		defer d.Prompter.Close()
-		yes, err := askYesNo(ctx, d.Prompter, strings.ToUpper(text[:1])+text[1:]+"? [y/N] ")
+		approved, err := yes(ctx, strings.ToUpper(text[:1])+text[1:]+"?", refused)
 		if err != nil {
 			return err
 		}
-		if !yes {
+		if !approved {
 			return refused(errDeclined.Error())
 		}
-		// Output needs the terminal restored.
-		return d.Prompter.Close()
+		return nil
 	}
 }
 

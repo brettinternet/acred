@@ -1,0 +1,205 @@
+package cli
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+// edit saves a whole account as a client that shows one has it. With no alias it
+// adds one, and a name that is taken is vault.ErrNameTaken. Else it saves over
+// the account of alias that was saved at replaces, keeping what the edit names,
+// and any other is vault.ErrChanged.
+//
+// No edit takes an account whose approval a restore could ask to one that it
+// could not: that is an *unaskableEdit. What lets agents do more, and a new
+// command, is approved as for any save. A site added while a stored secret is
+// kept is in the change that approve is given, and is refused without one.
+func (o operations) edit(ctx context.Context, alias string, replaces time.Time, edit vault.Edit) (accountView, error) {
+	var none accountView
+	if !o.grant.edit || !o.grant.save.permitted() {
+		return none, refuse("edit")
+	}
+	name := edit.Account.Alias
+	if err := o.grant.mayName(name); err != nil {
+		return none, err
+	}
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return none, err
+	}
+	if alias == "" {
+		if err := accounts.Free(ctx, name); err != nil {
+			return none, err
+		}
+		// Nor one that takes the name while a question is open.
+		o.grant.shown = &shownAccount{}
+		return o.save(ctx, edit.Account, edit.AllowHTTP)
+	}
+	if err := o.grant.mayName(alias); err != nil {
+		return none, err
+	}
+	summary, err := accounts.Lookup(ctx, alias)
+	if acrederr.IsCode(err, acrederr.UnknownAccount) {
+		return none, vault.ErrChanged
+	}
+	if err != nil {
+		return none, err
+	}
+	if !summary.SavedAt.Equal(replaces) {
+		return none, vault.ErrChanged
+	}
+	change := confirm.Change{Operation: confirm.Save, Alias: alias, Replaces: true}
+	if name != alias {
+		if !o.grant.rename {
+			return none, refuse("rename")
+		}
+		if err := accounts.Free(ctx, name); err != nil {
+			return none, err
+		}
+		change.NewAlias = name
+	}
+	old, err := accounts.Reveal(ctx, summary)
+	if err != nil {
+		return none, err
+	}
+	// Checked, and refused, before the person is asked about it.
+	account, err := edit.Apply(old)
+	if err != nil {
+		return none, err
+	}
+	change.Origins = account.Origins
+	var added []string // sites that the account does not have
+	for _, site := range account.Origins {
+		if !slices.Contains(summary.Origins, site) {
+			added = append(added, site)
+		}
+	}
+	command := change
+	command.Command, command.Tokens = true, tokenNames(account)
+	newCommand := hasNewCommand(old, account)
+	if err := askableEdit(old, account, added, command, newCommand); err != nil {
+		return none, err
+	}
+
+	if vault.LetsAgentsDoMore(summary.Agents, account.Agents) {
+		if err := o.askForMore(ctx, alias, vault.AgentSites(account.Origins, account.Match), account.Agents); err != nil {
+			return none, err
+		}
+	}
+	if domains := account.NewlyForAgents(&summary); len(domains) > 0 {
+		if err := o.askForWebsites(ctx, alias, domains); err != nil {
+			return none, err
+		}
+	}
+	// A command can hand over whatever it reaches, so the person approves a new
+	// one.
+	if newCommand {
+		if o.grant.loosen == nil {
+			return none, notPermitted("this client may not save an account with a command", map[string]any{"alias": alias})
+		}
+		if err := o.grant.loosen(ctx, command); err != nil {
+			return none, err
+		}
+	}
+	if keepsSecret(summary, edit.Keep) {
+		change.Added = added
+	}
+	switch {
+	case o.grant.approve != nil:
+		if err := o.grant.approve(ctx, change); err != nil {
+			return none, err
+		}
+	case len(change.Added) > 0:
+		return none, notPermitted("adding a site to an account while keeping its secrets takes your approval; "+
+			"nothing was changed", map[string]any{"alias": alias})
+	}
+	// It fails if the account was replaced, or the name taken, meanwhile.
+	saved, err := accounts.Edit(ctx, summary, edit, o.deps.Queue)
+	if err != nil {
+		return none, err
+	}
+	return viewOf(saved), nil
+}
+
+// unaskableEdit is an edit that would leave an account whose command, or agents'
+// use of it on its websites, could not be approved at a restore, which a backup
+// therefore refuses. Site is the site that was added, or newly set to
+// website-agents, where the refusal belongs, and empty for the name.
+type unaskableEdit struct {
+	Site string
+	error
+}
+
+func (e *unaskableEdit) Unwrap() error { return e.error }
+
+// askableEdit refuses an edit of old into account that a restore could not ask
+// about. An account that is past the limit already is still saved, unless the
+// edit renames it, adds a site, or gives it a new command, whose question is
+// command.
+func askableEdit(old, account vault.Account, added []string, command confirm.Change, newCommand bool) error {
+	fits := func(a vault.Account, name string) bool {
+		return (!a.HasCommand() || commandAskable(name, a.Origins, tokenNames(a))) &&
+			websiteAskable(name, a.Origins, a.Match)
+	}
+	renamed := account.Alias != old.Alias
+	if !renamed && len(added) == 0 && !newCommand && !fits(old, old.Alias) {
+		return nil
+	}
+	// The question about a new command also names the name the account had.
+	var asked error
+	if newCommand {
+		_, asked = command.Text()
+	}
+	if asked == nil && fits(account, account.Alias) {
+		return nil
+	}
+	refused := &unaskableEdit{error: tooLong(old.Alias)}
+	// With the name it had, it would fit: the name is what to change.
+	if renamed && fits(account, old.Alias) {
+		return refused
+	}
+	if len(added) > 0 {
+		refused.Site = added[len(added)-1]
+	}
+	for _, site := range account.Origins {
+		if slices.Contains(old.Origins, site) && account.Match[site] == vault.MatchWebsiteAgents &&
+			old.Match[site] != vault.MatchWebsiteAgents {
+			refused.Site = site
+		}
+	}
+	return refused
+}
+
+// tooLong refuses a change after which a restore could not ask about the account.
+func tooLong(alias string) error {
+	return notPermitted("too long to ask your approval of; take a shorter name, or fewer sites, tokens, "+
+		"or agent websites", map[string]any{"alias": alias})
+}
+
+// keepsSecret reports whether the account keeps anything secret through an edit
+// that keeps these values. A passkey is always kept.
+func keepsSecret(account vault.AccountSummary, keep []string) bool {
+	return account.Passkey != nil || slices.ContainsFunc(keep, func(name string) bool {
+		return name == vault.FieldPassword || name == vault.FieldTOTP || slices.Contains(account.SecretFields, name) ||
+			name == vault.FieldUsername && account.UsernameFromCommand
+	})
+}
+
+// hasNewCommand reports whether account runs a command that old did not.
+func hasNewCommand(old, account vault.Account) bool {
+	for _, command := range [][2]string{
+		{old.UsernameCommand, account.UsernameCommand},
+		{old.PasswordCommand, account.PasswordCommand},
+		{old.TOTPCommand, account.TOTPCommand},
+	} {
+		if command[1] != "" && command[1] != command[0] {
+			return true
+		}
+	}
+	return false
+}

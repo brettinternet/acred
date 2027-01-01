@@ -1,6 +1,6 @@
 # Terminal UI
 
-Partly implemented: [opening it](#starting-it), the [list of accounts](#accounts) with their open tabs, its filter, help, [Status](#status), [filling](#filling), and [opening an account](#an-account) to show and copy its values. [Changing accounts](#changing-accounts) is proposed, and its keys do nothing yet. [design.md](design.md) describes how acred behaves today and stays the design of record for its security. Where this document changes that behavior, it says so under [Changes to the contract](#changes-to-the-contract).
+Implemented. [design.md](design.md) describes how acred behaves and stays the design of record for its security. [Changes to the contract](#changes-to-the-contract) says where the terminal UI changed it.
 
 The terminal UI (TUI) is for a person who works with acred in a terminal, on this machine or over SSH: to see the accounts, sign in on an open tab, see or copy a value, change accounts, and find out what is wrong. Looking at an account and editing it work as they do [in the extension](extension-accounts.md).
 
@@ -52,7 +52,7 @@ There is no passphrase, and no SSH server in acred.
 - As the window narrows, a long SITE is cut first, then FIELDS goes, then SITE shrinks further, and then USERNAME goes. NAME and TAB stay. A site that is cut loses its `https://`. The two lines of detail, which name the fields of the selected account, appear only when there is room, as at 80×24.
 - Tabs are read again every 5 seconds, and after a fill. The store is read at the start, on `r`, and after a change, and never on a timer, since listing a locked Linux keyring asks for it to be unlocked.
 - Reading tabs writes nothing. Like `doctor`, it does not create `.acred/.gitignore`; a fill does.
-- With no accounts, the list says so and names `acred account add`; once accounts can be added here, it offers `a`.
+- With no accounts, the list says so and offers `a`.
 - If the store fails at the start, Status opens in place of the list.
 
 | Key                                       | Does                                                  |
@@ -92,7 +92,7 @@ There is no passphrase, and no SSH server in acred.
  ▎ Password   ••••••••
    TOTP code  492 817                                                       18s
    account    123456789012
-   pin        ••••••••                                           from a command
+   pin        ••••••••
    Sites      https://github.com
 
  saved at the terminal · Dec 30 14:02
@@ -108,7 +108,7 @@ There is no passphrase, and no SSH server in acred.
 | `enter` `y`     | Copy the value                                    |
 | `u` `p` `t`     | Copy the username, password, or TOTP code at once |
 | `v`             | Show the value, or hide it                        |
-| `e` `d`         | [Edit, remove](#changing-accounts), proposed      |
+| `e` `d`         | [Edit, remove](#changing-accounts)                |
 | `esc`           | Cancel what runs, else go back                    |
 
 - The username and the further fields that are not secret are in view. A secret is eight bullets whatever its length, and a TOTP code six.
@@ -159,18 +159,21 @@ So over SSH the value lands on the clipboard of the computer the person sits at,
 ## Changing accounts
 
 ```text
- acred › edit github
-   Name        github
-   Site        https://github.com
-   Site        https://gist.github.com                                       new
+ acred  keychain   Chrome 159
+
+ edit github
+
+   Name        github                                                      saved
+   Site        https://github.com                          saved · whole website
+   Site        https://gist.github.com                       new · whole website
    + site
-   Username    ann
+   Username    ann                                                         saved
  ▎ Password    ••••••••                                                    typed
    TOTP secret                                                removed when saved
-   account     123456789012
-   pin         ••••••••                                          saved · command
+   account     123456789012                                                saved
+   pin         ••••••••                                          saved
    + field
-   Agents      allow
+   Agents      allow                                                       saved
 
  ctrl+s save  ctrl+t source  ctrl+o show  ctrl+r restore  esc discard
 ```
@@ -179,18 +182,19 @@ One form adds and edits. Adding starts with nothing saved. A changed name rename
 
 - **Add** offers the site of an open tab that no account fits, if there is exactly one, and suggests the name as `account add` does. What a site becomes is shown as it is typed. A name that is taken is refused at its field, since `e` is how an account is changed.
 - **Edit** (`e`) opens filled in, and **what is not touched stays**. A saved secret is eight bullets marked `saved`, and its value is not in the form. The first key replaces the whole of it. Clearing a field removes it, and it then says `removed when saved`. `ctrl+r` puts back what was saved, in any field.
-- The right side says what a save will do with each value: `saved` stays, and `typed`, `generated`, or `command` replaces it.
+- The right side says what a save will do with each value: `saved` stays, `typed`, `generated`, or `command` replaces it, and `removed when saved` drops it. A saved value whose type is changed, with nothing typed yet, stays, marked `saved value stays` or `saved command stays`. A passkey is there as `kept`, and cannot be typed.
 - `tab` and `enter` move to the next field. On Username, Password, and TOTP secret, `ctrl+t` changes between typing the value and naming a command that prints it, and on Password also a [generated](design.md#accounts-and-secrets) one. A command is shown as it is typed, as on the command line. A saved one is marked `saved · command` and not shown, since it can hold a token.
 - `ctrl+o` shows and hides a secret that was typed. A saved one is shown in [the account](#an-account).
-- **`+ site`** and **`+ field`** add a line. A field has a name and a value and starts as secret, because agents can list the ones that are not; `ctrl+t` changes that. `ctrl+x` removes a site or a field. An existing field keeps its name and whether it is secret.
-- **Another site** keeps the stored secrets. It decides where a password may go, so saving asks first, naming what is new: `Also fill github on https://gist.github.com? y/n`. A site is new unless the account has exactly that one. Nothing else in an edit asks.
+- **`+ site`** and **`+ field`** add a line with `enter`. A field has a name and a value and starts as secret, because agents can list the ones that are not; `ctrl+t` changes that, and empties a value typed as secret. `ctrl+x` removes a site or a field; a saved one stays in view until the save, so that `ctrl+r` can put it back. An existing field keeps its name and whether it is secret.
+- A value is typed or pasted. A paste of several lines is refused.
+- **Another site** keeps the stored secrets. It decides where a password may go, so saving asks first, naming what is new: `Also fill github on https://gist.github.com? y/n`. A site is new unless the account has exactly that one. A new or changed command, and letting agents do more, ask for approval too.
 - An `http` site that is not this machine is refused unless "allow http" is checked, which appears only then.
 - A refusal is shown at its field and keeps what was typed. No refusal repeats a site, name, or value.
-- `esc` asks before it discards a form in which anything was changed.
+- `esc` asks before it discards a form in which anything was changed, and so does `ctrl+c`, the only key that quits from a form. While a save runs, `esc` cancels it.
 - **Remove** (`d`) asks, naming the account and its sites. `y` removes.
 - Editing and removing apply only if the account is still the one that was shown. Otherwise they are refused, to be tried again.
 
-An account saved or edited here has `created_via` `cli`. The rules of an edit, which are what is kept, what is removed, and what counts as a new site, are those of [the extension](extension-accounts.md#messages), in one implementation.
+An account saved or edited here has `created_via` `cli`. The rules of an edit, which are what is kept, what is removed, and what counts as a new site, are [those of design.md](design.md#editing-an-account), in one implementation that the extension is to use.
 
 ## Status
 
@@ -206,7 +210,7 @@ The checks of [`acred doctor`](design.md#doctor), with the same messages, codes,
 
 ## Changes to the contract
 
-Those of showing and copying are in `design.md`. That of editing is to be made there when it is built:
+These are in `design.md`:
 
 - **Clients.** Two new operations. `view` returns the username and what the metadata holds. `reveal` returns one value of one account. The TUI has a grant of its own, a person's, which has both. The grant of the other terminal commands has neither, so no command prints a stored secret. A password or secret further field takes what `tui.reveal` says, and is `not_permitted` without it. The extension gets the same two [by its own setting](extension-accounts.md#changes-to-the-contract), and the MCP server neither.
 - **An account changes only as a whole**, apart from [adding a passkey](design.md#registering), its [setting for agents](design.md#what-agents-may-do-with-an-account), and [its name](design.md#renaming-an-account), and a stored secret cannot be pointed at a new site without supplying it again. In the TUI the second part becomes: without supplying it again, or answering the question that names the site. `account add` keeps the rule as it is.

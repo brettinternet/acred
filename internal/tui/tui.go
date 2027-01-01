@@ -39,6 +39,18 @@ type Client interface {
 	// Reveal returns one value of an account, to be shown or else copied. It may
 	// wait for the person's approval or for a TOTP period.
 	Reveal(ctx context.Context, alias, field string, show bool) (Revealed, error)
+	// Writable reports why no account can be saved.
+	Writable(ctx context.Context) error
+	// Site is what a typed site is saved as. It is ErrSiteHTTP for one that takes
+	// allowHTTP, and no error repeats the input.
+	Site(input string, allowHTTP bool) (string, error)
+	// Name is a name for a new account of the site, which no account has.
+	Name(ctx context.Context, site string) (string, error)
+	// Save adds or edits an account, and returns its name. It may ask the person a
+	// question, and wait. A refusal of one thing typed is a *FieldError.
+	Save(ctx context.Context, form Form, ask Ask) (string, error)
+	// Remove removes the account, if it is still as summary shows it.
+	Remove(ctx context.Context, summary vault.AccountSummary) error
 }
 
 // Browser is the bound browser and its open tabs.
@@ -114,6 +126,7 @@ const (
 	statusScreen
 	helpScreen
 	accountScreen
+	formScreen
 )
 
 type (
@@ -176,6 +189,9 @@ type model struct {
 
 	account   *account
 	reads     int // of accounts that were opened
+	form      *form
+	forms     int       // that were opened
+	ask       *question // which y or n answers
 	revealing *revealing
 	shown     *shown
 	copied    *copied
@@ -311,7 +327,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.accounts, m.loaded = msg.accounts, true
 			m.reselect()
 			cmd = m.accountsRead()
-		} else if !m.answered {
+		} else if !m.answered && m.screen != formScreen {
 			m.screen, m.filtering, m.scroll = statusScreen, false, 0
 		}
 		m.answered = true
@@ -335,10 +351,22 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.filled(msg)
 	case spinnerMsg:
 		m.spinning = false
-		if m.filling != nil || m.revealing != nil {
+		if m.filling != nil || m.revealing != nil || m.form != nil && m.form.saving {
 			m.frame++
 			cmd = m.spin()
 		}
+	case openedMsg:
+		cmd = m.opened(msg)
+	case nameMsg:
+		if f := m.form; f != nil && f.run == msg.run && f.suggestFor == msg.site {
+			f.suggestion = msg.name
+		}
+	case askedMsg:
+		cmd = m.asked(msg)
+	case savedMsg:
+		cmd = m.saved(msg)
+	case removedMsg:
+		cmd = m.removed(msg)
 	case viewMsg:
 		m.viewed(msg)
 	case revealedMsg:
@@ -352,7 +380,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tabsTickMsg:
 		cmd = tea.Batch(tabsTick(), m.loadTabs())
 	case tea.PasteMsg:
-		if m.filtering {
+		switch {
+		case m.ask != nil:
+		case m.screen == formScreen:
+			m.message, m.failed = "", nil
+			cmd = m.paste(msg.Content)
+		case m.filtering:
 			line, _, _ := strings.Cut(msg.Content, "\n")
 			m.editFilter("", strings.TrimSuffix(line, "\r"))
 		}
@@ -391,7 +424,13 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	key := keyName(msg)
 	m.message, m.done, m.failed = "", "", nil
 	if key == "ctrl+c" {
-		return m.quit()
+		return m.interrupt()
+	}
+	if m.ask != nil {
+		return m.answer(key)
+	}
+	if m.screen == formScreen {
+		return m.formKey(key, msg.Text)
 	}
 	if m.panel != nil {
 		return m.panelKey(key)
@@ -451,6 +490,15 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	switch key {
 	case "/":
 		m.filtering = true
+	case "a":
+		return m.openForm(nil)
+	case "e", "d":
+		if shown := m.visible(); len(shown) > 0 {
+			if key == "e" {
+				return m.openForm(&shown[m.cursor])
+			}
+			m.askRemove(shown[m.cursor])
+		}
 	case "o", "y":
 		if shown := m.visible(); len(shown) > 0 {
 			return m.openAccount(shown[m.cursor])
@@ -466,6 +514,41 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		return m.startFill(fill.Options{Alias: shown[m.cursor].Alias})
+	}
+	return nil
+}
+
+// interrupt quits, and asks first where a form would lose what was typed.
+func (m *model) interrupt() tea.Cmd {
+	f := m.form
+	if f == nil || m.ask != nil && m.ask.quit || !f.changed() {
+		return m.quit()
+	}
+	var cmd tea.Cmd
+	// A question of a save is answered no, so that nothing is saved unasked.
+	if m.ask != nil && m.ask.no != nil {
+		cmd = m.ask.no()
+	}
+	if f.saving {
+		f.cancel()
+	}
+	m.ask = &question{text: "Quit and discard the form?", yes: m.quit, quit: true}
+	return cmd
+}
+
+// answer takes y or n for the question. A question that is not all in view is
+// not answered yes.
+func (m *model) answer(key string) tea.Cmd {
+	q := m.ask
+	switch {
+	case key == "y" && m.readable():
+		m.ask = nil
+		return q.yes()
+	case key == "n" || key == "esc":
+		m.ask = nil
+		if q.no != nil {
+			return q.no()
+		}
 	}
 	return nil
 }

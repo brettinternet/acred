@@ -21,10 +21,14 @@ import (
 	"github.com/brettinternet/acred/internal/vault"
 )
 
-// tuiGrant is the terminal UI's: a person's, which lists, fills, views, and
-// reveals. It is not terminalGrant, since the grant is what tells a person from
-// a command an agent can run.
-var tuiGrant = grant{list: true, fill: true, person: true, view: true, reveal: true, secretsSetting: revealKey}
+// tuiGrant is the terminal UI's: a person's, which lists, fills, views, reveals,
+// and changes accounts, after it has named what is lost. It is not
+// terminalGrant, since the grant is what tells a person from a command an agent
+// can run.
+var tuiGrant = grant{
+	list: true, fill: true, person: true, view: true, reveal: true, secretsSetting: revealKey,
+	save: savePolicy{unrestricted: true}, edit: true, rename: true, remove: true, dropPasskey: true,
+}
 
 const (
 	tuiName        = "tui"
@@ -57,12 +61,12 @@ func revealSetting(ctx context.Context, cmd *urfave.Command) (string, error) {
 func tuiCommand(deps Dependencies, out io.Writer) *urfave.Command {
 	return &urfave.Command{
 		Name:  tuiName,
-		Usage: "Sign in with a saved account, or show and copy its values, in the terminal",
+		Usage: "Sign in with saved accounts, see and copy their values, and change them",
 		Description: `acred with no arguments does the same at a terminal. It shows the accounts and
 how many open tabs of the bound browser each may be filled on. Enter signs in
 with the selected one, F chooses what to fill, and o opens it to show or copy
-its values. s shows what doctor finds. It changes no account. Press ? in it for
-the keys.
+its values. a adds an account, e edits one, and d removes one. s shows what
+doctor finds. Press ? in it for the keys.
 
 A password or secret field is shown or copied as tui.reveal says: confirm, the
 default, asks with Touch ID each time, and refuses over SSH and wherever it
