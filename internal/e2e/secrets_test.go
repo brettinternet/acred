@@ -20,6 +20,18 @@ func withoutTargetIDs(text string) string {
 	return answerTargetID.ReplaceAllString(text, "$1$2")
 }
 
+// chromiumLogPrefix matches what Chromium puts before each message in its log:
+// [process:thread:MMDD/HHMMSS.microseconds:SEVERITY:file:line]. LogMessage::Init
+// in its base/logging.cc writes it, alike on macOS and Linux.
+var chromiumLogPrefix = regexp.MustCompile(`(?m)^\[[1-9][0-9]*:[1-9][0-9]*:[0-9]{4}/[0-9]{6}\.[0-9]{6}:((?:INFO|WARNING|ERROR|FATAL|VERBOSE[1-9][0-9]*):[\w./+-]+:[0-9]+\] )`)
+
+// withoutLogNumbers returns Chromium's log with the process, thread, and time
+// taken out of each prefix: their digits can spell a code by chance. The rest
+// stays, with every line that does not begin with a whole prefix.
+func withoutLogNumbers(log string) string {
+	return chromiumLogPrefix.ReplaceAllString(log, "[$1")
+}
+
 // holdsSecret reports whether text holds the password, the seed, or a code of a
 // period near now.
 func (e *env) holdsSecret(text string) bool {
@@ -65,5 +77,49 @@ func TestSecretCheck(t *testing.T) {
 		if got := e.holdsSecret(tc.text); got != tc.leak {
 			t.Errorf("holdsSecret(%s) = %v, want %v", tc.text, got, tc.leak)
 		}
+	}
+
+	// Every one of these lines holds the digits of a code. Only those that
+	// Chromium's own prefix holds are no leak.
+	const source = "ERROR:ui/display/mac/cv_display_link_mac.mm:221] "
+	for _, tc := range []struct {
+		line string
+		leak bool
+	}{
+		{"[36450:5" + code + "9:0101/120610.288659:" + source + "failed", false},
+		{"[1" + code + ":537129579:0101/120610.288659:" + source + "failed", false},
+		{"[36450:537129579:0101/" + code + ".288659:" + source + "failed", false},
+		{"[36450:537129579:0101/120610." + code + ":" + source + "failed", false},
+		{"[2110:2110:0101/210644." + code + ":INFO:CONSOLE:1] \"hello\"", false},
+		{"[2110:2110:0101/210644." + code + ":VERBOSE1:dbus/bus.cc:405] failed", false},
+		// In the message, whoever wrote it.
+		{"[36450:537129579:0101/120610.288659:" + source + code, true},
+		{"[2110:2110:0101/210644.958014:INFO:CONSOLE:1] \"" + code + "\"", true},
+		{"[36450:5" + code + "9:0101/120610.288659:" + source + "code " + code, true},
+		// On a line of its own, as the host writes.
+		{"acred: code " + code, true},
+		{"[36450:537129579:0101/120610.288659:" + source + "failed\n" + code, true},
+		// In what only resembles a prefix.
+		{"[36450:5" + code + "9] failed", true},
+		{"[36450:5" + code + "9:" + source + "failed", true},
+		{"[36450:537129579:0101/120610." + code + "1:" + source + "failed", true},
+		{"[36450:537129579:0101/120610." + code + ":NOTE:dbus/bus.cc:405] failed", true},
+		{"[36450:537129579:0101/120610." + code + ":ERROR] failed", true},
+		{"acred: [36450:5" + code + "9:0101/120610.288659:" + source + "failed", true},
+	} {
+		if !e.holdsSecret(tc.line) {
+			t.Errorf("holdsSecret(%s) = false, want true", tc.line)
+		}
+		if got := e.holdsSecret(withoutLogNumbers(tc.line)); got != tc.leak {
+			t.Errorf("without log numbers, holdsSecret(%s) = %v, want %v", tc.line, got, tc.leak)
+		}
+	}
+
+	// The thread number in this line, which failed a test, holds the code of 40
+	// seconds earlier.
+	line := "[36450:537129579:0101/120610.288659:" + source + "CVDisplayLinkCreateWithCGDisplay failed. CVReturn: -6670"
+	earlier := e.totp.Code(time.Date(2027, 1, 1, 19, 5, 30, 0, time.UTC))
+	if !strings.Contains(line, earlier) || strings.Contains(withoutLogNumbers(line), earlier) {
+		t.Errorf("code %s: want it in the line and not in %q", earlier, withoutLogNumbers(line))
 	}
 }

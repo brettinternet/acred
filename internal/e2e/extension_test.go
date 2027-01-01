@@ -56,7 +56,7 @@ func TestExtensionWithoutCDP(t *testing.T) {
 	}
 	// Neither the browser, whose log holds the host's stderr, nor what the
 	// extension keeps holds a secret.
-	e.noSecrets(t, stop())
+	e.noSecrets(t, withoutLogNumbers(stop()))
 	kept := filepath.Join(profile, "Default", "Local Extension Settings", extension.ID)
 	err := filepath.WalkDir(kept, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
