@@ -394,6 +394,20 @@ func TestPersonShortcutAndRefusal(t *testing.T) {
 		t.Fatalf("values = %s, posts = %v", got, p.app.Posts())
 	}
 
+	// The shortcut names no account, and the popup opens where no row does.
+	p.x.ClosePopup(t)
+	p.save(t, vault.Account{Alias: "third", Origins: []string{p.unapproved}, PasswordCommand: "exit 3"})
+	p.goTo(t, id, other)
+	p.x.Click(t, other)
+	p.shows(t, "third")
+	p.x.ClosePopup(t)
+	p.shortcut(t)
+	p.badge(t, "!")
+	p.goTo(t, id, login)
+	p.x.Click(t, login)
+	p.says(t, "third: the password command failed: exit status 3.")
+	p.goTo(t, id, other)
+
 	// A store the host cannot use is reported with its code and message.
 	p.x.ClosePopup(t)
 	p.save(t, vault.Account{Alias: "third", Origins: []string{p.unapproved}, Password: password})

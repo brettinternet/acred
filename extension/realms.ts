@@ -82,6 +82,7 @@ async function open({ page, realm, tab: asking }: Parameters<Operations["open"]>
       throw new Refusal(
         "browser_unavailable",
         "the extension's page script changed; reload the extension",
+        { browser_script: found, acred_script: toldDigest() },
       );
     }
     stillOpen();

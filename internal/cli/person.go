@@ -282,7 +282,11 @@ func (d Dependencies) approveMore(cmd *urfave.Command) func(context.Context, con
 			return nil
 		}
 		if cmd.Bool("json") || !d.Prompter.Terminal() {
-			return refused("here it is a yes at a terminal, without --json")
+			err := refused("here it is a yes at a terminal")
+			if coded, ok := errors.AsType[*acrederr.Error](err); ok && cmd.Bool("json") {
+				coded.Details["advice"] = "run it without --json"
+			}
+			return err
 		}
 		defer d.Prompter.Close()
 		yes, err := askYesNo(ctx, d.Prompter, strings.ToUpper(text[:1])+text[1:]+"? [y/N] ")

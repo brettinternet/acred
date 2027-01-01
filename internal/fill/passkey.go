@@ -326,7 +326,7 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 		if late() {
 			return refuse("NotAllowedError", OutOfTime(account))
 		}
-		return none, err
+		return none, ofAccount(account.Alias, err)
 	}
 	encode := base64.RawURLEncoding.EncodeToString
 	answered, err := run("answer", passkeyArgs{

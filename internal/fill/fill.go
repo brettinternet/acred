@@ -342,7 +342,7 @@ func (s *session) fail(ctx context.Context, err error) error {
 }
 
 // ofAccount adds to err's details which account it is about, for a caller that
-// named none or shows several: its message says only "this account".
+// named none or shows several: a message need not say.
 func ofAccount(alias string, err error) error {
 	refusal := acrederr.Error{Code: "error", Message: err.Error(), Err: err}
 	if coded, ok := errors.AsType[*acrederr.Error](err); ok {
@@ -369,6 +369,12 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}
 
 	var account vault.AccountSummary
+	// The shortcut and the menu name no account, so a refusal says which.
+	defer func() {
+		if _, coded := errors.AsType[*acrederr.Error](err); coded && opts.Alias == "" && account.Alias != "" {
+			err = ofAccount(account.Alias, err)
+		}
+	}()
 	targetID := opts.TargetID
 	switch {
 	case opts.Alias != "":
