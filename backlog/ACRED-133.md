@@ -8,7 +8,7 @@ labels: [extension, security]
 parent: ACRED-51
 blocked_by: [ACRED-59]
 created: 2027-01-01T12:41:33Z
-updated: 2027-01-01T16:48:50Z
+updated: 2027-01-01T17:45:28Z
 ---
 
 "Change password" in the popup refuses many real forms that a person finds plain, because the site marks no input with `autocomplete`.
@@ -36,15 +36,21 @@ These saved the account and filled nothing: a reset page that shows the new pass
 
 ## Acceptance criteria
 
-- [ ] A change form whose inputs say in words which is the current, the new, and the confirmation is filled without marks
-- [ ] An input whose words do not say what it is gets no password, and the form is refused before anything is saved
-- [ ] docs/design.md says which words and languages count
+- [x] A change form whose inputs say in words which is the current, the new, and the confirmation is filled without marks
+  Evidence: ran 23f406c00d74: bash -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser ./internal/fill -run "TestSetPassword$" -v | grep -E "PASS: TestSetPassword/(microsoft-change|amazon-change|laravel-change-unmarked|laravel-current-last|de-change|fr-change|es-change) " | tee /dev/stderr | wc -l | grep -qw 7'
+- [x] An input whose words do not say what it is gets no password, and the form is refused before anything is saved
+  Evidence: ran 23f406c00d74: bash -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser ./internal/fill -run "TestSetPassword$" -v | grep -E "PASS: TestSetPassword/(three-unmarked|current-last-unmarked|pin-before-new|security-answer-before|name-disagrees|title-disagrees|new-beside-verify|confirm-first-no-current) " | tee /dev/stderr | wc -l | grep -qw 8'
+- [x] docs/design.md says which words and languages count
+  Evidence: ran 23f406c00d74: bash -c 'grep -F "in English, German, French, or Spanish" docs/design.md | grep -cF "The words are" '
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 23f406c00d74: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 23f406c00d74: bash -c 'base=$(git merge-base main HEAD) && git diff --quiet --diff-filter=D "$base" HEAD -- "*_test.go" && ! git diff -U0 "$base" HEAD -- "*_test.go" | grep -E "^\+.*(\.Skip|t\.SkipNow)" && git diff --stat "$base" HEAD -- "*_test.go"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 23f406c00d74: Read the change against README, docs/, and comments: docs/design.md 'Signing up and changing a password' states the rule, words, languages, and when an unfilled password is forgotten; README, extension-ui.md, and command help name no behavior that changed (rg for 'current password', 'unmarked', 'Fill again').
 
 ## Notes
 
