@@ -375,7 +375,10 @@ type session struct {
 	realm     Realm
 	timeout   time.Duration
 	inPage    bool // the secret may be in the page
+	wrote     bool // the page was sent values to fill
 	submitted bool // the form was submitted
+	// passkey is what became of a passkey request or key, naming no account.
+	passkey string
 }
 
 // call runs one operation of the page script within the call deadline.
@@ -456,24 +459,37 @@ func (f *Filler) listed(ctx context.Context, alias string, timeout time.Duration
 	return err == nil && account.Agents != vault.AgentsDeny
 }
 
-// withoutName takes the account's name out of err, whose messages name one as
-// account %q.
-func withoutName(alias string, err error) error {
-	quoted := fmt.Sprintf("account %q", alias)
-	refusal := acrederr.Error{Code: "error", Message: err.Error(), Err: err}
+// withheld is all an agent is told of a failure once it may not be told the name
+// of the account: the code, the inputs found, and what the session knows of the
+// page and the passkey. Nothing else of err is kept, its text and cause
+// included, since any of it may name the account.
+func (s *session) withheld(err error) error {
+	refusal := &acrederr.Error{Code: "error", Details: map[string]any{}}
 	if coded, ok := errors.AsType[*acrederr.Error](err); ok {
-		refusal = *coded
-	} else if !strings.Contains(refusal.Message, quoted) {
-		return err
+		refusal.Code = coded.Code
+		if found, ok := coded.Details["found"]; ok {
+			refusal.Details["found"] = found
+		}
 	}
-	refusal.Message = strings.ReplaceAll(refusal.Message, quoted, "the account")
-	refusal.Details = maps.Clone(refusal.Details)
-	delete(refusal.Details, "alias")
-	// That of notOnSite is a command with the name.
-	if refusal.Code == acrederr.OriginNotAllowed {
-		delete(refusal.Details, "advice")
+	var became string
+	switch {
+	case s.passkey != "":
+		became = s.passkey
+	case refusal.Code == acrederr.SubmitBlocked:
+		became = "the browser blocked the submit"
+	case s.submitted:
+		became, refusal.Details["submitted"] = "the form was submitted", true
+	case s.wrote:
+		became = "the form may have been submitted"
+	default:
+		became, refusal.Details["submitted"] = "nothing was filled or submitted", false
 	}
-	return &refusal
+	if s.inPage {
+		became += "; the values may still be in the page"
+	}
+	refusal.Message = "the account was turned off for agents, removed, or renamed during this call, " +
+		"or can no longer be read; " + became
+	return refusal
 }
 
 // Fill fills an account's values into one tab and, unless told not to, submits.
@@ -510,7 +526,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 			return
 		}
 		if !opts.Person && !f.listed(ctx, account.Alias, s.timeout) {
-			err = withoutName(account.Alias, err)
+			err = s.withheld(err)
 		} else if _, coded := errors.AsType[*acrederr.Error](err); coded {
 			err = ofAccount(account.Alias, err)
 		}
@@ -754,6 +770,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}()
 
 	ctx, writing = call, true
+	s.wrote = true
 	reply, err = s.call(ctx, "fill", args)
 	if err != nil {
 		return Result{}, err

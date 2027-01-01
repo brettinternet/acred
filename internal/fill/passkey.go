@@ -123,7 +123,8 @@ func passkeyKept(err error, format string, args ...any) error {
 // registered. Without one the new key is kept, since the site may have it,
 // unless the page stopped waiting before it was answered.
 func (f *Filler) unconfirmed(
-	ctx context.Context, saved vault.AccountSummary, previous *vault.Passkey, stopped bool, cause error, opts Options,
+	ctx context.Context, s *session, saved vault.AccountSummary, previous *vault.Passkey, stopped bool, cause error,
+	opts Options,
 ) error {
 	if previous == nil && !stopped {
 		return passkeyKept(cause, "the passkey was saved in account %q, but the page may not have received it, "+
@@ -150,17 +151,22 @@ func (f *Filler) unconfirmed(
 		}
 		todo := fmt.Sprintf(advice, name, vault.ShellQuote(name))
 		if previous == nil {
+			s.passkey = "a passkey that the site does not have was saved and could not be taken out"
 			return passkeyKept(err, "the page stopped waiting, and the passkey saved in account %q, which the site "+
 				"does not have, could not be taken out; %s", name, todo)
 		}
+		s.passkey = "the old passkey is lost, since it could not be put back; sign in to the site by other means, " +
+			"add a passkey again, and remove the others there"
 		return passkeyKept(err, "the old passkey of account %q is lost: the page did not confirm the new one, and the old "+
 			"one could not be put back; sign in to the site by other means; %s; then remove the other passkeys "+
 			"there", name, todo)
 	}
 	if previous == nil {
+		s.passkey = "the page stopped waiting, so no passkey was saved"
 		return passkeyRefused("the page stopped waiting for the passkey, so none was saved; " +
 			"run the command again and press the site's button")
 	}
+	s.passkey = "the old passkey was kept; the site may now list a second passkey, which can be removed there"
 	return passkeyKept(cause, "the old passkey of account %q was kept, since the new one was not confirmed; "+
 		"the site may now list a second passkey, which can be removed there", name)
 }
@@ -382,6 +388,7 @@ func (f *Filler) signIn(
 	if late() {
 		return none, OutOfTime(account)
 	}
+	s.passkey = "acred answered the page's passkey request, so check whether it signed in"
 	answered, err := run("answer", passkeyArgs{
 		ID: request.ID, CredentialID: encode(own.CredentialID), UserHandle: encode(secret.Passkey.UserHandle),
 		ClientDataJSON: encode(clientData), AuthenticatorData: encode(signed.AuthenticatorData),
@@ -539,6 +546,7 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 		}
 		return none, ofAccount(account.Alias, err)
 	}
+	s.passkey = "a new passkey was saved, so check on the site that it was added"
 	encode := base64.RawURLEncoding.EncodeToString
 	answered, err := run("answer", passkeyArgs{
 		ID: request.ID, CredentialID: encode(made.CredentialID), Algorithm: algorithm,
@@ -554,7 +562,7 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 		err = passkeyRefused("the page's reply does not say that it took the passkey")
 	}
 	if err != nil {
-		return none, f.unconfirmed(ctx, saved, previous, stopped, err, opts)
+		return none, f.unconfirmed(ctx, s, saved, previous, stopped, err, opts)
 	}
 	status := PasskeyAdded
 	if old != nil {

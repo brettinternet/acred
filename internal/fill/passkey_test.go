@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -519,8 +518,9 @@ func TestPasskeyNotUndone(t *testing.T) {
 	}
 }
 
-// A passkey sign-in or registration that named no account does not say the name
-// of one turned off for agents during the question.
+// A fill that named no account says nothing of the failure's own text once the
+// account was turned off for agents during the question, however that text
+// holds the name.
 func TestPasskeyOfADeniedAccountIsNotNamed(t *testing.T) {
 	const alias = "payroll"
 	fx := newFixture(t)
@@ -564,21 +564,26 @@ func TestPasskeyOfADeniedAccountIsNotNamed(t *testing.T) {
 			t.Errorf("failure = %s, %v", data, err)
 		}
 	}
-	for _, only := range []string{vault.FieldPasskey, FieldNewPasskey} {
+	for _, only := range []string{vault.FieldPassword, vault.FieldPasskey, FieldNewPasskey} {
 		set(vault.AgentsConfirm)
 		opts := options(only)
-		// The question's own refusal may name the account.
+		fx.browser.steps["detect"] = step{reply: scriptReply{Filled: []string{only}}}
 		opts.Approve = func(context.Context, vault.AccountSummary, string) error {
 			set(vault.AgentsDeny)
 			return &acrederr.Error{
-				Code: acrederr.NotPermitted, Message: fmt.Sprintf("account %q was not approved", alias),
-				Details: map[string]any{"alias": alias},
+				Code: acrederr.NotPermitted, Message: "run acred fill " + alias + ", or remove '" + alias + "'",
+				Details: map[string]any{"advice": "acred account rm " + alias},
+				Err:     errors.New(alias),
 			}
 		}
 		_, err := fx.filler.Fill(t.Context(), opts)
-		unnamed(wantError(t, err, acrederr.NotPermitted))
+		e := wantError(t, err, acrederr.NotPermitted)
+		unnamed(e)
+		if cause := errors.Unwrap(e); cause != nil {
+			t.Errorf("cause = %v", cause)
+		}
 	}
-	// A message that says what became of the keys still does, without the name.
+	// What became of the keys is still said.
 	set(vault.AgentsConfirm)
 	opts := options(FieldNewPasskey)
 	opts.Approve = func(context.Context, vault.AccountSummary, string) error { return nil }
@@ -586,7 +591,7 @@ func TestPasskeyOfADeniedAccountIsNotNamed(t *testing.T) {
 	_, err := fx.filler.Fill(t.Context(), opts)
 	e := wantError(t, err, acrederr.PasskeyRefused)
 	unnamed(e)
-	if !strings.Contains(e.Message, "was kept") {
+	if !strings.Contains(e.Message, "old passkey was kept") {
 		t.Errorf("message = %q", e.Message)
 	}
 }
