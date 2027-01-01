@@ -89,25 +89,7 @@ func (p person) screenshot(t *testing.T, name string) {
 	if dir == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
-	// The emulation holds while its session does, so one takes both.
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(p.x.HTTP, "http")+"/devtools/page/"+p.x.Popup(t), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.CloseNow() }()
-	conn.SetReadLimit(16 << 20)
-	call := func(method string, params map[string]any) (data string) {
-		var reply struct{ Result struct{ Data string } }
-		if err := wsjson.Write(ctx, conn, map[string]any{"id": 1, "method": method, "params": params}); err != nil {
-			t.Fatal(err)
-		}
-		if err := wsjson.Read(ctx, conn, &reply); err != nil {
-			t.Fatal(err)
-		}
-		return reply.Result.Data
-	}
+	call := p.devtools(t, p.x.Popup(t))
 	for _, scheme := range []string{"light", "dark"} {
 		call("Emulation.setEmulatedMedia", map[string]any{
 			"features": []map[string]string{{"name": "prefers-color-scheme", "value": scheme}},
@@ -119,6 +101,30 @@ func (p person) screenshot(t *testing.T, name string) {
 		if err := os.WriteFile(filepath.Join(dir, name+"-"+scheme+".png"), png, 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// devtools is a DevTools session of the page, which returns the data of each reply.
+func (p person) devtools(t *testing.T, page string) func(method string, params map[string]any) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	t.Cleanup(cancel)
+	// The emulation holds while its session does, so one takes both.
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(p.x.HTTP, "http")+"/devtools/page/"+page, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	conn.SetReadLimit(16 << 20)
+	return func(method string, params map[string]any) (data string) {
+		var reply struct{ Result struct{ Data string } }
+		if err := wsjson.Write(ctx, conn, map[string]any{"id": 1, "method": method, "params": params}); err != nil {
+			t.Fatal(err)
+		}
+		if err := wsjson.Read(ctx, conn, &reply); err != nil {
+			t.Fatal(err)
+		}
+		return reply.Result.Data
 	}
 }
 

@@ -38,6 +38,7 @@ which on macOS reports `store_unavailable` when it opens the store.
 | `task race`                     | Run Go tests with `-race`                                                         |
 | `task test:browser`             | Run the page script and end-to-end tests in headless Chrome or Chromium           |
 | `task docs:demo`                | Record `docs/demo.gif` (requires ttyd and Chrome or Chromium)                     |
+| `task docs:popup`               | Record the popup's pictures in `docs/` (requires Chromium)                        |
 | `task docs:icon`                | Render the app and extension icons (requires Xcode 26+)                           |
 | `task test:compiled`            | Run the compiled Linux program with a throwaway keyring (Docker on macOS)         |
 | `task extension:build`          | Build the browser extension into `bin/extension`, to load unpacked                |
@@ -178,6 +179,10 @@ session bus, in a temporary `HOME` and XDG directories of its own.
 in a headless browser and draws the open page, as text, above the prompt. The account is fake and lives
 in memory; the user's store, configuration, and browser are not touched. VHS and FFmpeg come through
 mise; ttyd must be on `PATH`.
+
+`task docs:popup` records [the popup's pictures](extension-ui.md): the real extension and host, with
+made-up accounts in a file store under a temporary `HOME`, in a headless browser. Set `CHROME_PATH` to
+a Chromium, since Google Chrome loads no unpacked extension. Port 5173 must be free.
 
 ## Build metadata
 
