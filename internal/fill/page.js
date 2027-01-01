@@ -1051,6 +1051,7 @@ function acred(op, arg) {
     const again = detect();
     const more =
       !again.code &&
+      !again.absent &&
       !same(again) &&
       realm.chosen.passwords.every((el) => again.passwords.includes(el));
     const retry = more ? "; retry to fill them all" : "";

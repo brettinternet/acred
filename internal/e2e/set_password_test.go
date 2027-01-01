@@ -252,7 +252,7 @@ func TestPersonSignsUp(t *testing.T) {
 	p.visit(t, id, "/register", takesAway)
 	p.generate(t, "unfilled")
 	approve(t)
-	p.shows(t, "The new password is saved, but", "Fill again")
+	p.shows(t, "The new password is saved, but the password fields changed", "Fill again")
 	made := p.generated(t, "unfilled", vault.GeneratedLength)
 	p.formBack(t, id)
 	p.pressButton(t, "Fill again")
