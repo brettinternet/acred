@@ -44,6 +44,14 @@ func (r *relay) answerPerson(ctx context.Context, h Host, m message) {
 			reply.Error.Code, reply.Error.Details = e.Code, e.Details
 		}
 	}
+	// The worker ends the fill's realm at this answer, so a stopped host clears
+	// first.
+	r.mu.Lock()
+	stopped := r.stopped
+	r.mu.Unlock()
+	if stopped {
+		<-r.cleared
+	}
 	if errors.Is(r.toBrowser(reply), errTooLong) {
 		_ = r.toBrowser(message{ID: m.ID, Error: &wireError{Code: "error", Message: "the answer is too long"}})
 	}

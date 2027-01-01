@@ -33,7 +33,8 @@ const blockingPage = `<!doctype html><form method="post" action="/done"><input n
 
 // TestStoppedHostClears signals the host, which is the built acred that the
 // browser started, while a fill of the popup or of an agent has written the
-// password and not ended, and while one has written nothing yet.
+// password and not ended, and while one has written nothing yet. It also kills
+// or stops the process of the agent, which then asks for nothing to be cleared.
 func TestStoppedHostClears(t *testing.T) {
 	blocked := make(chan struct{}, 1)
 	release := make(chan struct{})
@@ -64,8 +65,10 @@ func TestStoppedHostClears(t *testing.T) {
 		name    string
 		signals []syscall.Signal
 		agent   bool
-		never   bool // the page never answers
-		command bool // the signal comes while the password's command runs
+		never   bool           // the page never answers
+		command bool           // the signal comes while the password's command runs
+		client  syscall.Signal // sent to the agent.s process
+		after   bool           // send it after the host.s signals, else before
 		values  string
 	}{
 		{name: "popup", signals: []syscall.Signal{syscall.SIGTERM}, values: cleared},
@@ -73,6 +76,13 @@ func TestStoppedHostClears(t *testing.T) {
 		{name: "hangup", signals: []syscall.Signal{syscall.SIGHUP}, values: cleared},
 		{name: "interrupted twice", signals: []syscall.Signal{syscall.SIGINT, syscall.SIGINT}, agent: true, values: cleared},
 		{name: "page never answers", signals: []syscall.Signal{syscall.SIGTERM}, never: true},
+		{name: "agent killed after the signal", signals: []syscall.Signal{syscall.SIGTERM}, agent: true,
+			client: syscall.SIGKILL, after: true, values: cleared},
+		{name: "agent killed before the signal", signals: []syscall.Signal{syscall.SIGTERM}, agent: true,
+			client: syscall.SIGKILL, values: cleared},
+		{name: "agent killed, no signal", agent: true, client: syscall.SIGKILL, values: cleared},
+		{name: "agent stopped", signals: []syscall.Signal{syscall.SIGTERM}, agent: true,
+			client: syscall.SIGSTOP, values: cleared},
 		{name: "command running", signals: []syscall.Signal{syscall.SIGTERM}, command: true, values: `["",""]`},
 	}
 	for _, tc := range tests {
@@ -132,12 +142,40 @@ func TestStoppedHostClears(t *testing.T) {
 					t.Fatalf("the password was not written: %s", output.String())
 				}
 			}
+			// Only processes that this test started are signalled.
+			signalClient := func() {
+				if tc.client == 0 {
+					return
+				}
+				if err := fill.Process.Signal(tc.client); err != nil {
+					t.Fatal(err)
+				}
+				if tc.client == syscall.SIGKILL {
+					_ = fill.Wait()
+				}
+			}
+			if !tc.after {
+				signalClient()
+			}
+			if tc.signals == nil {
+				// The host goes on, and clears once the page answers.
+				eventually(t, "the password to be cleared", func() bool {
+					return x.Eval(t, id, chrometest.Values) == tc.values
+				})
+				if !alive(host) {
+					t.Error("the host ended")
+				}
+				return
+			}
 			stopped := time.Now()
 			for _, signal := range tc.signals {
 				if err := syscall.Kill(host, signal); err != nil {
 					t.Fatal(err)
 				}
 				time.Sleep(100 * time.Millisecond)
+			}
+			if tc.after {
+				signalClient()
 			}
 			for alive(host) {
 				if time.Since(stopped) > 20*time.Second {
@@ -149,7 +187,7 @@ func TestStoppedHostClears(t *testing.T) {
 			if took > 12*time.Second || tc.command && took > 5*time.Second {
 				t.Errorf("the host took %s to end", took)
 			}
-			if tc.agent {
+			if tc.agent && tc.client == 0 {
 				_ = fill.Wait()
 				if !strings.Contains(output.String(), `"error"`) {
 					t.Errorf("fill = %s", output.String())

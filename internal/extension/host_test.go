@@ -315,34 +315,15 @@ func TestOnlyThePersonsFillCarriesTheTab(t *testing.T) {
 	}
 }
 
-// A signalled host lasts for the fills that wrote to a page, and passes the
-// browser nothing of them but what clears it. It waits for no fill once the
-// browser is gone, and for none that wrote nothing. Nor does one that is
-// signalled before the extension's greeting wait for it.
-func TestStoppedHostPassesOnlyWhatClears(t *testing.T) {
+// A host clears what a fill wrote to a realm that its client will not close:
+// one whose connection goes, and every one when the host is signalled, which
+// from then on passes nothing of a client. A realm that its client closes is
+// left as it is.
+func TestStoppedHostAndGoneClientsAreCleared(t *testing.T) {
 	dir := testHome(t)
-	signalled, signal := context.WithCancel(t.Context())
-	signal()
-	silent, browser := io.Pipe()
-	defer browser.Close()
-	ended := make(chan error, 1)
-	go func() { ended <- Host{Dir: dir, UID: os.Getuid()}.Serve(signalled, Origin, silent, io.Discard) }()
-	select {
-	case err := <-ended:
-		if err != nil {
-			t.Fatalf("Serve signalled before the greeting = %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the signalled host waits for the greeting")
-	}
 	e, _ := startHost(t, Host{Dir: dir, UID: os.Getuid()}, Origin, "chromium")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	c, err := Dial(ctx, "chromium")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
 	// The browser answers all but a fill, which its page is busy with.
 	asked := make(chan string, 16)
 	go func() {
@@ -353,55 +334,133 @@ func TestStoppedHostPassesOnlyWhatClears(t *testing.T) {
 			}
 			var args socketArgs
 			_ = json.Unmarshal(m.Args, &args)
-			asked <- m.Op + " " + args.Op
-			if args.Op != "fill" {
+			asked <- strings.TrimSpace(m.Op + " " + args.Op)
+			if args.Op != "fill" && m.ID != 0 {
 				_ = writeFrame(e.in, message{ID: m.ID, Result: json.RawMessage(`{}`)}, fromBrowserLimit)
 			}
 		}
 	}()
-	open := func() fill.Realm {
+	expect := func(want ...string) {
 		t.Helper()
+		for _, w := range want {
+			select {
+			case got := <-asked:
+				if got != w {
+					t.Fatalf("the browser was asked %q, want %q", got, w)
+				}
+			case <-ctx.Done():
+				t.Fatalf("the browser was not asked %q", w)
+			}
+		}
+	}
+	// filling is a client with a realm whose fill is not answered.
+	filling := func() (*Client, fill.Realm, chan error) {
+		t.Helper()
+		c, err := Dial(ctx, "chromium")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
 		r, err := c.Open(ctx, "1")
 		if err != nil {
 			t.Fatal(err)
 		}
-		<-asked
-		return r
+		filled := make(chan error, 1)
+		go func() {
+			_, err := r.Call(ctx, "fill", nil)
+			filled <- err
+		}()
+		expect("open", "call fill")
+		return c, r, filled
 	}
-	wrote, unwritten := open(), open()
-	filled := make(chan error, 1)
-	go func() {
-		_, err := wrote.Call(ctx, "fill", nil)
-		filled <- err
-	}()
-	<-asked
 
+	gone, _, _ := filling()
+	_ = gone.Close()
+	expect("call clear", "close")
+
+	_, closed, _ := filling()
+	_ = closed.Close()
+	expect("close")
+
+	c, wrote, filled := filling()
 	e.stop()
 	if err := <-filled; !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
 		t.Fatalf("the running fill = %v", err)
 	}
+	// Whether or not the client is still there to ask for it.
+	expect("call clear", "close")
 	if _, err := os.Stat(filepath.Join(dir, "chromium.sock")); !os.IsNotExist(err) {
 		t.Fatalf("socket of a stopped host: %v", err)
 	}
-	if _, err := unwritten.Call(ctx, "fill", nil); !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
-		t.Fatalf("a fill after the signal = %v", err)
+	if _, err := wrote.Call(ctx, "fill", nil); err == nil {
+		t.Fatal("a fill after the signal was passed on")
 	}
-	if _, err := wrote.Call(ctx, "clear", nil); err != nil {
-		t.Fatalf("clear = %v", err)
-	}
-	if got := <-asked; got != "call clear" {
-		t.Fatalf("the browser was asked %q, want the clear alone", got)
+	if _, err := c.Open(ctx, "1"); err == nil {
+		t.Fatal("a realm was opened after the signal")
 	}
 	select {
 	case <-e.served:
-		t.Fatal("the host ended with the realm of the fill open")
-	case <-time.After(100 * time.Millisecond):
+	case <-ctx.Done():
+		t.Fatal("the host did not end")
 	}
-	_ = e.in.Close()
 	select {
-	case <-e.served:
+	case got := <-asked:
+		t.Fatalf("the browser was also asked %q", got)
+	default:
+	}
+}
+
+// Nothing holds the end of a signalled host past its limit: not a browser that
+// does not read. Nor does one that is signalled before the extension's greeting
+// wait for it.
+func TestStoppedHostEndsInBoundedTime(t *testing.T) {
+	signalled, signal := context.WithCancel(t.Context())
+	signal()
+	silent, browser := io.Pipe()
+	defer browser.Close()
+	early := Host{Dir: testHome(t), UID: os.Getuid()}
+	ended := make(chan error, 1)
+	go func() { ended <- early.Serve(signalled, Origin, silent, io.Discard) }()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Fatalf("Serve signalled before the greeting = %v", err)
+		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("the host waits although the browser is gone")
+		t.Fatal("the signalled host waits for the greeting")
+	}
+
+	for _, wrote := range []bool{false, true} {
+		e, _ := startHost(t, Host{Dir: testHome(t), UID: os.Getuid()}, Origin, "chromium")
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		c, err := Dial(ctx, "chromium")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		// The browser answers the open, and reads nothing more.
+		go func() {
+			open, err := readFrame(e.out, toBrowserLimit)
+			if err == nil {
+				_ = writeFrame(e.in, message{ID: open.ID, Result: json.RawMessage(`{}`)}, fromBrowserLimit)
+			}
+		}()
+		r, err := c.Open(ctx, "1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if wrote {
+			go func() { _, _ = r.Call(ctx, "fill", nil) }()
+			time.Sleep(100 * time.Millisecond) // until its write blocks
+		}
+		start := time.Now()
+		e.stop()
+		select {
+		case <-e.served:
+		case <-time.After(stopTimeout + 2*time.Second):
+			t.Fatalf("with a fill %t: the host did not end in %s", wrote, time.Since(start))
+		}
 	}
 }
 

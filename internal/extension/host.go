@@ -22,11 +22,12 @@ const (
 	maxPending = 32 // of one connection
 	// sendTimeout ends a connection whose other end does not read.
 	sendTimeout = 5 * time.Second
-	// stopTimeout bounds how long a signalled host lasts for its fills to clear
-	// what they wrote. A page that does not answer holds a clearing for the call
-	// deadline of fill, which is half of this.
+	// stopTimeout bounds the whole end of a host, with all it waits for.
 	stopTimeout = 10 * time.Second
-	stopping    = "the native host is stopping"
+	// clearTimeout is how long the host waits for a page to answer its clearing,
+	// as long as the call deadline of fill.
+	clearTimeout = 5 * time.Second
+	stopping     = "the native host is stopping"
 )
 
 // errNameInUse is a second instance asking for the name of a live one.
@@ -48,10 +49,16 @@ type relay struct {
 	name    string // the instance's
 	welcome json.RawMessage
 	served  sync.WaitGroup // the connections' goroutines
-	filling sync.WaitGroup // open realms that a fill has written to
+	// clearing is the realms the host is clearing itself, and cleared is closed
+	// once a stopped host has done all of them.
+	clearing sync.WaitGroup
+	cleared  chan struct{}
 
+	// writeMu also keeps a request's admission and its write together, so that
+	// what the host sends itself about a realm follows all it passed on.
 	writeMu sync.Mutex
 	browser io.Writer
+	gone    chan struct{} // closed when the browser cannot be read from
 	broken  chan struct{} // closed when the browser cannot be written to
 	breaks  sync.Once
 
@@ -59,18 +66,19 @@ type relay struct {
 	nextID  int64
 	pending map[int64]request
 	conns   map[*hostConn]bool
-	stopped bool // by a signal: only what clears a page still passes
+	stopped bool // by a signal: nothing of the connections passes
 	closed  bool // no more connections are admitted
 	socket  int  // connections from the socket
 }
 
-// request is one the browser has not answered.
+// request is one the browser has not answered: a connection's, or the host's own
+// clearing, which has answered and no conn.
 type request struct {
-	conn  *hostConn
-	id    int64 // the one the connection gave it
-	op    string
-	realm string
-	clear bool // a call that clears what a fill wrote
+	conn     *hostConn
+	id       int64 // the one the connection gave it
+	op       string
+	realm    string
+	answered chan struct{} // closed with the browser's answer
 }
 
 type hostConn struct {
@@ -85,9 +93,9 @@ type hostConn struct {
 
 // Serve runs the host for the caller the browser named, over the browser's
 // native messaging streams, until the browser closes them or ctx ends. When ctx
-// ends first, it gives up the socket, then lasts up to stopTimeout longer for
-// the running fills to clear what they wrote. Before the greeting it has neither,
-// and ends at once.
+// ends first, it gives up the socket, clears what the running fills wrote, and
+// ends. Its end takes stopTimeout at the most. Before the greeting it has
+// neither socket nor fill, and ends at once.
 func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Writer) error {
 	if caller != Origin {
 		return errors.New("refusing a caller that is not the acred extension")
@@ -133,6 +141,7 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 	r := &relay{
 		uid: h.UID, name: greeting.Name, welcome: welcome, browser: out, broken: make(chan struct{}),
 		pending: map[int64]request{}, conns: map[*hostConn]bool{},
+		gone: make(chan struct{}), cleared: make(chan struct{}),
 	}
 	_ = r.toBrowser(message{ID: first.ID, Result: welcome})
 
@@ -158,6 +167,7 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 		for {
 			m, err := readFrame(in, fromBrowserLimit)
 			if err != nil {
+				close(r.gone)
 				ended <- err
 				return
 			}
@@ -173,65 +183,104 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 			r.mu.Unlock()
 		}
 	}()
-	abandoned := false
+	signalled := false
 	select {
 	case err = <-ended:
 		if errors.Is(err, io.EOF) {
 			err = nil
 		}
 	case <-ctx.Done():
-		err = nil
-		// The next host can have the name while this one clears.
-		release()
-		select {
-		case <-r.stop(&person):
-		case <-ended: // nothing can be cleared without the browser
-		case <-r.broken:
-		case <-time.After(stopTimeout):
-			abandoned = true
-		}
+		err, signalled = nil, true
 	case <-r.broken:
 		err = errors.New("cannot write to the browser")
 	}
+	// The next host can have the name while this one ends.
 	release()
-	endPerson()
-	r.mu.Lock()
-	r.closed = true
-	for c := range r.conns {
-		c.close()
-	}
-	r.mu.Unlock()
-	// What did not end in time may never do so.
-	if !abandoned {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if signalled {
+			r.stop()
+		}
+		endPerson()
+		r.mu.Lock()
+		r.closed = true
+		for c := range r.conns {
+			c.close()
+		}
+		r.mu.Unlock()
 		person.Wait()
 		r.served.Wait()
+	}()
+	// A page, a command, or a browser that does not read may hold that for ever.
+	select {
+	case <-done:
+	case <-time.After(stopTimeout):
 	}
 	return err
 }
 
-// stop fails every request that does not clear a page, now and from here on, so
-// that each running fill ends and clears as it does when a call fails. The
-// channel closes once the person's requests have ended and no realm that a fill
-// wrote to is open.
-func (r *relay) stop(person *sync.WaitGroup) <-chan struct{} {
+// stop takes the fills of a signalled host out of their clients' hands, which may
+// be dead or stopped: it fails what is in flight, passes nothing more of any
+// connection, and clears and closes every open realm that a fill wrote to.
+func (r *relay) stop() {
 	r.mu.Lock()
 	r.stopped = true
 	for id, p := range r.pending {
-		if p.clear || p.op == opClose {
+		if p.conn == nil {
 			continue
 		}
 		delete(r.pending, id)
 		p.conn.pending--
 		p.conn.send(message{ID: p.id, Error: &wireError{Code: acrederr.BrowserUnavailable, Message: stopping}})
 	}
+	for c := range r.conns {
+		r.clearWritten(c)
+	}
 	r.mu.Unlock()
-	done := make(chan struct{})
-	go func() {
-		person.Wait()
-		r.filling.Wait()
-		close(done)
-	}()
-	return done
+	r.clearing.Wait()
+	close(r.cleared)
+}
+
+// clearWritten takes from c the realms that a fill wrote to and clears them. The
+// caller holds r.mu.
+func (r *relay) clearWritten(c *hostConn) {
+	for realm, wrote := range c.realms {
+		if wrote {
+			delete(c.realms, realm)
+			r.clearing.Go(func() { r.clear(realm) })
+		}
+	}
+}
+
+// clear has the page empty what a fill wrote in realm, waits for its answer as a
+// client does, and closes the realm.
+func (r *relay) clear(realm string) {
+	select {
+	case <-r.gone: // there is nobody to send it to
+		return
+	default:
+	}
+	args, err := json.Marshal(socketArgs{Realm: realm, Op: "clear", Arg: json.RawMessage(`{}`)})
+	if err != nil {
+		return
+	}
+	answered := make(chan struct{})
+	r.mu.Lock()
+	r.nextID++
+	id := r.nextID
+	r.pending[id] = request{answered: answered}
+	r.mu.Unlock()
+	if r.toBrowser(message{ID: id, Op: opCall, Args: args}) != nil {
+		return
+	}
+	select {
+	case <-answered:
+	case <-r.gone:
+	case <-r.broken:
+	case <-time.After(clearTimeout):
+	}
+	r.closeRealm(realm)
 }
 
 // add admits and serves a connection of the served user, or returns nil.
@@ -306,12 +355,10 @@ func (r *relay) serve(c *hostConn) {
 			r.socket--
 		}
 		maps.DeleteFunc(r.pending, func(_ int64, p request) bool { return p.conn == c })
+		// A client that goes without closing a realm may be one that was killed
+		// in a fill.
+		r.clearWritten(c)
 		realms := slices.Collect(maps.Keys(c.realms))
-		for _, wrote := range c.realms {
-			if wrote {
-				r.filling.Done()
-			}
-		}
 		r.mu.Unlock()
 		for _, realm := range realms {
 			r.closeRealm(realm)
@@ -339,15 +386,18 @@ func (r *relay) forward(c *hostConn, m message) {
 		return
 	}
 
+	r.writeMu.Lock()
 	out, code, text := r.admit(c, m, args)
+	var err error
+	if code == "" && out.ID != 0 {
+		err = r.writeLocked(out)
+	}
+	r.writeMu.Unlock()
 	if code != "" {
 		refuse(code, text)
 		return
 	}
-	if out.ID == 0 {
-		return
-	}
-	if err := r.toBrowser(out); err != nil {
+	if err != nil {
 		r.answer(message{ID: out.ID, Error: &wireError{
 			Code: acrederr.BrowserUnavailable, Message: "the request could not be sent to the browser",
 		}})
@@ -360,8 +410,7 @@ func (r *relay) admit(c *hostConn, m message, args socketArgs) (out message, cod
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var forwarded socketArgs
-	clears := m.Op == opCall && args.Op == "clear"
-	if r.stopped && !clears && m.Op != opClose {
+	if r.stopped {
 		return out, acrederr.BrowserUnavailable, stopping
 	}
 	switch m.Op {
@@ -383,14 +432,8 @@ func (r *relay) admit(c *hostConn, m message, args socketArgs) (out message, cod
 		if m.Op == opCall {
 			forwarded.Op, forwarded.Arg = args.Op, args.Arg
 			// "fill" is the operation that writes secrets to the page.
-			if args.Op == "fill" && !wrote {
-				c.realms[args.Realm] = true
-				r.filling.Add(1)
-			}
+			c.realms[args.Realm] = wrote || args.Op == "fill"
 		} else {
-			if wrote {
-				r.filling.Done()
-			}
 			delete(c.realms, args.Realm)
 		}
 	default:
@@ -409,13 +452,18 @@ func (r *relay) admit(c *hostConn, m message, args socketArgs) (out message, cod
 	}
 	c.pending++
 	r.nextID++
-	r.pending[r.nextID] = request{conn: c, id: m.ID, op: m.Op, realm: forwarded.Realm, clear: clears}
+	r.pending[r.nextID] = request{conn: c, id: m.ID, op: m.Op, realm: forwarded.Realm}
 	return message{ID: r.nextID, Op: m.Op, Args: data}, "", ""
 }
 
 func (r *relay) toBrowser(m message) error {
 	r.writeMu.Lock()
 	defer r.writeMu.Unlock()
+	return r.writeLocked(m)
+}
+
+// writeLocked writes one message to the browser. The caller holds writeMu.
+func (r *relay) writeLocked(m message) error {
 	err := writeFrame(r.browser, m, toBrowserLimit)
 	// A message too long was not written at all; any other failure ends the host.
 	if err != nil && !errors.Is(err, errTooLong) {
@@ -437,7 +485,11 @@ func (r *relay) closeRealm(realm string) {
 func (r *relay) answer(m message) {
 	r.mu.Lock()
 	p, ok := r.pending[m.ID]
-	if ok {
+	if ok && p.conn == nil {
+		delete(r.pending, m.ID)
+		close(p.answered)
+		ok = false
+	} else if ok {
 		delete(r.pending, m.ID)
 		p.conn.pending--
 		if p.op == opOpen && m.Error != nil {

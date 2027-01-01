@@ -912,6 +912,9 @@ function acred(op, arg) {
   }
 
   function fill() {
+    // The clearing of a fill that was given up must win over it, whichever of
+    // the two arrives first.
+    if (realm.cleared) return refuse("no_field", "the fill was given up");
     const changed = recheck();
     if (changed.code) return changed;
     const chosen = realm.chosen;
@@ -1121,6 +1124,7 @@ function acred(op, arg) {
       // blocked.
       return { left: left(sent()) || (!realm.chosen.secrets.length && !blocked()) };
     case "clear":
+      realm.cleared = true;
       // A submit seen by a page that stopped answering may still be on its way.
       return arg.unanswered && realm.chosen.submitted ? {} : giveUpWaiting();
   }
