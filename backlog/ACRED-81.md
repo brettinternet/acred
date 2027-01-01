@@ -9,7 +9,7 @@ blocked_by: [ACRED-41, ACRED-49]
 related: [ACRED-40, ACRED-49]
 files: [extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:44:03Z
-updated: 2027-01-01T10:49:08Z
+updated: 2027-01-01T10:50:46Z
 ---
 
 Put "Open in window" in the popup's header on every view, as a small icon button, in place of the button in the form.
@@ -34,7 +34,7 @@ Keeping drafts, and a window that stays on top.
 ## Acceptance criteria
 
 - [x] The header of every view of the popup has a button that opens the same view in a window, by mouse and by keyboard
-  Evidence: ran 7af6901c78c0: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run 'TestOpenInWindow|TestFormInAWindow|TestWindowOutlives|Scan|Popup' -v ./internal/e2e/
+  Evidence: ran 298efa0a5cf6: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run 'TestOpenInWindow|TestFormInAWindow|TestWindowOutlives|Scan|Popup' -v ./internal/e2e/
 - [x] The window is given the site and the name only, and nothing that was typed in the popup
   Evidence: ran 7af6901c78c0: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run 'TestOpenInWindow|TestFormInAWindow|TestWindowOutlives|Scan|Popup' -v ./internal/e2e/
 - [x] docs/extension-ui.md shows the button and says what happens with the browser fullscreen
