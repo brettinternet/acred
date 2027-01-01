@@ -130,6 +130,21 @@ in every checkout and worktree, each with its own browser:
 }
 ```
 
+For Playwright MCP, use this server in place of `chrome-devtools`:
+
+```json
+"playwright": {
+    "command": "bunx",
+    "args": ["@playwright/mcp@latest", "--user-data-dir=.acred/profile", "--config=playwright-mcp.json"]
+}
+```
+
+and save this as `playwright-mcp.json`:
+
+```json
+{ "browser": { "launchOptions": { "args": ["--remote-debugging-port=0"] } } }
+```
+
 The agent opens the page and calls `fill`. It learns what happened, not what was typed:
 
 ```json
@@ -193,21 +208,6 @@ one that debugs the browser. See
 To give one project's agent that project's accounts alone, add `"--account", "shop-*"` to the `args` of
 its acred server. That agent is told of no other account. An agent with a shell
 [is not stopped](docs/design.md#which-accounts-a-server-uses).
-
-For Playwright MCP, use this server in place of `chrome-devtools`:
-
-```json
-"playwright": {
-    "command": "bunx",
-    "args": ["@playwright/mcp@latest", "--user-data-dir=.acred/profile", "--config=playwright-mcp.json"]
-}
-```
-
-and save this as `playwright-mcp.json`:
-
-```json
-{ "browser": { "launchOptions": { "args": ["--remote-debugging-port=0"] } } }
-```
 
 Several agents can also [share one browser](docs/design.md#workspaces-and-shared-sessions). Those signing
 in to one account at once [take turns for a code](docs/design.md#totp-queue), since a site accepts each

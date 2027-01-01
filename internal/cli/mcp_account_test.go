@@ -36,7 +36,7 @@ func TestMCPAccountGlobs(t *testing.T) {
 		}
 	}
 	// A name outside is refused alike, whether or not an account has it.
-	for _, only := range [][]string{nil, {"password"}, {"new-passkey"}, {"a-field"}} {
+	for _, only := range [][]string{nil, {"password"}, {"passkey"}, {"new-passkey"}, {"a-field"}} {
 		var refusals []errorPayload
 		for _, alias := range []string{"prod", "prod-open", "prod-broken", "prod-none"} {
 			args := map[string]any{"alias": alias}
