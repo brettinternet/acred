@@ -276,7 +276,7 @@ acred fills values that belong to an account, on any form at that account's orig
 
 ### Other credential managers
 
-Any of the username, password, and TOTP fields can be a command instead of a stored value. acred runs it through the shell at fill time, with its own environment, and uses what it prints. This reaches any manager that has a CLI without acred knowing about it:
+Any of the username, password, and TOTP fields can be a command instead of a stored value. acred runs it through the shell at fill time, with its own environment and any [tokens](#tokens) the account names, and uses what it prints. This reaches any manager that has a CLI without acred knowing about it:
 
 ```
 acred account add github --site https://github.com \
