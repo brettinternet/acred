@@ -217,7 +217,7 @@ func (c tuiClient) edit(ctx context.Context, form tui.Form) (vault.Edit, error) 
 		case v.input.Keep:
 			edit.Keep = append(edit.Keep, v.name)
 		case v.input.Source == tui.Generated && v.name == vault.FieldPassword:
-			if account.Password, err = vault.GeneratePassword(); err != nil {
+			if account.Password, err = vault.GeneratePassword(vault.GeneratedLength); err != nil {
 				return none, err
 			}
 		case text == "":

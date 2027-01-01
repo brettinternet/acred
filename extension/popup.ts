@@ -3,7 +3,7 @@
 
 import { openAccount, type Away } from "./account";
 import { openForm } from "./form";
-import type { Failure, Other, Refused, Running, Viewed } from "./messages";
+import type { Failure, Other, Refused, Running, Unfilled, Viewed, WireError } from "./messages";
 import { pattern, webURL } from "./origins";
 import {
   $,
@@ -89,6 +89,7 @@ function open(alias: string, changed = false, add?: string, read?: Promise<void>
     back: () => back(changed),
     now: add !== undefined,
     away: Promise.resolve(read).then(() => (row(alias) ? undefined : away())),
+    fits: Promise.resolve(read).then(() => here && !!row(alias)),
     edit: (viewed, chosen) => {
       const given = { viewed, add: chosen ?? add };
       add = undefined; // "Edit" again is of the account as it is
@@ -291,11 +292,48 @@ const disable = (running: boolean) => {
   }
 };
 
+// What can be done where a new password was saved and not filled.
+function offers({ alias, saved_at, replaced_at }: Unfilled): void {
+  const status = $("list").querySelector("[role=status]")!;
+  const offer = (text: string, does: () => void) => {
+    const button = element("button", text);
+    button.onclick = does;
+    status.append(button);
+  };
+  const ended = async (error: WireError | undefined, done: () => void) => {
+    if (!error) return done();
+    await showFailure({
+      alias,
+      message: error.message,
+      saved: { alias, saved_at, replaced_at },
+    });
+  };
+  const during = (waits: string) => {
+    say(waits);
+    disable(true);
+  };
+  const change = !!replaced_at;
+  offer("Fill again", async () => {
+    during("Filling…");
+    const { error } = await send({ op: "refill", account: { alias, saved_at, change } });
+    disable(false);
+    await ended(error, () => window.close());
+  });
+  if (!replaced_at) return;
+  offer("Put old one back", async () => {
+    during("Waiting for approval…");
+    const { error } = await send({ op: "use", account: { alias, saved_at, replaced_at } });
+    disable(false);
+    await ended(error, () => say("Password put back"));
+  });
+}
+
 async function showFailure(failure: Failure): Promise<void> {
-  const { alias, message } = failure;
+  const { alias, message, saved } = failure;
   const shown = row(alias);
   // Named where no row in sight has the name.
   fail(message, undefined, shown && !shown.closest("li")!.hidden ? "" : alias);
+  if (saved) offers(saved);
   shown?.focus();
   reveal();
   await send({ op: "seen" });

@@ -77,6 +77,7 @@
         <button id="add-site" class="main">Add this site</button>
       </div>
       <dl id="values"></dl>
+      <button id="change" hidden>Change password</button>
     </main>
     <p role="status"></p>
   </div>
@@ -116,6 +117,14 @@
             <span
               ><label id="password-label" for="password">Password</label
               ><span class="tools"
+                ><button
+                  type="button"
+                  id="generate"
+                  class="quiet"
+                  aria-labelledby="generate password-label"
+                  hidden
+                >
+                  Generate</button
                 ><button
                   type="button"
                   id="password-show"

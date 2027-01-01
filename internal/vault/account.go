@@ -486,6 +486,16 @@ func passkeyFieldRemedy(alias, reach string, err error) error {
 
 // decodeSummary reads an item's metadata. Stored origins were checked against
 // --allow-http when saved, so they are read back with http allowed.
+// Unsaved is the summary of an account that is yet to be saved, as far as which
+// pages it is filled on and with which values goes by it.
+func Unsaved(alias string, sites []string, match map[string]string, fields []string) (AccountSummary, error) {
+	origins, rules, err := parseOrigins(sites, true)
+	if err != nil {
+		return AccountSummary{}, err
+	}
+	return AccountSummary{Alias: alias, Origins: origins, Match: match, Fields: fields, rules: rules}, nil
+}
+
 func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 	var m metadata
 	if err := decodeStrict(meta, &m); err != nil {

@@ -66,6 +66,10 @@ async function answer(request: Request): Promise<Replies[Request["op"]]> {
       return outcome();
     case "use":
       return change("use", request.account);
+    case "change":
+      return change("change", request.account);
+    case "refill":
+      return change("refill", request.account);
     case "rename":
       await rename(request.name);
       return status();

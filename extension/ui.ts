@@ -62,7 +62,7 @@ export async function send<R extends Request>(request: R): Promise<Replies[R["op
     return stopped as Replies[R["op"]];
   }
   // It may have asked acred before it stopped.
-  const changes = ["save", "remove", "use"].includes(request.op);
+  const changes = ["save", "remove", "use", "change"].includes(request.op);
   const left = changes
     ? "; the change may not have been made"
     : request.op === "import"

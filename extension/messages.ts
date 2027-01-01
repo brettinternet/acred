@@ -29,6 +29,27 @@ export interface Account {
   replaces?: { alias: string; saved_at: string };
   keep?: string[]; // username, password, totp, and further fields that stay
   anyway?: boolean; // save it although the website has the username already
+  generate_password?: boolean; // of a new account: acred makes the password
+  tab?: string; // which the worker adds where a fill is to follow
+}
+
+// An account as it was viewed, to change its password.
+export interface Change {
+  alias: string;
+  saved_at: string;
+  tab?: string; // which the worker adds
+}
+
+// One whose new password was saved and not filled.
+export interface Refill extends Change {
+  change: boolean;
+}
+
+// A new password that was saved before what failed.
+export interface Unfilled {
+  alias: string;
+  saved_at: string;
+  replaced_at?: string; // of the old password, after a change
 }
 
 // A page asks to show or copy one value over a port of this name, by which the
@@ -84,7 +105,7 @@ export interface Imported {
 }
 
 export interface Running {
-  op: "fill" | "save" | "remove" | "import" | "use";
+  op: "fill" | "save" | "remove" | "import" | "use" | "change" | "refill";
   alias: string;
 }
 
@@ -92,6 +113,7 @@ export interface Running {
 export interface Failure {
   alias: string;
   message: string;
+  saved?: Unfilled;
 }
 
 // What runs or failed. The worker pushes it over a port of this name.
@@ -125,6 +147,8 @@ export type Request =
   | { op: "import"; file?: { data: string } }
   | { op: "outcome" } // how the last import ended, which is then forgotten
   | { op: "use"; account: Use }
+  | { op: "change"; account: Change }
+  | { op: "refill"; account: Refill }
   | { op: "rename"; name: string };
 
 // An account or token that cannot be read, which the list leaves out.
@@ -159,6 +183,7 @@ export interface Listing {
 export interface Saved {
   alias: string;
   origins: string[];
+  filled?: boolean; // a form that sets or changes a password was filled
 }
 export interface Removed {
   removed: string;
@@ -173,6 +198,8 @@ export interface Replies {
   save: Answer<Saved>;
   remove: Answer<Removed>;
   use: Answer<Saved>;
+  change: Answer<Saved>;
+  refill: Answer<Saved>;
   show: Answer<PersonResults["show"]>; // over a REVEAL port, as copy is
   copy: Answer<PersonResults["copy"]>;
   import: Answer<Imported>;
@@ -202,6 +229,8 @@ export type ExtensionRequest =
   | { op: "save"; args: Account }
   | { op: "remove"; args: { alias: string } }
   | { op: "use"; args: Use }
+  | { op: "change"; args: Change }
+  | { op: "refill"; args: Refill }
   | { op: Reveal["op"]; args: Omit<Reveal, "op"> }
   | { op: "import"; args: { data: string } };
 
@@ -221,6 +250,8 @@ export interface PersonResults {
   save: Saved;
   remove: Removed;
   use: Saved;
+  change: Saved;
+  refill: Saved;
   show: { value: string; expires_at?: string }; // when a code ends
   copy: { copied: string }; // the field, and never its value
   import: Imported;

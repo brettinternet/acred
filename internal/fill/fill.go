@@ -412,6 +412,10 @@ type scriptArgs struct {
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
 	Code     string `json:"code,omitempty"`
+	// Sets is "create" or "change" for a form that sets or changes a password:
+	// see SetPassword. Previous is then what the current password's input takes.
+	Sets     string `json:"sets,omitempty"`
+	Previous string `json:"previous,omitempty"`
 	// Unanswered tells "clear" that a call ran out, not that the fill failed or
 	// was given up: a page that has submitted by itself is then left to send its
 	// values.
@@ -441,6 +445,10 @@ type scriptReply struct {
 	Unsent      bool `json:"unsent"`  // "submit" left a person's values to be sent by them
 	Loading     bool `json:"loading"` // the document has not loaded
 	Leaving     bool `json:"leaving"` // a navigation is under way
+	// Absent says that no form of the page sets a password, and Limit is the
+	// fewest characters that an input of a new one takes, or 0 for no limit.
+	Absent bool `json:"absent"`
+	Limit  int  `json:"limit"`
 	// Advice is about the options of a fill, for a caller that has them.
 	Advice string `json:"advice"`
 	Empty  bool   `json:"empty"` // the document has nothing to fill

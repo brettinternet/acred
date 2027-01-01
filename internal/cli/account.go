@@ -609,7 +609,7 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		return nil
 	}
 	if generate {
-		if account.Password, err = vault.GeneratePassword(); err != nil {
+		if account.Password, err = vault.GeneratePassword(vault.GeneratedLength); err != nil {
 			return err
 		}
 	}

@@ -65,7 +65,7 @@ Field names are quoted and escaped as the account's name is. A line too long to 
 
 ## Settings
 
-`extension.fill`, which asks before a fill, and `extension.reveal` are built: see [asking before a fill](design.md#asking-before-a-fill) and [showing and copying](design.md#showing-and-copying-in-the-popup). Still proposed: a fill that follows a save which the person approved in the same action, as when a password is generated or changed, is not asked about again.
+`extension.fill`, which asks before a fill, and `extension.reveal` are built: see [asking before a fill](design.md#asking-before-a-fill) and [showing and copying](design.md#showing-and-copying-in-the-popup). A fill that follows a save which the person approved, as when a password is [generated or changed](design.md#signing-up-and-changing-a-password), is not asked about again.
 
 ```yaml
 extension:

@@ -13,7 +13,7 @@ import type {
   Replies,
   Reveal,
   Status,
-  Use,
+  Unfilled,
   WireError,
 } from "./messages";
 import { pattern, webURL } from "./origins";
@@ -24,10 +24,14 @@ export interface Fill {
 }
 
 export let filling: Fill | undefined; // while a fill the person started runs
-// While a save, removal, import, or use of a previous password does, which may
-// wait for the person.
-let changing: { op: "save" | "remove" | "import" | "use"; alias: string } | undefined;
+// While a save, removal, import, use of a previous password, or change of one
+// does, which may wait for the person.
+type Changes = "save" | "remove" | "import" | "use" | "change" | "refill";
+let changing: { op: Changes; alias: string } | undefined;
 let failure: Failure | undefined; // how the last of these, or a show or copy, failed
+// The last password that was saved and not filled, whose offers stay if putting
+// the old one back fails.
+let unfilled: Unfilled | undefined;
 // How the last import ended, until the settings page has shown it. It is lost
 // with the worker.
 let kept: { answered: Replies["import"]; failure?: Failure } | undefined;
@@ -37,7 +41,8 @@ let kept: { answered: Replies["import"]; failure?: Failure } | undefined;
 const NO_HOST = "Specified native messaging host not found.";
 
 const progress = (): Progress => ({
-  running: filling ? { op: "fill", alias: filling.alias } : changing,
+  // A change that fills a tab is one, and not a fill as well.
+  running: changing ?? (filling && { op: "fill", alias: filling.alias }),
   failure,
 });
 
@@ -113,7 +118,8 @@ async function ended(
   done = true,
   imported?: Imported,
 ): Promise<void> {
-  failure = error && { alias, message: error.message };
+  const saved = error?.details?.saved as Unfilled | undefined;
+  failure = error && { alias, message: error.message, saved };
   changed(imported);
   // The mark only repeats what the pages show.
   await badge(error ? "!" : done ? "✓" : "").catch(() => {});
@@ -128,10 +134,10 @@ export async function outcome(): Promise<Replies["outcome"]> {
   return { result: { last: shown?.answered } };
 }
 
-// Saves or removes an account, uses a previous password of it, or imports a
-// file. It goes on if the page that asked closes, as a popup may when the host
-// asks the person.
-export async function change<Op extends "save" | "remove" | "import" | "use">(
+// Saves or removes an account, uses a previous password of it, imports a file,
+// or changes or fills again the password of an account. It goes on if the page
+// that asked closes, as a popup may when the host asks the person.
+export async function change<Op extends Changes>(
   op: Op,
   args: Extract<ExtensionRequest, { op: Op }>["args"] | undefined,
 ): Promise<Replies[Op]> {
@@ -142,13 +148,31 @@ export async function change<Op extends "save" | "remove" | "import" | "use">(
   // Of what was sent, only the name is kept: the one the list still has.
   const sent = args as Partial<Account> | undefined;
   const alias = String(sent?.replaces?.alias ?? sent?.alias ?? "");
+  // A password that is made or changed is filled into the tab, which takes the
+  // access of the person's click, as their fill does.
+  const fills = op === "change" || op === "refill" || !!sent?.generate_password;
+  if (fills && filling) {
+    const message = "a fill is still running";
+    return { error: { code: "not_permitted", message } };
+  }
+  const savedAt = (args as { saved_at?: string } | undefined)?.saved_at;
   changing = { op, alias };
   failure = undefined;
   if (op === "import") kept = undefined;
   let answered: Replies[Op];
+  const running: Fill | undefined = fills ? { alias } : undefined;
+  filling ??= running;
   try {
     changed();
     await badge("");
+    if (running) {
+      const tab = await activeTab();
+      if (pattern(tab?.url)) {
+        running.tab = String(tab!.id);
+        // A save goes ahead without a tab, and fills nothing.
+        (args as { tab?: string }).tab = running.tab;
+      }
+    }
     // As it came: the host takes or refuses the whole of it.
     const asked = ask(op, args as never);
     args = undefined; // nothing of it is kept once it is sent
@@ -157,8 +181,16 @@ export async function change<Op extends "save" | "remove" | "import" | "use">(
     answered = unavailable("the extension failed; the change may not have been made");
   }
   changing = undefined;
+  if (running && filling === running) filling = undefined;
+  const { error } = answered;
+  if (op === "use" && error && unfilled?.alias === alias && unfilled.saved_at === savedAt) {
+    error.details = { ...error.details, saved: unfilled };
+  }
+  unfilled = (error?.details?.saved as Unfilled | undefined) ?? (error ? unfilled : undefined);
   const imported = op === "import" ? (answered.result as Imported | undefined) : undefined;
-  const done = ended(alias, answered.error, true, imported);
+  // A form left to the person to send is not marked.
+  const filled = !!(answered.result as { filled?: boolean } | undefined)?.filled;
+  const done = ended(alias, answered.error, !filled, imported);
   // Before a page that was told of the end asks for it.
   if (op === "import") kept = { answered: answered as Replies["import"], failure };
   await done;

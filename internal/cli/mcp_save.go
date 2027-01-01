@@ -215,7 +215,7 @@ func saveAccount(ctx context.Context, ops operations, in saveInput) (accountView
 		return none, err
 	}
 	if in.Generate {
-		if account.Password, err = vault.GeneratePassword(); err != nil {
+		if account.Password, err = vault.GeneratePassword(vault.GeneratedLength); err != nil {
 			return none, err
 		}
 	}

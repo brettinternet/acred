@@ -1,0 +1,310 @@
+//go:build browser
+
+// A password that acred makes for a form that sets or changes one.
+package e2e_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/brettinternet/acred/internal/chrometest"
+	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+// recordTold has the worker keep, in told, every message between it and the
+// extension's pages, and every one of the host but the calls that fill.
+func recordTold(t *testing.T) func(dir string) {
+	return func(dir string) {
+		path := filepath.Join(dir, "worker.js")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source := string(data)
+		for old, altered := range map[string]string{
+			"void receive(port, message)": `{ if (message.op !== "call") told.push(JSON.stringify(message)); ` +
+				`void receive(port, message); }`,
+			".then(respond);": `.then((answered) => { told.push(JSON.stringify([request, answered])); respond(answered); });`,
+		} {
+			if strings.Count(source, old) != 1 {
+				t.Fatalf("worker.js has not one %q", old)
+			}
+			source = strings.Replace(source, old, altered, 1)
+		}
+		if err := os.WriteFile(path, []byte("var told = [];\n"+source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func newRecorded(t *testing.T) person {
+	t.Helper()
+	p := newPersonWith(t, func() chrometest.Extension {
+		return chrometest.StartAlteredExtension(t, recordTold(t))
+	})
+	p.save(t, vault.Account{Alias: alias, Origins: []string{p.approved}, Username: username, Password: password})
+	return p
+}
+
+// untold requires that no message but a fill's call held any of the passwords.
+func (p person) untold(t *testing.T, passwords ...string) {
+	t.Helper()
+	told := p.x.Worker(t, `told.join("\n")`)
+	if !strings.Contains(told, "alias") {
+		t.Fatalf("nothing was recorded: %s", told)
+	}
+	for _, secret := range passwords {
+		quoted, err := json.Marshal(secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(told+p.keeps(t), strings.Trim(string(quoted), `"`)) {
+			t.Fatal("a message holds a generated password")
+		}
+	}
+}
+
+// visit has the tab show a new document of the path, with acred's popup on it.
+func (p person) visit(t *testing.T, tab, path, prepare string) {
+	t.Helper()
+	p.x.ClosePopup(t)
+	p.goTo(t, tab, p.unapproved+"/")
+	p.goTo(t, tab, p.approved+path)
+	if prepare != "" {
+		p.x.Eval(t, tab, `function () { `+prepare+` }`)
+	}
+	p.x.Click(t, p.approved+path)
+	p.x.Popup(t) // it opens later, and must not come after a ClosePopup
+}
+
+// generate saves a new account of the name with a generated password.
+func (p person) generate(t *testing.T, name string) {
+	t.Helper()
+	f := p.change(t, "")
+	f.focus(t, "[name=alias]")
+	p.x.Command(t, f.page, "Input.insertText", map[string]any{"text": name})
+	f.typed(t, "username", name+"@example.com")
+	if got := p.x.Eval(t, f.page, `function () {
+		document.getElementById("generate").click();
+		return document.getElementById("password").placeholder;
+	}`); got != `"Generated when saved"` {
+		t.Fatalf("the password input says %s", got)
+	}
+	p.x.Eval(t, f.page, `function () { document.getElementById("submit").click() }`)
+}
+
+// changePassword opens the account and presses "Change password".
+func (p person) changePassword(t *testing.T, name string) {
+	t.Helper()
+	popup := p.x.Popup(t)
+	eventually(t, "Change password", func() bool {
+		return p.x.Eval(t, popup, fmt.Sprintf(`function () {
+			const change = document.getElementById("change");
+			if (change.checkVisibility() && !change.disabled) {
+				change.click();
+				return true;
+			}
+			if (document.getElementById("account").hidden) document.querySelector(%q)?.click();
+			return false;
+		}`, fmt.Sprintf("[aria-label=%q]", "Open "+name))) == "true"
+	})
+}
+
+// press clicks the popup's button of that text.
+func (p person) pressButton(t *testing.T, text string) {
+	t.Helper()
+	popup := p.x.Popup(t)
+	eventually(t, "the button "+text, func() bool {
+		return p.x.Eval(t, popup, fmt.Sprintf(`function () {
+			const button = [...document.querySelectorAll("button")].find(
+				(b) => b.textContent === %q && b.checkVisibility() && !b.disabled);
+			button?.click();
+			return !!button;
+		}`, text)) == "true"
+	})
+}
+
+// generated returns the account's password, which has to be one acred made of
+// that length.
+func (p person) generated(t *testing.T, name string, length int) string {
+	t.Helper()
+	account := p.stored(t, name)
+	if account == nil {
+		t.Fatalf("%q was not saved", name)
+	}
+	got := account.Password
+	if len(got) != length || got == password {
+		t.Fatalf("a password of %d characters was stored, want %d made ones", len(got), length)
+	}
+	for _, class := range []string{
+		"abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789", "-_.!@#%*",
+	} {
+		if !strings.ContainsAny(got, class) {
+			t.Fatalf("the password has none of %q", class)
+		}
+	}
+	return got
+}
+
+// approve answers yes to the one question, which is returned.
+func approve(t *testing.T) confirm.Change {
+	t.Helper()
+	asked := question(t)
+	answer(t, true)
+	return asked
+}
+
+// unmarkAll takes every mark and word that says which password is which.
+const unmarkAll = `document.querySelectorAll("[type=password]").forEach((el, i) => {
+	el.removeAttribute("autocomplete");
+	el.name = el.id = "field" + i;
+	el.labels[0].firstChild.textContent = "Password ";
+})`
+
+// configureHost sets what a save and a fill take in the host's configuration.
+func configureHost(t *testing.T, save, fill string) {
+	t.Helper()
+	store := chrometest.HostStore()
+	configure(t, map[string]any{
+		"store":     map[string]string{"type": store.Name, "path": store.Path, "key-file": store.KeyFile},
+		"extension": map[string]string{"save": save, "fill": fill},
+	})
+}
+
+// TestPersonSignsUp saves a new account with a generated password, which is
+// filled into the sign-up form.
+func TestPersonSignsUp(t *testing.T) {
+	p := newRecorded(t)
+	id := p.x.OpenTab(t, p.approved+"/register")
+
+	// Declined: nothing is saved, and the page is as it was.
+	p.visit(t, id, "/register", "")
+	p.generate(t, "declined")
+	question(t)
+	answer(t, false)
+	p.shows(t, "The change was not confirmed")
+	if p.stored(t, "declined") != nil || strings.Trim(p.x.Eval(t, id, chrometest.Values), `[]",`) != "" {
+		t.Fatal("a declined save saved or filled")
+	}
+
+	// A form that takes 16 characters gets that many, and the store the same.
+	p.visit(t, id, "/register", `for (const el of document.querySelectorAll("[type=password]")) el.maxLength = 16`)
+	p.generate(t, "short")
+	approve(t)
+	var short string
+	eventually(t, "the account", func() bool { return p.stored(t, "short") != nil })
+	short = p.generated(t, "short", 16)
+	p.left(t, id, "confirm", "short@example.com", short, short)
+	p.closes(t)
+
+	// Under 12 is refused before anything is asked or saved.
+	p.visit(t, id, "/register", `document.querySelector("[type=password]").maxLength = 11`)
+	p.generate(t, "tooshort")
+	p.shows(t, "The site takes at most 11 characters, and acred makes no password shorter than 12.")
+	notAsked(t)
+	if p.stored(t, "tooshort") != nil {
+		t.Fatal("saved a password the site cannot take")
+	}
+
+	// The fill fails after the save: the popup says so, and fills again.
+	p.visit(t, id, "/register", "")
+	p.generate(t, "unfilled")
+	question(t)
+	p.x.Eval(t, id, `function () { window.form = document.forms[0]; form.remove() }`)
+	answer(t, true)
+	p.shows(t, "The new password is saved, but", "Fill again")
+	made := p.generated(t, "unfilled", vault.GeneratedLength)
+	p.x.Eval(t, id, `function () { document.body.append(form) }`)
+	p.pressButton(t, "Fill again")
+	p.left(t, id, "confirm", "unfilled@example.com", made, made)
+	p.untold(t, short, made)
+}
+
+// TestPersonChangesPassword has a new password saved and filled, with the old
+// one, into the form that changes it.
+func TestPersonChangesPassword(t *testing.T) {
+	p := newRecorded(t)
+	id := p.x.OpenTab(t, p.approved+"/change")
+
+	// Declined: the password and the page stay.
+	p.visit(t, id, "/change", "")
+	p.changePassword(t, alias)
+	question(t)
+	answer(t, false)
+	p.shows(t, "The change was not confirmed")
+	if got := p.stored(t, alias); got.Password != password ||
+		strings.Trim(p.x.Eval(t, id, chrometest.Values), `[]",`) != "" {
+		t.Fatal("a declined change saved or filled")
+	}
+
+	// Three unmarked inputs are refused before anything is saved, and the old
+	// password is in none.
+	p.visit(t, id, "/change", unmarkAll)
+	p.changePassword(t, alias)
+	p.shows(t, "acred cannot tell which new password field to fill")
+	notAsked(t)
+	if got := p.x.Eval(t, id, chrometest.Values); strings.Trim(got, `[]",`) != "" || p.stored(t, alias).Password != password {
+		t.Fatalf("values = %s", got)
+	}
+
+	// One approval saves, and covers the fill where the setting asks for one.
+	configureHost(t, "confirm", "confirm")
+	p.visit(t, id, "/change", "")
+	p.changePassword(t, alias)
+	want := []string{"password"}
+	if asked := approve(t); asked.Operation != confirm.Edit || !slices.Equal(asked.Changed, want) {
+		t.Fatalf("asked %+v", asked)
+	}
+	p.closes(t)
+	made := p.generated(t, alias, vault.GeneratedLength)
+	p.left(t, id, "username", "", password, made, made)
+	notAsked(t)
+	if previous := p.stored(t, alias).Previous; len(previous) != 1 || previous[0].Password != password {
+		t.Fatal("the old password is not kept")
+	}
+
+	// Where the save asks nothing, the fill does. Declined, the new password is
+	// saved, and the old one can be put back.
+	configureHost(t, "allow", "confirm")
+	p.visit(t, id, "/change", "")
+	p.changePassword(t, alias)
+	if asked := question(t); asked.Operation != confirm.Fill {
+		t.Fatalf("asked %+v", asked)
+	}
+	answer(t, false)
+	p.shows(t, "The new password is saved, but the fill was not approved", "Fill again", "Put old one back")
+	next := p.generated(t, alias, vault.GeneratedLength)
+	if got := p.x.Eval(t, id, chrometest.Values); strings.Trim(got, `[]",`) != "" {
+		t.Fatalf("values = %s", got)
+	}
+	p.pressButton(t, "Put old one back")
+	p.shows(t, "Password put back")
+	if p.stored(t, alias).Password != made {
+		t.Fatal("the old password was not put back")
+	}
+	p.untold(t, made, next)
+}
+
+// TestPersonFillsAgainAfterAChange changes a password whose page moves the form
+// away meanwhile.
+func TestPersonFillsAgainAfterAChange(t *testing.T) {
+	p := newRecorded(t)
+	id := p.x.OpenTab(t, p.approved+"/change")
+	p.visit(t, id, "/change", "")
+	p.changePassword(t, alias)
+	question(t)
+	p.x.Eval(t, id, `function () { window.form = document.forms[0]; form.remove() }`)
+	answer(t, true)
+	p.shows(t, "The new password is saved, but", "Fill again", "Put old one back")
+	made := p.generated(t, alias, vault.GeneratedLength)
+	p.x.Eval(t, id, `function () { document.body.append(form) }`)
+	p.pressButton(t, "Fill again")
+	p.left(t, id, "username", "", password, made, made)
+	p.untold(t, made)
+}

@@ -781,3 +781,11 @@ code {
     monospace;
   user-select: all;
 }
+
+/* What can be done to an account, or about a failure, lines up with the text
+   above it. */
+#change,
+[role="status"] button {
+  display: block;
+  margin: 8px 0 0 -8px;
+}

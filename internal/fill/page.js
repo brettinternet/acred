@@ -331,6 +331,100 @@ function acred(op, arg) {
     return { fields: found };
   }
 
+  // The one input that the site marks for the username of a form, or of the page,
+  // and that a person can see.
+  function ownUsername(inputs, form) {
+    const marked = inputs.filter(
+      (el) =>
+        (form === undefined || el.form === form) &&
+        autocomplete(el).includes("username") &&
+        seen(el),
+    );
+    return marked.length === 1 ? marked[0] : undefined;
+  }
+
+  // Chooses the inputs of a form that sets a password, as signing up, or with
+  // arg.sets "change" changes one. Each is clearly the current or a new
+  // password, or nothing is filled.
+  function chooseSets(inputs, every) {
+    const codes = findCode(inputs, arg.digits, false).all;
+    const isCode = (el) =>
+      codes.includes(el) || autocomplete(el).includes("one-time-code") || maskedCode(el);
+    const isCurrent = (el) => autocomplete(el).includes("current-password");
+    const typed = inputs.filter((el) => el.type === "password" && !isCode(el));
+    // A form with one unmarked password input cannot be told from a sign-in.
+    const beside = (el) => typed.filter((other) => other.form === el.form && !isCurrent(other));
+    const sets =
+      every.some((el) => asksForNew(el) && !isCode(el) && shown(el)) ||
+      typed.some((el) => beside(el).length > (isCurrent(el) ? 0 : 1));
+    if (!sets) {
+      if (arg.sets === "create") return { absent: true };
+      return refuse("no_field", "no form on this page changes a password", typed);
+    }
+    const fresh = newInputs(inputs, every, isCode, inputs);
+    if (fresh.code) return fresh;
+    const passwords = fresh.fields;
+    const [first] = passwords;
+    const unclear = (found) =>
+      refuse("ambiguous_field", "acred cannot tell which password is the new one", found);
+    const split = (text) => text.replace(/([a-z])([A-Z])/g, "$1 $2");
+    // An input that calls itself the current one is not a new one, however it is
+    // marked, as one is to keep a browser from filling it.
+    const old = (el) =>
+      [el.name, el.id].some((text) => /(?<![a-z])(current|old)(?![a-z])/i.test(split(text))) ||
+      [label(el), el.placeholder].some((text) => /^\W*(current|old|existing)(?![a-z])/i.test(text));
+    if (passwords.some(old)) return unclear(passwords);
+    // Without a mark, the words say which: two inputs of which the second
+    // repeats the first, or inputs that say "new".
+    const marked = passwords.some(asksForNew);
+    const worded =
+      (passwords.length === 2 && confirmation(passwords[1])) ||
+      passwords.every((el) => /(?<![a-z])new/i.test(split(ownText(el))));
+    if (!marked && !worded) return unclear(passwords);
+    let current;
+    if (arg.sets === "change") {
+      const others = typed.filter((el) => el.form === first.form && !passwords.includes(el));
+      const [other] = others;
+      // Unmarked, it is the current one only before inputs marked as new.
+      const told =
+        !other ||
+        (others.length === 1 &&
+          (isCurrent(other) ||
+            (marked && inputs.indexOf(other) < inputs.indexOf(first) && !confirmation(other))));
+      if (!told) return unclear([...others, ...passwords]);
+      current = other;
+      // One that cannot be filled must not be left to pass for filled.
+      const held = every.filter(
+        (el) => el !== current && el.form === first.form && isCurrent(el) && shown(el),
+      );
+      if (held.length) {
+        return refuse("no_field", "the current password field cannot be filled", held);
+      }
+    }
+    const marksUser =
+      arg.sets === "create" && arg.have.includes("username")
+        ? ownUsername(inputs, first.form)
+        : undefined;
+    const secrets = current ? [current, ...passwords] : passwords;
+    const limits = passwords.map((el) => el.maxLength).filter((max) => max >= 0);
+    return {
+      username: marksUser,
+      current,
+      passwords,
+      named: [],
+      otp: [],
+      secrets,
+      all: marksUser ? [marksUser, ...secrets] : secrets,
+      form: first.form,
+      filled: [
+        ...(marksUser ? ["username"] : []),
+        ...(current ? ["password"] : []),
+        "new-password",
+      ],
+      limit: limits.length ? Math.min(...limits) : 0,
+    };
+  }
+
   // The inputs that set a new password without saying so: the one or two
   // password inputs without a mark that follow, in its form, the one marked for
   // the current password. Where the next one repeats it, as a confirmation, the
@@ -441,17 +535,7 @@ function acred(op, arg) {
     const asksNew = passwords.length === 0 && created.length > 0;
     const users = free.filter(isUser);
     // When a form, or the page, sets or changes a password, a person's fill
-    // takes the username only into the one input a person can see that the site
-    // marks for it.
-    const ownUsername = (form) => {
-      const marked = free.filter(
-        (el) =>
-          (form === undefined || el.form === form) &&
-          autocomplete(el).includes("username") &&
-          seen(el),
-      );
-      return marked.length === 1 ? marked[0] : undefined;
-    };
+    // takes the username only as ownUsername finds it.
     // In a form element, the one mark a person can see, on an input of any type,
     // says where the username goes, if it can take one and no password stands
     // between it and the anchor. Elsewhere it may belong to another sign-in or
@@ -496,7 +580,7 @@ function acred(op, arg) {
     // marked input to take it, and for an agent only if its call also puts it
     // into one.
     const registers = () => {
-      let takes = have("username") && Boolean(ownUsername(created[0].form));
+      let takes = have("username") && Boolean(ownUsername(free, created[0].form));
       if (takes && !arg.person) {
         const [first] = newPasswords().fields ?? [];
         takes = Boolean(first) && marks(usernameFor(first, true));
@@ -523,7 +607,7 @@ function acred(op, arg) {
         arg.only.includes("new-password") ||
         unmarked.length > 0 ||
         every.some((el) => asksForNew(el) && el.form === form && (el.form || shown(el)));
-      if (sets) username = ownUsername(form);
+      if (sets) username = ownUsername(free, form);
     }
     const severalUsers = !anchor && users.length > 1;
     const what = "TOTP code";
@@ -684,7 +768,7 @@ function acred(op, arg) {
       named,
       filled: [...filled, ...named.map((n) => n.field.name)],
       // What to say if the form turns out to ask for a new password.
-      marked: Boolean(ownUsername(password?.form)) && (arg.person || marks(username)),
+      marked: Boolean(ownUsername(free, password?.form)) && (arg.person || marks(username)),
       register: created.length ? registers() : undefined,
     };
   }
@@ -697,6 +781,7 @@ function acred(op, arg) {
     const boxes = controls.filter(
       (el) => el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement,
     );
+    if (arg.sets) return chooseSets(every.filter(usable), every);
     const got = choose(every.filter(usable), every, boxes);
     if (got.code) return got;
     got.otp ??= [];
@@ -875,6 +960,7 @@ function acred(op, arg) {
   function same(got) {
     const chosen = realm.chosen;
     return (
+      !got.absent &&
       got.form === chosen.form &&
       got.username === chosen.username &&
       got.passwords.length === chosen.passwords.length &&
@@ -943,7 +1029,10 @@ function acred(op, arg) {
     if (selfSubmitted()) return;
     const now = detect();
     const unchanged = !now.code && same(now);
-    const kept = realm.chosen.passwords.every((el) => value.get.call(el) === arg.password);
+    const { current, passwords } = realm.chosen;
+    const kept =
+      passwords.every((el) => value.get.call(el) === arg.password) &&
+      (!current || value.get.call(current) === arg.previous);
     if (unchanged && kept) return;
     clear();
     await settle();
@@ -1089,6 +1178,7 @@ function acred(op, arg) {
     const secrets = chosen.named.filter((n) => n.field.secret).map((n) => values.get(n.field.name));
     if (created) chosen.fresh = arg.password;
     if (chosen.passwords.length) secrets.push(arg.password);
+    if (chosen.current) secrets.push(arg.previous);
     if (secrets.length) chosen.written = secrets;
     chosen.code = arg.code;
     chosen.before = new Map(allInputs().map((el) => [el, value.get.call(el)]));
@@ -1118,6 +1208,12 @@ function acred(op, arg) {
     if (chosen.form) listen(chosen.form, "submit", () => (chosen.submitted = true), true);
     if (chosen.username && arg.username !== undefined) set(chosen.username, arg.username);
     if (!setNamed(false)) return moved();
+    if (chosen.current) {
+      if (chosen.current.type !== "password") {
+        return refuse("no_field", "the password field changed while filling; retry");
+      }
+      put(chosen.current, arg.previous);
+    }
     for (const el of chosen.passwords) {
       // A handler for an earlier field may have changed this one.
       const current = created && autocomplete(el).includes("current-password");
@@ -1338,14 +1434,14 @@ function acred(op, arg) {
       return { index: place(), web: /^https?:$/.test(location.protocol) };
     case "detect": {
       const got = detect();
-      if (got.code) return got;
+      if (got.code || got.absent) return got;
       // A later step of a sign-in is not one while it shows only what the last
       // one filled, in the same document.
       if (arg.next && realm.chosen && shownBefore(got)) {
         return { filled: got.filled, stale: true };
       }
       realm.chosen = got;
-      return { filled: got.filled, more: got.more };
+      return { filled: got.filled, more: got.more, limit: got.limit };
     }
     case "ready":
       return { loading: document.readyState !== "complete", leaving: Boolean(realm.leaving) };

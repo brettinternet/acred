@@ -37,6 +37,7 @@ const remove = $<HTMLButtonElement>("remove");
 const back = $<HTMLButtonElement>("back");
 const apart = $<HTMLButtonElement>("window");
 const other = $<HTMLButtonElement>("other");
+const generate = $<HTMLButtonElement>("generate");
 const scan = $<HTMLButtonElement>("scan");
 
 const sitesList = $("sites");
@@ -64,6 +65,9 @@ let scans = false; // whether there is such a window, and the browser reads QR c
 // Draws what belongs to a value: a secret is masked until it is shown, and "Show"
 // is there only while there is something typed to show. A saved value that was
 // emptied says so, and can be restored.
+// Whether acred is to make the password, which the page never has.
+let generating = false;
+
 function draw(box: Element, shown = box.querySelector(".show")?.textContent === "Hide"): void {
   const input = valueOf(box);
   const secret = isSecret(box);
@@ -77,7 +81,8 @@ function draw(box: Element, shown = box.querySelector(".show")?.textContent === 
     show.hidden = !secret || !typed;
   }
   const removed = input.dataset.was !== undefined && !input.value;
-  input.placeholder = removed ? "Removed when saved" : "";
+  const made = input === password && generating && !input.value;
+  input.placeholder = removed ? "Removed when saved" : made ? "Generated when saved" : "";
   const restore = box.querySelector<HTMLButtonElement>(".restore");
   if (restore) restore.hidden = !removed;
   if (box.contains(scan)) scan.hidden = !scans || input.disabled;
@@ -133,6 +138,8 @@ const maskAll = () => boxes().forEach((box) => draw(box, false));
 form.addEventListener("input", ({ target }) => {
   const box = (target as Element).closest(".shows");
   if (!box) return;
+  // Typing takes the place of a generated password.
+  if (target === password) generating = false;
   settle(box);
   draw(box);
 });
@@ -208,6 +215,12 @@ function addField(): Element {
   rows.append(row);
   return row;
 }
+generate.onclick = () => {
+  generating = true;
+  password.value = "";
+  draw(password.closest(".shows")!);
+  say("");
+};
 more.onclick = () => addField().querySelector<HTMLInputElement>(".name")!.focus();
 
 // A further field that the account has keeps its name and whether it is secret.
@@ -374,6 +387,8 @@ function show(given: Given): void {
   opens = given.viewed ? undefined : given.opens;
   adding = undefined;
   form.reset();
+  generating = false;
+  generate.hidden = !!viewed; // an account that exists has "Change password"
   rows.replaceChildren();
   saved.replaceChildren();
   sitesList.replaceChildren();
@@ -494,7 +509,14 @@ async function change(
   button.textContent = label;
   busy(false);
   if (!error) {
-    leave(edited ? (result as { alias: string }).alias : "");
+    // A fill leaves the keyboard to the page, as a fill of the list does.
+    if ((result as { filled?: boolean }).filled) window.close();
+    else leave(edited ? (result as { alias: string }).alias : "");
+    return;
+  }
+  // Saved, and not filled: the list says so, and what can be done.
+  if (error.details?.saved && !windowed) {
+    leave("");
     return;
   }
   fail(error.message);
@@ -577,6 +599,7 @@ form.onsubmit = (event) => {
     agents: agents.value as Agents,
     match: Object.fromEntries(match),
     ...typed,
+    ...(generating && !typed.password && { generate_password: true }),
     ...(viewed && { replaces: { alias: viewed.alias, saved_at: viewed.saved_at } }),
     ...(same && { anyway: true }),
     ...(opens && { opens }),

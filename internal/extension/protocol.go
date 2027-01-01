@@ -24,7 +24,7 @@ const (
 	// HostName names the native messaging host.
 	HostName = "io.github.brettinternet.acred"
 
-	protocolVersion = 12
+	protocolVersion = 13
 )
 
 const (
@@ -41,8 +41,12 @@ const AnswerRoom = toBrowserLimit - 64
 // The operations the socket carries, the extension's first message, and the one
 // of its requests that the host treats apart.
 const (
-	opHello  = "hello"
-	opFill   = "fill"
+	opHello = "hello"
+	opFill  = "fill"
+	// These requests of a person may fill a tab after they save.
+	opSave   = "save"
+	opChange = "change"
+	opRefill = "refill"
 	opList   = "list"
 	opPages  = "pages"
 	opFrames = "frames"

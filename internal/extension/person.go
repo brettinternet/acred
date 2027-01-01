@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"regexp"
+	"slices"
 
 	"github.com/brettinternet/acred/internal/acrederr"
 )
@@ -15,11 +16,13 @@ var ErrQuestionOpen = errors.New("a question to the person is open")
 
 // Request is what a person asks from the extension's own pages: list the
 // accounts, those that may be filled on their tab apart, fill one there, view,
-// save, or remove an account, import a file of them, or show or copy a value of
+// save, or remove an account, change its password, import a file of them, or show or copy a value of
 // one.
 type Request struct {
-	Op    string `json:"-"`
-	Tab   string `json:"tab"`             // fill: the tab the person is on
+	Op string `json:"-"`
+	// Tab is the tab the person is on, of a fill and of a request that fills
+	// after it saves.
+	Tab   string `json:"tab"`
 	URL   string `json:"url,omitempty"`   // list: its origin, or none for no website
 	Path  string `json:"path,omitempty"`  // list: the tab's path, without its query
 	Alias string `json:"alias,omitempty"` // fill: empty takes the one that fits
@@ -66,11 +69,23 @@ func (r *relay) ask(ctx context.Context, h Host, m message) (any, error) {
 	if h.Person == nil || read && json.Unmarshal(m.Args, &request) != nil {
 		return nil, errors.New("this host cannot answer the extension")
 	}
+	// A save, which is decoded strictly later, may fill the tab it names.
+	if slices.Contains([]string{opSave, opChange, opRefill}, request.Op) {
+		var named struct {
+			Tab string `json:"tab"`
+		}
+		if json.Unmarshal(m.Args, &named) == nil {
+			request.Tab = named.Tab
+		}
+	}
 	// The tab is what a fill's calls are marked with, so it must be one.
-	if request.Op == opFill && !tabID.MatchString(request.Tab) {
+	if (request.Op == opFill || request.Tab != "") && !tabID.MatchString(request.Tab) {
 		return nil, errors.New("a fill names no tab")
 	}
 	return h.Person(ctx, request, func(ctx context.Context) (*Client, error) {
+		if request.Tab == "" {
+			return nil, errors.New("the request names no tab to fill")
+		}
 		return r.connect(ctx, request.Tab)
 	})
 }
