@@ -59,7 +59,7 @@ There is no passphrase, and no SSH server in acred.
 | Key                                       | Does                                                  |
 | ----------------------------------------- | ----------------------------------------------------- |
 | `j` `k` `↓` `↑` `g` `G` `ctrl+d` `ctrl+u` | Move                                                  |
-| `enter`                                   | [Fill](#filling) and submit                           |
+| `enter`                                   | [Sign in](#filling)                                   |
 | `F`                                       | Fill with options                                     |
 | `o` `y`                                   | [Open](#an-account), to see and copy its values       |
 | `a` `e` `d`                               | [Add, edit, remove](#changing-accounts)               |
@@ -77,7 +77,7 @@ There is no passphrase, and no SSH server in acred.
 
 ## Filling
 
-`enter` signs in with the selected account, [through all its pages](design.md#following-a-sign-in), as `acred fill <name>` does. One fill runs at a time; its line shows a spinner and the seconds that have passed, since a wait for a TOTP code can take 40.
+`enter` signs in with the selected account, [through all its pages](design.md#following-a-sign-in), as `acred fill <name>` does. Where no open tab fits the account, it [opens the account's page](design.md#opening-the-page) and signs in there, which `F` does not. One fill runs at a time, and `enter` meanwhile does nothing; its line shows a spinner, what is waited for, and the seconds that have passed, since a wait for a TOTP code can take 40. How it ended is read whole. [What is said for each way of opening a page](design.md#opening-the-page).
 
 - When the error is `ambiguous_tab`, the tabs it lists open as a menu, and choosing one fills there. A tab is shown by its address without query, fragment, and user info, [as a person is shown it](design.md#tab-and-account-selection). A screen too narrow for it cuts the middle, and where two rows would then read the same, shows each from near where they differ.
 - Where acred cannot safely submit, `enter` fills what is clear and leaves the rest to the person, as [the extension does](design.md#filling-as-a-person). The line then says that the form was not submitted.

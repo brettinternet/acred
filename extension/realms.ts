@@ -89,6 +89,21 @@ async function frames({ page, tab: asking }: Parameters<Operations["frames"]>[0]
   return { frames: injected.filter((f) => f.frameId !== 0).map((f) => f.documentId) };
 }
 
+// Opens a tab, on a granted site alone, or any process of the person's could
+// open pages.
+async function create({ url }: Parameters<Operations["create"]>[0]) {
+  if (!(await granted(url))) {
+    const { host } = new URL(url);
+    const message = `acred has no access to ${host}; open it, click the acred button, and allow the site`;
+    throw new Refusal("not_permitted", message);
+  }
+  // A browser that runs with no window, as on macOS, has nowhere for a tab.
+  const tab = await chrome.tabs
+    .create({ url })
+    .catch(async () => (await chrome.windows.create({ url }))?.tabs?.[0]);
+  return { page: String(tab!.id) };
+}
+
 async function open({ page, realm, frame, tab: asking }: Parameters<Operations["open"]>[0]) {
   const tabId = tabOf(page);
   // Registered before anything is awaited, so that a close finds it.
@@ -104,6 +119,10 @@ async function open({ page, realm, frame, tab: asking }: Parameters<Operations["
     const tab = await chrome.tabs.get(tabId).catch(() => {
       throw new Refusal("no_matching_tab", "no tab has that target ID");
     });
+    // A tab that was opened has no document, and no address, until its server
+    // answers. That is a page on its way, not one of a site that was not granted.
+    const unloaded = !tab.url || tab.url === "about:blank";
+    if (!entry.by && unloaded && (await granted(tab.pendingUrl))) throw gone();
     // A click's access shows the tab's address, and none other does here.
     if (entry.by ? !pattern(tab.url) : !(await granted(tab.url))) {
       throw revoked();
@@ -266,6 +285,7 @@ function close({ realm }: Parameters<Operations["close"]>[0]) {
 export const operations: Operations = {
   pages,
   frames,
+  create,
   open,
   call,
   close,

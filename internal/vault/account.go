@@ -87,6 +87,9 @@ type Account struct {
 	// Match holds the choice for a site, by its origin. A site with none on a
 	// save keeps that of the account replaced, and is MatchWebsite for a new one.
 	Match map[string]string
+	// Page is the page to open to sign in, as PageURL returns it, or "". On a save
+	// without one, that of the account replaced stays. It is not a secret.
+	Page string
 
 	// Named fields, by name: see ValidFieldName.
 	Values       map[string]string // not secret; kept in the metadata
@@ -160,6 +163,7 @@ type AccountSummary struct {
 	Agents       string // AgentsAllow, AgentsConfirm, or AgentsDeny
 	// Match holds the choices that are not MatchWebsite, by origin.
 	Match map[string]string
+	Page  string // as saved: see OpenURL
 
 	rules []origin.Rule
 }
@@ -203,6 +207,7 @@ type metadata struct {
 	Agents string `json:"agents,omitempty"`
 	// Match holds the choice of each site that is not MatchWebsite, by origin.
 	Match map[string]string `json:"match,omitempty"`
+	Page  string            `json:"page,omitempty"`
 }
 
 type totpMetadata struct {
@@ -371,6 +376,11 @@ func (a Account) Validate(allowHTTP bool) (Account, error) {
 		}
 	}
 	a.Match = match
+	if a.Page != "" {
+		if a.Page, err = PageURL(a.Page); err != nil {
+			return Account{}, err
+		}
+	}
 	if err := a.checkValues(); err != nil {
 		return Account{}, err
 	}
@@ -405,7 +415,7 @@ func (a Account) encode() (meta, sec []byte, err error) {
 		Origins: a.Origins, Fields: fields[:len(fields)-len(a.Values)-len(a.SecretValues)],
 		Username: a.Username, UsernameFromCommand: a.UsernameCommand != "",
 		Values: a.Values, SecretFields: slices.Sorted(maps.Keys(a.SecretValues)),
-		CreatedVia: a.CreatedVia, SavedAt: a.SavedAt.UTC().Format(time.RFC3339Nano),
+		CreatedVia: a.CreatedVia, SavedAt: a.SavedAt.UTC().Format(time.RFC3339Nano), Page: a.Page,
 	}
 	if a.Agents != AgentsAllow {
 		m.Agents = a.Agents
@@ -509,8 +519,13 @@ func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 	if err := CheckFieldNames(named); err != nil {
 		return fail(err)
 	}
+	if m.Page != "" {
+		if page, err := PageURL(m.Page); err != nil || page != m.Page {
+			return fail(errors.New("the page to open is not one"))
+		}
+	}
 	s := AccountSummary{
-		Alias: alias, Origins: origins, Fields: append(m.Fields, named...), Values: m.Values, SecretFields: m.SecretFields,
+		Page: m.Page, Alias: alias, Origins: origins, Fields: append(m.Fields, named...), Values: m.Values, SecretFields: m.SecretFields,
 		Username: m.Username, UsernameFromCommand: m.UsernameFromCommand, Passkey: m.Passkey,
 		CreatedVia: m.CreatedVia, SavedAt: savedAt, rules: rules, Agents: m.Agents,
 	}
@@ -599,6 +614,7 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 		SavedAt:         sum.SavedAt,
 		Agents:          sum.Agents,
 		Match:           sum.Match,
+		Page:            sum.Page,
 	}
 	if s.TOTP != nil {
 		if sum.TOTPDigits == 0 {

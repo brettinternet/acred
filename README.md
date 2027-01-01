@@ -107,7 +107,8 @@ acred export accounts.json                    # leave: every account, not encryp
 
 `--help` on any command lists the rest.
 
-In the terminal UI, `a`, `e`, and `d` add, edit, and remove accounts. An edit keeps what you do not
+In the terminal UI, `enter` on an account with no tab open [opens its page](docs/design.md#opening-the-page) and signs
+in. `acred account edit <name> --page <url>` changes which page. `a`, `e`, and `d` add, edit, and remove accounts. An edit keeps what you do not
 touch, and asks before a kept password may be filled on a new site. `o` opens an account to show or copy its values. Over SSH and in tmux, a copy goes to
 the clipboard of the computer you sit at. `l` lists [recent activity](docs/design.md#activity), where
 `enter` on a refusal opens what fixes it. A password takes Touch ID, which there is none of over SSH:

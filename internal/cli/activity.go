@@ -125,6 +125,10 @@ func (o recorded) fill(
 	if err == nil && result.Passkey != nil && result.Passkey.Status == fill.PasskeyWaiting {
 		return result, nil
 	}
+	// A page that was opened and had no form signed in to nothing.
+	if err == nil && result.NoForm != "" {
+		return result, nil
+	}
 	if alias == "" {
 		alias = known(opts.Alias, seen, err)
 	}
@@ -197,6 +201,13 @@ func (o recorded) setMatch(ctx context.Context, alias, site, match string) (acco
 		sites = []string{site}
 	}
 	o.recordAccount(ctx, "edit", alias, seen, sites, nil, err)
+	return view, err
+}
+
+func (o recorded) setPage(ctx context.Context, alias, page string) (accountView, error) {
+	ops, seen := o.watched()
+	view, err := ops.setPage(ctx, alias, page)
+	o.recordAccount(ctx, "edit", alias, seen, view.Origins, nil, err)
 	return view, err
 }
 

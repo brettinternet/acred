@@ -24,7 +24,7 @@ const (
 	// HostName names the native messaging host.
 	HostName = "io.github.brettinternet.acred"
 
-	protocolVersion = 11
+	protocolVersion = 12
 )
 
 const (
@@ -47,6 +47,8 @@ const (
 	opPages  = "pages"
 	opFrames = "frames"
 	opOpen   = "open"
+	// opCreate opens a tab, as the terminal UI does for a sign-in.
+	opCreate = "create"
 	opCall   = "call"
 	opClose  = "close"
 )
@@ -68,10 +70,12 @@ type wireError struct {
 	Details map[string]any `json:"details,omitempty"`
 }
 
-// socketArgs is every argument the five operations take, and the result of open.
+// socketArgs is every argument the socket's operations take, and the results of
+// open and create.
 type socketArgs struct {
 	Origins []string `json:"origins,omitempty"` // pages
-	Page    string   `json:"page,omitempty"`    // frames, open
+	Page    string   `json:"page,omitempty"`    // frames, open, and create's result
+	URL     string   `json:"url,omitempty"`     // create
 	// Frame is the document below the page's main frame to open, as frames
 	// listed it. Without one, open is of the main frame.
 	Frame string          `json:"frame,omitempty"` // open

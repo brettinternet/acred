@@ -359,9 +359,11 @@ function offer(found?: typeof same): void {
 // What the form is on: an account to edit, as it was viewed, or a new one with a
 // name and sites to offer. add is a site to add to the account, unsaved.
 export type Given =
-  { viewed: Viewed; add?: string } | { viewed?: undefined; name: string; sites: string[] };
+  | { viewed: Viewed; add?: string }
+  | { viewed?: undefined; name: string; sites: string[]; opens?: string };
 
 let viewed: Viewed | undefined;
+let opens: string | undefined; // the page that a new account is to open later
 let adding: string | undefined; // the site that was added as the form opened
 // What to do once the person is done: with the name of the account that was
 // edited, "" after another change, and nothing where none was made.
@@ -369,6 +371,7 @@ let left: (saved?: string) => void;
 
 function show(given: Given): void {
   viewed = given.viewed;
+  opens = given.viewed ? undefined : given.opens;
   adding = undefined;
   form.reset();
   rows.replaceChildren();
@@ -432,6 +435,7 @@ apart.onclick = () => {
           ...sites()
             .filter((each) => !each.includes("@"))
             .map(site),
+          ...(opens ? [["opens", opens] as [string, string]] : []),
         ],
   );
 };
@@ -575,6 +579,7 @@ form.onsubmit = (event) => {
     ...typed,
     ...(viewed && { replaces: { alias: viewed.alias, saved_at: viewed.saved_at } }),
     ...(same && { anyway: true }),
+    ...(opens && { opens }),
   };
   void change(submit, { op: "save", account });
 };

@@ -37,6 +37,8 @@ type Dependencies struct {
 	reach string
 	// OpenBrowser connects to the bound browser.
 	OpenBrowser func(ctx context.Context, binding Binding) (Browser, error)
+	// OpenURL opens a page in the default browser. Nil opens none.
+	OpenURL func(ctx context.Context, address string) error
 	// ProbeBrowser connects to the bound browser for doctor, writing nothing.
 	ProbeBrowser func(ctx context.Context, binding Binding) (ProbedBrowser, error)
 	Queue        *totp.Queue

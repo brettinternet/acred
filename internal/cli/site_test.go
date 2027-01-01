@@ -56,6 +56,32 @@ func TestSiteOrigin(t *testing.T) {
 		}
 	}
 
+	// The page that is kept to open has no query or fragment, which may hold a
+	// secret.
+	for input, want := range map[string]string{
+		"github.com/login?token=" + secret:                "https://github.com/login",
+		"HTTPS://GitHub.com/session/new#" + secret:        "https://github.com/session/new",
+		"https://github.com/?p=" + secret:                 "",
+		"github.com":                                      "",
+		"https://*.preview.example.com/login?p=" + secret: "",
+	} {
+		site, err := siteOrigin(input, false)
+		got, pageErr := sitePage(input, site)
+		if err != nil || pageErr != nil || got != want {
+			t.Errorf("sitePage(%q) = %q, %v, %v; want %q", input, got, err, pageErr, want)
+		}
+	}
+	// A page that cannot be kept is refused, not dropped.
+	for _, input := range []string{
+		"github.com/login%zz", "github.com/100%", "github.com/" + strings.Repeat("a", 2100) + secret,
+	} {
+		site, err := siteOrigin(input, false)
+		got, pageErr := sitePage(input, site)
+		if err != nil || pageErr == nil || strings.Contains(pageErr.Error(), secret) {
+			t.Errorf("sitePage(%.40q) = %q, %v, %v; want a refusal", input, got, err, pageErr)
+		}
+	}
+
 	// --allow-http permits an explicit http origin and never picks http itself.
 	for input, want := range map[string]string{"http://dev.example": "http://dev.example", "dev.example": "https://dev.example"} {
 		if got, err := siteOrigin(input, true); err != nil || got != want {

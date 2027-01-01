@@ -638,6 +638,9 @@ func TestPersonAddsFields(t *testing.T) {
 		len(got.Values) != 1 || len(got.SecretValues) != 1 {
 		t.Fatal("not stored as typed")
 	}
+	if got.Page != login {
+		t.Errorf("saved on %s, the page to open is %q", login, got.Page)
+	}
 	f.emptied(t, password, e2e.PIN)
 
 	p.choose(t, "made")
@@ -839,7 +842,7 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 				port.disconnect();
 				resolve({ result, error });
 			});
-			port.postMessage({ id: 1, op: "hello", args: { protocol: 11, script: "", name: "direct", product: "" } });
+			port.postMessage({ id: 1, op: "hello", args: { protocol: 12, script: "", name: "direct", product: "" } });
 			port.postMessage({ id: 2, op: "save", args: %s });
 		})`, extension.HostName, account))
 	}

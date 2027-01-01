@@ -54,6 +54,9 @@ type Options struct {
 	// asks for more than is filled is not submitted, and after a fill that was
 	// not submitted the cursor goes on what is left.
 	Person bool
+	// Open has a person's sign-in with a named account, where no tab fits it,
+	// open the account's page and sign in there.
+	Open bool
 	// Found, if set, is told, as the fill ends, the account it was about, the
 	// fields of the pages that were sent, or may have been, and the
 	// origin of its page, and that of the frame it took where that is another, each
@@ -270,6 +273,9 @@ type Result struct {
 	// Passkey is set by a fill of vault.FieldPasskey or FieldNewPasskey alone.
 	Passkey       *PasskeyResult `json:"passkey,omitempty"`
 	AliasWithheld string         `json:"alias_withheld,omitempty"`
+	// NoForm is the host of a page that was opened and showed no sign-in form, so
+	// that nothing was filled.
+	NoForm string `json:"no_form,omitempty"`
 }
 
 // unlisted is why an agent that named no account is not told which one it was.
@@ -392,17 +398,20 @@ type scriptField struct {
 
 // scriptArgs is the page script's second argument.
 type scriptArgs struct {
-	Only     []string      `json:"only,omitempty"`
-	Have     []string      `json:"have,omitempty"` // the fields the account has values for
-	Named    []scriptField `json:"named,omitempty"`
-	Digits   int           `json:"digits"`
-	Submit   bool          `json:"submit"`
-	Person   bool          `json:"person,omitempty"`
-	Next     bool          `json:"next,omitempty"`  // a step after the first of a sign-in
-	After    bool          `json:"after,omitempty"` // a secret was given by an earlier step
-	Username string        `json:"username,omitempty"`
-	Password string        `json:"password,omitempty"`
-	Code     string        `json:"code,omitempty"`
+	Only   []string      `json:"only,omitempty"`
+	Have   []string      `json:"have,omitempty"` // the fields the account has values for
+	Named  []scriptField `json:"named,omitempty"`
+	Digits int           `json:"digits"`
+	Submit bool          `json:"submit"`
+	Person bool          `json:"person,omitempty"`
+	Next   bool          `json:"next,omitempty"`  // a step after the first of a sign-in
+	After  bool          `json:"after,omitempty"` // a secret was given by an earlier step
+	// Unseen has a page that the person neither saw nor gave refuse a form that
+	// asks only for an unmarked username.
+	Unseen   bool   `json:"unseen,omitempty"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	Code     string `json:"code,omitempty"`
 	// Unanswered tells "clear" that a call ran out, not that the fill failed or
 	// was given up: a page that has submitted by itself is then left to send its
 	// values.
@@ -475,6 +484,8 @@ type session struct {
 	approved time.Time
 	// passkey is what became of a passkey request or key, naming no account.
 	passkey string
+	// opened is the origin of the page that this fill opened.
+	opened string
 }
 
 // reset forgets what the page before was sent and did with it.
@@ -743,8 +754,17 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 		if err := refuseDenied(account, opts.Person); err != nil {
 			return Result{}, err
 		}
-		if targetID, err = f.selectTab(ctx, s, account, targetID, opts); err != nil {
+		var noForm string
+		if opts.opens() && next == nil {
+			targetID, noForm, err = f.openTab(ctx, s, account, opts)
+		} else {
+			targetID, err = f.selectTab(ctx, s, account, targetID, opts)
+		}
+		if err != nil {
 			return Result{}, err
+		}
+		if noForm != "" {
+			return Result{Alias: account.Alias, Target: targetID, Filled: []string{}, NoForm: noForm}, nil
 		}
 	case targetID == "":
 		pages, err := f.pages(ctx, s)
@@ -810,6 +830,10 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 	if next != nil && !account.SavedAt.Equal(next.account.SavedAt) {
 		return Result{}, vault.ErrReplaced
 	}
+	// It may have left the site since it was looked at.
+	if next == nil && s.opened != "" && !s.fitsOpened(account, reply.Origin) {
+		return Result{}, refuseOpened(account, reply.Origin)
+	}
 	// What an agent may only be let do is asked about once the page is checked.
 	if fit := account.Fit(reply.Origin, opts.Person); !fit.Allowed() && (fit != vault.FitAsk || opts.Widen == nil) {
 		return Result{}, notOnSite(account, reply.Origin, fit, opts.Reach)
@@ -844,6 +868,7 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 		Only: opts.Only, Have: account.Fields, Named: scriptFields(account),
 		Digits: account.TOTPDigits, Submit: submit, Person: opts.Person,
 		Next: next != nil, After: next != nil && next.gaveSecret(),
+		Unseen: next == nil && s.unseen(account),
 	}
 	if args.Digits == 0 {
 		args.Digits = totp.DefaultDigits

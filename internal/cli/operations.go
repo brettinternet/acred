@@ -623,6 +623,31 @@ func (o operations) setMatch(ctx context.Context, alias, site, match string) (ac
 	return viewOf(saved), nil
 }
 
+// setPage changes the page to open of an account and nothing else of it. It
+// asks nothing, since it changes only where to go on the account's own sites.
+func (o operations) setPage(ctx context.Context, alias, page string) (accountView, error) {
+	var none accountView
+	if !o.grant.edit {
+		return none, refuse("edit")
+	}
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return none, err
+	}
+	account, err := accounts.Lookup(ctx, alias)
+	if err != nil {
+		return none, err
+	}
+	if site, err := origin.Normalize(page); err != nil || !account.Matches(site) {
+		return none, &usageError{msg: "--page is not on a site of the account; see acred account list"}
+	}
+	saved, err := accounts.SetPage(ctx, account, page)
+	if err != nil {
+		return none, err
+	}
+	return viewOf(saved), nil
+}
+
 // setAgents changes an account's setting for agents and nothing else of it.
 func (o operations) setAgents(ctx context.Context, alias, agents string) (accountView, error) {
 	var none accountView

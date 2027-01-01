@@ -38,6 +38,9 @@ type accountView struct {
 	// username is what a person is shown as the username. It is unexported so
 	// that no JSON document holds it: an agent is not given it.
 	username string
+	// opens is the page that a person is shown, and no JSON document holds, as a
+	// path can say what an agent need not know.
+	opens string
 }
 
 func viewOf(s vault.AccountSummary) accountView {
@@ -55,7 +58,7 @@ func viewOf(s vault.AccountSummary) accountView {
 		Agents: agents,
 		Match:  s.Match, agentSites: s.AgentSites(),
 		Alias: s.Alias, Origins: s.Origins, Fields: fields, Values: s.Values, CreatedVia: s.CreatedVia,
-		username: username,
+		username: username, opens: s.SavedPage(),
 	}
 }
 
@@ -89,6 +92,7 @@ the sites it may be filled on.
    acred account list       show the accounts, without their secrets
    acred account check      try the accounts' commands
    acred account edit github --name work     rename one
+   acred account edit github --page https://github.com/login   change the page it opens
    acred account edit github --agents deny   keep agents from using one
    acred account rm github  remove one`,
 		Commands: []*urfave.Command{
@@ -188,8 +192,8 @@ offers to replace that one.`,
 				Name:      "edit",
 				Usage:     "Rename an account, or change where and whether it is used",
 				ArgsUsage: "<name>",
-				Description: `It asks for no secret. Give --name, --agents, or --site with --match, one at a
-time.
+				Description: `It asks for no secret. Give --name, --agents, --page, or --site with --match, one
+at a time.
 
 --name renames the account and keeps everything else. A name that another account
 has is refused, as is one that account add does not take. Agents have to use the new name, which is also what
@@ -217,12 +221,21 @@ takes your approval, or where acred cannot ask for it, as on Linux and over SSH,
 your yes at the terminal. An agent with a shell, or one that debugs the browser,
 can get around both settings.
 
+--page sets the page that enter in acred tui opens to sign in, where no open tab
+fits the account. It must be on one of the account's sites, and its query and
+fragment are not kept. Without one, it is the page named when the account was
+saved, or else the root of its first exact site. From a browser tab or an
+imported login, a page is kept only where its path says it is for signing in.
+account list at a terminal shows it.
+
    acred account edit github --name work
+   acred account edit github --page https://github.com/login
    acred account edit github --agents confirm
    acred account edit github --site github.com --match host`,
 				Flags: []urfave.Flag{
 					storeFlag(), agentsFlag(), matchFlag(),
 					&urfave.StringFlag{Name: "name", Usage: "the account's new name"},
+					&urfave.StringFlag{Name: "page", Usage: "the page that acred tui opens to sign in"},
 					&urfave.StringFlag{Name: "site", Usage: "with --match, the site of the account to set"},
 				},
 				DisableSliceFlagSeparator: true,
@@ -336,14 +349,29 @@ func editAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 		return err
 	}
 	var changes int
-	for _, given := range []bool{cmd.IsSet("name"), agents != "", cmd.IsSet("site") || match != ""} {
+	for _, given := range []bool{cmd.IsSet("name"), cmd.IsSet("page"), agents != "", cmd.IsSet("site") || match != ""} {
 		if given {
 			changes++
 		}
 	}
 	if changes != 1 || cmd.IsSet("site") != (match != "") {
-		return &usageError{msg: "account edit needs --name, --agents allow, confirm, or deny, or --site with --match, " +
-			"and takes one at a time"}
+		return &usageError{msg: "account edit needs --name, --page, --agents allow, confirm, or deny, or --site with " +
+			"--match, and takes one at a time"}
+	}
+	var page string
+	if cmd.IsSet("page") {
+		// A host without a scheme is read as a site is. Neither error repeats what
+		// was typed.
+		typed := strings.TrimSpace(cmd.String("page"))
+		site, err := siteOrigin(typed, true)
+		if err != nil || strings.Contains(site, "*") {
+			return &usageError{msg: "--page: give the address of a page, such as https://github.com/login"}
+		}
+		page, err = sitePage(typed, site)
+		if err != nil {
+			return &usageError{msg: "--page: " + err.Error()}
+		}
+		page = cmp.Or(page, site+"/")
 	}
 	var site string
 	if match != "" {
@@ -360,7 +388,9 @@ func editAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 	granted := terminalGrant
 	granted.loosen = deps.approveMore(cmd)
 	var saved accountView
-	if ops := (recorded{operations{deps, granted}}); match != "" {
+	if ops := (recorded{operations{deps, granted}}); page != "" {
+		saved, err = ops.setPage(ctx, cmd.Args().First(), page)
+	} else if match != "" {
 		saved, err = ops.setMatch(ctx, cmd.Args().First(), site, match)
 	} else {
 		saved, err = ops.setAgents(ctx, cmd.Args().First(), agents)
@@ -373,6 +403,10 @@ func editAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 	}
 	if cmd.Bool("json") {
 		return writeJSON(out, saved)
+	}
+	if page != "" {
+		_, err = fmt.Fprintf(out, "Account %q now opens %s\n", saved.Alias, page)
+		return err
 	}
 	if match != "" {
 		_, err = fmt.Fprintf(out, "Account %q is now %s for %s\n", saved.Alias, match, site)
@@ -428,14 +462,21 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	}
 	allowHTTP := cmd.Bool("allow-http")
 	var origins []string
+	var page string
 	for _, site := range cmd.StringSlice("site") {
 		o, err := siteOrigin(site, allowHTTP)
 		if err != nil {
 			return &usageError{msg: "--site: " + err.Error()}
 		}
 		origins = append(origins, o)
+		named, err := sitePage(site, o)
+		if err != nil {
+			return &usageError{msg: "--site: " + err.Error()}
+		}
+		// The page to open is the first that was given.
+		page = cmp.Or(page, named)
 	}
-	account := vault.Account{CreatedVia: vault.CreatedViaCLI}
+	account := vault.Account{Page: page, CreatedVia: vault.CreatedViaCLI}
 	var err error
 	if account.Agents, err = agentsValue(cmd); err != nil {
 		return err
@@ -494,11 +535,11 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	// The sites and the name come first, so that the question of a replacement
 	// can say which sites it leaves out, before any secret is typed.
 	if len(origins) == 0 {
-		o, err := askSite(ctx, deps.Prompter, allowHTTP)
+		o, page, err := askSite(ctx, deps.Prompter, allowHTTP)
 		if err != nil {
 			return err
 		}
-		origins = []string{o}
+		origins, account.Page = []string{o}, page
 	}
 	if !hasAlias {
 		if alias, err = askAlias(ctx, deps.Prompter, accounts, origins[0]); err != nil {
@@ -602,16 +643,19 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	return err
 }
 
-// askSite asks until the answer names a site.
-func askSite(ctx context.Context, prompter Prompter, allowHTTP bool) (string, error) {
+// askSite asks until the answer names a site, and returns it with the page of it
+// that the answer names, if any.
+func askSite(ctx context.Context, prompter Prompter, allowHTTP bool) (site, page string, err error) {
 	for {
 		answer, err := prompter.Line(ctx, "Site: ")
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		o, err := siteOrigin(answer, allowHTTP)
 		if err == nil {
-			return o, nil
+			if page, err = sitePage(answer, o); err == nil {
+				return o, page, nil
+			}
 		}
 		prompter.Say(err.Error())
 	}
@@ -934,16 +978,21 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 	// Usernames are for a person, so a pipe, such as an agent reads, gets none.
 	usernames := deps.IsTerminal != nil && deps.IsTerminal(out)
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	row := func(name, username, sites, fields, agents, via string) {
+	// The page to open is for a person too, and has a column where one has it.
+	opens := usernames && slices.ContainsFunc(views, func(v accountView) bool { return v.opens != "" })
+	row := func(name, username, sites, fields, agents, via, page string) {
 		if usernames {
 			name += "\t" + username
 		}
+		if opens {
+			via += "\t" + page
+		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", name, sites, fields, agents, via)
 	}
-	row("NAME", "USERNAME", "SITES", "FIELDS", "AGENTS", "CREATED_VIA")
+	row("NAME", "USERNAME", "SITES", "FIELDS", "AGENTS", "CREATED_VIA", "OPENS")
 	for _, v := range views {
 		agents := cmp.Or(v.Agents, vault.AgentsAllow)
-		row(shown(v.Alias), shown(v.username), listedSites(v), listedFields(v), agents, v.CreatedVia)
+		row(shown(v.Alias), shown(v.username), listedSites(v), listedFields(v), agents, v.CreatedVia, shown(v.opens))
 	}
 	return incomplete(unreadable, w.Flush())
 }

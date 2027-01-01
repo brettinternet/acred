@@ -107,6 +107,10 @@ func (e Edit) Apply(old Account) (Account, error) {
 	if a.Agents == "" {
 		a.Agents = old.Agents
 	}
+	// A form does not say the page, which stays.
+	if a.Page == "" {
+		a.Page = old.Page
+	}
 	for _, site := range a.Origins {
 		if slices.Contains(old.Origins, site) {
 			continue

@@ -81,7 +81,8 @@ async function activeTab(windowId?: number) {
 export async function list(windowId?: number): Promise<Replies["list"]> {
   const url = webURL((await activeTab(windowId))?.url);
   const page = url?.origin ?? "";
-  const answered = await ask("list", { url: page });
+  // The host decides what of the path may be kept, and gives that back.
+  const answered = await ask("list", { url: page, path: url?.pathname });
   return answered.error ? answered : { result: { ...answered.result, page } };
 }
 

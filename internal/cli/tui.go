@@ -233,7 +233,11 @@ func (c tuiClient) Fill(ctx context.Context, opts fill.Options) (fill.Result, er
 	err := c.bindingErr
 	var result fill.Result
 	if err == nil {
-		result, err = c.operations().fill(ctx, c.deps.bound(c.binding), opts)
+		connect := c.deps.bound(c.binding)
+		if opts.Open && opts.TargetID == "" {
+			connect = c.connectToOpen(opts.Alias)
+		}
+		result, err = c.operations().fill(ctx, connect, opts)
 	}
 	if err != nil {
 		failure := drawable(err)

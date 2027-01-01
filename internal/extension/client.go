@@ -30,6 +30,8 @@ var (
 	_ fill.Realm   = (*realm)(nil)
 
 	_ fill.MainWorld = (*realm)(nil)
+	_ fill.Opener    = (*Client)(nil)
+	_ fill.Started   = (*Client)(nil)
 )
 
 // Client is a connection to the browser of one instance. It implements
@@ -38,6 +40,8 @@ type Client struct {
 	name     string
 	conn     net.Conn
 	greeting hello
+	// Started is the page that the browser was started on for this connection.
+	Started string
 
 	writeMu sync.Mutex
 	mu      sync.Mutex
@@ -248,6 +252,23 @@ func (c *Client) Permitted(ctx context.Context, origins []string) error {
 			"open one in the browser, click the acred button, and allow the site",
 		Details: map[string]any{"extension": c.name, "origins": origins},
 	}
+}
+
+// StartedOn is the page that the browser was started on, if it was.
+func (c *Client) StartedOn() string { return c.Started }
+
+// NewTab opens address, which must be on a site the extension has access to, in
+// a new tab and returns the tab's ID.
+func (c *Client) NewTab(ctx context.Context, address string) (string, error) {
+	result, err := c.send(ctx, opCreate, socketArgs{URL: address})
+	if err != nil {
+		return "", c.lost(err)
+	}
+	var created socketArgs
+	if err := json.Unmarshal(result, &created); err != nil || created.Page == "" {
+		return "", Unavailable(c.name, err, "the host opened no tab")
+	}
+	return created.Page, nil
 }
 
 // Open opens a realm in the tab's main frame.

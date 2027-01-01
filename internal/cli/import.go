@@ -300,8 +300,26 @@ func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault
 				name = "the site " + s
 			}
 			left = append(left, name+": "+reason)
-		} else if !slices.Contains(account.Origins, o) {
-			account.Origins = append(account.Origins, o)
+		} else {
+			if !slices.Contains(account.Origins, o) {
+				account.Origins = append(account.Origins, o)
+			}
+			if account.Page == "" {
+				account.Page = vault.TakenPage(site.URL)
+			}
+		}
+	}
+	// The page that acred exported, or another set never to be filled for, which
+	// is kept as it is.
+	if login.Page != "" {
+		if page, err := vault.PageURL(login.Page); err == nil && vault.OnSites(account.Origins, page) {
+			account.Page = page
+		} else {
+			name := "a site"
+			if s := siteShown(login.Page); s != "" {
+				name = "the site " + s
+			}
+			left = append(left, name+": set never to be filled there")
 		}
 	}
 	if len(login.Sites) > vault.MaxSites {
@@ -310,7 +328,7 @@ func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault
 	switch {
 	case login.Skip != "":
 		return account, nil, login.Skip
-	case len(login.Sites) == 0:
+	case len(login.Sites) == 0 && login.Page == "":
 		return account, nil, "it has no site"
 	case len(account.Origins) == 0 && needsHTTP:
 		return account, nil, errSiteHTTP.Error()

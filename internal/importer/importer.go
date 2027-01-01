@@ -44,6 +44,10 @@ type File struct {
 type Login struct {
 	Title, Username, Password, TOTP string
 	Sites                           []Site
+	// Page is the address that is to be opened to sign in and not filled for, as
+	// acred exports it: the first of a login, set never to be filled. It is not
+	// one of the Sites, and does not count among them.
+	Page string
 	// Fields are the further fields that may become those of an account.
 	Fields []Field
 	// Left names what the login has that has no place in an account.

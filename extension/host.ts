@@ -12,7 +12,7 @@ import type {
 } from "./messages";
 
 const HOST = "io.github.brettinternet.acred";
-const PROTOCOL = 11;
+const PROTOCOL = 12;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 // Below what the host reads, past which it would end.
@@ -24,6 +24,7 @@ type Args<Op> = Extract<HostRequest, { op: Op }>["args"];
 export interface Operations {
   pages(args: Args<"pages">): Promise<unknown>;
   frames(args: Args<"frames">): Promise<unknown>;
+  create(args: Args<"create">): Promise<unknown>;
   open(args: Args<"open">): Promise<unknown>;
   call(args: Args<"call">): Promise<unknown>;
   close(args: Args<"close">): unknown;
@@ -189,6 +190,8 @@ async function perform(request: HostRequest): Promise<unknown> {
       return operations.pages(request.args);
     case "frames":
       return operations.frames(request.args);
+    case "create":
+      return operations.create(request.args);
     case "open":
       return operations.open(request.args);
     case "call":

@@ -98,7 +98,7 @@ func parseBitwarden(data []byte) (File, error) {
 		login := Login{Title: item.Name}
 		if in := item.Login; in != nil {
 			login.Username, login.Password, login.TOTP = in.Username, in.Password, in.TOTP
-			for _, u := range in.URIs {
+			for i, u := range in.URIs {
 				site := Site{URL: u.URI}
 				switch {
 				case u.Match != nil && *u.Match == matchRegexp:
@@ -106,7 +106,9 @@ func parseBitwarden(data []byte) (File, error) {
 				case u.Match != nil && *u.Match == matchNever:
 					site.Refuse = "set never to be filled there"
 				}
-				if u.URI != "" {
+				if u.URI != "" && i == 0 && u.Match != nil && *u.Match == matchNever {
+					login.Page = u.URI
+				} else if u.URI != "" {
 					login.Sites = append(login.Sites, site)
 				}
 			}

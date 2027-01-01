@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -37,6 +38,25 @@ type filling struct {
 	started   time.Time
 	cancel    context.CancelFunc
 	cancelled bool
+	// at is where the fill has come to, which it says from its own goroutine.
+	at atomic.Pointer[progress]
+}
+
+// progress is the stage of a fill that opens a page.
+type progress struct {
+	stage fill.Stage
+	host  string
+}
+
+// cancelledText says what a cancelled fill leaves behind.
+func (f *filling) cancelledText() string {
+	switch at := f.at.Load(); {
+	case at == nil:
+		return "Cancelled"
+	case at.stage == fill.StageStarting:
+		return "Cancelled · browser still opening"
+	}
+	return "Cancelled · the tab stays open"
 }
 
 // spin keeps the spinner turning, with one timer for all that runs.
@@ -55,7 +75,9 @@ func (m *model) startFill(options fill.Options) tea.Cmd {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
-	m.filling = &filling{options: options, started: time.Now(), cancel: cancel}
+	running := &filling{options: options, started: time.Now(), cancel: cancel}
+	m.filling = running
+	ctx = fill.WithStage(ctx, func(stage fill.Stage, host string) { running.at.Store(&progress{stage, host}) })
 	client := m.client
 	run := m.awaited(func() tea.Msg {
 		// Cancelled or quit before it began, so there is nothing to clear.
@@ -83,11 +105,13 @@ func (m *model) filled(msg fillMsg) tea.Cmd {
 	}
 	ran.cancel()
 	m.filling, m.message = nil, ""
+	// Why a sign-in ended, and what to do, is read whole.
+	m.whole = true
 	switch {
 	case msg.err == nil:
 		m.done, m.failed = summary(ran.options, msg.result), nil
 	case ran.cancelled:
-		m.message = "Cancelled"
+		m.message = ran.cancelledText()
 	default:
 		// The menu of tabs is on the list, and an open account, form, file, or
 		// backup is not left for it.
@@ -104,6 +128,9 @@ func (m *model) filled(msg fillMsg) tea.Cmd {
 
 // summary says what a fill did, in the words of acred fill.
 func summary(options fill.Options, result fill.Result) string {
+	if result.NoForm != "" {
+		return "Opened " + result.NoForm + " · no sign-in form there"
+	}
 	text := "Filled " + strings.Join(result.Filled, ", ")
 	if result.Submitted {
 		text += " · submitted"
@@ -348,20 +375,30 @@ func (m *model) overPanel(body []string, height int) []string {
 	return append(body[:height-len(lines)], lines...)
 }
 
-// fillingSpans is the status of the running fill. It shows the time that has
-// passed, since a fill reports no progress.
+// fillingSpans is the status of the running fill: what it waits for, and the
+// time that has passed.
 func (m *model) fillingSpans() []span {
 	t, f := m.theme, m.filling
-	verb := "Filling"
+	// name is cut where the line is too narrow, and what is said after it stays.
+	what, name := "Filling ", f.options.Alias
+	if at := f.at.Load(); at != nil {
+		switch at.stage {
+		case fill.StageStarting:
+			what, name = "Starting the browser", ""
+		case fill.StageOpening:
+			what, name = "Opening ", at.host
+		case fill.StageLooking:
+			what, name = "Looking for a form", ""
+		}
+	}
 	if f.cancelled {
-		verb = "Cancelling"
+		what, name = "Cancelling ", f.options.Alias
 	}
-	spans := []span{
-		{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent},
-		{fmt.Sprintf("%s %s · %ds", verb, f.options.Alias, int(time.Since(f.started).Seconds())), t.text},
-	}
+	mark := span{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}
+	after := []span{{fmt.Sprintf(" · %ds", int(time.Since(f.started).Seconds())), t.text}}
 	if !f.cancelled {
-		spans = append(spans, span{"  ", style{}}, span{"esc", t.key}, span{" cancel", t.muted})
+		after = append(after, span{"  ", style{}}, span{"esc", t.key}, span{" cancel", t.muted})
 	}
-	return spans
+	room := m.width - 1 - spansWidth(after) - spansWidth([]span{mark, {what, t.text}})
+	return append([]span{mark, {what + ansi.Truncate(name, max(1, room), "…"), t.text}}, after...)
 }

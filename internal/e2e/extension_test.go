@@ -96,6 +96,10 @@ func TestExtensionSiteAccessAndName(t *testing.T) {
 		t.Fatalf("Pages = %v, %v", listed, err)
 	}
 	reportsAndInstalls(t)
+	// A process on the socket opens no page of a site that was not granted.
+	if _, err := x.Client.NewTab(t.Context(), ungranted+"/login"); !acrederr.IsCode(err, acrederr.NotPermitted) {
+		t.Errorf("a tab on a site that was not granted: %v", err)
+	}
 	revokeSite(t, x, page)
 	t.Setenv("ACRED_EXTENSION", chrometest.Instance)
 

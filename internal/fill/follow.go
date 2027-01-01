@@ -60,12 +60,16 @@ type Refusal struct {
 // lookFirst is the advice where a password or code may have reached the site.
 const lookFirst = "look at the page before another try, which could lock the account"
 
-// ErrorPage is the refusal of a tab that shows the browser's own error page.
+// errShowsError is in the chain of ErrorPage.
+var errShowsError = errors.New("error page")
+
+// ErrorPage is the refusal of a tab that shows the browser's own error page. It
+// says nothing of what was sent: a sign-in that submitted adds that.
 func ErrorPage() error {
 	return &acrederr.Error{
-		Code: acrederr.Navigated,
-		Message: "the browser shows no page of the site, as after a lost connection; " +
-			"what was submitted may have arrived; " + lookFirst,
+		Code:    acrederr.Navigated,
+		Message: "the browser shows no page of the site, as after a lost connection",
+		Err:     errShowsError,
 	}
 }
 
@@ -261,7 +265,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}()
 	result, err = f.step(ctx, s, opts, nil)
 	first = s.page
-	if err != nil || !opts.Follows() || result.Passkey != nil {
+	if err != nil || !opts.Follows() || result.Passkey != nil || result.NoForm != "" {
 		return result, err
 	}
 	result.Steps, result.Ended = 1, EndedDone
@@ -406,6 +410,9 @@ func end(result *Result, s *session, next *follow, err error) {
 	default:
 		result.Ended = EndedFailed
 		result.Refusal = &Refusal{Code: "error", Message: err.Error()}
+		if errors.Is(err, errShowsError) {
+			result.Refusal.Message += "; what was submitted may have arrived; " + lookFirst
+		}
 		if e, ok := errors.AsType[*acrederr.Error](err); ok {
 			result.Refusal.Code = e.Code
 			if submitted, ok := e.Details["submitted"]; ok {
