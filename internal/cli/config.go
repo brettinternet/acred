@@ -37,6 +37,7 @@ const (
 	// The top-level extension is what the extension may do; browser.extension
 	// names an instance to fill.
 	saveKey     = extensionFlag + ".save"
+	fillKey     = extensionFlag + ".fill"
 	cacheDirKey = "cache-dir"
 	revealKey   = tuiName + "." + revealFlagName
 )
@@ -73,6 +74,7 @@ var configSettings = setting{keys: map[string]setting{
 	}},
 	extensionFlag: {keys: map[string]setting{
 		"save": {def: saveConfirm, oneOf: []string{saveConfirm, saveAllow, saveDeny}},
+		"fill": {def: fillAllow, oneOf: []string{fillAllow, fillConfirm}},
 	}},
 }}
 

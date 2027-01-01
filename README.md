@@ -269,7 +269,9 @@ do not include it: build it from a checkout and load `bin/extension` unpacked. I
 fills the one you choose. `Alt+Shift+F`, or "Sign in with acred" in the right-click menu of an input,
 fills the only one, and opens that list otherwise. On a sign-up or change-password page,
 or a form that asks for more than the account has, it fills what it can and leaves you to submit. For `acred` and agents to fill there
-too, check "Allow agents on this site" in the popup. It also adds, replaces, and removes accounts, which you confirm with Touch ID
+too, check "Allow agents on this site" in the popup. With
+[`extension.fill: confirm`](docs/design.md#asking-before-a-fill) it asks before each sign-in you start there, and refuses where it cannot ask, as on Linux.
+It also adds, replaces, and removes accounts, which you confirm with Touch ID
 or your password (by default, and macOS only; see [`extension.save`](docs/design.md#changing-accounts)):
 
 ```sh

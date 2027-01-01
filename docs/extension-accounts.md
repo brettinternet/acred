@@ -76,16 +76,16 @@ Field names are quoted and escaped as the account's name is. A line too long to 
 
 ## Settings
 
+`extension.fill`, which asks before a fill, is built: see [asking before a fill](design.md#asking-before-a-fill). Still proposed: a fill that follows a save which the person approved in the same action, as when a password is generated or changed, is not asked about again.
+
 ```yaml
 extension:
     save: confirm # as today: confirm, allow, or deny
     reveal: confirm # new: the same three
-    fill: allow # new: allow or confirm
 ```
 
 - `reveal` covers showing and copying a password, a TOTP code, and a secret field. A username and a field that is not secret need no approval.
 - `confirm`, the default, asks each time, as the fingerprint does in other password managers. `allow` does not ask. `deny` leaves out "Show" and "Copy" beside secrets.
-- `fill` is about the fills that a person starts in the browser. `allow`, the default, does not ask, since filling is what acred is opened for. `confirm` asks once for each sign-in, before anything is read. A fill that follows a save which the person approved in the same action, as when a password is generated or changed, is not asked about again. It is for a computer that others can sit down at, and is no lock: `acred fill` in a terminal does not ask.
 - Editing needs no setting of its own. It can do no more than `save` already allows, but for adding a site, which always asks.
 - All are in the [configuration file](design.md#configuration) only. The extension's own settings are out of the question: an agent that debugs the browser could change them.
 - On Linux there is [no way to ask](design.md#the-confirmation) yet, so `confirm` refuses, and showing needs `allow`.

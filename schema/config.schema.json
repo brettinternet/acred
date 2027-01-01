@@ -69,6 +69,13 @@
           "minLength": 1,
           "enum": ["confirm", "allow", "deny"],
           "default": "confirm"
+        },
+        "fill": {
+          "description": "What a fill that a person starts from the extension's popup, shortcut, or menu takes: allow does not ask, and confirm asks with Touch ID or the login password before each sign-in, and refuses wherever acred cannot ask, as on Linux. It is not a lock: acred fill in a terminal does not read it. An agent's fill goes by the account's setting instead. No flag or variable overrides it.",
+          "type": "string",
+          "minLength": 1,
+          "enum": ["allow", "confirm"],
+          "default": "allow"
         }
       }
     },

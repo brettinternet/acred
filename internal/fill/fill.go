@@ -56,14 +56,17 @@ type Options struct {
 	Reaches func(alias string) bool
 
 	// Approve asks the person before an agent's fill of an account set to
-	// confirm, naming the page's origin. Nil is a client that cannot ask, which
-	// may not fill one.
+	// confirm, and before a person's under AskPerson, naming the page's origin.
+	// Nil is a client that cannot ask, which may not make such a fill.
 	Approve func(ctx context.Context, account vault.AccountSummary, origin string) error
 	// Widen asks the person before an agent uses an account on another host of
 	// its website, adds that origin on a yes, and returns the account as it is
 	// then. Its question stands for Approve's too. Nil, or ErrCannotAsk, is a
 	// client that cannot ask, which is refused as for any other site.
 	Widen func(ctx context.Context, account vault.AccountSummary, origin string) (vault.AccountSummary, error)
+	// AskPerson has Approve asked before a person's fill too, whatever the
+	// account says of agents.
+	AskPerson bool
 	// Deadline is when an agent's call ends, or zero. It bounds the wait for an
 	// approval, and after one everything up to the first write to the page.
 	Deadline time.Time
@@ -109,10 +112,15 @@ func turnedOff(alias string) error {
 	}
 }
 
-// approve has an agent's fill of an account set to confirm approved, and
-// reports whether it asked.
+// approve has a fill approved where it takes that, which is an agent's of an
+// account set to confirm and a person's under AskPerson, and reports whether it
+// asked.
 func approve(ctx context.Context, account vault.AccountSummary, origin string, opts Options) (bool, error) {
-	if opts.Person || account.Agents != vault.AgentsConfirm {
+	takes := account.Agents == vault.AgentsConfirm
+	if opts.Person {
+		takes = opts.AskPerson
+	}
+	if !takes {
 		return false, nil
 	}
 	if opts.Approve == nil {

@@ -141,7 +141,7 @@ type probedInstance struct {
 }
 
 // checkExtension reports the host manifests, the instances with a socket, and
-// what the extension may save. It is nil where there is no manifest and no
+// what the extension may save and fill. It is nil where there is no manifest and no
 // socket, as for someone who does not use the extension.
 func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 	manifests, manifestErr := extension.Manifests()
@@ -217,6 +217,23 @@ func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 		saving += ", which refuses here, with no way to ask"
 	}
 	parts = append(parts, saving)
+	setting, selectedBy = fillSetting(file)
+	result.Details["fill"], result.Details["fill_selected_by"] = setting, selectedBy
+	filling := fillKey + " " + setting + " (" + selectedBy + ")"
+	if setting == fillConfirm {
+		filling += ", which asks before a fill from the browser, not before one at a terminal"
+		if !canAsk {
+			filling += ", and refuses here, with no way to ask"
+		}
+	}
+	parts = append(parts, filling)
+	// The host gets none of the shell's variables, and without the file it asks
+	// for nothing.
+	usual := filepath.Join(os.Getenv("HOME"), ".config", "acred", "config.yaml")
+	if setting == fillConfirm && file.path != usual {
+		warn("the browser, which gets none of your shell's variables, may not read "+file.path,
+			"set "+fillKey+" in "+usual+" too")
+	}
 	result.Message = strings.Join(parts, "; ")
 	return result
 }

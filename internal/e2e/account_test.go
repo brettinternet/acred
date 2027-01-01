@@ -24,10 +24,16 @@ import (
 func saving(t *testing.T, setting string) {
 	t.Helper()
 	store := chrometest.HostStore()
-	config, err := json.Marshal(map[string]any{
+	configure(t, map[string]any{
 		"store":     map[string]string{"type": store.Name, "path": store.Path, "key-file": store.KeyFile},
 		"extension": map[string]string{"save": setting},
 	})
+}
+
+// configure writes the configuration file the host reads.
+func configure(t *testing.T, settings map[string]any) {
+	t.Helper()
+	config, err := json.Marshal(settings)
 	if err != nil {
 		t.Fatal(err)
 	}

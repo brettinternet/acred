@@ -29,6 +29,12 @@ const (
 	saveDeny    = "deny"
 )
 
+// The values of extension.fill.
+const (
+	fillAllow   = "allow"
+	fillConfirm = "confirm"
+)
+
 // confirmTimeout is how long the person has to answer.
 const confirmTimeout = 2 * time.Minute
 
@@ -46,6 +52,14 @@ func saveSetting(file configFile) (value, selectedBy string) {
 		return value, "file"
 	}
 	return saveConfirm, "default"
+}
+
+// fillSetting is what a fill that a person starts in the browser takes.
+func fillSetting(file configFile) (value, selectedBy string) {
+	if value, set := file.values[fillKey]; set {
+		return value, "file"
+	}
+	return fillAllow, "default"
 }
 
 // listedAccount is what the extension shows of an account. Nothing else of it is
@@ -123,7 +137,10 @@ func (d Dependencies) answer(
 		return map[string][]listedAccount{"accounts": listed}, nil
 	case "fill":
 		open := func(ctx context.Context) (Browser, error) { return opened(connect(ctx)) }
-		opts := fill.Options{Alias: request.Alias, TargetID: request.Tab}
+		// The file alone says whether the person is asked: nothing that the
+		// extension sends does.
+		asks, _ := fillSetting(file)
+		opts := fill.Options{Alias: request.Alias, TargetID: request.Tab, AskPerson: asks == fillConfirm}
 		return ops.fill(ctx, open, opts)
 	case confirm.Save, confirm.Remove:
 		if setting == saveDeny {
@@ -247,6 +264,35 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 	return nil
 }
 
+// approveOwnFill asks the person before a fill that they started in the
+// browser, under extension.fill confirm.
+func (d Dependencies) approveOwnFill(ctx context.Context, change confirm.Change) error {
+	_, err := change.Text()
+	shown := err == nil
+	if shown {
+		err = d.ask(ctx, change, confirmTimeout)
+	}
+	if err == nil {
+		return nil
+	}
+	var why string
+	switch {
+	case !shown:
+		why = "the question cannot be shown: " + err.Error() + "; use a shorter name, or acred at the terminal"
+	case errors.Is(err, confirm.ErrUnavailable):
+		why = "acred has no way to ask you here"
+	case errors.Is(err, errDeclined), errors.Is(err, errUnanswered):
+		why = "the fill was not approved"
+	case errors.Is(err, extension.ErrQuestionOpen):
+		why = "another question is waiting for your answer"
+	default:
+		why = "acred cannot ask you: " + err.Error()
+	}
+	// The popup starts it with a capital, so the setting's name comes last.
+	return notPermitted(why+", so nothing was filled; extension.fill is confirm",
+		map[string]any{"alias": change.Alias})
+}
+
 // approveFill asks the person before an agent uses an account set to confirm.
 // signsPasskey says that it is to sign in with the account's passkey.
 func (d Dependencies) approveFill(ctx context.Context, change confirm.Change, signsPasskey bool) error {
@@ -261,6 +307,11 @@ func (d Dependencies) approveFill(ctx context.Context, change confirm.Change, si
 	switch {
 	case errors.Is(err, confirm.ErrUnavailable):
 		why = "acred has no way to ask the person here; the person can sign in from the popup or the terminal UI"
+		// Under extension.fill confirm the popup asks, so where there is no dialog
+		// it refuses too. Over SSH it may still ask, on the screen.
+		if asks, _ := fillSetting(loadConfig()); asks == fillConfirm && !overSSH() {
+			why = "acred has no way to ask the person here; the person can sign in from the terminal UI"
+		}
 		// Neither of those adds a passkey, or signs in with one.
 		switch {
 		case change.Operation == confirm.AddPasskey:
