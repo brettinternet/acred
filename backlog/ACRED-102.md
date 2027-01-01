@@ -6,7 +6,7 @@ type: bug
 priority: low
 blocked_by: [ACRED-83]
 created: 2027-01-01T00:47:15Z
-updated: 2027-01-01T04:32:38Z
+updated: 2027-01-01T04:33:25Z
 ---
 
 Two small faults in signing in with a passkey, from the first verification of ACRED-83 at cda9709. Neither signs for another origin or relying party.
@@ -29,11 +29,11 @@ Two small faults in signing in with a passkey, from the first verification of AC
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran c9c7305230f4: mise exec -- task ci
+  Evidence: ran 6add3d5c1c5e: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran c9c7305230f4: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(f|Now)?\("'
+  Evidence: ran 6add3d5c1c5e: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(f|Now)?\("' # No test removed or skipped. Changed: hostile_test mode=pending expects "failed at take" for a sign-in (its step was renamed), passkey_test fake sends rp only when set
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed c978a7d24c7f: docs/design.md (Registering, Signing in with one) states the browser reading of options, the refusals acred adds, and the 30 s claim; README and command help say nothing these change
+  Evidence: claimed 6add3d5c1c5e: docs/design.md (Registering, Signing in with one) states the browser reading of options, the two refused and the ignored extensions, the calls left to the browser, the 30 s claim, and when a second signature can follow; README and command help say nothing these change
 
 ## Notes
 

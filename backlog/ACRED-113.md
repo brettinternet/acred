@@ -5,7 +5,7 @@ status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T02:56:40Z
-updated: 2027-01-01T04:31:11Z
+updated: 2027-01-01T04:33:46Z
 ---
 
 Two names are taken that make trouble later. Both found by the last verifier of ACRED-64.
@@ -28,7 +28,7 @@ Two names are taken that make trouble later. Both found by the last verifier of 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran a8ceb463f7b8: mise exec -- task ci
+  Evidence: ran 1cc6e1079bc6: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran a8ceb463f7b8: sh -c '! git diff "$(git merge-base main HEAD)" -- "*_test.go" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip\("' # No Test func removed and no Skip added. Expectations changed with the contract: [::1] suggests localhost; long and zero-width names in backup tests are replaced by many sites and covered as refused names in TestNameThatASaveRefuses; the fill advice for a hidden-character name (ACRED-95 test) is now the rename command, since account add refuses that name
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
