@@ -128,7 +128,7 @@ func (m *model) loadAccount() tea.Cmd {
 	a.read, a.cancel, a.err = m.reads, cancel, nil
 	read, alias, client := a.read, a.alias, m.client
 	return func() tea.Msg {
-		values, err := client.View(ctx, alias)
+		values, _, err := client.View(ctx, alias)
 		return viewMsg{read, values, err}
 	}
 }

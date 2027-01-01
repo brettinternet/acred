@@ -245,10 +245,10 @@ func drawable(err error) *acrederr.Error {
 	return &acrederr.Error{Code: p.Code, Message: advised(p), Details: p.Details}
 }
 
-func (c tuiClient) View(ctx context.Context, alias string) ([]tui.Value, error) {
+func (c tuiClient) View(ctx context.Context, alias string) ([]tui.Value, []string, error) {
 	detail, err := c.operations().view(ctx, alias)
 	if err != nil {
-		return nil, drawable(err)
+		return nil, nil, drawable(err)
 	}
 	values := make([]tui.Value, len(detail.Values))
 	for i, v := range detail.Values {
@@ -256,7 +256,7 @@ func (c tuiClient) View(ctx context.Context, alias string) ([]tui.Value, error) 
 			Name: v.Name, Value: v.Value, Secret: v.Secret, Command: v.Command, Asks: v.Asks, Off: v.Off,
 		}
 	}
-	return values, nil
+	return values, detail.Tokens, nil
 }
 
 func (c tuiClient) Reveal(ctx context.Context, alias, field string, show bool) (tui.Revealed, error) {

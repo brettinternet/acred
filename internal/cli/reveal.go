@@ -28,6 +28,7 @@ const codeMargin = 10 * time.Second
 type accountDetail struct {
 	vault.AccountSummary
 	Values []accountValue
+	Tokens []string // the names that its commands get, sorted
 }
 
 // accountValue is one value of an account, without what is secret.
@@ -60,7 +61,7 @@ func (o operations) view(ctx context.Context, alias string) (accountDetail, erro
 		return none, err
 	}
 	withheld := o.withheld() != nil
-	detail := accountDetail{AccountSummary: summary}
+	detail := accountDetail{AccountSummary: summary, Tokens: tokenNames(account)}
 	for _, name := range summary.Fields {
 		value := accountValue{Name: name}
 		switch {
