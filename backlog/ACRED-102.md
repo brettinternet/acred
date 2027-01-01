@@ -6,7 +6,7 @@ type: bug
 priority: low
 blocked_by: [ACRED-83]
 created: 2027-01-01T00:47:15Z
-updated: 2027-01-01T03:20:09Z
+updated: 2027-01-01T03:48:57Z
 ---
 
 Two small faults in signing in with a passkey, from the first verification of ACRED-83 at cda9709. Neither signs for another origin or relying party.
@@ -21,11 +21,16 @@ Two small faults in signing in with a passkey, from the first verification of AC
 
 ## Acceptance criteria
 
-- [ ] Two fills at once of one request give one signature, and the other call fails with an error that says what happened
-- [ ] Options that the get() of Chromium rejects are rejected by acred without a signature
+- [x] Two fills at once of one request give one signature, and the other call fails with an error that says what happened
+  Evidence: ran c978a7d24c7f: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPasskeyRequestIsSignedOnce$" ./internal/fill 2>&1); echo "$out"; echo "$out" | grep -q -- "--- PASS: TestPasskeyRequestIsSignedOnce"'
+- [x] Options that the get() of Chromium rejects are rejected by acred without a signature
+  Evidence: ran c978a7d24c7f: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPasskeyOptionsAsTheBrowserReadsThem$" ./internal/fill 2>&1); echo "$out" | tail -5; echo "$out" | grep -q -- "--- PASS: TestPasskeyOptionsAsTheBrowserReadsThem" && echo "$out" | grep -q -- "--- PASS: TestPasskeyOptionsAsTheBrowserReadsThem/get_allowCredentials:_5 "'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran c978a7d24c7f: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran c978a7d24c7f: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(f|Now)?\("' # No test removed or skipped. Changed: hostile_test mode=pending expects "failed at take" for a sign-in (its step was renamed), passkey_test fake sends rp only when set
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed c978a7d24c7f: docs/design.md (Registering, Signing in with one) states the browser reading of options, the refusals acred adds, and the 30 s claim; README and command help say nothing these change

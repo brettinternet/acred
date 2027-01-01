@@ -5,14 +5,15 @@ status: todo
 type: bug
 priority: low
 created: 2027-01-01T03:32:45Z
-updated: 2027-01-01T03:32:45Z
+updated: 2027-01-01T03:49:56Z
 ---
 
-Two cases on Linux in which an error does not say what the keyring holds afterward. Both by the worker of ACRED-94, from reading `internal/vault/store_linux.go`, not run.
+Three cases on Linux in which an error does not say, or says wrongly, what the keyring holds afterward.
 
 ### Found so far
-- A removal that is cancelled partway keeps the account, or a part of its older items, and reports only "context canceled". ACRED-94 made a save end once it has begun to write; a removal does not yet.
-- A `CreateItem` that is not answered within its time may still have saved. The error does not say that the new item may be in use.
+- By the worker of ACRED-94, from reading `internal/vault/store_linux.go`, not run: a removal that is cancelled partway keeps the account, or a part of its older items, and reports only "context canceled". ACRED-94 made a save end once it has begun to write; a removal does not yet.
+- The same: a `CreateItem` that is not answered within its time may still have saved. The error does not say that the new item may be in use.
+- By the verifier of ACRED-94: if a passkey is put back and the older item cannot then be removed, the error says that the old passkey is lost and then that the new item is in use. The old passkey is in fact in use.
 
 ### Requirements
 - The same rule for a removal as for a save: once it has begun to write, it ends.
@@ -22,6 +23,7 @@ Two cases on Linux in which an error does not say what the keyring holds afterwa
 
 - [ ] A removal that is cancelled after it began to write ends, and one cancelled before says that nothing changed
 - [ ] After a save that the keyring did not answer in time, the error says which item is in use, or how to find out
+- [ ] When a put-back passkey is in use and an older item could not be removed, the error says so
 
 ## Definition of done
 

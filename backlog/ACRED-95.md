@@ -7,7 +7,7 @@ priority: low
 labels: [cli, security]
 parent: ACRED-51
 created: 2026-12-31T23:10:52Z
-updated: 2027-01-01T03:33:01Z
+updated: 2027-01-01T03:46:27Z
 ---
 
 A name of an account from an earlier build may hold an invisible direction mark. `acred account list` prints it raw, so it can read as another name.
@@ -25,7 +25,7 @@ A name of an account from an earlier build may hold an invisible direction mark.
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 15287b416d60: mise exec -- task ci
+  Evidence: ran e3410b0bebec: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran 15287b416d60: bash -c 'removed=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" "extension/*.test.ts" | grep -E "^-([^-]|$)|^\+.*t\.Skip" || true); test -z "$removed"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

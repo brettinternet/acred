@@ -7,7 +7,7 @@ priority: low
 labels: [security]
 blocked_by: [ACRED-83]
 created: 2026-12-31T19:42:41Z
-updated: 2027-01-01T03:19:47Z
+updated: 2027-01-01T03:51:02Z
 ---
 
 Add and use an account's passkey in a browser reached through the extension.
@@ -17,11 +17,16 @@ The design is under Passkeys in `docs/design.md`, proposed and not implemented (
 
 ## Acceptance criteria
 
-- [ ] A passkey is added and signs in to the test application through the extension transport, with no new permission in the manifest
-- [ ] The refusals of the CDP transport hold, and the extension answers only in the document that was checked
+- [x] A passkey is added and signs in to the test application through the extension transport, with no new permission in the manifest
+  Evidence: ran 489cf496a314: sh -c 'git diff --quiet "$(git merge-base main HEAD)" HEAD -- extension/manifest.json && out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -v -tags browser ./internal/e2e -run "TestPasskey(Registration|SignIn)\$" 2>&1) && echo "$out" | grep -q -- "--- PASS: TestPasskeyRegistration/extension" && echo "$out" | grep -q -- "--- PASS: TestPasskeySignIn/extension"'
+- [x] The refusals of the CDP transport hold, and the extension answers only in the document that was checked
+  Evidence: ran 489cf496a314: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -v -tags browser ./internal/e2e -run "TestPasskey|TestPageWords" 2>&1) && ! echo "$out" | grep -q -- "--- SKIP" && for t in Registration/extension SignIn/extension Document/extension Successor/extension AnswerNotConfirmed/extension; do echo "$out" | grep -q -- "--- PASS: TestPasskey$t" || exit 1; done && echo "$out" | grep -q -- "--- PASS: TestPageWordsStayOutOfExtensionErrors"'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 489cf496a314: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 489cf496a314: sh -c 'b=$(git merge-base main HEAD); names() { git grep -hoE "^func Test[A-Za-z0-9_]+" "$1" -- "*_test.go" | sed "s/.*func //" | sort; }; gone=$(names "$b" | while read -r n; do names HEAD | grep -qx "$n" || echo "$n"; done); test -z "$gone" && ! git diff "$b" HEAD -- "*_test.go" | grep -E "^\+.*\.Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 489cf496a314: docs/design.md (Passkeys, The script in the page's world, Browser extension, doctor, trust boundaries, Verification, Not done) and docs/development.md updated; rg for 'through the extension'/'CDP only' passkey statements in README, docs, and help finds none left false; popup/TUI offer no passkeys and design.md says so
