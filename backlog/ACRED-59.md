@@ -1,7 +1,7 @@
 ---
 id: ACRED-59
 title: Sign up and change passwords from the extension
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [extension, security]
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:42:42Z
+updated: 2027-01-01T11:05:15Z
 ---
 
 Generate a password in the popup, and fill it into a form that sets or changes one.

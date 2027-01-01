@@ -7,7 +7,7 @@ priority: medium
 labels: [security, cli, extension]
 files: [internal/, extension/, docs/]
 created: 2026-12-31T18:05:35Z
-updated: 2027-01-01T09:12:39Z
+updated: 2027-01-01T10:58:19Z
 ---
 
 Close the gaps between acred and the password manager a person already has, without giving agents more than they have today. ACRED-42 (the terminal UI) and ACRED-47 (accounts in the extension) are the base; these items fill in what both leave out.
@@ -48,6 +48,7 @@ Icons inside web pages, "save this login?" prompts, and the number of matching a
 - [ ] Human: ACRED-76. Export from a real browser, a real Bitwarden account, and a real 1Password account, import each with acred import, sign in with one account of each, one of them with a TOTP secret, then delete the files
 - [ ] Human: ACRED-77. Import an export into a real Bitwarden account and one other manager, sign in with an account that has a TOTP secret, then delete the file
 - [ ] Human: ACRED-79. On a Mac with the signed bundle, export the passwords of a real browser, import them in the settings, approve with Touch ID, and sign in with one from the popup
+- [ ] Human: ACRED-57. On a Mac with the signed bundle and the keychain, change the password of a test account six times in the popup or the terminal UI, show an old one and use it again, each approved with Touch ID. Then give an account 16 secret fields of 4000 characters and change its password (4000 characters) six times: each save works, or is refused with the account unchanged and a message that says what to do
 
 ## Definition of done
 
