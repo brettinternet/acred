@@ -144,7 +144,7 @@ account edit.`,
 
 --name renames the account and keeps everything else. A name that another account
 has is refused. Agents have to use the new name, which is also what
-acred mcp --allow-save-alias is matched against.
+acred mcp --account and --allow-save-alias are matched against.
 
 --agents says what agents, meaning acred fill and acred mcp, may do with the
 account:

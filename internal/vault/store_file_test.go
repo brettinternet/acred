@@ -143,6 +143,12 @@ func TestFileStoreTampering(t *testing.T) {
 		if !strings.Contains(err.Error(), "delete "+ShellQuote(path)) || strings.Contains(err.Error(), `account "github"`) != (path == file) {
 			t.Errorf("List = %v", err)
 		}
+		// A listing of other accounts passes over one it can tell is not asked for,
+		// so that its name is not told.
+		others := func(alias string) bool { return alias != "github" }
+		if _, err := (&Service{Store: s}).ListOf(ctx, "", others); (err == nil) != (path == file) {
+			t.Errorf("ListOf of the others = %v", err)
+		}
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
 		}

@@ -211,6 +211,13 @@ func (s *Service) DeleteIf(ctx context.Context, alias string, check func(Account
 // List returns account summaries sorted by alias without reading any secret.
 // A non-empty pageURL keeps only the accounts that may be filled on its origin.
 func (s *Service) List(ctx context.Context, pageURL string) ([]AccountSummary, error) {
+	return s.ListOf(ctx, pageURL, func(string) bool { return true })
+}
+
+// ListOf is List of the accounts whose name keep accepts. The metadata of the
+// others is not decoded, and a store that reads them one by one passes over one
+// it cannot read, so that no error names them.
+func (s *Service) ListOf(ctx context.Context, pageURL string, keep func(alias string) bool) ([]AccountSummary, error) {
 	var pageOrigin string
 	if pageURL != "" {
 		var err error
@@ -218,13 +225,22 @@ func (s *Service) List(ctx context.Context, pageURL string) ([]AccountSummary, e
 			return nil, err
 		}
 	}
-	records, err := s.Store.List(ctx)
+	list := s.Store.List
+	if store, ok := s.Store.(interface {
+		listOf(context.Context, func(string) bool) ([]Record, error)
+	}); ok {
+		list = func(ctx context.Context) ([]Record, error) { return store.listOf(ctx, keep) }
+	}
+	records, err := list(ctx)
 	if err != nil {
 		return nil, err
 	}
 	summaries := make([]AccountSummary, 0, len(records))
 	for _, r := range records {
 		if strings.HasPrefix(r.Alias, tokenPrefix) {
+			continue
+		}
+		if !keep(r.Alias) {
 			continue
 		}
 		sum, err := s.summary(r.Alias, r.Metadata)

@@ -17,6 +17,9 @@ import (
 // nothing.
 type grant struct {
 	list, fill, remove, rename bool
+	// accounts are the names of the accounts that listing, filling, and saving
+	// reach: to such a client there are no others. None is all of them.
+	accounts globs
 	// edit permits changing an account's setting for agents.
 	edit bool
 	// person says that the client is a person, who sees the page, and not an
@@ -43,6 +46,15 @@ type grant struct {
 	// loosen is asked before agents are let do more with an account that exists,
 	// and before an account with a command is saved. Nil refuses both.
 	loosen func(context.Context, confirm.Change) error
+}
+
+// mayName refuses to save an account of a name outside those the client reaches.
+// It goes by the name alone, so it does not say whether there is such an account.
+func (g grant) mayName(alias string) error {
+	if !g.accounts.match(alias) {
+		return notPermitted("the alias matches no --account glob", map[string]any{"alias": alias})
+	}
+	return nil
 }
 
 // shownAccount is what a client was shown of the account it then saves.
@@ -89,7 +101,7 @@ func (o operations) summaries(ctx context.Context, pageURL string) ([]vault.Acco
 	if err != nil {
 		return nil, err
 	}
-	return accounts.List(ctx, pageURL)
+	return accounts.ListOf(ctx, pageURL, o.grant.accounts.match)
 }
 
 // fill opens the store and, through connect, the browser for one fill, and
@@ -107,8 +119,10 @@ func (o operations) fill(
 	if err != nil {
 		return fill.Result{}, err
 	}
-	// A wrong alias is reported as such with no browser running.
-	if opts.Alias != "" {
+	opts.Reaches = o.grant.accounts.match
+	// A wrong alias is reported as such with no browser running. One the client
+	// does not reach is not looked up: the filler refuses it.
+	if opts.Alias != "" && o.grant.accounts.match(opts.Alias) {
 		if _, err := accounts.Lookup(ctx, opts.Alias); err != nil {
 			return fill.Result{}, err
 		}
@@ -177,6 +191,9 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 	policy := o.grant.save
 	if !policy.permitted() {
 		return none, refuse("save")
+	}
+	if err := o.grant.mayName(account.Alias); err != nil {
+		return none, err
 	}
 	if err := policy.mayUseAlias(account.Alias); err != nil {
 		return none, err

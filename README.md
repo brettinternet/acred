@@ -130,6 +130,21 @@ in every checkout and worktree, each with its own browser:
 }
 ```
 
+For Playwright MCP, use this server in place of `chrome-devtools`:
+
+```json
+"playwright": {
+    "command": "bunx",
+    "args": ["@playwright/mcp@latest", "--user-data-dir=.acred/profile", "--config=playwright-mcp.json"]
+}
+```
+
+and save this as `playwright-mcp.json`:
+
+```json
+{ "browser": { "launchOptions": { "args": ["--remote-debugging-port=0"] } } }
+```
+
 The agent opens the page and calls `fill`. It learns what happened, not what was typed:
 
 ```json
@@ -190,20 +205,10 @@ The popup and the terminal UI are not affected. Approving a fill needs macOS; el
 one that debugs the browser. See
 [what agents may do with an account](docs/design.md#what-agents-may-do-with-an-account).
 
-For Playwright MCP, use this server in place of `chrome-devtools`:
-
-```json
-"playwright": {
-    "command": "bunx",
-    "args": ["@playwright/mcp@latest", "--user-data-dir=.acred/profile", "--config=playwright-mcp.json"]
-}
-```
-
-and save this as `playwright-mcp.json`:
-
-```json
-{ "browser": { "launchOptions": { "args": ["--remote-debugging-port=0"] } } }
-```
+To limit a project's acred server to that project's accounts, add `"--account", "shop-*"` to its `args`.
+This guards against mistakes, and does not contain the agent: one with a shell gets around it, and so does
+one that debugs a browser with the acred extension, by working the extension's popup as a person
+([which accounts a server uses](docs/design.md#which-accounts-a-server-uses)).
 
 Several agents can also [share one browser](docs/design.md#workspaces-and-shared-sessions). Those signing
 in to one account at once [take turns for a code](docs/design.md#totp-queue), since a site accepts each

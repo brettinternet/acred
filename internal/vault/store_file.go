@@ -201,7 +201,7 @@ func readFile(path string, flag int, limit int64, check func(fs.FileInfo) error)
 var errNotRegular = errors.New("not a regular file")
 
 // readEntry reads the file named name, or returns an error matching
-// fs.ErrNotExist.
+// fs.ErrNotExist. With the error for a damaged file comes the name it shows.
 func (s *fileStore) readEntry(name string) (entry, error) {
 	path := filepath.Join(s.dir, name)
 	data, err := readFile(path, syscall.O_NOFOLLOW, entryLimit, func(info fs.FileInfo) error {
@@ -220,7 +220,7 @@ func (s *fileStore) readEntry(name string) (entry, error) {
 	}
 	e, ok := parseEntry(data)
 	if !ok || len(data) > entryLimit || entryName(e.alias) != name {
-		return entry{}, damaged(path, e.alias)
+		return entry{alias: e.alias}, damaged(path, e.alias)
 	}
 	return e, nil
 }
@@ -241,6 +241,12 @@ func (s *fileStore) find(ctx context.Context, alias string) (entry, error) {
 
 // List returns every account's metadata, sorted by alias. It needs no key.
 func (s *fileStore) List(ctx context.Context) ([]Record, error) {
+	return s.listOf(ctx, func(string) bool { return true })
+}
+
+// listOf is List of the accounts whose name keep accepts. A file that cannot be
+// read fails it only if it is one of those, or does not show whose it is.
+func (s *fileStore) listOf(ctx context.Context, keep func(alias string) bool) ([]Record, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -260,6 +266,9 @@ func (s *fileStore) List(ctx context.Context) ([]Record, error) {
 		e, err := s.readEntry(name.Name())
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // removed since the directory was read
+		}
+		if entryName(e.alias) == name.Name() && !keep(e.alias) {
+			continue
 		}
 		if err != nil {
 			return nil, err
