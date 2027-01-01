@@ -343,6 +343,27 @@ function acred(op, arg) {
     return marked.length === 1 ? marked[0] : undefined;
   }
 
+  // Whether the words of el call it the current password's: its name, ID, label,
+  // or placeholder, in English, German, French, or Spanish. The long words are
+  // found anywhere, and "old" and "alt" alone or run together with a word for a
+  // password, as in oldpassword.
+  function saysCurrent(el) {
+    const long =
+      /current|existing|existent|previous|aktuell|bisherig|derzeitig|jetzig|vorherig|actuel|ancien|existant|courant|precedent|actual|anterior|antigu|vigente/;
+    const short = /(?<![a-z])(old|alt(es|e|en|er|em)?|viej[oa])(?![a-z])/;
+    const run =
+      /(old|alt(es)?)(user)?(pass|pwd|pw|psw|kennwort)|(pass(word|wd|wort)?|pwd|psw|kennwort)(old|alt)(?![a-z])/;
+    return [el.name, el.id, label(el), el.placeholder].some((said) => {
+      // Without accents, and with the words of a camel-cased name apart.
+      const text = said
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "")
+        .replace(/([a-z])([A-Z])/g, "$1 $2")
+        .toLowerCase();
+      return long.test(text) || short.test(text) || run.test(said.toLowerCase());
+    });
+  }
+
   // Chooses the inputs of a form that sets a password, as signing up, or with
   // arg.sets "change" changes one. Each is clearly the current or a new
   // password, or nothing is filled.
@@ -370,10 +391,7 @@ function acred(op, arg) {
     const split = (text) => text.replace(/([a-z])([A-Z])/g, "$1 $2");
     // An input that calls itself the current one is not a new one, however it is
     // marked, as one is to keep a browser from filling it.
-    const old = (el) =>
-      [el.name, el.id].some((text) => /(?<![a-z])(current|old)(?![a-z])/i.test(split(text))) ||
-      [label(el), el.placeholder].some((text) => /^\W*(current|old|existing)(?![a-z])/i.test(text));
-    if (passwords.some(old)) return unclear(passwords);
+    if (passwords.some(saysCurrent)) return unclear(passwords);
     // Without a mark, the words say which: two inputs of which the second
     // repeats the first, or inputs that say "new".
     const marked = passwords.some(asksForNew);
@@ -385,17 +403,24 @@ function acred(op, arg) {
     if (arg.sets === "change") {
       const others = typed.filter((el) => el.form === first.form && !passwords.includes(el));
       const [other] = others;
-      // Unmarked, it is the current one only before inputs marked as new.
-      const told =
-        !other ||
-        (others.length === 1 &&
-          (isCurrent(other) ||
-            (marked && inputs.indexOf(other) < inputs.indexOf(first) && !confirmation(other))));
+      // Unmarked, it is the current one only if its own words say so: it may as
+      // well take a PIN or an answer.
+      const told = !other || (others.length === 1 && (isCurrent(other) || saysCurrent(other)));
       if (!told) return unclear([...others, ...passwords]);
       current = other;
+      // With no current one, the first of two may be it, marked as new to keep a
+      // browser from filling it, in words that are not known.
+      if (!current && passwords.length === 2 && !confirmation(passwords[1])) {
+        return unclear(passwords);
+      }
       // One that cannot be filled must not be left to pass for filled.
       const held = every.filter(
-        (el) => el !== current && el.form === first.form && isCurrent(el) && shown(el),
+        (el) =>
+          el !== current &&
+          !passwords.includes(el) &&
+          el.form === first.form &&
+          (isCurrent(el) || (el.type === "password" && saysCurrent(el))) &&
+          shown(el),
       );
       if (held.length) {
         return refuse("no_field", "the current password field cannot be filled", held);
