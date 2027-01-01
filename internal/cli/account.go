@@ -367,7 +367,11 @@ func editAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 		if err != nil || strings.Contains(site, "*") {
 			return &usageError{msg: "--page: give the address of a page, such as https://github.com/login"}
 		}
-		page = cmp.Or(sitePage(typed, site), site+"/")
+		page, err = sitePage(typed, site)
+		if err != nil {
+			return &usageError{msg: "--page: " + err.Error()}
+		}
+		page = cmp.Or(page, site+"/")
 	}
 	var site string
 	if match != "" {
@@ -465,8 +469,12 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 			return &usageError{msg: "--site: " + err.Error()}
 		}
 		origins = append(origins, o)
+		named, err := sitePage(site, o)
+		if err != nil {
+			return &usageError{msg: "--site: " + err.Error()}
+		}
 		// The page to open is the first that was given.
-		page = cmp.Or(page, sitePage(site, o))
+		page = cmp.Or(page, named)
 	}
 	account := vault.Account{Page: page, CreatedVia: vault.CreatedViaCLI}
 	var err error
@@ -645,7 +653,9 @@ func askSite(ctx context.Context, prompter Prompter, allowHTTP bool) (site, page
 		}
 		o, err := siteOrigin(answer, allowHTTP)
 		if err == nil {
-			return o, sitePage(answer, o), nil
+			if page, err = sitePage(answer, o); err == nil {
+				return o, page, nil
+			}
 		}
 		prompter.Say(err.Error())
 	}

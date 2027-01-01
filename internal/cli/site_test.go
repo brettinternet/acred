@@ -66,8 +66,19 @@ func TestSiteOrigin(t *testing.T) {
 		"https://*.preview.example.com/login?p=" + secret: "",
 	} {
 		site, err := siteOrigin(input, false)
-		if got := sitePage(input, site); err != nil || got != want {
-			t.Errorf("sitePage(%q) = %q, %v; want %q", input, got, err, want)
+		got, pageErr := sitePage(input, site)
+		if err != nil || pageErr != nil || got != want {
+			t.Errorf("sitePage(%q) = %q, %v, %v; want %q", input, got, err, pageErr, want)
+		}
+	}
+	// A page that cannot be kept is refused, not dropped.
+	for _, input := range []string{
+		"github.com/login%zz", "github.com/100%", "github.com/" + strings.Repeat("a", 2100) + secret,
+	} {
+		site, err := siteOrigin(input, false)
+		got, pageErr := sitePage(input, site)
+		if err != nil || pageErr == nil || strings.Contains(pageErr.Error(), secret) {
+			t.Errorf("sitePage(%.40q) = %q, %v, %v; want a refusal", input, got, err, pageErr)
 		}
 	}
 

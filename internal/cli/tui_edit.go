@@ -178,7 +178,11 @@ func (c tuiClient) edit(ctx context.Context, form tui.Form) (vault.Edit, error) 
 		account.Origins = append(account.Origins, site)
 		// An account that is saved over keeps the page that it has.
 		if form.Alias == "" {
-			account.Page = cmp.Or(account.Page, sitePage(typed.Text, site))
+			page, err := sitePage(typed.Text, site)
+			if err != nil {
+				return refuse(tui.PlaceSite, i, err.Error())
+			}
+			account.Page = cmp.Or(account.Page, page)
 		}
 	}
 	if len(account.Origins) == 0 {
