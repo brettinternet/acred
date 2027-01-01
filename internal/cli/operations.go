@@ -125,7 +125,7 @@ func (o operations) fill(
 		if slices.Contains(opts.Only, fill.FieldNewPasskey) {
 			change.Operation = confirm.AddPasskey
 		}
-		if err := o.deps.approveFill(ctx, change); err != nil {
+		if err := o.deps.approveFill(ctx, change, slices.Contains(opts.Only, vault.FieldPasskey)); err != nil {
 			return err
 		}
 		now, err := accounts.Current(ctx, account.Alias)

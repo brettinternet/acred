@@ -1,5 +1,5 @@
-// Package passkey makes a WebAuthn passkey outside a browser: the key, and what
-// a registration sends to the site.
+// Package passkey is a WebAuthn passkey outside a browser: it makes the key and
+// signs with it, and builds what a registration and a sign-in send to the site.
 package passkey
 
 import (
@@ -179,15 +179,22 @@ func generate(algorithm int) (crypto.PrivateKey, crypto.PublicKey, []byte, error
 	return nil, nil, nil, errors.New("unknown passkey algorithm")
 }
 
-// ClientData is the clientDataJSON of a registration. origin is the one acred
-// checked, never one the page reports, and challenge is in base64url.
-func ClientData(challenge, origin string) []byte {
+// The types of client data.
+const (
+	Create = "webauthn.create" // a registration
+	Get    = "webauthn.get"    // a sign-in
+)
+
+// ClientData is the clientDataJSON of a request of one of those types. origin is
+// the one acred checked, never one the page reports, and challenge is in
+// base64url.
+func ClientData(kind, challenge, origin string) []byte {
 	// The members and their order are WebAuthn's serialization.
 	data, _ := json.Marshal(struct {
 		Type        string `json:"type"`
 		Challenge   string `json:"challenge"`
 		Origin      string `json:"origin"`
 		CrossOrigin bool   `json:"crossOrigin"`
-	}{"webauthn.create", challenge, origin, false})
+	}{kind, challenge, origin, false})
 	return data
 }

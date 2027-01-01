@@ -31,10 +31,11 @@ type MainWorld interface {
 }
 
 // FieldNewPasskey registers a passkey for the account, when listed alone.
+// vault.FieldPasskey, also alone, signs in with it.
 const FieldNewPasskey = "new-passkey"
 
-// passkeyTTL is how long the browser's create() is replaced for a page that
-// does not call it, or does not get an answer.
+// passkeyTTL is how long the browser's create() or get() is replaced for a page
+// that does not call it, or does not get an answer.
 const passkeyTTL = 5 * time.Minute
 
 // ErrNotReplaced is what Options.Replace returns when the person says no.
@@ -45,6 +46,7 @@ const (
 	PasskeyWaiting  = "waiting" // nothing was filled; the page has not asked yet
 	PasskeyAdded    = "added"
 	PasskeyReplaced = "replaced"
+	PasskeySigned   = "signed" // the page's request to sign in was answered
 )
 
 // PasskeyResult is the passkey part of a Result.
@@ -67,6 +69,7 @@ type passkeyRequest struct {
 	Excluded     []string `json:"excluded"`
 	Verification string   `json:"verification"`
 	Attachment   string   `json:"attachment"`
+	Allowed      []string `json:"allowed"` // of a sign-in; empty allows any
 }
 
 type passkeyReply struct {
@@ -77,6 +80,8 @@ type passkeyReply struct {
 
 // passkeyArgs is the passkey script's second argument. It holds no secret.
 type passkeyArgs struct {
+	Method string `json:"method"` // "create" or "get", of navigator.credentials
+
 	TTL  int64  `json:"ttl,omitempty"` // milliseconds
 	ID   int    `json:"id,omitempty"`
 	Name string `json:"name,omitempty"` // of a DOMException
@@ -87,6 +92,8 @@ type passkeyArgs struct {
 	AuthenticatorData string `json:"authenticatorData,omitempty"`
 	PublicKey         string `json:"publicKey,omitempty"`
 	Algorithm         int    `json:"algorithm,omitempty"`
+	Signature         string `json:"signature,omitempty"`
+	UserHandle        string `json:"userHandle,omitempty"`
 }
 
 func passkeyRefused(format string, args ...any) error {
@@ -165,20 +172,23 @@ func (f *Filler) holder(ctx context.Context, saved vault.AccountSummary) (vault.
 	return saved, false
 }
 
-// register adds a passkey to the account, whose origins allow result.Origin. A
-// first call puts acred in the page and reports that it is waiting; one made
-// once the page has asked makes the key, saves it, and answers the page.
-func (f *Filler) register(ctx context.Context, s *session, account vault.AccountSummary, result Result, opts Options) (Result, error) {
-	var none Result
-	if opts.Authorize == nil {
-		return none, &acrederr.Error{Code: acrederr.NotPermitted, Message: "this client may not save accounts"}
-	}
-	if err := opts.Authorize(account); err != nil {
-		return none, err
-	}
+// held is acred in one document's navigator.credentials.create() or get().
+type held struct {
+	// request is the one waiting request of the page, or nil if it has not asked.
+	request *passkeyRequest
+	// run runs one operation of the passkey script in that document.
+	run func(op string, args passkeyArgs) (passkeyReply, error)
+	// refuse fails the page's calls and returns err.
+	refuse func(name string, err error) (Result, error)
+}
+
+// hold puts acred in place of the method in the page at pageOrigin, which the
+// account allows, unless it is there already, and reads what the page has asked.
+func (f *Filler) hold(ctx context.Context, s *session, pageOrigin, method string) (held, error) {
+	var none held
 	// Refuses a page that cannot have a passkey, before acred goes into it.
-	if _, err := origin.RelyingPartyID(result.Origin, ""); err != nil {
-		return none, passkeyRefused("%s: %v", result.Origin, err)
+	if _, err := origin.RelyingPartyID(pageOrigin, ""); err != nil {
+		return none, passkeyRefused("%s: %v", pageOrigin, err)
 	}
 	world, ok := s.realm.(MainWorld)
 	if !ok {
@@ -197,13 +207,15 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	if err != nil {
 		return none, err
 	}
-	if reply.Origin != result.Origin {
+	if reply.Origin != pageOrigin {
 		return none, &acrederr.Error{Code: acrederr.Navigated, Message: "the page navigated before acred was in it"}
 	}
-	run := func(op string, args passkeyArgs) (passkeyReply, error) {
+	var h held
+	h.run = func(op string, args passkeyArgs) (passkeyReply, error) {
 		callCtx, cancel := context.WithTimeout(ctx, s.timeout)
 		defer cancel()
 		var reply passkeyReply
+		args.Method = method
 		raw, err := main.Call(callCtx, op, args)
 		if err != nil {
 			return reply, s.fail(ctx, err)
@@ -214,34 +226,179 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 		return reply, nil
 	}
 
-	waiting, err := run("wait", passkeyArgs{TTL: passkeyTTL.Milliseconds()})
+	waiting, err := h.run("wait", passkeyArgs{TTL: passkeyTTL.Milliseconds()})
 	if err != nil {
 		return none, err
 	}
 	// Fails the page's calls, so that they do not hang and the next is new.
-	refuse := func(name string, err error) (Result, error) {
+	h.refuse = func(name string, err error) (Result, error) {
 		// Once the time is up or the caller is gone, the page is sent nothing and
 		// its request is left waiting.
 		if ctx.Err() != nil || acrederr.IsCode(err, acrederr.OutOfTime) {
-			return none, err
+			return Result{}, err
 		}
 		for _, r := range waiting.Requests {
-			_, _ = run("refuse", passkeyArgs{ID: r.ID, Name: name})
+			_, _ = h.run("refuse", passkeyArgs{ID: r.ID, Name: name})
 		}
-		return none, err
+		return Result{}, err
 	}
 	switch {
 	case waiting.Unsupported:
-		return none, passkeyRefused("the page offers no passkeys: it has no navigator.credentials.create")
-	case len(waiting.Requests) == 0:
-		result.Filled = []string{}
-		result.Passkey = &PasskeyResult{Status: PasskeyWaiting}
-		return result, nil
+		return none, passkeyRefused("the page offers no passkeys: it has no navigator.credentials.%s", method)
 	case len(waiting.Requests) > 1:
-		return refuse("NotAllowedError",
+		_, err := h.refuse("NotAllowedError",
 			passkeyRefused("the page made %d passkey requests at once; press the site's button again", len(waiting.Requests)))
+		return none, err
+	case len(waiting.Requests) == 1:
+		h.request = &waiting.Requests[0]
 	}
-	request := waiting.Requests[0]
+	return h, nil
+}
+
+// waitingFor is the result of a call that found no request: nothing was filled.
+func waitingFor(result Result) Result {
+	result.Filled = []string{}
+	result.Passkey = &PasskeyResult{Status: PasskeyWaiting}
+	return result
+}
+
+// answeredWith is the result of a call that answered the page.
+func answeredWith(result Result, field, status, rpID string, algorithm int) Result {
+	classical := passkey.Classical(algorithm)
+	result.Filled = []string{field}
+	result.Passkey = &PasskeyResult{Status: status, RPID: rpID, Algorithm: passkey.Name(algorithm), Classical: &classical}
+	return result
+}
+
+// signIn answers the page's request to sign in with the passkey of the account,
+// whose origins allow result.Origin. A first call puts acred in the page and
+// reports that it is waiting; one made once the page has asked checks the
+// request, signs, and answers. The private key stays in acred.
+func (f *Filler) signIn(
+	ctx context.Context, s *session, account vault.AccountSummary, result Result, opts Options,
+) (_ Result, err error) {
+	var none Result
+	// A message says "this account"; the details say which.
+	defer func() {
+		if _, coded := errors.AsType[*acrederr.Error](err); coded {
+			err = ofAccount(account.Alias, err)
+		}
+	}()
+	if err := checkValues(account, []string{vault.FieldPasskey}); err != nil {
+		return none, err
+	}
+	own := account.Passkey
+	held, err := f.hold(ctx, s, result.Origin, "get")
+	if err != nil {
+		return none, err
+	}
+	if held.request == nil {
+		return waitingFor(result), nil
+	}
+	request, run, refuse := *held.request, held.run, held.refuse
+
+	rpID, err := origin.RelyingPartyID(result.Origin, request.RP)
+	if err != nil {
+		return refuse("SecurityError", passkeyRefused("%s: %v", result.Origin, err))
+	}
+	if rpID != own.RPID {
+		return refuse("NotAllowedError", passkeyRefused("the page asks for a passkey of another website than this account's"))
+	}
+	if challenge, err := base64.RawURLEncoding.DecodeString(request.Challenge); err != nil ||
+		len(challenge) == 0 || len(challenge) > 1024 {
+		return refuse("NotSupportedError", passkeyRefused("the page's request has no challenge that can be signed"))
+	}
+	encode := base64.RawURLEncoding.EncodeToString
+	if len(request.Allowed) > 0 && !slices.Contains(request.Allowed, encode(own.CredentialID)) {
+		return refuse("NotAllowedError", passkeyRefused("the site does not accept this account's passkey here"))
+	}
+
+	asked, err := approve(ctx, account, result.Origin, opts)
+	if err != nil {
+		return refuse("NotAllowedError", err)
+	}
+	prep, cancelPrep := beforeWriting(ctx, asked, opts)
+	defer cancelPrep()
+	late := func() bool { return ctx.Err() == nil && errors.Is(prep.Err(), context.DeadlineExceeded) }
+	gone := passkeyRefused("the page stopped waiting for the passkey, so nothing was signed. " +
+		"Press the site's button and try again")
+	// The question above may have outlasted the request or the document, so
+	// this comes before the key is read and anything is signed.
+	pending, err := run("pending", passkeyArgs{ID: request.ID})
+	if late() {
+		return none, OutOfTime(account)
+	}
+	if err != nil {
+		return none, err
+	}
+	if pending.Gone == nil || *pending.Gone {
+		return none, gone
+	}
+	secret, err := f.Accounts.Reveal(prep, account)
+	if late() {
+		return none, OutOfTime(account)
+	}
+	if err != nil {
+		return none, ofAccount(account.Alias, err)
+	}
+	clientData := passkey.ClientData(passkey.Get, request.Challenge, result.Origin)
+	signed, err := passkey.Sign(rpID, own.Algorithm, secret.Passkey.PrivateKey, clientData,
+		request.Verification == "required")
+	if err != nil {
+		return refuse("NotAllowedError", &acrederr.Error{
+			Code: acrederr.PasskeyRefused, Message: err.Error(),
+			Details: map[string]any{"advice": "add it again at the terminal with --only new-passkey"},
+		})
+	}
+	// Nothing is sent to the page once the time is up.
+	if late() {
+		return none, OutOfTime(account)
+	}
+	answered, err := run("answer", passkeyArgs{
+		ID: request.ID, CredentialID: encode(own.CredentialID), UserHandle: encode(secret.Passkey.UserHandle),
+		ClientDataJSON: encode(clientData), AuthenticatorData: encode(signed.AuthenticatorData),
+		Signature: encode(signed.Signature),
+	})
+	if err != nil {
+		return none, unconfirmedSignIn(err)
+	}
+	if answered.Gone == nil || *answered.Gone {
+		return none, passkeyRefused("the page did not take the passkey; check whether it signed in")
+	}
+	return answeredWith(result, vault.FieldPasskey, PasskeySigned, rpID, own.Algorithm), nil
+}
+
+// unconfirmedSignIn is the failure, for the reason cause, of a call that signed
+// and sent the answer. The page may still take it, as a busy one does after the
+// call timed out, so the error does not say what a failed fill says of the page.
+func unconfirmedSignIn(cause error) error {
+	const message = "acred signed the request and could not confirm that the page took the answer; " +
+		"check whether it signed in before trying again"
+	if coded, ok := errors.AsType[*acrederr.Error](cause); ok {
+		return &acrederr.Error{Code: coded.Code, Message: message, Err: cause}
+	}
+	return fmt.Errorf("%s: %w", message, cause)
+}
+
+// register adds a passkey to the account, whose origins allow result.Origin. A
+// first call puts acred in the page and reports that it is waiting; one made
+// once the page has asked makes the key, saves it, and answers the page.
+func (f *Filler) register(ctx context.Context, s *session, account vault.AccountSummary, result Result, opts Options) (Result, error) {
+	var none Result
+	if opts.Authorize == nil {
+		return none, &acrederr.Error{Code: acrederr.NotPermitted, Message: "this client may not save accounts"}
+	}
+	if err := opts.Authorize(account); err != nil {
+		return none, err
+	}
+	held, err := f.hold(ctx, s, result.Origin, "create")
+	if err != nil {
+		return none, err
+	}
+	if held.request == nil {
+		return waitingFor(result), nil
+	}
+	request, run, refuse := *held.request, held.run, held.refuse
 
 	rpID, err := origin.RelyingPartyID(result.Origin, request.RP)
 	if err != nil {
@@ -331,7 +488,7 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	encode := base64.RawURLEncoding.EncodeToString
 	answered, err := run("answer", passkeyArgs{
 		ID: request.ID, CredentialID: encode(made.CredentialID), Algorithm: algorithm,
-		ClientDataJSON:    encode(passkey.ClientData(request.Challenge, result.Origin)),
+		ClientDataJSON:    encode(passkey.ClientData(passkey.Create, request.Challenge, result.Origin)),
 		AttestationObject: encode(made.AttestationObject), AuthenticatorData: encode(made.AuthenticatorData),
 		PublicKey: encode(made.PublicKey),
 	})
@@ -349,8 +506,5 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	if old != nil {
 		status = PasskeyReplaced
 	}
-	classical := passkey.Classical(algorithm)
-	result.Filled = []string{FieldNewPasskey}
-	result.Passkey = &PasskeyResult{Status: status, RPID: rpID, Algorithm: passkey.Name(algorithm), Classical: &classical}
-	return result, nil
+	return answeredWith(result, FieldNewPasskey, status, rpID, algorithm), nil
 }

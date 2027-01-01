@@ -24,9 +24,12 @@ import (
 	"strings"
 )
 
-// The page adds a passkey as a site does. Its query is passed to the server,
-// which puts it in the options: alg, rp, uv, and timeout.
-const passkeyPage = `<h1>Passkeys</h1><button id="add">Add a passkey</button><p id="status"></p><script>
+// The page adds a passkey, and signs in with one, as a site does. Its query is
+// passed to the server, which puts it in the options: alg, rp, uv, and timeout,
+// and for a sign-in allow, which is "none" for an empty list and "other" for a
+// list without the passkey.
+const passkeyPage = `<h1>Passkeys</h1><button id="add">Add a passkey</button>
+<button id="signin">Sign in with a passkey</button><p id="status"></p><script>
 const status = document.getElementById("status");
 let earlier;
 document.getElementById("add").addEventListener("click", async () => {
@@ -64,6 +67,34 @@ document.getElementById("add").addEventListener("click", async () => {
     if (!controller.signal.aborted) status.textContent = "Failed: " + error.name;
   }
 });
+document.getElementById("signin").addEventListener("click", async () => {
+  status.textContent = "Asking";
+  try {
+    const options = await (await fetch("/passkey/request" + location.search)).json();
+    const credential = await navigator.credentials.get({
+      publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
+    });
+    const { response } = credential;
+    if (!(credential instanceof PublicKeyCredential && response instanceof AuthenticatorAssertionResponse)) {
+      throw new Error("not a credential");
+    }
+    // The getters and toJSON() have to say the same.
+    const json = credential.toJSON();
+    const b64 = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)))
+      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    for (const name of ["clientDataJSON", "authenticatorData", "signature", "userHandle"]) {
+      if (b64(response[name]) !== json.response[name]) throw new Error("they differ in " + name);
+    }
+    if (b64(credential.rawId) !== credential.id) throw new Error("they differ in id");
+    const res = await fetch("/passkey/login", {
+      method: "POST",
+      body: JSON.stringify({ ...json, extensions: credential.getClientExtensionResults() }),
+    });
+    status.textContent = res.ok ? "Signed in" : await res.text();
+  } catch (error) {
+    status.textContent = "Failed: " + error.name;
+  }
+});
 </script>`
 
 // Passkey is a passkey the application accepted.
@@ -79,6 +110,19 @@ type Passkey struct {
 type passkeyOptions struct {
 	rpID       string
 	algorithms []int
+}
+
+// PasskeySignIn is a sign-in with a passkey that the application accepted.
+type PasskeySignIn struct {
+	ID       []byte
+	Verified bool // it claimed a verified user
+}
+
+// PasskeySignIns returns the accepted sign-ins, oldest first.
+func (a *App) PasskeySignIns() []PasskeySignIn {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.signIns)
 }
 
 // Passkeys returns the accepted passkeys, oldest first.
@@ -142,6 +186,131 @@ func (a *App) getPasskeyOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(options)
+}
+
+func (a *App) getPasskeyRequest(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host = r.Host
+	}
+	want := passkeyOptions{rpID: cmpOr(query.Get("rp"), host)}
+	challenge := make([]byte, 32)
+	_, _ = rand.Read(challenge)
+	encode := base64.RawURLEncoding.EncodeToString
+
+	allowed := []map[string]string{}
+	a.mu.Lock()
+	if a.requests == nil {
+		a.requests = map[string]passkeyOptions{}
+	}
+	a.requests[encode(challenge)] = want
+	switch query.Get("allow") {
+	case "none":
+	case "other":
+		allowed = append(allowed, map[string]string{"type": "public-key", "id": encode([]byte("another credential"))})
+	default:
+		for _, k := range a.passkeys {
+			allowed = append(allowed, map[string]string{"type": "public-key", "id": encode(k.ID)})
+		}
+	}
+	a.mu.Unlock()
+
+	options := map[string]any{
+		"challenge":        encode(challenge),
+		"allowCredentials": allowed,
+		"userVerification": cmpOr(query.Get("uv"), "preferred"),
+	}
+	// Left out, it is the page's host.
+	if id := query.Get("rp"); id != "" {
+		options["rpId"] = id
+	}
+	if ms, err := strconv.Atoi(query.Get("timeout")); err == nil {
+		options["timeout"] = ms
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(options)
+}
+
+func (a *App) postPasskeyLogin(w http.ResponseWriter, r *http.Request) {
+	signIn, err := a.verifySignIn(r)
+	if err != nil {
+		write(w, http.StatusUnauthorized, "Refused: "+err.Error())
+		return
+	}
+	a.mu.Lock()
+	a.signIns = append(a.signIns, signIn)
+	a.mu.Unlock()
+	write(w, http.StatusOK, "Signed in")
+}
+
+// verifySignIn checks an assertion as WebAuthn has a relying party do.
+func (a *App) verifySignIn(r *http.Request) (PasskeySignIn, error) {
+	var none PasskeySignIn
+	var body struct {
+		ID, Type string
+		Response struct{ ClientDataJSON, AuthenticatorData, Signature, UserHandle string }
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return none, err
+	}
+	decode := base64.RawURLEncoding.DecodeString
+	id, idErr := decode(body.ID)
+	clientJSON, clientErr := decode(body.Response.ClientDataJSON)
+	data, dataErr := decode(body.Response.AuthenticatorData)
+	signature, signatureErr := decode(body.Response.Signature)
+	user, userErr := decode(body.Response.UserHandle)
+	if err := errors.Join(idErr, clientErr, dataErr, signatureErr, userErr); err != nil {
+		return none, err
+	}
+	var client struct {
+		Type, Challenge, Origin string
+		CrossOrigin             bool
+	}
+	if err := json.Unmarshal(clientJSON, &client); err != nil {
+		return none, err
+	}
+	a.mu.Lock()
+	want, issued := a.requests[client.Challenge]
+	delete(a.requests, client.Challenge)
+	i := slices.IndexFunc(a.passkeys, func(k Passkey) bool { return bytes.Equal(k.ID, id) && k.RPID == want.rpID })
+	var key Passkey
+	if i >= 0 {
+		key = a.passkeys[i]
+	}
+	a.mu.Unlock()
+	if body.Type != "public-key" || !issued || client.Type != "webauthn.get" ||
+		client.Origin != "http://"+r.Host || client.CrossOrigin {
+		return none, errors.New("wrong client data")
+	}
+	if i < 0 || !bytes.Equal(user, key.UserHandle) {
+		return none, errors.New("unknown passkey or user")
+	}
+	// Present, verified or not, not eligible for backup, and no counter.
+	hash := sha256.Sum256([]byte(want.rpID))
+	const present, verified = 0x01, 0x04
+	if len(data) != 37 || !bytes.Equal(data[:32], hash[:]) || data[32]&^verified != present ||
+		binary.BigEndian.Uint32(data[33:]) != 0 {
+		return none, errors.New("wrong authenticator data")
+	}
+	clientHash := sha256.Sum256(clientJSON)
+	message := append(slices.Clone(data), clientHash[:]...)
+	digest := sha256.Sum256(message)
+	var valid bool
+	switch public := key.Public.(type) {
+	case *mldsa.PublicKey:
+		valid = mldsa.Verify(public, message, signature, nil) == nil
+	case ed25519.PublicKey:
+		valid = ed25519.Verify(public, message, signature)
+	case *ecdsa.PublicKey:
+		valid = ecdsa.VerifyASN1(public, digest[:], signature)
+	case *rsa.PublicKey:
+		valid = rsa.VerifyPKCS1v15(public, crypto.SHA256, digest[:], signature) == nil
+	}
+	if !valid {
+		return none, errors.New("wrong signature")
+	}
+	return PasskeySignIn{ID: id, Verified: data[32]&verified != 0}, nil
 }
 
 func cmpOr(value, fallback string) string {

@@ -79,8 +79,11 @@ alone, press the site's button for adding a passkey, and run the same command
 again. acred makes the private key, saves it in the account, and answers the
 page. It tells the site that a user was present, and verified where the site
 requires it, although nobody is there at that moment: adding the passkey is
-your consent. It asks before it replaces one. Signing in with a passkey is not
-implemented.
+your consent. It asks before it replaces one.
+
+To sign in with that passkey, list passkey alone, press the site's passkey
+button, and run the same command again. acred signs the site's request, tells it
+the same of you, and keeps the private key.
 
 acred fill is an agent's fill, also when you type it. An account set to deny with
 acred account edit --agents is refused, and one set to confirm takes your
@@ -93,6 +96,7 @@ approval, outside the terminal.
    acred fill aws --only account                 fill a further field
    acred fill dev-user --only username,new-password --submit    register
    acred fill github --only new-passkey          add a passkey; run it twice
+   acred fill github --only passkey              sign in with it; run it twice
 
 Defaults for the browser and the secret store can be set in the configuration
 file, ~/.config/acred/config.yaml.`,
@@ -126,11 +130,12 @@ func fillOptions(cmd *urfave.Command) (fill.Options, error) {
 		return opts, &usageError{msg: "--only: " + err.Error()}
 	}
 	newPasskey := slices.Contains(opts.Only, fill.FieldNewPasskey)
+	signsIn := slices.Contains(opts.Only, vault.FieldPasskey)
 	switch {
 	case cmd.IsSet("yes") && !newPasskey:
 		return opts, &usageError{msg: "--yes goes with --only new-passkey"}
-	case newPasskey && (cmd.IsSet("submit") || cmd.IsSet("no-submit")):
-		return opts, &usageError{msg: "a new passkey has no form to submit; drop --submit and --no-submit"}
+	case (newPasskey || signsIn) && (cmd.IsSet("submit") || cmd.IsSet("no-submit")):
+		return opts, &usageError{msg: "a passkey has no form to submit; drop --submit and --no-submit"}
 	case cmd.IsSet("submit") && cmd.IsSet("no-submit"):
 		return opts, &usageError{msg: "give --submit or --no-submit, not both"}
 	case cmd.IsSet("submit"):
@@ -210,8 +215,11 @@ func writePasskey(out io.Writer, result fill.Result) error {
 		return err
 	}
 	verb := "Added a passkey to"
-	if k.Status == fill.PasskeyReplaced {
+	switch k.Status {
+	case fill.PasskeyReplaced:
 		verb = "Replaced the passkey of"
+	case fill.PasskeySigned:
+		verb = "Signed the passkey request of the page with"
 	}
 	kind := ""
 	if *k.Classical {

@@ -268,6 +268,231 @@ func TestPasskeyRegistration(t *testing.T) {
 	}
 }
 
+// A passkey signs in with the two calls of the design, over the CLI and MCP, in
+// each algorithm, and the application verifies each signature.
+func TestPasskeySignIn(t *testing.T) {
+	e := newEnv(t)
+	chrome := chrometest.Start(t)
+	t.Setenv("ACRED_USER_DATA_DIR", chrome.Dir)
+	site := strings.Replace(e.approved, "127.0.0.1", "localhost", 1)
+	store, err := e.deps.OpenStore(vault.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts := &vault.Service{Store: store}
+	saved := vault.Account{
+		Alias: alias, Origins: []string{site}, Username: username, Password: password, CreatedVia: vault.CreatedViaCLI,
+	}
+	if err := accounts.Save(t.Context(), saved, false); err != nil {
+		t.Fatal(err)
+	}
+	privateKey := func() []byte {
+		t.Helper()
+		summary, err := accounts.Lookup(t.Context(), alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		account, err := accounts.Reveal(t.Context(), summary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return account.Passkey.PrivateKey
+	}
+	noKey := func(text string) {
+		t.Helper()
+		key := privateKey()
+		for _, encoding := range []*base64.Encoding{base64.RawURLEncoding, base64.RawStdEncoding} {
+			// The end of the key, since its start names only the algorithm.
+			encoded := encoding.EncodeToString(key)
+			if strings.Contains(text, encoded[len(encoded)/2:][:30]) {
+				t.Fatalf("text holds the private key: %s", text)
+			}
+		}
+	}
+
+	var tab string
+	agent := e.mcp(t)
+	status := func() string {
+		t.Helper()
+		return chrome.Eval(t, tab, `function () { return document.getElementById("status").textContent }`)
+	}
+	until := func(want string) {
+		t.Helper()
+		eventually(t, "the status "+want, func() bool { return status() == `"`+want+`"` })
+	}
+	// Whether acred's get() is in the page.
+	held := func() bool {
+		t.Helper()
+		raw := chrome.Command(t, tab, "Runtime.evaluate", map[string]any{
+			"expression": `Object.hasOwn(navigator.credentials, "get")`, "returnByValue": true,
+		})
+		return strings.Contains(string(raw), `"value":true`)
+	}
+	press := func(button string) {
+		t.Helper()
+		chrome.Eval(t, tab, `function () { document.getElementById("`+button+`").click() }`)
+	}
+	// A new tab with the query, and the first call on it.
+	begin := func(query string) {
+		t.Helper()
+		tab = chrome.OpenTab(t, site+"/passkey"+query)
+		var out passkeyOutcome
+		raw := e.cli(t, "", "fill", alias, "--only", "passkey", "--target", tab).raw
+		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Passkey.Status != "waiting" || len(out.Filled) != 0 || !held() {
+			t.Fatalf("first call = %s", raw)
+		}
+	}
+	// The second call, over the CLI or over MCP, once the page has asked. It
+	// returns the call's output.
+	answer := func(overMCP bool) (out passkeyOutcome, result outcome) {
+		t.Helper()
+		press("signin")
+		eventually(t, "a second call that finds the request", func() bool {
+			var err error
+			if overMCP {
+				result, err = agent.run(t.Context(), "fill",
+					map[string]any{"alias": alias, "only": []string{"passkey"}, "target": tab})
+			} else {
+				result, err = e.runCLI(t.Context(), "fill", alias, "--only", "passkey", "--target", tab)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			noKey(result.raw)
+			e.noSecrets(t, result.raw)
+			out = passkeyOutcome{}
+			if result.code() == "" {
+				if err := json.Unmarshal([]byte(result.raw), &out); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return result.code() != "" || out.Passkey.Status != "waiting"
+		})
+		return out, result
+	}
+
+	// Without a passkey there is nothing to sign with.
+	tab = chrome.OpenTab(t, site+"/passkey")
+	e.cli(t, "no_value", "fill", alias, "--only", "passkey", "--target", tab)
+	if held() {
+		t.Fatal("acred replaced get() for an account without a passkey")
+	}
+
+	// register adds a passkey of the algorithm in place of the last.
+	register := func(algorithm string) {
+		t.Helper()
+		tab = chrome.OpenTab(t, site+"/passkey?again=1&alg="+algorithm)
+		args := []string{"fill", alias, "--only", "new-passkey", "--yes", "--target", tab}
+		e.cli(t, "", args...)
+		press("add")
+		eventually(t, "the registration", func() bool {
+			e.cli(t, "", args...)
+			return status() == `"Passkey added"`
+		})
+	}
+	for _, algorithm := range []struct {
+		offered, name string
+		classical     bool
+	}{
+		{"-48", "ML-DSA-44", false},
+		{"-49", "ML-DSA-65", false},
+		{"-50", "ML-DSA-87", false},
+		{"-8", "EdDSA", true},
+		{"-7", "ES256", true},
+		{"-257", "RS256", true},
+	} {
+		register(algorithm.offered)
+		for _, overMCP := range []bool{false, true} {
+			// The relying party ID and the allowed list may be left out.
+			query := "?uv=required"
+			if overMCP {
+				query = "?allow=none&rp=localhost"
+			}
+			before := len(e.app.PasskeySignIns())
+			begin(query)
+			out, result := answer(overMCP)
+			k := out.Passkey
+			if result.code() != "" || k.Status != "signed" || k.Algorithm != algorithm.name || k.RPID != "localhost" ||
+				k.Classical == nil || *k.Classical != algorithm.classical || len(out.Filled) != 1 || out.Filled[0] != "passkey" {
+				t.Fatalf("%s: %s", algorithm.name, result.raw)
+			}
+			until("Signed in")
+			accepted := e.app.PasskeySignIns()
+			if len(accepted) != before+1 || accepted[before].Verified == overMCP {
+				t.Fatalf("%s: accepted %+v", algorithm.name, accepted[before:])
+			}
+			if held() {
+				t.Fatal("get() was not put back")
+			}
+		}
+	}
+
+	// A request that is not this passkey's is not signed.
+	signed := len(e.app.PasskeySignIns())
+	for query, want := range map[string]string{
+		"?rp=example.com": "SecurityError",
+		"?allow=other":    "NotAllowedError",
+	} {
+		begin(query)
+		if _, result := answer(false); result.code() != "passkey_refused" {
+			t.Fatalf("%s: %s", query, result.raw)
+		}
+		until("Failed: " + want)
+		if held() {
+			t.Fatalf("%s: get() was not put back", query)
+		}
+	}
+
+	// A request that times out puts get() back.
+	begin("?timeout=200")
+	press("signin")
+	until("Failed: NotAllowedError")
+	if held() {
+		t.Fatal("get() was not put back after the timeout")
+	}
+
+	// So does one that the page aborts.
+	begin("")
+	// In the page's own world, which is where acred is.
+	chrome.Command(t, tab, "Runtime.evaluate", map[string]any{"expression": `{
+		const controller = new AbortController();
+		navigator.credentials.get({signal: controller.signal, publicKey: {challenge: new Uint8Array(32)}})
+			.catch((error) => { document.getElementById("status").textContent = error.name });
+		controller.abort();
+	}`})
+	until("AbortError")
+	eventually(t, "get() put back after the abort", func() bool { return !held() })
+
+	// A document that replaced the one the first call checked is not signed for:
+	// acred is not in it, so the call only begins again.
+	begin("")
+	chrome.Command(t, tab, "Page.reload", nil)
+	eventually(t, "the new document", func() bool { return !held() && status() == `""` })
+	if out, result := func() (out passkeyOutcome, o outcome) {
+		o = e.cli(t, "", "fill", alias, "--only", "passkey", "--target", tab)
+		if err := json.Unmarshal([]byte(o.raw), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out, o
+	}(); out.Passkey.Status != "waiting" {
+		t.Fatalf("after a reload: %s", result.raw)
+	}
+
+	// An origin the account does not have is refused before acred is in the page.
+	tab = chrome.OpenTab(t, e.approved+"/passkey")
+	e.cli(t, "origin_not_allowed", "fill", alias, "--only", "passkey", "--target", tab)
+	agent.call(t, "origin_not_allowed", "fill", map[string]any{"alias": alias, "only": []string{"passkey"}, "target": tab})
+	if held() {
+		t.Fatal("acred replaced get() on another origin")
+	}
+	if n := len(e.app.PasskeySignIns()); n != signed {
+		t.Fatalf("%d sign-ins of refused requests", n-signed)
+	}
+}
+
 type passkeyOutcome struct {
 	Filled  []string `json:"filled"`
 	Passkey struct {
