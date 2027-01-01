@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-45]
 files: [internal/backup/, internal/cli/, internal/vault/, docs/, README.md]
 created: 2026-12-31T18:05:40Z
-updated: 2027-01-01T01:08:01Z
+updated: 2027-01-01T01:08:30Z
 ---
 
 Write every account to one encrypted file, and bring them back from it, on this machine or another.
@@ -71,8 +71,8 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran fd0900797e6f: mise exec -- task ci # verifier re-run, exit 0
+  Evidence: ran aacedaa4cb6e: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran fd0900797e6f: sh -c 'b=$(git merge-base main HEAD) && test -z "$(git diff --diff-filter=D --name-only $b HEAD)" && test -z "$(git diff --numstat $b HEAD -- "*_test.go" | awk "\$2 != 0")" && test -z "$(git diff $b HEAD -- "*_test.go" | grep "^+.*t[.]Skip")"'
+  Evidence: ran aacedaa4cb6e: sh -c 'b=$(git merge-base main HEAD) && test -z "$(git diff --diff-filter=D --name-only $b HEAD)" && test -z "$(git diff --numstat $b HEAD -- "*_test.go" | awk "\$2 != 0")" && test -z "$(git diff $b HEAD -- "*_test.go" | grep "^+.*t[.]Skip")"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed fd0900797e6f: Read README, docs, schema, and help for statements the change makes false; a reviewer pass found two, fixed before the commit. docs/design.md, Backup, gives the format and behaviour as built.
+  Evidence: claimed aacedaa4cb6e: Read docs/design.md Backup and Items against internal/vault; a reviewer pass on this commit's diff found the docs overstating two checks and omitting limits, and development.md stale, all fixed before the commit.
