@@ -41,24 +41,26 @@ func TestPopupSaysThatAnAgentWasRefused(t *testing.T) {
 			fmt.Sprintf("%q", p.unapproved)
 	})
 
-	// Refused an account that is for another site, which Open gives this one.
+	// Refused an account that is for another site: Open gives it this one, with
+	// the added site marked.
 	p.x.ClosePopup(t)
-	agent.call(t, "no_matching_tab", "fill", map[string]any{"alias": alias})
+	tabs := agent.call(t, "no_matching_tab", "fill", map[string]any{"alias": alias}).Error.Details.Candidates
+	agent.call(t, "origin_not_allowed", "fill", map[string]any{"alias": alias, "target": tabs[0]["id"]})
 	p.x.Click(t, unknown)
-	p.shows(t, "Agent refused: account is for another site", "Open")
+	p.shows(t, "Agent refused: not for this site", "Open")
 	p.screenshot(t, "popup-open")
 	popup = p.x.Popup(t)
 	p.x.Eval(t, popup, `function () { document.querySelector("#refused button").click() }`)
 	eventually(t, "the account's form with the site", func() bool {
 		return p.x.Eval(t, popup, `function () {
-			const sites = [...document.querySelectorAll("#sites .site")]
-			return [document.getElementById("title").textContent, ...sites.map((row) => row.querySelector("input").value),
-				sites.at(-1)?.querySelector("select").value]
-		}`) == fmt.Sprintf(`["Edit %s",%q,%q,"website"]`, alias, p.approved, p.unapproved)
+			const rows = [...document.querySelectorAll("#sites .site")]
+			return [document.getElementById("title").textContent, ...rows.map((row) => row.querySelector("input").value),
+				rows.at(-1)?.querySelector("select").value, ...rows.map((row) => String(row.querySelector(".new").hidden))]
+		}`) == fmt.Sprintf(`["Edit %s",%q,%q,"website","true","false"]`, alias, p.approved, p.unapproved)
 	})
 	p.screenshot(t, "popup-edit")
 	// Nothing was saved by opening it.
-	if got := fmt.Sprint(p.cli(t, "", "account", "list")); strings.Contains(got, p.unapproved) {
+	if got := p.cli(t, "", "account", "list").raw; strings.Contains(got, p.unapproved) {
 		t.Fatalf("the site was saved: %s", got)
 	}
 

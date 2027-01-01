@@ -34,6 +34,18 @@ func TestEnterOnARefusalOpensWhatFixesIt(t *testing.T) {
 	if len(client.saves) != 1 || len(client.saves[0].Sites) != 2 || client.saves[0].Sites[1].Text != "https://other.example" {
 		t.Fatalf("saves = %+v", client.saves)
 	}
+	// A site that was not what it lacked is not added: the account is opened as
+	// it is, and what no account fixes opens nothing.
+	for i, e := range []activity.Entry{
+		{Client: "mcp", Operation: "fill", Alias: "github", Origin: "https://third.example", Result: "not_permitted"},
+		{Client: "mcp", Operation: "fill", Origin: "https://new.example", Result: "cancelled"},
+		{Client: "tui", Operation: "fill", Origin: "https://new.example", Result: "no_matching_account"},
+	} {
+		account, site := m.fix(e)
+		if site != "" || (account != nil) != (i == 0) {
+			t.Errorf("%+v opens %v with site %q", e, account, site)
+		}
+	}
 	press(t, m, "l", "/", "o", "t", "h", "e", "r")
 	if shown := m.visibleActivity(); len(shown) != 1 || !strings.Contains(shown[0].Origin, "other") {
 		t.Fatalf("filtered = %+v", shown)

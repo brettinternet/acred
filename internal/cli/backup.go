@@ -260,6 +260,14 @@ func restoreBackup(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 		return err
 	}
 	ops := operations{deps, terminalGrant}
+	// What ends before the choice is recorded here, and the rest where the
+	// accounts are written.
+	choosing := false
+	defer func() {
+		if !choosing && err != nil {
+			ops.recordBulk(ctx, "restore", 0, err)
+		}
+	}()
 	accounts, err := deps.accounts()
 	if err != nil {
 		return err
@@ -300,6 +308,7 @@ func restoreBackup(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 			left = append(left, fmt.Sprintf("%q, %s", in.Account.Alias, why))
 		}
 	}
+	choosing = true
 	err = writeIncoming(ctx, cmd, deps, ops, out, incoming)
 	if len(left) == 0 {
 		return err

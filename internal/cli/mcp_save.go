@@ -168,10 +168,10 @@ func addSaveTool(server *mcp.Server, ops recorded) {
 	}, "alias, origins (at least one), and optionally allow_http, username, password, generate_password, totp, "+
 		"fields, and secret_fields",
 		func(ctx context.Context, in saveInput) (accountView, error) {
-			watched, opened := ops.watched()
+			watched, seen := ops.watched()
 			view, err := saveAccount(ctx, watched, in)
 			// Around the whole of it: the policy refuses before the operation.
-			ops.recordAccount(ctx, "save", in.Alias, *opened, in.Origins, view.Fields, err)
+			ops.recordAccount(ctx, "save", in.Alias, seen, in.Origins, view.Fields, err)
 			return view, err
 		})
 }

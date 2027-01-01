@@ -207,7 +207,7 @@ When adding an account, `ctrl+t` on Username, Password, or TOTP secret also offe
 
 The [record of activity](design.md#activity), newest first, with the time, client, operation, account name, site, fields, and result. `/` filters by what they say, and `r` reads it again. As the window narrows, columns are left out, and the selected entry is shown whole below the list. A site is shown without its `https://`.
 
-`enter` on a refusal opens what fixes it: the form for a new account with the site filled in, the form of the account with the site added where the account does not fit it, or else the account.
+`enter` on a failed entry opens its account as it is, which has its setting for agents. Where the site was not one of the account's (`origin_not_allowed`), it opens the account's form with the site added, and where an agent had no account for the site, or was not permitted to save one, the form of a new account with the site.
 
 ## Status
 

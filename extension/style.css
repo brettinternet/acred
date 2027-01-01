@@ -316,6 +316,10 @@ dt {
   min-width: 0;
 }
 
+.site .new {
+  align-self: center;
+}
+
 .site .drop {
   width: 32px;
 }

@@ -227,7 +227,7 @@ const matchOf = (row: Element) => row.querySelector("select")!;
 function drawSites(): void {
   siteRows().forEach((row, i, all) => {
     const name = all.length > 1 ? `Site ${i + 1}` : "Site";
-    siteOf(row).ariaLabel = name;
+    siteOf(row).ariaLabel = row.querySelector<HTMLElement>(".new")!.hidden ? name : `${name}, new`;
     siteOf(row).required = i === 0;
     matchOf(row).ariaLabel = `${name}: how much of the website`;
     matchOf(row).hidden = !wide(siteOf(row).value);
@@ -364,7 +364,10 @@ function show(given: Given): void {
   if (!sitesList.children.length) addSite("");
   if (!given.viewed) return;
   adding = given.add;
-  if (given.add && !given.viewed.origins.includes(given.add)) addSite(given.add);
+  // Marked, since an agent chose the account and a page the site.
+  if (given.add && !given.viewed.origins.includes(given.add)) {
+    addSite(given.add).querySelector<HTMLElement>(".new")!.hidden = false;
+  }
   agents.value = given.viewed.agents;
   for (const field of given.viewed.fields) {
     // A passkey stays, whatever is kept.

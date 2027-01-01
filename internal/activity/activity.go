@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/origin"
 	"github.com/brettinternet/acred/internal/vault"
 )
@@ -50,6 +51,18 @@ type Entry struct {
 	Result     string   `json:"result"`
 	// Accounts is how many an import, backup, restore, or export was of.
 	Accounts int `json:"accounts,omitempty"`
+}
+
+// NeedsSite reports that the account lacked the site, which adding it fixes.
+// For every other failure the account is opened as it is.
+func (e Entry) NeedsSite() bool { return e.Result == acrederr.OriginNotAllowed }
+
+// NeedsAccount reports that an agent, by MCP or the terminal's commands, had no
+// account for the site, or was not permitted to save one.
+func (e Entry) NeedsAccount() bool {
+	agent := e.Client == "mcp" || e.Client == "cli"
+	return agent && (e.Result == acrederr.NoMatchingAccount ||
+		e.Operation == "save" && e.Result == acrederr.NotPermitted)
 }
 
 // Log is the record in the file at Path. A nil Log records nothing and has no
@@ -243,6 +256,43 @@ func (l *Log) Entries() ([]Entry, error) {
 		}
 	}
 	return entries, nil
+}
+
+// overLimit is how many entries past Limit are more than writers that did not
+// wait for the lock leave behind.
+const overLimit = 100
+
+// Shortenable reports why the file is not kept to its limit, and writes nothing.
+// A lock that another process holds for ever shows only as the file growing.
+func (l *Log) Shortenable() error {
+	lock := l.Path + ".lock"
+	switch info, err := os.Stat(lock); {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return err
+	case !info.Mode().IsRegular():
+		return fmt.Errorf("%s is not a regular file", lock)
+	default:
+		if err := writable(lock); err != nil {
+			return fmt.Errorf("%s: %w", lock, err)
+		}
+	}
+	f, err := open(l.Path, os.O_RDONLY)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	data, whole, err := tail(f)
+	if err != nil {
+		return err
+	}
+	if !whole || bytes.Count(data, []byte("\n")) > Limit+overLimit {
+		return fmt.Errorf("%s is well over %d entries, so another process may hold %s", l.Path, Limit, lock)
+	}
+	return nil
 }
 
 // Writable reports why nothing can be recorded, and writes nothing.

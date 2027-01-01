@@ -52,6 +52,8 @@ type Dependencies struct {
 	Confirmer confirm.Confirmer
 	// Activity records what clients did, for the person. Nil records nothing.
 	Activity *activity.Log
+	// seen is told of each stored account that a read showed, for the record.
+	seen func(alias string, origins []string)
 	// codes keeps the TOTP codes handed out to a person. Nil keeps none.
 	codes *codes
 }
@@ -61,7 +63,7 @@ func (d Dependencies) accounts() (*vault.Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &vault.Service{Store: store, Reach: d.reach}, nil
+	return &vault.Service{Store: store, Reach: d.reach, Seen: d.seen}, nil
 }
 
 func fillCommand(deps Dependencies, out io.Writer) *urfave.Command {

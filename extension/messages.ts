@@ -96,7 +96,7 @@ export interface Unread {
 export interface Refused {
   reason: string;
   alias?: string;
-  unreadable?: boolean;
+  add?: "site" | "account"; // what opening adds
 }
 
 export interface Listing {

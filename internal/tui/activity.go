@@ -90,9 +90,9 @@ func (m *model) activityKey(key string) tea.Cmd {
 	return nil
 }
 
-// fix is what enter opens on an entry: the account of a refusal, the form of
-// that account with the refused site added, or the form of a new account for the
-// site. Nothing fixes an entry that was no refusal, or that names neither.
+// fix is what enter opens on an entry: the account of a failure, its form with
+// the site added where that is what it lacked, or the form of a new account for
+// a site that an agent had none for. Nothing fixes an entry that was no failure.
 func (m *model) fix(e activity.Entry) (account *vault.AccountSummary, site string) {
 	// The list names what cannot be read, and Status says why.
 	unread := func(u vault.Unreadable) bool { return !u.Token && u.Name == e.Alias }
@@ -101,12 +101,15 @@ func (m *model) fix(e activity.Entry) (account *vault.AccountSummary, site strin
 	}
 	if i := slices.IndexFunc(m.accounts, func(a vault.AccountSummary) bool { return a.Alias == e.Alias }); i >= 0 {
 		a := m.accounts[i]
-		if e.Origin != "" && !a.Fit(e.Origin, false).Allowed() {
+		if e.NeedsSite() && e.Origin != "" && !a.Fit(e.Origin, false).Allowed() {
 			return &a, e.Origin
 		}
 		return &a, ""
 	}
-	return nil, e.Origin
+	if e.NeedsAccount() {
+		return nil, e.Origin
+	}
+	return nil, ""
 }
 
 func (m *model) fixRefusal(e activity.Entry) tea.Cmd {
@@ -131,6 +134,18 @@ var activityColumns = []column{
 	{title: "FIELDS", min: 8, max: 24, rank: 4},
 	{title: "RESULT", max: 19},
 }
+
+// narrowActivityColumns are those where the four that stay longest do not fit:
+// TIME and SITE are left out whole, and not each cut to a letter or two.
+var narrowActivityColumns = func() []column {
+	columns := slices.Clone(activityColumns)
+	columns[0].min, columns[0].rank = 6, 2
+	columns[4].stays = false
+	return columns
+}()
+
+// Below this, TIME, NAME, SITE, and RESULT do not fit at their least.
+const narrowActivity = 49
 
 func clientText(e activity.Entry) string {
 	if e.ClientName != "" {
@@ -202,7 +217,11 @@ func (m *model) activityBody() []string {
 			{{e.Result, result}},
 		}
 	}
-	tb := newTable(activityColumns, cells, m.width)
+	columns := activityColumns
+	if m.width < narrowActivity {
+		columns = narrowActivityColumns
+	}
+	tb := newTable(columns, cells, m.width)
 	rows = append(rows, tb.header(t, m.width))
 	for i := m.log.offset; i < min(len(cells), m.log.offset+layout.rows); i++ {
 		if i == m.log.cursor {

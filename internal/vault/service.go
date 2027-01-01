@@ -20,6 +20,9 @@ type Service struct {
 	// Now is the clock for SavedAt. Nil means time.Now.
 	Now func() time.Time
 	// Reach is what an acred command must add to reach Store, for remedies.
+	// Seen, if set, is told of each stored item that a read of the accounts
+	// showed, with its sites where the read said them.
+	Seen  func(alias string, origins []string)
 	Reach string
 }
 
@@ -176,7 +179,16 @@ func (s *Service) Lookup(ctx context.Context, alias string) (AccountSummary, err
 	if err != nil {
 		return AccountSummary{}, mapNotFound(alias, err)
 	}
-	return s.summary(alias, meta)
+	summary, err := s.summary(alias, meta)
+	s.saw(alias, summary.Origins)
+	return summary, err
+}
+
+// saw tells Seen of a stored item that a read showed.
+func (s *Service) saw(alias string, origins []string) {
+	if s.Seen != nil {
+		s.Seen(alias, origins)
+	}
 }
 
 // Current is Lookup of an alias that need not have an account, which is nil.
@@ -350,13 +362,23 @@ func (s *Service) ListOf(ctx context.Context, pageURL string, keep func(alias st
 // that reads them one by one passes over one it cannot read that keep refuses,
 // and returns the others it cannot read beside those it can.
 func (s *Service) records(ctx context.Context, keep func(alias string) bool) ([]Record, []Unreadable, error) {
+	var records []Record
+	var unreadable []Unreadable
+	var err error
 	if store, ok := s.Store.(interface {
 		listOf(context.Context, func(string) bool) ([]Record, []Unreadable, error)
 	}); ok {
-		return store.listOf(ctx, keep)
+		records, unreadable, err = store.listOf(ctx, keep)
+	} else {
+		records, err = s.Store.List(ctx)
 	}
-	records, err := s.Store.List(ctx)
-	return records, nil, err
+	for _, r := range records {
+		s.saw(r.Alias, nil)
+	}
+	for _, u := range unreadable {
+		s.saw(u.Name, nil)
+	}
+	return records, unreadable, err
 }
 
 func mapNotFound(alias string, err error) error {

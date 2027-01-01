@@ -49,71 +49,35 @@ func resultOf(err error) string {
 	switch {
 	case err == nil:
 		return activity.OK
-	case errors.Is(err, context.Canceled):
+	case errors.Is(err, context.Canceled), errors.Is(err, errCancelledAtTerminal):
 		return resultCancelled
 	}
 	return payloadOf(err).Code
 }
 
-// watched is o, and whether an operation of it has opened the store.
-func (o operations) watched() (operations, *bool) {
-	opened, open := new(bool), o.deps.OpenStore
-	o.deps.OpenStore = func(options vault.Options) (vault.Store, error) {
-		*opened = true
-		return open(options)
-	}
-	return o, opened
-}
+// seenAccounts is the accounts that the reads of an operation showed, by name,
+// each with its sites where the read said them. The record reads no store of its
+// own, which might prompt.
+type seenAccounts map[string][]string
 
-// has reports whether an account of this name is stored, and whether it can be
-// read.
-func (o operations) has(ctx context.Context, alias string) (stored, readable bool) {
-	accounts, err := o.deps.accounts()
-	if err != nil {
-		return false, false
+// watched is o, and what its reads show.
+func (o operations) watched() (operations, seenAccounts) {
+	seen := seenAccounts{}
+	o.deps.seen = func(alias string, origins []string) {
+		if len(seen[alias]) == 0 {
+			seen[alias] = origins
+		}
 	}
-	listing, err := accounts.ListOf(ctx, "", func(name string) bool { return name == alias })
-	if err != nil {
-		return false, false
-	}
-	if len(listing.Accounts) > 0 {
-		return true, true
-	}
-	return slices.ContainsFunc(listing.Unreadable, func(u vault.Unreadable) bool {
-		return !u.Token && u.Name == alias
-	}), false
+	return o, seen
 }
-
-// knownWait bounds the look for the account of a name.
-const knownWait = 100 * time.Millisecond
 
 // known is the name to record of an account that a client named. After a failure
-// it is kept only if an account has it, since what was typed as a name may be a
-// username or a secret. An operation refused before it opened the store is not
-// a reason to open it, which might prompt.
-func (o operations) known(ctx context.Context, alias string, opened bool, err error) string {
+// it is kept only if the operation saw an account of it, since what was typed as
+// a name may be a username or a secret.
+func known(alias string, seen seenAccounts, err error) string {
 	// What was written, or may have been, is an account's name.
-	if err == nil || vault.MayBeWritten(err) {
+	if _, ok := seen[alias]; ok || err == nil || vault.MayBeWritten(err) {
 		return alias
-	}
-	// A store that did not open is not asked again, which might prompt.
-	if alias == "" || !opened || o.deps.Activity == nil ||
-		acrederr.IsCode(err, acrederr.StoreUnavailable) || acrederr.IsCode(err, acrederr.StoreDenied) {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), knownWait)
-	defer cancel()
-	found := make(chan bool, 1)
-	go func() {
-		stored, _ := o.has(ctx, alias)
-		found <- stored
-	}()
-	select {
-	case ok := <-found:
-		if ok {
-			return alias
-		}
-	case <-ctx.Done():
 	}
 	return ""
 }
@@ -121,17 +85,23 @@ func (o operations) known(ctx context.Context, alias string, opened bool, err er
 // recordAccount records an operation on one account, of which origins holds the
 // sites as the client gave them.
 func (o operations) recordAccount(
-	ctx context.Context, operation, alias string, opened bool, origins, fields []string, err error,
+	ctx context.Context, operation, alias string, seen seenAccounts, origins, fields []string, err error,
 ) {
 	// A save that failed although the account was written and is in use is a save.
 	if errors.Is(err, vault.ErrSaved) {
 		err = nil
 	}
 	e := activity.Entry{
-		Operation: operation, Alias: o.known(ctx, alias, opened, err), Fields: fields, Result: resultOf(err),
+		Operation: operation, Alias: known(alias, seen, err), Fields: fields, Result: resultOf(err),
 	}
 	if len(origins) > 0 {
 		e.Origin = origins[0] // the record keeps only an origin of it
+	}
+	// Of a change to an account, a site that it did not have says the most.
+	if old := seen[alias]; len(old) > 0 {
+		if i := slices.IndexFunc(origins, func(site string) bool { return !slices.Contains(old, site) }); i >= 0 {
+			e.Origin = origins[i]
+		}
 	}
 	// A refusal of one site among several says which.
 	if coded, ok := errors.AsType[*acrederr.Error](err); ok {
@@ -148,14 +118,14 @@ func (o recorded) fill(
 	// The account and the page, which a refusal or a result may leave out.
 	var alias, page string
 	opts.Found = func(a, p string) { alias, page = a, p }
-	ops, opened := o.watched()
+	ops, seen := o.watched()
 	result, err := ops.fill(ctx, connect, opts)
 	// A passkey fill that waits for the page has signed nothing yet.
 	if err == nil && result.Passkey != nil && result.Passkey.Status == fill.PasskeyWaiting {
 		return result, nil
 	}
 	if alias == "" {
-		alias = o.known(ctx, opts.Alias, *opened, err)
+		alias = known(opts.Alias, seen, err)
 	}
 	fields := result.Filled
 	if err != nil {
@@ -174,66 +144,66 @@ func (o recorded) fill(
 }
 
 func (o recorded) save(ctx context.Context, account vault.Account, allowHTTP bool) (accountView, error) {
-	ops, opened := o.watched()
+	ops, seen := o.watched()
 	view, err := ops.save(ctx, account, allowHTTP)
-	o.recordAccount(ctx, "save", account.Alias, *opened, account.Origins, view.Fields, err)
+	o.recordAccount(ctx, "save", account.Alias, seen, account.Origins, view.Fields, err)
 	return view, err
 }
 
 func (o recorded) edit(ctx context.Context, alias string, replaces time.Time, edit vault.Edit) (accountView, error) {
-	ops, opened := o.watched()
+	ops, seen := o.watched()
 	view, err := ops.edit(ctx, alias, replaces, edit)
 	operation, name := "edit", alias
 	if alias == "" {
 		operation, name = "save", edit.Account.Alias
 	}
-	o.recordAccount(ctx, operation, name, *opened, edit.Account.Origins, view.Fields, err)
+	o.recordAccount(ctx, operation, name, seen, edit.Account.Origins, view.Fields, err)
 	return view, err
 }
 
 func (o recorded) setMatch(ctx context.Context, alias, site, match string) (accountView, error) {
-	ops, opened := o.watched()
+	ops, seen := o.watched()
 	view, err := ops.setMatch(ctx, alias, site, match)
 	// A site that the account does not have may be anything typed.
 	var sites []string
 	if err == nil {
 		sites = []string{site}
 	}
-	o.recordAccount(ctx, "edit", alias, *opened, sites, nil, err)
+	o.recordAccount(ctx, "edit", alias, seen, sites, nil, err)
 	return view, err
 }
 
 func (o recorded) setAgents(ctx context.Context, alias, agents string) (accountView, error) {
-	ops, opened := o.watched()
+	ops, seen := o.watched()
 	view, err := ops.setAgents(ctx, alias, agents)
-	o.recordAccount(ctx, "edit", alias, *opened, view.Origins, nil, err)
+	o.recordAccount(ctx, "edit", alias, seen, view.Origins, nil, err)
 	return view, err
 }
 
 func (o recorded) remove(ctx context.Context, alias string) error {
-	ops, opened := o.watched()
+	ops, seen := o.watched()
 	err := ops.remove(ctx, alias)
-	o.recordAccount(ctx, "remove", alias, *opened, nil, nil, err)
+	o.recordAccount(ctx, "remove", alias, seen, nil, nil, err)
 	return err
 }
 
 // rename records the name the account had.
 func (o recorded) rename(ctx context.Context, alias, newAlias string, savedAt time.Time) (accountView, error) {
-	ops, opened := o.watched()
+	ops, seen := o.watched()
 	view, err := ops.rename(ctx, alias, newAlias, savedAt)
-	o.recordAccount(ctx, "rename", alias, *opened, view.Origins, nil, err)
+	o.recordAccount(ctx, "rename", alias, seen, view.Origins, nil, err)
 	return view, err
 }
 
 // reveal records a showing or a copying, as operation says.
 func (o recorded) reveal(ctx context.Context, operation, alias, field string) (revealed, error) {
-	ops, opened := o.watched()
+	ops, seen := o.watched()
 	got, err := ops.reveal(ctx, operation, alias, field)
 	var fields []string
 	if err == nil || slices.Contains(fill.OnlyNames(), field) {
 		fields = []string{field}
 	}
-	o.recordAccount(ctx, operation, alias, *opened, nil, fields, err)
+	o.recordAccount(ctx, operation, alias, seen, nil, fields, err)
 	return got, err
 }
 
@@ -295,10 +265,14 @@ type refusedHere struct {
 	Reason string `json:"reason"`
 	// Alias names the account to open, if there is one.
 	Alias string `json:"alias,omitempty"`
-	// Unreadable is an account that is there and cannot be read, which nothing
-	// here can fix and the list names.
-	Unreadable bool `json:"unreadable,omitempty"`
+	// Add is what opening adds: the site to that account, or an account.
+	Add string `json:"add,omitempty"`
 }
+
+const (
+	offerSite    = "site"
+	offerAccount = "account"
+)
 
 // refusal is what the popup says about site, or nil. No failure to read the
 // record or the account is one of the list.
@@ -315,14 +289,29 @@ func (o operations) refusal(ctx context.Context, site string) *refusedHere {
 	if found.Reason == "" {
 		found.Reason = "sign-in failed"
 	}
-	if e.Alias == "" {
-		return found
+	var listing vault.Listing
+	if e.Alias != "" {
+		accounts, err := o.deps.accounts()
+		if err != nil {
+			return found
+		}
+		listing, err = accounts.ListOf(ctx, "", func(name string) bool { return name == e.Alias })
+		if err != nil {
+			return found
+		}
 	}
-	switch stored, readable := o.has(ctx, e.Alias); {
-	case readable:
+	switch {
+	case len(listing.Accounts) > 0:
 		found.Alias = e.Alias
-	case stored:
-		found.Unreadable = true
+		if e.NeedsSite() {
+			found.Add = offerSite
+		}
+	// One that cannot be read is named by the list, and nothing here fixes it.
+	case slices.ContainsFunc(listing.Unreadable, func(u vault.Unreadable) bool {
+		return !u.Token && u.Name == e.Alias && e.Alias != ""
+	}):
+	case e.NeedsAccount():
+		found.Add = offerAccount
 	}
 	return found
 }
@@ -378,7 +367,14 @@ func checkActivity(log *activity.Log) *check {
 	}
 	err := log.Writable()
 	if err == nil {
-		return nil
+		if err = log.Shortenable(); err == nil {
+			return nil
+		}
+		return &check{
+			Name: "activity", Status: statusWarn,
+			Message: "activity is not shortened: " + err.Error(),
+			Fix:     "end the acred that holds the lock, or remove " + log.Path + ".lock",
+		}
 	}
 	return &check{
 		Name: "activity", Status: statusWarn,

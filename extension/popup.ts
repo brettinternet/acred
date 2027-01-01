@@ -60,16 +60,14 @@ function open(alias: string, changed = false, add?: string): void {
 function refused(found?: Refused): void {
   $("refused").hidden = !found;
   if (!found) return;
-  const { reason, alias, unreadable } = found;
+  const { reason, alias, add: adds } = found;
   $("refused").firstElementChild!.textContent = `Agent refused: ${reason}`;
   const button = $("refused").querySelector("button")!;
-  // The list names what cannot be read.
-  button.hidden = !!unreadable;
+  button.hidden = !alias && !adds;
   button.textContent = alias ? "Open" : "Add account";
-  // One that is not listed is not for this site yet.
   button.onclick = () => {
     if (!alias) add();
-    else open(alias, false, row(alias) ? undefined : site!.origin);
+    else open(alias, false, adds === "site" && !row(alias) ? site!.origin : undefined);
   };
 }
 
@@ -140,7 +138,7 @@ async function list(): Promise<void> {
   $("add").hidden = none;
   refused(result.refused);
   // The line has the button already.
-  if (none && result.refused && !result.refused.alias && !result.refused.unreadable) {
+  if (none && result.refused?.add === "account") {
     $("empty").hidden = true;
     $("refused").querySelector("button")!.focus();
     return;
