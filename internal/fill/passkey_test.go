@@ -487,7 +487,8 @@ func TestOverlappingRegistrations(t *testing.T) {
 // A passkey that the store does not take back is left to the person, who can
 // act only on an error that says what to do, also once the account is gone.
 func TestPasskeyNotUndone(t *testing.T) {
-	for _, hadOne := range []bool{false, true} {
+	for _, tc := range []struct{ hadOne, removed bool }{{}, {hadOne: true}, {removed: true}, {hadOne: true, removed: true}} {
+		hadOne := tc.hadOne
 		fx := newFixture(t)
 		page := &pageWorld{fakeBrowser: fx.browser}
 		fx.filler.Browser = page
@@ -506,14 +507,23 @@ func TestPasskeyNotUndone(t *testing.T) {
 		}
 		page.gone = true
 		page.during = func() {
-			if err := fx.filler.Accounts.Delete(t.Context(), "site"); err != nil {
+			if !tc.removed {
+				fx.store.full = errors.New("disk full")
+			} else if err := fx.filler.Accounts.Delete(t.Context(), "site"); err != nil {
 				t.Fatal(err)
 			}
 		}
 		err := register()
-		for _, todo := range []string{"acred account add", "acred fill site --only new-passkey"} {
+		became := "went with the account"
+		switch {
+		case !tc.removed && hadOne:
+			became = "is lost"
+		case !tc.removed:
+			became = "could not be taken out"
+		}
+		for _, todo := range []string{became, "acred account add", "acred fill site --only new-passkey"} {
 			if err == nil || !strings.Contains(err.Error(), todo) {
-				t.Errorf("had one = %v: %v, want %q in it", hadOne, err, todo)
+				t.Errorf("%+v: %v, want %q in it", tc, err, todo)
 			}
 		}
 	}
