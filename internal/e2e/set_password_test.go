@@ -253,6 +253,22 @@ func TestPersonChangesPassword(t *testing.T) {
 		t.Fatalf("values = %s", got)
 	}
 
+	// So is a current password marked as a new one, and one that cannot be filled.
+	for _, tc := range []struct{ prepare, said string }{
+		{`document.querySelector("[name=current]").autocomplete = "new-password"`,
+			"acred cannot tell which"},
+		{`document.querySelector("[name=current]").readOnly = true`,
+			"The current password field cannot be filled"},
+	} {
+		p.visit(t, id, "/change", tc.prepare)
+		p.changePassword(t, alias)
+		p.shows(t, tc.said)
+		notAsked(t)
+		if got := p.x.Eval(t, id, chrometest.Values); strings.Trim(got, `[]",`) != "" || p.stored(t, alias).Password != password {
+			t.Fatalf("%s: values = %s", tc.prepare, got)
+		}
+	}
+
 	// One approval saves, and covers the fill where the setting asks for one.
 	configureHost(t, "confirm", "confirm")
 	p.visit(t, id, "/change", "")
