@@ -1,0 +1,47 @@
+---
+id: ACRED-133
+title: Change a password in forms that mark no input
+status: todo
+type: feature
+priority: medium
+labels: [extension, security]
+parent: ACRED-51
+blocked_by: [ACRED-59]
+created: 2027-01-01T12:41:33Z
+updated: 2027-01-01T12:41:33Z
+---
+
+"Change password" in the popup refuses many real forms that a person finds plain, because the site marks no input with `autocomplete`.
+
+### Intent
+ACRED-59 fills the current and the new password only where the site's marks, or a few English words, say which input is which. It refuses the rest before anything is saved, which is safe. Its check tried about 85 forms and found these refused:
+- current, new, and confirm without marks, in the styles of Microsoft, Amazon, and Laravel, also with the current one last
+- current and new without marks and without a confirmation
+- the same in German, French, and Spanish, and sign-ups without marks in German and Spanish
+- all three marked `off`
+- an unmarked sign-in beside an unmarked sign-up, and an unmarked change of e-mail beside a change of password
+- a PIN or a hint between the inputs
+- inputs that are read-only until they are focused, and hidden honeypot inputs
+- a current password that is marked and shown as text
+
+These saved the account and filled nothing: a reset page that shows the new password as text, as WordPress has it, and a sign-up marked `current-password`.
+
+### To settle
+- Whether the words of an input's own label, name, and placeholder are enough where each of the inputs says plainly what it is, and no other reading is possible. ACRED-59 was told to refuse three unmarked inputs, so the owner's rule changes here.
+- Which languages, and how a word list is kept small.
+
+### Requirements
+- A wrong value in an input is worse than a refusal: the old password in an input for a new one, or in a PIN or a security answer, never.
+- One table of forms in `internal/fill`, which ACRED-59 starts, says for each what goes where.
+
+## Acceptance criteria
+
+- [ ] A change form whose inputs say in words which is the current, the new, and the confirmation is filled without marks
+- [ ] An input whose words do not say what it is gets no password, and the form is refused before anything is saved
+- [ ] docs/design.md says which words and languages count
+
+## Definition of done
+
+- [ ] task ci passes on the final commit
+- [ ] No test was deleted, skipped, or weakened
+- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
