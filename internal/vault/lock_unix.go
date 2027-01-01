@@ -22,12 +22,25 @@ func (l *saveLock) Lock(ctx context.Context) (func(), error) {
 	return lockFile(ctx, l.cacheDir, lockWait)
 }
 
+// LockRegistration orders the passkey registrations of this user's acred
+// processes.
+func (l *saveLock) LockRegistration(ctx context.Context) (func(), error) {
+	return flock(ctx, l.cacheDir, "register.lock", lockWait, "another call is registering a passkey, "+
+		"so none was saved by this one; run the command again once that one has ended")
+}
+
 func (l *saveLock) useCacheDir(dir string) { l.cacheDir = dir }
 
-// lockFile holds an exclusive lock on a file under cacheDir, or else the user
-// cache directory, which orders the writes of every acred process that shares
-// that directory. It waits at most wait for another holder.
+// lockFile is the save lock, which orders the writes of every acred process
+// that shares cacheDir. It waits at most wait for another holder.
 func lockFile(ctx context.Context, cacheDir string, wait time.Duration) (func(), error) {
+	// The holder may be alive and waiting at a keyring prompt.
+	return flock(ctx, cacheDir, "save.lock", wait, "another acred process is saving an account; retry")
+}
+
+// flock holds an exclusive lock on the file name under cacheDir, or else the
+// user cache directory. busy says that another holder kept it for all of wait.
+func flock(ctx context.Context, cacheDir, name string, wait time.Duration, busy string) (func(), error) {
 	fail := func(message string, err error) (func(), error) {
 		return nil, &acrederr.Error{Code: acrederr.StoreUnavailable, Message: message, Err: err}
 	}
@@ -45,7 +58,7 @@ func lockFile(ctx context.Context, cacheDir string, wait time.Duration) (func(),
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return failOS(err)
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "save.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return failOS(err)
 	}
@@ -66,8 +79,7 @@ func lockFile(ctx context.Context, cacheDir string, wait time.Duration) (func(),
 			return nil, fmt.Errorf("lock accounts: %w", ctx.Err())
 		case <-timeout:
 			_ = f.Close()
-			// The holder may be alive and waiting at a keyring prompt.
-			return fail("another acred process is saving an account; retry", nil)
+			return fail(busy, nil)
 		case <-time.After(20 * time.Millisecond):
 		}
 	}

@@ -31,6 +31,10 @@ type Store interface {
 	// Lock waits to be the only saver among all who share the store, so that a
 	// read stays true until the write it decides. It does not block other calls.
 	Lock(ctx context.Context) (unlock func(), err error)
+	// LockRegistration waits to be the only one registering a passkey, from the
+	// save of its key until it is confirmed or taken back, so that none replaces
+	// a key still waiting to be. Saves go on meanwhile.
+	LockRegistration(ctx context.Context) (unlock func(), err error)
 }
 
 // lockWait is how long a save waits for another process's save to finish.
@@ -52,7 +56,7 @@ type Options struct {
 	// Path is the file store's directory and KeyFile the file holding its key.
 	// A relative one resolves against the working directory.
 	Path, KeyFile string
-	// CacheDir holds the save lock; empty for the user cache directory.
+	// CacheDir holds the locks; empty for the user cache directory.
 	CacheDir string
 }
 
@@ -91,21 +95,31 @@ func open(o Options) (Store, error) {
 // MemoryStore is a Store in memory for tests. It is safe for concurrent use.
 // The zero value is ready to use.
 type MemoryStore struct {
-	saves sync.Mutex // held from Lock to unlock
-	mu    sync.Mutex
-	items map[string]memoryItem
+	saves         sync.Mutex // held from Lock to unlock
+	registrations sync.Mutex // held from LockRegistration to unlock
+	mu            sync.Mutex
+	items         map[string]memoryItem
 }
 
 type memoryItem struct{ metadata, secret []byte }
 
 // Lock waits for the other savers of this MemoryStore.
 func (m *MemoryStore) Lock(ctx context.Context) (func(), error) {
-	m.saves.Lock()
+	return lockMutex(ctx, &m.saves)
+}
+
+// LockRegistration waits for the other registrations in this MemoryStore.
+func (m *MemoryStore) LockRegistration(ctx context.Context) (func(), error) {
+	return lockMutex(ctx, &m.registrations)
+}
+
+func lockMutex(ctx context.Context, mu *sync.Mutex) (func(), error) {
+	mu.Lock()
 	if err := ctx.Err(); err != nil {
-		m.saves.Unlock()
+		mu.Unlock()
 		return nil, err
 	}
-	return m.saves.Unlock, nil
+	return mu.Unlock, nil
 }
 
 // List returns every item's metadata, sorted by alias.
