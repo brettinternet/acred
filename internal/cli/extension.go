@@ -141,7 +141,7 @@ type probedInstance struct {
 }
 
 // checkExtension reports the host manifests, the instances with a socket, and
-// what the extension may save and fill. It is nil where there is no manifest and no
+// what the extension may save, fill, and show. It is nil where there is no manifest and no
 // socket, as for someone who does not use the extension.
 func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 	manifests, manifestErr := extension.Manifests()
@@ -231,6 +231,13 @@ func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 		}
 	}
 	parts = append(parts, filling)
+	setting, selectedBy = extensionRevealSetting(file)
+	result.Details["reveal"], result.Details["reveal_selected_by"] = setting, selectedBy
+	revealing := extensionRevealKey + " " + setting + " (" + selectedBy + ")"
+	if setting == revealConfirm && !canAsk {
+		revealing += ", which refuses here, with no way to ask"
+	}
+	parts = append(parts, revealing)
 	// The host gets none of the shell's variables, so it may read the usual file
 	// where doctor read another. What would differ there is reported.
 	usual := filepath.Join(os.Getenv("HOME"), ".config", "acred", "config.yaml")
@@ -239,7 +246,7 @@ func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 	for _, s := range []struct {
 		key string
 		of  func(configFile) (string, string)
-	}{{saveKey, saveSetting}, {fillKey, fillSetting}} {
+	}{{saveKey, saveSetting}, {fillKey, fillSetting}, {extensionRevealKey, extensionRevealSetting}} {
 		value, _ := s.of(file)
 		if hosts, _ := s.of(host); value != hosts {
 			keys = append(keys, s.key)
@@ -250,7 +257,7 @@ func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 	switch {
 	case host.problem != nil:
 		// The host refuses every request of the extension's pages.
-		warn(unseen+"another file, and then lists, fills, saves, and removes nothing for you: "+host.problem.message,
+		warn(unseen+"another file, and then lists, fills, shows, saves, and removes nothing for you: "+host.problem.message,
 			host.problem.fix)
 	case len(keys) > 0:
 		warn(unseen+usual+" instead, where "+strings.Join(there, " and "),

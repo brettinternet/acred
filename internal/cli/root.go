@@ -203,6 +203,7 @@ func DefaultDependencies(in io.Reader, errOut io.Writer) Dependencies {
 		Stdin:        in,
 		Confirmer:    confirm.Platform(),
 		Activity:     &activity.Log{Path: activityPath()},
+		Clipboard:    hostClipboard(),
 	}
 }
 

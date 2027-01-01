@@ -150,8 +150,13 @@ func (c Change) Text() (string, error) {
 		text = "write all " + strconv.Itoa(c.Accounts) + " accounts to a file that is not encrypted"
 	case (c.Operation == Show || c.Operation == Copy) && c.Field != "":
 		// A further field's name is quoted and escaped, as the alias is.
-		what := "the password"
-		if c.Field != "password" {
+		var what string
+		switch c.Field {
+		case "password":
+			what = "the password"
+		case "totp":
+			what = "a TOTP code"
+		default:
 			what = strconv.QuoteToASCII(c.Field)
 		}
 		text = c.Operation + " " + what + " of the account " + alias

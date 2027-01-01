@@ -42,6 +42,9 @@ type Host struct {
 	// browser for a fill in their tab. An error's code and details are those of
 	// an *acrederr.Error.
 	Person func(ctx context.Context, request Request, connect func(context.Context) (*Client, error)) (any, error)
+	// Ending, if set, is called as soon as a host that greeted the browser
+	// begins to end, before it waits for anything.
+	Ending func()
 }
 
 type relay struct {
@@ -196,6 +199,9 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 	}
 	// The next host can have the name while this one ends.
 	release()
+	if h.Ending != nil {
+		h.Ending()
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

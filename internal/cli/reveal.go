@@ -69,6 +69,9 @@ func (o operations) view(ctx context.Context, alias string) (accountDetail, erro
 			value.Value, value.Command = account.Username, account.UsernameCommand != ""
 		case name == vault.FieldTOTP:
 			value.Secret, value.Command = true, account.TOTPCommand != ""
+			if o.grant.codesToo {
+				value.Off, value.Asks = withheld, !withheld && o.grant.secrets == revealConfirm
+			}
 		case name == vault.FieldPasskey:
 			// Its private key is never shown or copied.
 			value.Secret, value.Off = true, true
@@ -93,8 +96,11 @@ type revealed struct {
 // reveal returns one value of an account, for the person who asked, who is to
 // show or copy it, as operation says. No command prints it. A refusal is
 // decided from the metadata, and comes before the secret is read, a command
-// runs, or the person is asked.
-func (o operations) reveal(ctx context.Context, operation, alias, field string) (revealed, error) {
+// runs, or the person is asked. savedAt is that of the account the client was
+// shown, and zero for a client that names none.
+func (o operations) reveal(
+	ctx context.Context, operation, alias, field string, savedAt time.Time,
+) (revealed, error) {
 	var none revealed
 	if !o.grant.reveal {
 		return none, refuse("reveal")
@@ -106,6 +112,9 @@ func (o operations) reveal(ctx context.Context, operation, alias, field string) 
 	summary, err := accounts.Lookup(ctx, alias)
 	if err != nil {
 		return none, err
+	}
+	if !savedAt.IsZero() && !summary.SavedAt.Equal(savedAt) {
+		return none, changedSinceShown()
 	}
 	noValue := func(message string) (revealed, error) {
 		return none, &acrederr.Error{
@@ -125,17 +134,16 @@ func (o operations) reveal(ctx context.Context, operation, alias, field string) 
 			return revealed{Value: summary.Username}, nil
 		}
 	case field == vault.FieldTOTP:
+		if o.grant.codesToo {
+			if err := o.allowSecret(ctx, operation, accounts, summary, field); err != nil {
+				return none, err
+			}
+		}
 		return o.code(ctx, accounts, summary)
 	case field == vault.FieldPassword || slices.Contains(summary.SecretFields, field):
 		secret = true
-		if err := o.withheld(); err != nil {
+		if err := o.allowSecret(ctx, operation, accounts, summary, field); err != nil {
 			return none, err
-		}
-		if o.grant.secrets == revealConfirm {
-			change := confirm.Change{Operation: operation, Alias: summary.Alias, Field: field}
-			if err := o.askToReveal(ctx, change); err != nil {
-				return none, err
-			}
 		}
 	default:
 		return noValue("this field has no value to show or copy")
@@ -158,6 +166,35 @@ func (o operations) reveal(ctx context.Context, operation, alias, field string) 
 		}
 	}
 	return revealed{Value: value, Secret: secret}, nil
+}
+
+// allowSecret refuses a value that the setting withholds, and asks the person
+// where the setting says to.
+func (o operations) allowSecret(
+	ctx context.Context, operation string, accounts *vault.Service, summary vault.AccountSummary, field string,
+) error {
+	if err := o.withheld(); err != nil {
+		return err
+	}
+	if o.grant.secrets != revealConfirm {
+		return nil
+	}
+	if err := o.askToReveal(ctx, confirm.Change{Operation: operation, Alias: summary.Alias, Field: field}); err != nil {
+		return err
+	}
+	// The account may have been saved again while the person was asked.
+	now, err := accounts.Current(ctx, summary.Alias)
+	if err != nil {
+		return err
+	}
+	if unchanged(&summary, now) != nil {
+		return changedSinceShown()
+	}
+	return nil
+}
+
+func changedSinceShown() error {
+	return notPermitted("the account changed since it was shown; nothing was shown or copied", nil)
 }
 
 // withheld is why a password or secret field cannot be had, or nil.
@@ -193,6 +230,9 @@ func (o operations) askToReveal(ctx context.Context, change confirm.Change) erro
 	}
 	switch {
 	case err == nil:
+		if o.grant.reread != nil {
+			return o.grant.reread()
+		}
 		return nil
 	case ctx.Err() != nil:
 		return ctx.Err()

@@ -12,7 +12,7 @@ import type {
 } from "./messages";
 
 const HOST = "io.github.brettinternet.acred";
-const PROTOCOL = 6;
+const PROTOCOL = 7;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 // Below what the host reads, past which it would end.
@@ -139,7 +139,7 @@ function drop(): void {
   for (const { op, resolve } of waiting.values()) {
     const left = ["save", "remove"].includes(op)
       ? "; the change may not have been made"
-      : op === "view"
+      : ["view", "show", "copy"].includes(op)
         ? ""
         : "; values may still be in the page";
     resolve(unavailable(`the connection to acred was lost${left}`));

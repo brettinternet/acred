@@ -22,7 +22,7 @@ How the extension looks and behaves, and why. [design.md](design.md#browser-exte
 | 1Password's suggestions are chosen with the arrow keys and Enter.                                                                                                                                                                                                                                         | The same, with the first account focused on opening.                                                           |
 | KeePassXC-Browser also depends on a program on the computer, and its popup shows the connection and a way to retry.                                                                                                                                                                                       | A missing acred replaces the list with how to set it up. A working connection is not mentioned.                |
 
-Left out on purpose: icons injected into pages, prompts to save a login, a password generator, site icons (a request that tells someone which site it is), and showing or copying a stored secret.
+Left out on purpose: icons injected into pages, prompts to save a login, a password generator, site icons (a request that tells someone which site it is), and showing a TOTP secret.
 
 ## Views
 
@@ -62,7 +62,8 @@ When the browser finds no native host, the popup shows only how to install acred
 
 `⋯` opens the account **in the popup**, in place of the list, and its "Edit" opens the form. "Add" opens the form. No tab is opened.
 
-- **The account** shows its username, password, TOTP code, further fields, and sites, and leaves out what it does not have. A secret is eight bullets whatever its length, a code six, and a value from a command says "From a command" without running it. "Copy", on the username and the fields that are not secret, reads "Copied" for two seconds.
+- **The account** shows its username, password, TOTP code, further fields, and sites, and leaves out what it does not have. A secret is eight bullets whatever its length, a code six, and a value from a command says "From a command" without running it. "Copy", on the username, the fields that are not secret, and the secrets, reads "Copied" for two seconds. "Show" and "Copy" beside a secret are [approved outside the browser](design.md#showing-and-copying-in-the-popup), and are left out where that cannot be. The focus starts on the first "Copy".
+- **A shown value** is in `ui-monospace`, and a code has its seconds beside its label. "Hide" takes the place of "Show". It hides by itself after 45 seconds or when its code ends, and when the view is left. While the person is asked the view says "Waiting for approval…", and while a code is waited for without asking "Waiting for a TOTP code…", and its buttons are disabled.
 - **Add** offers the tab's origin as the site and its host as the name, unless a listed account has that name. The focus starts on Username, so the usual case is two pastes and Enter. A name that is taken is refused.
 - **Edit** is the same form with the account filled in. A saved secret looks filled in, as eight bullets that are not its value: left alone it stays, the first key replaces the whole of it (a change that leaves a bullet beside anything else empties the input and says so, and a bullet is never saved over it), and an emptied one says "Removed when saved", with "Restore" beside its label. A value from a command is a disabled "From a command". `✕` removes a further field, which keeps its name and whether it is secret.
 - **Each site** has its own input, with "Only this host", "Whole website", or "Whole website, agents too" where the [choice applies](design.md#one-account-across-a-website). **Agents** is "Can use it", "Ask me", or "Never". A changed name renames the account. A save returns to the account.
@@ -81,6 +82,8 @@ A popup closes when it loses the focus, as it may to the system's confirmation. 
 | waits      | "Waiting for approval…" on the button, with the form disabled | the same below the list, when the popup is opened again |
 | succeeds   | the popup returns to the account or the list; a window closes | `✓` on the toolbar button for a few seconds             |
 | fails      | the message is below the form                                 | `!` on the toolbar button, and the message at next open |
+
+A value to show or copy is asked for from the account view. If the popup closed while the person was asked, a copy is made all the same, with `✓`, and a value to show is dropped, with `!` and "The popup closed before the value came; show it again." at the next open.
 
 A save that fails leaves the form as it was, with the focus on the button that sent it, so a declined confirmation is saved again without typing. While the person is asked, the inputs are disabled and keep their values. They are emptied when the save succeeds and when the form is left.
 
@@ -132,7 +135,7 @@ One stylesheet, [`extension/style.css`](../extension/style.css), shared by both 
 | `bad`   | `#b3261e` | `#f2a29b` | failures, and removing                           |
 | `focus` | `#1a73e8` | `#8ab4f8` | the 2px focus ring, the only hue in ordinary use |
 
-- **Type:** `system-ui` at 15px on a 20px line in the popup, the form in a window, and the settings, which Chrome would otherwise shrink to three quarters of that. Text follows the font size chosen in Chrome's settings, where 15px is the size at "Medium", while the popup stays 380px wide and grows taller. Chrome's "Page zoom" setting scales all of it. Two weights: 400, and 600 for the heading, account names, and the main button. Color, not size, sets the hierarchy. The command alone is `ui-monospace`.
+- **Type:** `system-ui` at 15px on a 20px line in the popup, the form in a window, and the settings, which Chrome would otherwise shrink to three quarters of that. Text follows the font size chosen in Chrome's settings, where 15px is the size at "Medium", while the popup stays 380px wide and grows taller. Chrome's "Page zoom" setting scales all of it. Two weights: 400, and 600 for the heading, account names, and the main button. Color, not size, sets the hierarchy. The command and a shown value are `ui-monospace`.
 - **Space:** multiples of 4px, with 16px at the sides. A list or form too long for the browser scrolls between the heading and the message.
 - **Shape:** 6px corners, 1px borders.
 - **Targets:** rows 40px high, the main button 36px, everything else 32px.

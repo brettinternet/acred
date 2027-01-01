@@ -40,7 +40,16 @@ func nativeHostCommand(deps Dependencies, out io.Writer) *urfave.Command {
 			// A browser that is gone must end the host, which removes its socket,
 			// and not kill it at its next write.
 			signal.Ignore(syscall.SIGPIPE)
-			host := extension.Host{Dir: dir, UID: os.Getuid(), Person: deps.person(cmd)}
+			// A code is handed out again while it is valid, and a secret that was
+			// copied does not outlast the host.
+			deps := deps
+			deps.codes = &codes{}
+			if deps.Clipboard != nil {
+				deps.copies = &hostCopies{board: deps.Clipboard}
+			}
+			host := extension.Host{
+				Dir: dir, UID: os.Getuid(), Person: deps.person(cmd), Ending: deps.copies.end,
+			}
 			// The browser may pass more arguments after the origin.
 			return host.Serve(ctx, cmd.Args().First(), deps.Stdin, out)
 		},

@@ -1,12 +1,13 @@
 // The worker answers the native host's four operations: pages, open, call, and
 // close. For the extension's own pages, the keyboard shortcut, and the
-// right-click menu it also asks the host to list, view, fill, save, and remove. It
-// stores nothing but the instance's name, and nothing here may log a message or
-// keep one: the arguments of a fill and of a save hold secrets.
+// right-click menu it also asks the host to list, view, fill, save, remove, show,
+// and copy. It stores nothing but the instance's name, and nothing here may log a
+// message or keep one: the arguments of a fill and of a save, and the answer to a
+// show, hold secrets.
 
 import { connect, rename, serve, unavailable, wake } from "./host";
-import { PROGRESS, type Replies, type Request } from "./messages";
-import { change, fill, list, seen, shortcut, status, view, watch } from "./person";
+import { PROGRESS, REVEAL, type Replies, type Request } from "./messages";
+import { change, fill, list, reveal, seen, shortcut, status, view, watch } from "./person";
 import { bind, operations } from "./realms";
 
 // Whether a message is from the extension's own pages, and no web page or
@@ -60,9 +61,10 @@ chrome.runtime.onMessage.addListener((request: Request, sender, respond) => {
 });
 
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== PROGRESS) bind(port);
-  else if (own(port.sender)) watch(port);
-  else port.disconnect();
+  if (port.name !== PROGRESS && port.name !== REVEAL) bind(port);
+  else if (!own(port.sender)) port.disconnect();
+  else if (port.name === PROGRESS) watch(port);
+  else reveal(port);
 });
 
 chrome.commands.onCommand.addListener((command) => {

@@ -1,7 +1,15 @@
 // What the extension's pages share. Text from accounts, sites, and errors goes in
 // as text only, never as markup, and with nothing of a name left unseen.
 
-import type { Replies, Request, Status } from "./messages";
+import {
+  REVEAL,
+  type Answer,
+  type PersonResults,
+  type Replies,
+  type Request,
+  type Reveal,
+  type Status,
+} from "./messages";
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -23,6 +31,25 @@ export async function send<R extends Request>(request: R): Promise<Replies[R["op
   const left = changes ? "; the change may not have been made" : "";
   const error = { code: "browser_unavailable", message: message + left };
   return { error } as Replies[R["op"]];
+}
+
+// Asks for one value over a port of its own, by which the worker knows if this
+// page closed, and then drops the value.
+export function askSecret<Op extends Reveal["op"]>(
+  request: Reveal & { op: Op },
+): Promise<Answer<PersonResults[Op]>> {
+  return new Promise((resolve) => {
+    const port = chrome.runtime.connect(undefined, { name: REVEAL });
+    port.onMessage.addListener((answer) => {
+      port.disconnect();
+      resolve(answer as Answer<PersonResults[Op]>);
+    });
+    port.onDisconnect.addListener(() => {
+      const message = "the extension stopped before it answered";
+      resolve({ error: { code: "browser_unavailable", message } });
+    });
+    port.postMessage(request);
+  });
 }
 
 export const element = <Tag extends keyof HTMLElementTagNameMap>(

@@ -1,9 +1,10 @@
 // What the person started from the extension's pages, the shortcut, or the
-// right-click menu: to list, view, fill, save, and remove. Nothing here may log a
-// message or keep one: the arguments of a fill and of a save hold secrets.
+// right-click menu: to list, view, fill, save, remove, show, and copy. Nothing
+// here may log a message or keep one: the arguments of a fill and of a save, and
+// the answer to a show, hold secrets.
 
 import { ask, connection, instanceName, unavailable } from "./host";
-import type { Account, Failure, Progress, Replies, Status, WireError } from "./messages";
+import type { Account, Failure, Progress, Replies, Reveal, Status, WireError } from "./messages";
 import { pattern, webURL } from "./origins";
 
 export interface Fill {
@@ -14,7 +15,7 @@ export interface Fill {
 export let filling: Fill | undefined; // while a fill the person started runs
 // While a save or removal does, which may wait for the person.
 let changing: { op: "save" | "remove"; alias: string } | undefined;
-let failure: Failure | undefined; // how the last of either failed, until shown
+let failure: Failure | undefined; // how the last of these, or a show or copy, failed
 
 // What the browser says when no manifest names the host, as before acred is
 // installed.
@@ -81,7 +82,8 @@ export async function seen(): Promise<void> {
   await badge("");
 }
 
-// Shows how a fill, a save, or a removal ended, which its caller no longer
+// Shows how a fill, a save, a removal, or a value asked for by a page that
+// closed ended, which its caller no longer
 // counts as running. A change that was made and a form that was submitted are
 // marked for a moment, a fill left to the person to send is not, and a failure,
 // which holds no secret, is until a page shows it.
@@ -119,6 +121,39 @@ export async function change<Op extends "save" | "remove">(
   changing = undefined;
   await ended(alias, answered.error);
   return answered;
+}
+
+// Shows or copies one value for the page at the other end of the port. The value
+// goes there once and is held nowhere else. With the page gone it is dropped,
+// and the toolbar button says how it ended.
+export function reveal(port: chrome.runtime.Port): void {
+  let gone = false;
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError; // set for a page put in the back/forward cache
+    gone = true;
+  });
+  const once = async ({ op, alias, field, saved_at }: Reveal) => {
+    port.onMessage.removeListener(once);
+    let answered: Replies["show" | "copy"];
+    try {
+      answered = await ask(op, { alias, field, saved_at });
+    } catch {
+      answered = unavailable("the extension failed");
+    }
+    if (!gone) {
+      try {
+        port.postMessage(answered);
+        return;
+      } catch {} // closed, and has not said so yet
+    }
+    let { error } = answered;
+    if (!error && op === "show") {
+      const message = "the popup closed before the value came; show it again";
+      error = { code: "browser_unavailable", message };
+    }
+    await ended(String(alias), error);
+  };
+  port.onMessage.addListener(once);
 }
 
 // Fills in the active tab: the account named, or else the one that fits. It goes

@@ -136,6 +136,10 @@ func TestSocketCarriesOnlyTheTransport(t *testing.T) {
 		args socketArgs
 	}{
 		{"list_accounts", socketArgs{}},
+		// What a person asks from the extension's pages.
+		{"view", socketArgs{}},
+		{"show", socketArgs{}},
+		{"copy", socketArgs{}},
 		{opHello, socketArgs{}},
 		{opCall, socketArgs{Realm: "1", Op: "origin"}},
 		{opClose, socketArgs{Realm: "1"}},
