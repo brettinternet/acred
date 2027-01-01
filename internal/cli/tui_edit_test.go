@@ -121,3 +121,34 @@ func TestTUISavesAsAccountAddDoes(t *testing.T) {
 		}
 	}
 }
+
+// An edit that keeps what reading permits and saving refuses still saves: an
+// old name, a wildcard at what is now a public suffix, and values with control
+// characters.
+func TestEditKeepsWhatASaveWouldRefuse(t *testing.T) {
+	h := newHarness(t)
+	const name = "zero\u200bwidth"
+	meta := `{"origins":["https://*.github.io"],"fields":["username","password"],"username":"a\tb",` +
+		`"values":{"company":"c\td"},"created_via":"cli","saved_at":"2026-01-02T03:04:05Z"}`
+	if err := h.store.Put(t.Context(), name, []byte(meta), []byte(`{"password":"e\tf"}`)); err != nil {
+		t.Fatal(err)
+	}
+	before := whole(t, h.store, name)
+	var asked []string
+	client, ask := h.client(&asked)
+	keep := tui.Input{Keep: true}
+	form := tui.Form{
+		Alias: name, SavedAt: before.SavedAt, Name: name, Agents: vault.AgentsDeny,
+		Sites:    []tui.SiteInput{{Text: "https://*.github.io", Match: vault.MatchWebsite}},
+		Username: keep, Password: keep,
+		Fields: []tui.FieldInput{{Name: "company", Keep: true}},
+	}
+	if _, err := client.Save(t.Context(), form, ask); err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+	after := whole(t, h.store, name)
+	before.Agents, before.SavedAt = vault.AgentsDeny, after.SavedAt
+	if !reflect.DeepEqual(after, before) {
+		t.Errorf("after = %+v", after)
+	}
+}

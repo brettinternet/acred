@@ -121,7 +121,8 @@ func (c tuiClient) edit(ctx context.Context, form tui.Form) (vault.Edit, error) 
 			return refuse(tui.PlaceSite, i, err.Error())
 		}
 		if typed.Match != "" {
-			if vault.CheckSiteMatch(site, typed.Match) != nil {
+			// A saved choice is not asked about again.
+			if !(saved && typed.Match == old.Choice(site)) && vault.CheckSiteMatch(site, typed.Match) != nil {
 				return refuse(tui.PlaceSite, i, "this site is for its host alone")
 			}
 			account.Match[site] = typed.Match

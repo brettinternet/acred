@@ -303,6 +303,7 @@ The operation takes the time the account was saved as its client was shown it, a
 
 An edit is a save of the whole account that a client was shown. It names when that account was saved, and the values that stay as stored: the username, password, TOTP secret, and further fields, each a value or a command. What it neither gives nor keeps is removed. The client is never given a stored secret to do this. acred reads the account and writes it under one save lock, and refuses with `not_permitted` if the account was saved again since it was shown, before the edit was sent or while a question was open. Adding is refused where the name is taken.
 
+- What is given is checked as a new account is. What is kept is not: it may be what [reading](#items) permits and saving does not, such as a name with an invisible format character, a wildcard whose host has since joined the public suffix list, or a value with a control character, and the account goes on working.
 - A [passkey](#passkeys) stays, whatever is kept. An account's tokens stay while it has a command.
 - A changed name is a [rename](#renaming-an-account) in the same write.
 - A site is new unless the account has exactly that one, so a wider or narrower pattern is new too. A new site while a secret is kept, which is a password, TOTP secret, secret field, command, or passkey, takes the person's answer to a question that names the site, such as `Also fill github on https://gist.github.com?`. A client that has no way to ask is refused. Removing a site asks nothing.

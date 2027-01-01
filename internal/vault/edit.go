@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -27,9 +28,9 @@ type Edit struct {
 	AllowHTTP bool
 }
 
-// Apply returns the account that the edit makes of old, checked as any saved
-// account is. A passkey stays, and so do the tokens while there is a command.
-// Its errors quote no value.
+// Apply returns the account that the edit makes of old. What is given is
+// checked as in any save; see validate for what is kept. A passkey stays, and so
+// do the tokens while there is a command. Its errors quote no value.
 func (e Edit) Apply(old Account) (Account, error) {
 	var none Account
 	a := e.Account
@@ -83,11 +84,77 @@ func (e Edit) Apply(old Account) (Account, error) {
 			return none, err
 		}
 	}
-	a, err := a.Validate(true)
+	a, err := e.validate(a, old)
 	if err != nil {
 		return none, err
 	}
 	return a.Inheriting(&AccountSummary{Match: old.Match}), nil
+}
+
+// validate is Validate of the account that the edit makes, without asking about
+// what stays as old has it: reading permits some of that and saving does not,
+// such as a wildcard whose host became a public suffix, and the account goes on
+// working. So Validate is given a stand-in for each such thing. It returns a
+// with canonical sites.
+func (e Edit) validate(a, old Account) (Account, error) {
+	const stand = "kept"
+	var none Account
+	origins, _, err := parseOrigins(a.Origins, true)
+	if err != nil {
+		return none, err
+	}
+	var match map[string]string
+	for site, choice := range a.Match {
+		r, err := origin.ParseAccountOrigin(site, true)
+		if err != nil || !slices.Contains(origins, r.String()) {
+			return none, errors.New("a choice is for a site that the account does not have")
+		}
+		site = r.String()
+		if !slices.Contains(old.Origins, site) || choice != cmp.Or(old.Match[site], MatchWebsite) {
+			if err := CheckSiteMatch(site, choice); err != nil {
+				return none, err
+			}
+		}
+		if match == nil {
+			match = map[string]string{}
+		}
+		match[site] = choice
+	}
+
+	probe := a
+	probe.Match, probe.Tokens = nil, nil // the tokens are old's
+	probe.Values, probe.SecretValues = maps.Clone(a.Values), maps.Clone(a.SecretValues)
+	probe.Origins = slices.DeleteFunc(slices.Clone(origins), func(o string) bool { return slices.Contains(old.Origins, o) })
+	if len(probe.Origins) == 0 {
+		probe.Origins = []string{"https://kept.invalid"}
+	}
+	if a.Alias == old.Alias {
+		probe.Alias = stand
+	}
+	for _, name := range e.Keep {
+		switch name {
+		case FieldUsername:
+			if probe.Username != "" {
+				probe.Username = stand
+			}
+		case FieldPassword:
+			if probe.Password != "" {
+				probe.Password = stand
+			}
+		case FieldTOTP:
+		default:
+			if _, ok := probe.Values[name]; ok {
+				probe.Values[name] = stand
+			} else {
+				probe.SecretValues[name] = stand
+			}
+		}
+	}
+	if _, err := probe.Validate(true); err != nil {
+		return none, err
+	}
+	a.Origins, a.Match = origins, match
+	return a, nil
 }
 
 // Edit applies the edit to the account that summary describes. It reads the
