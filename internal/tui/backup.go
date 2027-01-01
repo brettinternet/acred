@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -224,6 +225,9 @@ func (m *model) backupKey(key, text string) tea.Cmd {
 			return m.writeBackup(b.made)
 		case key == "c":
 			return m.copyMade()
+		// Where the line has no room for esc, the help names it.
+		case key == "?":
+			m.helpFrom, m.screen, m.scroll = backupScreen, helpScreen, 0
 		}
 	}
 	return nil
@@ -260,7 +264,15 @@ func (m *model) backupBody() []string {
 	case backupAgain:
 		return m.promptRows("back up", "Again", bullets(b.input))
 	case backupMade:
-		rows := []string{fitSpans([]span{{" ", style{}}, {"write it down", t.strong}}, m.width, style{})}
+		title := []span{{" ", style{}}, {"write it down", t.strong}}
+		if m.copiedUnsaid(m.statusLeft()) {
+			how := "sent"
+			if strings.HasPrefix(m.copied.text, "Copied") {
+				how = "copied"
+			}
+			title = append(title, span{" · " + how, t.muted})
+		}
+		rows := []string{fitSpans(title, m.width, style{})}
 		if m.gap() {
 			rows = append(rows, "")
 		}
@@ -268,6 +280,13 @@ func (m *model) backupBody() []string {
 		return rows
 	}
 	return []string{fitSpans([]span{{" ", style{}}, {"back up", t.strong}}, m.width, style{})}
+}
+
+// copiedUnsaid reports that the status line of a made passphrase has no room to
+// say that it was copied beside the keys.
+func (m *model) copiedUnsaid(status []span) bool {
+	return m.backup.phase == backupMade && m.copied != nil && m.failed == nil && m.message == "" &&
+		spansWidth(status)+spansWidth(m.madeKeys())+4 > m.width
 }
 
 // backupBusy is what the view waits for, if anything.
@@ -295,10 +314,16 @@ func (m *model) backupHelp() []span {
 		if !m.madeInView() {
 			return m.keys("esc", "back")
 		}
-		if keys := m.keys("y", "written down", "c", "copy", "esc", "back"); spansWidth(keys) <= m.width-2 {
-			return keys
-		}
-		return m.keys("y", "wrote it", "c", "copy")
+		return m.madeKeys()
 	}
 	return m.keys("enter", "next", "esc", "back")
+}
+
+// madeKeys are the keys of a made passphrase, without esc where the line has no
+// room for it.
+func (m *model) madeKeys() []span {
+	if keys := m.keys("y", "written down", "c", "copy", "esc", "back"); spansWidth(keys) <= m.width-2 {
+		return keys
+	}
+	return m.keys("y", "wrote it", "c", "copy")
 }

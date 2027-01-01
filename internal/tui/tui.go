@@ -498,6 +498,15 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.fileKey(key, msg.Text)
 	case m.screen == backupScreen:
 		return m.backupKey(key, msg.Text)
+	// As on the passphrase itself, only ctrl+c quits from its help.
+	case m.backup != nil:
+		switch key {
+		case "esc", "?":
+			m.screen, m.scroll = backupScreen, 0
+		default:
+			m.scrollPage(key)
+		}
+		return nil
 	// Nothing else leaves a view of a file, which would drop its choices.
 	case m.fileView != nil:
 		switch {

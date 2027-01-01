@@ -155,9 +155,7 @@ func (f *tuiImport) Write(ctx context.Context, taken []int, agents string, _ tui
 	case failed != nil:
 		return "", drawable(followed(importStopped(failed), end))
 	}
-	// The warning about the file comes first, as a small window cuts the end.
-	slices.Reverse(lines)
-	return strings.Join(lines, " · "), nil
+	return end, nil
 }
 
 // tuiBackupFile is a backup to restore. It holds the file, and once opened its

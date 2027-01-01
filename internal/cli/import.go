@@ -564,6 +564,9 @@ func (o operations) importLogins(
 		}
 		// What is begun is finished, whoever stops waiting.
 		if err := accounts.Import(context.WithoutCancel(ctx), in, allowHTTP); err != nil {
+			if errors.Is(err, vault.ErrChanged) {
+				err = changedMeanwhile(added)
+			}
 			return added, changed, vault.OfAccount(in.Account.Alias, err)
 		}
 		if in.Here == nil {
@@ -574,6 +577,16 @@ func (o operations) importLogins(
 	}
 	return added, changed, nil
 }
+
+// changedMeanwhile is vault.ErrChanged of an import that had added that many
+// accounts, which ErrChanged's "nothing was changed" would deny.
+type changedMeanwhile int
+
+func (n changedMeanwhile) Error() string {
+	return "it changed since it was listed and was not changed; " + accountCount(int(n)) + " added before it"
+}
+
+func (changedMeanwhile) Is(target error) bool { return target == vault.ErrChanged }
 
 // counted is n of a word.
 func counted(n int, word string) string {

@@ -73,6 +73,8 @@ There is no passphrase, and no SSH server in acred.
 | `esc`                                     | Cancel what runs, else go back, else clear the filter |
 | `q` `ctrl+c`                              | Quit. While typing in a field, only `ctrl+c`          |
 
+`q` quits from the lists and views. It does nothing while typing in a field, while a file is read or a backup approved, while accounts or a backup are written, and on the screen of a made passphrase, which one key must not lose. `ctrl+c` quits everywhere, and asks first where a form or the choices of a file would be discarded.
+
 ## Filling
 
 `enter` signs in with the selected account, as `acred fill <name>` does. One fill runs at a time; its line shows a spinner and the seconds that have passed, since a wait for a TOTP code can take 40.
@@ -120,7 +122,7 @@ There is no passphrase, and no SSH server in acred.
 - What is shown or copied is what a fill would enter. A value that comes from a [command](design.md#other-credential-managers) runs it, and opening the account does not.
 - A TOTP code is the current one, and the TOTP secret is never shown or copied. It takes a period from the [TOTP queue](design.md#totp-queue), so that an agent signing in at the same moment gets another code, and so may wait for the next one. It has at least 10 seconds left when it is first given. Showing or copying again while it is valid gives the same code.
 - A shown value hides after 45 seconds, when its code ends, when the person leaves the account, and when the TUI quits.
-- A copied password, secret further field, or TOTP code is cleared after 45 seconds, and when the TUI quits. The status line counts down. A username, and a further field that is not secret, stays.
+- A copied password, secret further field, TOTP code, or passphrase of a backup is cleared after 45 seconds, and when the TUI quits. The status line counts down. A username, and a further field that is not secret, stays.
 - A copied value is not drawn, and no error or log holds a value.
 - One value is shown, and one is waited for, at a time. Leaving the account cancels what is waited for.
 
@@ -218,12 +220,12 @@ The [record of activity](design.md#activity), newest first, with the time, clien
 
  import  2/5 taken · agents deny  ~/Downloads/passwords.csv
 
-   TAKE   NAME      USERNAME          SITE                            STATE
- ▎ [ ]    github    ann               https://github.com              different
-   [x]    fresh     ann@example.com   https://fresh.example           new
-   [x]    deploy    ann               https://deploy.example          new
-          aws       ann               https://signin.aws.amazon.com   already here
-          nas       admin                                             skipped
+   TAKE   NAME     USERNAME          SITE                          STATE
+ ▎ [ ]    github   ann               https://github.com            different
+   [x]    fresh    ann@example.com   https://fresh.example         new
+   [x]    deploy   ann               https://deploy.example        new
+          aws      ann               signin.aws.amazon.com         already here
+          nas      admin                                           skipped
 
  github  ann · https://github.com
  differs: password and TOTP secret
@@ -254,7 +256,7 @@ The [record of activity](design.md#activity), newest first, with the time, clien
 
 ## Backup
 
-`b` does what [`acred backup`](design.md#making-one) does. It asks for the path, takes the approval as [`tui.reveal`](#passwords-and-secret-fields) says, and then asks for the passphrase twice. Enter on an empty one has one made, which is shown until `y` says that you wrote it down; `c` copies it, [as a password is copied](#where-a-copy-goes). Nothing is written before that. [Export](design.md#export) stays at the command line.
+`b` does what [`acred backup`](design.md#making-one) does. It asks for the path, takes the approval as [`tui.reveal`](#passwords-and-secret-fields) says, and then asks for the passphrase twice. Enter on an empty one has one made, which is shown until `y` says that you wrote it down; `c` copies it, [as a password is copied](#where-a-copy-goes). `?` there shows the keys, `esc` among them, where the window has no room to name it. Nothing is written before that. [Export](design.md#export) stays at the command line.
 
 ## Status
 
