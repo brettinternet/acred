@@ -63,6 +63,10 @@ func (d Dependencies) selectStore(ctx context.Context, cmd *urfave.Command) (Dep
 			return d, &usageError{msg: s.Setting + ": this system has no " + s.Name + " store"}
 		}
 	}
+	d.reach = ""
+	if s.SelectedBy == "flag" {
+		d.reach = " --store " + s.Name
+	}
 	if s.Name == vault.StoreFile {
 		var refused error
 		setting := func(variable, key string) string {

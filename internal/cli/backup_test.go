@@ -3,7 +3,10 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -17,6 +20,7 @@ import (
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/backup"
 	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/passkey"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -31,6 +35,16 @@ func backupHarness(t *testing.T) (*harness, *answers) {
 	h.deps.Confirmer = confirmer
 	h.deps.IsTerminal = func(io.Writer) bool { return true }
 	return h, confirmer
+}
+
+// testKey is a passkey's private key of ML-DSA-44.
+func testKey(t *testing.T) []byte {
+	t.Helper()
+	made, err := passkey.Register("bank.example", passkey.MLDSA44, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return made.PrivateKey
 }
 
 // everyKind saves accounts holding every kind of value between them.
@@ -64,7 +78,7 @@ func everyKind(t *testing.T, store vault.Store) []string {
 	}
 	if _, _, err := h.SetPasskey(t.Context(), summary, &vault.Passkey{
 		RPID: "bank.example", CredentialID: []byte{1}, Algorithm: -48,
-		UserHandle: []byte{2}, PrivateKey: []byte("private-key-bytes"),
+		UserHandle: []byte{2}, PrivateKey: testKey(t),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -386,6 +400,21 @@ func TestBackupKeepsWhatASaveWouldNowRefuse(t *testing.T) {
 	}
 }
 
+// seedOnlyKey is an ML-DSA-44 private key in PKCS #8 with its seed alone.
+const seedOnlyKey = "MDQCAQAwCwYJYIZIAWUDBAMRBCKAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f" // gitleaks:allow (test fixture)
+
+// der is a DER value with the tag.
+func der(tag byte, content []byte) []byte {
+	switch n := len(content); {
+	case n < 128:
+		return append([]byte{tag, byte(n)}, content...)
+	case n < 256:
+		return append([]byte{tag, 0x81, byte(n)}, content...)
+	default:
+		return append([]byte{tag, 0x82, byte(n >> 8), byte(n)}, content...)
+	}
+}
+
 // The documents of docs/design.md, Items, written by hand: what another writer
 // has to make. A name with a "/" would be another item of the store.
 func TestRestoreTakesDocumentsAsDocumented(t *testing.T) {
@@ -408,7 +437,7 @@ func TestRestoreTakesDocumentsAsDocumented(t *testing.T) {
 			Secret: []byte(`{
 				"password": "<password>",
 				"totp": {"seed": "SGVsbG8h3q2+7w==", "algorithm": "SHA256"},
-				"passkey": {"user_handle": "Ag==", "private_key": "AwQ="},
+				"passkey": {"user_handle": "Ag==", "private_key": "` + seedOnlyKey + `"},
 				"secret_values": {"pin": "1234"}
 			}`),
 		},
@@ -448,6 +477,29 @@ func TestRestoreTakesDocumentsAsDocumented(t *testing.T) {
 	if len(snapshot(t, h.store)) != 0 {
 		t.Fatal("wrote from a file it refused")
 	}
+	// A passkey that no sign-in could use: ML-DSA with the expanded key, alone
+	// or beside the seed (RFC 9881's other two forms), or of another algorithm.
+	ml44 := []byte{0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x11}
+	pkcs8 := func(inner []byte) string {
+		body := append(append([]byte{2, 1, 0}, ml44...), der(0x04, inner)...)
+		return base64.StdEncoding.EncodeToString(der(0x30, body))
+	}
+	expanded := der(0x04, make([]byte, 2560))
+	for _, private := range []string{
+		pkcs8(der(0x30, append(der(0x04, make([]byte, 32)), expanded...))),
+		pkcs8(expanded),
+	} {
+		unusable := items[0]
+		unusable.Secret = bytes.Replace(unusable.Secret, []byte(seedOnlyKey), []byte(private), 1)
+		restore(ExitError, []vault.Item{unusable, items[1]})
+	}
+	another := items[0]
+	another.Metadata = bytes.Replace(another.Metadata, []byte(`"algorithm": -48`), []byte(`"algorithm": -49`), 1)
+	restore(ExitError, []vault.Item{another, items[1]})
+	if len(snapshot(t, h.store)) != 0 {
+		t.Fatal("wrote a passkey that cannot sign")
+	}
+
 	restore(ExitOK, items)
 	if got := snapshot(t, h.store); len(got) != 2 {
 		t.Fatalf("restored %d accounts", len(got))
@@ -507,29 +559,140 @@ func TestBackupHoldsNoTokenAndRestoreAsksForCommands(t *testing.T) {
 	if len(snapshot(t, other)) != 1 {
 		t.Fatal("not restored")
 	}
+}
 
-	// A command account whose question cannot be shown is left out, and the
-	// others are restored: a rename can give one such a name.
-	long := strings.Repeat("a", 65)
+// No backup holds an account that a restore would leave out: a command whose
+// approval cannot be shown is not renamed to, and one that is there all the same
+// stops a backup before anything is asked, until it has a shorter name.
+func TestNoBackupHoldsACommandThatCannotBeApproved(t *testing.T) {
+	h, confirmer := backupHarness(t)
+	accounts := &vault.Service{Store: h.store}
+	for _, a := range []vault.Account{
+		{Alias: "tool", PasswordCommand: "echo x"},
+		{Alias: "plain", Password: testPassword},
+	} {
+		a.Origins, a.CreatedVia = []string{"https://tool.example"}, vault.CreatedViaCLI
+		if err := accounts.Save(t.Context(), a, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The sites leave room to save "tool" as new and none to replace it.
+	wide := "https://" + strings.Repeat("abcdefghij.", 28) + "a.test"
+	summary, err := accounts.Lookup(t.Context(), "tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := commandSave("tool", []string{wide}, nil, false).Text(); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.Save(t.Context(), vault.Account{
+		Alias: "wide", Origins: []string{wide}, PasswordCommand: "echo x", CreatedVia: vault.CreatedViaCLI,
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	_, errOut := h.run(t, ExitError, "backup", filepath.Join(t.TempDir(), "accounts.acred"))
+	if !strings.Contains(errOut, `"wide"`) || !strings.Contains(errOut, "--name") || len(confirmer.asked) != 0 {
+		t.Fatalf("stderr = %q", errOut)
+	}
+	h.run(t, ExitOK, "account", "edit", "wide", "--name", "w")
+	h.backUp(t)
+	confirmer.asked = nil
+	if err := accounts.Delete(t.Context(), "w"); err != nil || summary.Alias != "tool" {
+		t.Fatal(err)
+	}
+
+	const long = "банковский-счёт"
+	if _, errOut = h.run(t, ExitError, "account", "edit", "tool", "--name", long); !strings.Contains(errOut, "shorter name") {
+		t.Errorf("stderr = %q", errOut)
+	}
+	h.run(t, ExitOK, "account", "edit", "plain", "--name", long)
+	h.run(t, ExitOK, "account", "edit", long, "--name", "plain")
+
+	// As an account that was changed by other means has it.
 	meta, sec, err := h.store.Get(t.Context(), "tool")
 	if err != nil {
 		t.Fatal(err)
 	}
-	from := &vault.MemoryStore{}
-	if err := errors.Join(from.Put(t.Context(), long, meta, sec),
-		(&vault.Service{Store: from}).Save(t.Context(), vault.Account{
-			Alias: "plain", Origins: []string{"https://plain.example"}, Password: testPassword,
-			CreatedVia: vault.CreatedViaCLI,
-		}, false)); err != nil {
+	if err := errors.Join(h.store.Put(t.Context(), long, meta, sec), h.store.Delete(t.Context(), "tool")); err != nil {
 		t.Fatal(err)
 	}
-	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return from, nil }
-	path = h.backUp(t)
+	path := filepath.Join(t.TempDir(), "accounts.acred")
+	h.prompt.answers = nil
+	_, errOut = h.run(t, ExitError, "backup", path)
+	if !strings.Contains(errOut, long) || !strings.Contains(errOut, "acred account edit") || len(confirmer.asked) != 0 {
+		t.Fatalf("stderr = %q, asked %d", errOut, len(confirmer.asked))
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatal("a file was written")
+	}
+
+	// A file that holds one all the same: the others are restored, and the last
+	// line names it, also when there is nothing else to do.
+	var items []vault.Item
+	for _, name := range []string{"plain", long} {
+		meta, sec, err := h.store.Get(t.Context(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items = append(items, vault.Item{Alias: name, Metadata: meta, Secret: sec})
+	}
+	data, err := backup.Seal(items, testPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(t.TempDir(), "old.acred")
+	if err := os.WriteFile(old, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.run(t, ExitOK, "account", "edit", long, "--name", "tool")
+	h.backUp(t)
 	empty := &vault.MemoryStore{}
 	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return empty, nil }
-	h.prompt.answers = []string{testPassphrase, "y"}
-	out, _ = h.run(t, ExitOK, "restore", path)
-	if got := snapshot(t, empty); !strings.Contains(out, "left out") || len(got) != 1 || got["plain"][0] == "" {
-		t.Fatalf("stdout = %q, restored %d", out, len(got))
+	for _, answers := range [][]string{{testPassphrase, "y"}, {testPassphrase}} {
+		h.prompt.answers = answers
+		_, errOut := h.run(t, ExitError, "restore", old)
+		lines := strings.Split(strings.TrimSpace(errOut), "\n")
+		if !strings.Contains(lines[len(lines)-1], `left out "`+long+`"`) {
+			t.Errorf("stderr = %q", errOut)
+		}
+		if got := snapshot(t, empty); len(got) != 1 || got["plain"][0] == "" {
+			t.Fatalf("restored %d", len(got))
+		}
 	}
+}
+
+// A backup holds no token, so one that cannot be read does not stop it.
+func TestBackupPassesOverADamagedToken(t *testing.T) {
+	h, _ := backupHarness(t)
+	key := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(key, []byte(base64.StdEncoding.EncodeToString(make([]byte, 32))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "vault")
+	store, err := vault.Open(vault.Options{Name: "file", Path: dir, KeyFile: key, CacheDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return store, nil }
+	accounts := &vault.Service{Store: store}
+	if err := errors.Join(
+		accounts.PutToken(t.Context(), "op", "made-up", nil), // gitleaks:allow (test fixture)
+		accounts.Save(t.Context(), vault.Account{
+			Alias: "plain", Origins: []string{"https://plain.example"}, Password: testPassword,
+			CreatedVia: vault.CreatedViaCLI,
+		}, false),
+	); err != nil {
+		t.Fatal(err)
+	}
+	// The token's file is cut short after its name.
+	sum := sha256.Sum256([]byte("token/op"))
+	file := filepath.Join(dir, hex.EncodeToString(sum[:])+".acred")
+	whole, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(file, int64(bytes.Index(whole, []byte("token/op"))+len("token/op"))); err != nil {
+		t.Fatal(err)
+	}
+	h.backUp(t)
 }

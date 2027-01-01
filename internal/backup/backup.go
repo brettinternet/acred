@@ -224,12 +224,12 @@ func CanWrite(path string) error {
 	case err == nil:
 		return ErrExists
 	case !errors.Is(err, fs.ErrNotExist):
-		return err
+		return cannotCreate(path, err)
 	}
 	// Only doing what Write does tells whether it can be done.
 	f, err := os.CreateTemp(filepath.Dir(path), tempPattern)
 	if err != nil {
-		return fmt.Errorf("cannot write the backup: %w", err)
+		return cannotCreate(path, err)
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
 	_ = f.Close()
@@ -241,6 +241,24 @@ func CanWrite(path string) error {
 	return nil
 }
 
+// cannotCreate is the failure to make a file where the backup is to be.
+func cannotCreate(path string, err error) error {
+	return fmt.Errorf("cannot write a backup in %s: %w; name a file in a directory that you can write to",
+		filepath.Dir(path), cause(err))
+}
+
+// cause is err without the name of the file it happened to, which is a temporary
+// one that says nothing to a person.
+func cause(err error) error {
+	if e, ok := errors.AsType[*fs.PathError](err); ok {
+		return e.Err
+	}
+	if e, ok := errors.AsType[*os.LinkError](err); ok {
+		return e.Err
+	}
+	return err
+}
+
 // link gives the file another name, which unlike a rename fails if the name is
 // taken.
 func link(file, name string) error {
@@ -249,7 +267,7 @@ func link(file, name string) error {
 		return ErrExists
 	case err != nil:
 		return fmt.Errorf("cannot give the backup its name, as on a drive without hard links; "+
-			"write it to a local disk and copy it: %w", err)
+			"write it to a local disk and copy it: %w", cause(err))
 	}
 	return nil
 }
@@ -260,13 +278,14 @@ func Write(path string, data []byte) (err error) {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, tempPattern) // mode 0600
 	if err != nil {
-		return fmt.Errorf("cannot write the backup: %w", err)
+		return cannotCreate(path, err)
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
 	_, err = f.Write(data)
 	// The umask may have taken the owner's permission too.
 	if err = errors.Join(err, f.Chmod(0o600), f.Sync(), f.Close()); err != nil {
-		return fmt.Errorf("cannot write the backup: %w", err)
+		return fmt.Errorf("cannot write the backup to %s: %w; free some space, or name a file on another disk",
+			filepath.Dir(path), cause(err))
 	}
 	if err := link(f.Name(), path); err != nil {
 		return err

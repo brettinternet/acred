@@ -12,6 +12,7 @@ import (
 
 	urfave "github.com/urfave/cli/v3"
 
+	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/backup"
 	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/vault"
@@ -145,16 +146,18 @@ func (o operations) approveBackup(ctx context.Context) ([]string, error) {
 	if err := o.withheld(); err != nil {
 		return nil, err
 	}
-	summaries, err := o.summaries(ctx, "")
+	// Read whole before anything is asked, so that whatever stops a backup does so
+	// before an approval or a passphrase.
+	items, err := o.exportAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(summaries) == 0 {
-		return nil, errors.New("there are no accounts")
+	if len(items) == 0 {
+		return nil, errors.New("there are no accounts; add one with acred account add")
 	}
-	names := make([]string, len(summaries))
-	for i, s := range summaries {
-		names[i] = s.Alias
+	names := make([]string, len(items))
+	for i, item := range items {
+		names[i] = item.Alias
 	}
 	if o.grant.secrets == revealConfirm {
 		if err := o.askToReveal(ctx, confirm.Change{Operation: confirm.Backup, Accounts: len(names)}); err != nil {
@@ -169,11 +172,7 @@ func (o operations) sealBackup(ctx context.Context, approved []string, passphras
 	if !o.grant.backup {
 		return nil, refuse("back up")
 	}
-	accounts, err := o.deps.accounts()
-	if err != nil {
-		return nil, err
-	}
-	items, err := accounts.Export(ctx)
+	items, err := o.exportAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -181,6 +180,28 @@ func (o operations) sealBackup(ctx context.Context, approved []string, passphras
 		return nil, notPermitted("the accounts changed after the backup was approved; run it again", nil)
 	}
 	return backup.Seal(items, passphrase)
+}
+
+// exportAccounts is every account of the store, none of which a restore would
+// leave out.
+func (o operations) exportAccounts(ctx context.Context) ([]vault.Item, error) {
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return nil, err
+	}
+	reach := o.deps.reach
+	return accounts.Export(ctx, reach, func(a vault.Account) error {
+		if !a.HasCommand() || commandAskable(a.Alias, a.Origins, tokenNames(a)) {
+			return nil
+		}
+		name := vault.ShellQuote(a.Alias) + reach
+		remedy := "rename it: acred account edit " + name + " --name <shorter name>"
+		// Where no name is short enough, it is the rest of the question.
+		if !commandAskable("a", a.Origins, tokenNames(a)) {
+			remedy = "remove it with acred account rm " + name + " and add it again with fewer sites or tokens"
+		}
+		return errors.New("this account's command could not be approved at a restore; " + remedy)
+	})
 }
 
 // newPassphrase asks for the passphrase of a new backup until it is typed twice,
@@ -263,6 +284,37 @@ func restoreBackup(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 	if err := listIncoming(out, incoming); err != nil {
 		return err
 	}
+	var left []string
+	for _, in := range incoming {
+		if why := leftOut(in, deps.reach); why != "" {
+			left = append(left, fmt.Sprintf("%q, %s", in.Account.Alias, why))
+		}
+	}
+	err = writeIncoming(ctx, cmd, deps, ops, out, incoming)
+	if len(left) == 0 {
+		return err
+	}
+	message := "left out " + strings.Join(left, "; left out ")
+	if err == nil {
+		return errors.New(message)
+	}
+	return followed(err, message)
+}
+
+// followed is err with message after it, and without the details that a coded
+// error prints below, so that message is on the last line.
+func followed(err error, message string) error {
+	if coded, ok := errors.AsType[*acrederr.Error](err); ok {
+		return &acrederr.Error{Code: coded.Code, Message: coded.Error() + "; " + message, Err: err}
+	}
+	return fmt.Errorf("%w; %s", err, message)
+}
+
+// writeIncoming asks which of incoming to write, and writes them.
+func writeIncoming(
+	ctx context.Context, cmd *urfave.Command, deps Dependencies, ops operations, out io.Writer,
+	incoming []vault.Incoming,
+) error {
 	chosen, err := chooseIncoming(ctx, cmd, deps, incoming)
 	if err != nil {
 		return err
@@ -298,7 +350,7 @@ func (o operations) compare(ctx context.Context, items []vault.Item) ([]vault.In
 	if err != nil {
 		return nil, err
 	}
-	return accounts.Compare(ctx, items)
+	return accounts.Compare(ctx, o.deps.reach, items)
 }
 
 // restore writes the chosen accounts, and returns how many it wrote.
@@ -345,8 +397,8 @@ func listIncoming(out io.Writer, incoming []vault.Incoming) error {
 		if in.LosesPasskey != nil {
 			notes = append(notes, "loses the passkey here")
 		}
-		if !in.Same && !askable(in) {
-			notes = append(notes, "left out: too long a name or too many sites to ask your approval of")
+		if leftOut(in, "") != "" {
+			notes = append(notes, "left out")
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
 			shown(in.Account.Alias), strings.Join(in.Account.Origins, ","), here, strings.Join(notes, "; "))
@@ -367,28 +419,40 @@ func shown(text string) string {
 // do more, and a command, which can hand over whatever it reaches.
 func approvals(in vault.Incoming) []confirm.Change {
 	var changes []confirm.Change
-	change := confirm.Change{Alias: in.Account.Alias, Origins: in.Account.Origins}
 	if in.LoosensAgents() {
-		loosen := change
-		loosen.Operation, loosen.Agents = confirm.SetAgents, in.Account.Agents
-		changes = append(changes, loosen)
+		changes = append(changes, confirm.Change{
+			Operation: confirm.SetAgents, Alias: in.Account.Alias,
+			Origins: in.Account.Origins, Agents: in.Account.Agents,
+		})
 	}
 	if in.Commands {
-		change.Operation, change.Replaces = confirm.Save, in.Here != nil
-		change.Command, change.Tokens = true, in.Tokens
-		changes = append(changes, change)
+		changes = append(changes, commandSave(in.Account.Alias, in.Account.Origins, in.Tokens, in.Here != nil))
 	}
 	return changes
 }
 
-// askable reports whether every approval that writing in takes can be shown
-// whole. One that cannot is never given, so its account is left out, and does
-// not keep the others from being restored.
-func askable(in vault.Incoming) bool {
-	return !slices.ContainsFunc(approvals(in), func(c confirm.Change) bool {
-		_, err := c.Text()
-		return err != nil
-	})
+// leftOut says why a restore does not write in, and what to do about it, or ""
+// if it does or need not. A question that cannot be shown whole is never
+// answered, so its account does not keep the others from being restored.
+func leftOut(in vault.Incoming, reach string) string {
+	switch {
+	case in.Same:
+		return ""
+	case in.Commands && !commandAskable(in.Account.Alias, in.Account.Origins, in.Tokens):
+		if !commandAskable("a", in.Account.Origins, in.Tokens) {
+			return "whose command has too many sites or tokens to ask your approval of; " +
+				"add it with acred account add" + reach + " and fewer of them"
+		}
+		return "whose command is too long to ask your approval of; " +
+			"give it a shorter name where it was backed up, and back up again"
+	}
+	for _, change := range approvals(in) {
+		if _, err := change.Text(); err != nil {
+			return "which is too long to ask whether agents may do more with it; remove it here with acred account rm " +
+				vault.ShellQuote(in.Account.Alias) + reach + ", then restore again"
+		}
+	}
+	return ""
 }
 
 // chooseIncoming asks which accounts to write: one question for the new ones,
@@ -400,7 +464,8 @@ func chooseIncoming(
 ) ([]vault.Incoming, error) {
 	var added, chosen []vault.Incoming
 	// The same ones are not written, so they are not asked about.
-	incoming = slices.DeleteFunc(slices.Clone(incoming), func(in vault.Incoming) bool { return in.Same || !askable(in) })
+	incoming = slices.DeleteFunc(slices.Clone(incoming),
+		func(in vault.Incoming) bool { return in.Same || leftOut(in, "") != "" })
 	for _, in := range incoming {
 		if in.Here == nil {
 			added = append(added, in)

@@ -575,6 +575,9 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 		Match:           sum.Match,
 	}
 	if s.TOTP != nil {
+		if sum.TOTPDigits == 0 {
+			return disagree()
+		}
 		c, err := totp.New(s.TOTP.Seed, s.TOTP.Algorithm, sum.TOTPDigits, sum.TOTPPeriod)
 		if err != nil {
 			return Account{}, AccountSummary{}, err

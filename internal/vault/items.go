@@ -13,7 +13,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/passkey"
 	"github.com/brettinternet/acred/internal/totp"
 )
 
@@ -52,36 +55,68 @@ func (i Incoming) LoosensAgents() bool {
 	return i.Here != nil && LetsAgentsDoMore(i.Here.Agents, i.Account.Agents)
 }
 
-// Export returns every account of the store as an item, sorted by alias, or none if any of
-// them is one that a restore would refuse: what is returned is everything. No
-// save lands while it reads. See Item.read for what is refused. A token is not
-// an account, and is left out: it can be made again where it came from.
-func (s *Service) Export(ctx context.Context) ([]Item, error) {
+// Export returns every account of the store as an item, sorted by alias, or none
+// if any of them is one that a restore would refuse: what is returned is
+// everything. See Item.read for what is refused; check, if not nil, is asked of
+// each account too. reach is what an acred command must add to reach this store,
+// for the remedies. No save lands while it reads. A token is not an account, and
+// is left out: it can be made again where it came from.
+func (s *Service) Export(ctx context.Context, reach string, check func(Account) error) ([]Item, error) {
 	unlock, err := s.Store.Lock(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	records, err := s.Store.List(ctx)
+	account := func(name string) bool { return !strings.HasPrefix(name, tokenPrefix) }
+	records, err := s.records(ctx, account)
 	if err != nil {
 		return nil, err
 	}
 	items := make([]Item, 0, len(records))
 	for _, r := range records {
-		if strings.HasPrefix(r.Alias, tokenPrefix) {
+		if !account(r.Alias) {
 			continue
 		}
 		item := Item{Alias: r.Alias}
 		if item.Metadata, item.Secret, err = s.Store.Get(ctx, r.Alias); err != nil {
 			return nil, OfAccount(r.Alias, mapNotFound(r.Alias, err))
 		}
-		if _, _, err := item.read(); err != nil {
-			return nil, OfAccount(r.Alias, err)
+		account, _, err := item.read()
+		if err != nil {
+			return nil, OfAccount(r.Alias, remedied(r.Alias, reach, err))
+		}
+		if check != nil {
+			if err := check(account); err != nil {
+				return nil, OfAccount(r.Alias, err)
+			}
 		}
 		items = append(items, item)
 	}
 	slices.SortFunc(items, func(a, b Item) int { return strings.Compare(a.Alias, b.Alias) })
 	return items, nil
+}
+
+// errPasskeyKey is a passkey that no sign-in could use.
+var errPasskeyKey = errors.New("this account's passkey has a private key that acred cannot sign with")
+
+// remedied adds to err, which is why an account of this store cannot be read or
+// taken into a backup, what to do about it. A store's own failures say that
+// already. What is not read here may be what a newer acred saved.
+func remedied(alias, reach string, err error) error {
+	if _, coded := errors.AsType[*acrederr.Error](err); coded || errors.Is(err, errPasskeyFieldName) {
+		return err
+	}
+	// No command of acred's finds an account under a name that it refuses.
+	if ValidateAlias(alias) != nil {
+		return fmt.Errorf("%w; no acred command reaches it, so remove it with the store's own tools", err)
+	}
+	name := ShellQuote(alias) + reach
+	remedy := "remove it with acred account rm " + name + " and add it again"
+	if errors.Is(err, errPasskeyKey) {
+		remedy = "replace the passkey with acred fill " + name + " --only new-passkey, or remove the account " +
+			"with acred account rm " + name
+	}
+	return fmt.Errorf("%w; update acred if a newer one saved it, or %s", err, remedy)
 }
 
 // read is the one rule for what a backup holds and a restore takes, so that
@@ -91,6 +126,10 @@ func (s *Service) Export(ctx context.Context) ([]Item, error) {
 // build may judge otherwise, a wildcard at a public suffix or an invisible
 // character in a name, is not asked of one that is there already.
 func (i Item) read() (Account, AccountSummary, error) {
+	// Decoding would change what is not UTF-8 without a word.
+	if !utf8.Valid(i.Metadata) || !utf8.Valid(i.Secret) {
+		return Account{}, AccountSummary{}, errors.New("this account's documents are not UTF-8")
+	}
 	// A name holds no "/", so a file can write to no other item of the store.
 	if err := ValidateAlias(i.Alias); err != nil {
 		return Account{}, AccountSummary{}, err
@@ -109,6 +148,12 @@ func (i Item) read() (Account, AccountSummary, error) {
 		account.TOTPCommand != "" &&
 			(summary.TOTPDigits != totp.DefaultDigits || summary.TOTPPeriod != totp.DefaultPeriod) {
 		return account, summary, errors.New("this account's metadata and secret disagree")
+	}
+	// As a sign-in reads the key.
+	if k := account.Passkey; k != nil {
+		if _, err := passkey.Sign(k.RPID, k.Algorithm, k.PrivateKey, nil, false); err != nil {
+			return account, summary, errPasskeyKey
+		}
 	}
 	// Decoding reads a setting for agents that it does not know as deny, which a
 	// restore would write back as it was.
@@ -131,12 +176,13 @@ func OfAccount(alias string, err error) error {
 // Compare says what restoring each of items would change, and writes nothing.
 // It refuses them all if one of them, or the account here of one of their names,
 // cannot be read.
-func (s *Service) Compare(ctx context.Context, items []Item) ([]Incoming, error) {
+func (s *Service) Compare(ctx context.Context, reach string, items []Item) ([]Incoming, error) {
 	incoming := make([]Incoming, 0, len(items))
 	for _, item := range items {
 		account, summary, err := item.read()
 		if err != nil {
-			return nil, Explain(fmt.Sprintf("account %q in the backup", item.Alias), err)
+			return nil, Explain(fmt.Sprintf("account %q in the backup", item.Alias),
+				fmt.Errorf("%w; update acred if a newer one made the file, or back the account up again", err))
 		}
 		in := Incoming{
 			Account: summary, item: item,
@@ -145,7 +191,8 @@ func (s *Service) Compare(ctx context.Context, items []Item) ([]Incoming, error)
 		}
 		for _, name := range in.Tokens {
 			saved, err := s.TokenVersion(ctx, name)
-			if err != nil {
+			// A damaged one is as one that is not there: it has to be saved again.
+			if err != nil && !errors.Is(err, ErrDamaged) {
 				return nil, OfAccount(item.Alias, err)
 			}
 			if saved == nil {
@@ -153,7 +200,7 @@ func (s *Service) Compare(ctx context.Context, items []Item) ([]Incoming, error)
 			}
 		}
 		if in.Here, err = s.Current(ctx, item.Alias); err != nil {
-			return nil, OfAccount(item.Alias, err)
+			return nil, OfAccount(item.Alias, remedied(item.Alias, reach, err))
 		}
 		if in.Here != nil {
 			here := Item{Alias: item.Alias}
@@ -162,7 +209,7 @@ func (s *Service) Compare(ctx context.Context, items []Item) ([]Incoming, error)
 			}
 			old, _, err := decodeAccount(here.Alias, here.Metadata, here.Secret)
 			if err != nil {
-				return nil, OfAccount(item.Alias, err)
+				return nil, OfAccount(item.Alias, remedied(item.Alias, reach, err))
 			}
 			in.Same = sameDocument(here.Metadata, item.Metadata, "saved_at") && sameDocument(here.Secret, item.Secret, "")
 			if k := old.Passkey; k != nil && (account.Passkey == nil || !bytes.Equal(k.PrivateKey, account.Passkey.PrivateKey)) {
