@@ -4,7 +4,19 @@
 // page alone, until it hides. Nothing here may log a value or keep one.
 
 import type { Reveal, Viewed } from "./messages";
-import { $, askSecret, element, fail, isolated, reveal, say, send, spelled, whole } from "./ui";
+import {
+  $,
+  askSecret,
+  element,
+  fail,
+  isolated,
+  openWindow,
+  reveal,
+  say,
+  send,
+  spelled,
+  whole,
+} from "./ui";
 
 const LABELS: Record<string, string> = {
   username: "Username",
@@ -22,10 +34,9 @@ export interface Away {
   origin?: string;
 }
 
-// Where an account view goes. In a window there is no list to go back to, and
-// the form takes its place at once.
+// Where an account view goes.
 export interface Ways {
-  back?: () => void;
+  back: () => void;
   edit: (viewed: Viewed, add?: string) => void; // add: the form with that site
   now?: boolean; // the form at once, over a list to go back to
   away?: Promise<Away | undefined>;
@@ -35,6 +46,7 @@ const values = $("values");
 const edit = $<HTMLButtonElement>("edit");
 const close = $<HTMLButtonElement>("close");
 const addSite = $<HTMLButtonElement>("add-site");
+const apart = $<HTMLButtonElement>("account-window");
 
 let opened = 0; // so that a slow answer does not draw over a later one
 let hiders: (() => void)[] = []; // one for each value that may be shown
@@ -49,7 +61,7 @@ addEventListener("pagehide", hideAll);
 function mark(): void {
   for (const button of values.querySelectorAll("button"))
     button.ariaDisabled = waiting && button.textContent !== "Hide" ? "true" : null;
-  edit.disabled = addSite.disabled = waiting;
+  edit.disabled = addSite.disabled = apart.disabled = waiting;
 }
 values.addEventListener(
   "click",
@@ -323,11 +335,6 @@ function offer(viewed: Viewed, { site, origin }: Away, edit: Ways["edit"]): void
   $("away").hidden = false;
 }
 
-// The Enter that opened the account, held down, presses nothing in it.
-$("account").onkeydown = (event) => {
-  if (event.key === "Enter" && event.repeat) event.preventDefault();
-};
-
 // done says what was just done to the account.
 export async function openAccount(alias: string, ways: Ways, done = ""): Promise<void> {
   leave();
@@ -338,12 +345,12 @@ export async function openAccount(alias: string, ways: Ways, done = ""): Promise
   $("form").hidden = true;
   $("account").hidden = false;
   say("");
-  close.disabled = false;
-  close.hidden = !ways.back;
+  close.disabled = apart.disabled = false;
   close.onclick = () => {
     leave();
-    ways.back!();
+    ways.back();
   };
+  apart.onclick = () => void openWindow([["account", alias]]);
   edit.disabled = true;
   const { result, error } = await send({ op: "view", alias });
   const away = await ways.away;
@@ -361,7 +368,7 @@ export async function openAccount(alias: string, ways: Ways, done = ""): Promise
     leave();
     ways.edit(result);
   };
-  if (!ways.back || ways.now) edit.click();
+  if (ways.now) edit.click();
   else {
     const first = [...values.querySelectorAll("button")].find((b) => b.textContent === "Copy");
     (first ?? values.querySelector("button") ?? edit).focus();

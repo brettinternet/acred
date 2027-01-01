@@ -16,6 +16,39 @@ import {
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 
+// Only a window that "Open in window" opened has an address, which says what to
+// show and which browser window the popup was on.
+export const windowed = location.hash !== "";
+export const given = new URLSearchParams(location.hash.slice(1));
+export const from = Number(given.get("from")) || undefined;
+
+// A held Enter presses nothing: the view or the window that it opened has the
+// focus next, and would fill, copy, or save what the person did not choose.
+addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Enter" && event.repeat) event.preventDefault();
+  },
+  true,
+);
+
+// Opens a view in a window, which takes the popup's place and stays open when it
+// loses the focus, as when the person leaves to copy something. Its address holds
+// what is given here: names and sites, and never a value.
+export async function openWindow(view: [string, string][]): Promise<void> {
+  const fields = new URLSearchParams(view);
+  fields.set("from", String((await chrome.windows.getCurrent()).id));
+  await chrome.windows.create({
+    url: `popup.html#${fields}`,
+    type: "popup",
+    width: 400,
+    height: 600,
+    left: Math.round(screenX),
+    top: Math.round(screenY),
+  });
+  window.close();
+}
+
 // Asks the worker, which answers every request unless it stops meanwhile.
 export async function send<R extends Request>(request: R): Promise<Replies[R["op"]]> {
   try {

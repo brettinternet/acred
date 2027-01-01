@@ -7,7 +7,19 @@
 
 import { connect, rename, serve, unavailable, wake } from "./host";
 import { PROGRESS, REVEAL, type Replies, type Request } from "./messages";
-import { change, fill, list, outcome, reveal, seen, shortcut, status, view, watch } from "./person";
+import {
+  change,
+  fill,
+  filling,
+  list,
+  outcome,
+  reveal,
+  seen,
+  shortcut,
+  status,
+  view,
+  watch,
+} from "./person";
 import { bind, operations } from "./realms";
 
 // Whether a message is from the extension's own pages, and no web page or
@@ -30,12 +42,16 @@ async function answer(request: Request): Promise<Replies[Request["op"]]> {
       await seen();
       return { result: null };
     case "list":
-      return list();
+      return list(request.window);
     case "view":
       return view(String(request.alias));
     case "fill":
       // Answered before it ends, which the progress port tells of.
-      void fill(String(request.alias), false);
+      if (filling) {
+        const message = "another fill is still running";
+        return { error: { code: "not_permitted", message } };
+      }
+      void fill(String(request.alias), false, request.window, request.page);
       return { result: null };
     case "save":
       return change("save", request.account);
