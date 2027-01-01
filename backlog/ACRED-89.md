@@ -1,12 +1,12 @@
 ---
 id: ACRED-89
 title: Record the pictures of the README and the popup again
-status: todo
+status: in-progress
 priority: low
 labels: [docs]
 blocked_by: [ACRED-65]
 created: 2026-12-31T20:45:31Z
-updated: 2026-12-31T20:45:31Z
+updated: 2027-01-01T16:48:54Z
 ---
 
 `docs/demo.gif` shows `acred account ls` without the USERNAME column, and `docs/extension-ui.png` shows rows without usernames, both since ACRED-52. Later items change the popup again, so this waits for the last of them that changes its list.

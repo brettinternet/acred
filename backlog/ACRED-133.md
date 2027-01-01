@@ -1,14 +1,14 @@
 ---
 id: ACRED-133
 title: Change a password in forms that mark no input
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [extension, security]
 parent: ACRED-51
 blocked_by: [ACRED-59]
 created: 2027-01-01T12:41:33Z
-updated: 2027-01-01T15:54:49Z
+updated: 2027-01-01T16:48:50Z
 ---
 
 "Change password" in the popup refuses many real forms that a person finds plain, because the site marks no input with `autocomplete`.
