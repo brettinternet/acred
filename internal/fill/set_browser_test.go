@@ -175,6 +175,16 @@ var setForms = []struct{ name, sets, want, html string }{
 	{"framework-names", "create", "n n", f(l(`Password`, pw(`id="mat-input-1"`)), l(`Confirm password`, pw(`id=":r2:-form-item"`)))},
 	{"wordy-change", "change", "o n n", f(l(`Current password`, pw(``)), l(`Enter a new password (6 characters minimum)`, pw(``)), l(`Confirmation du mot de passe (erforderlich)`, pw(`name="re_password"`)))},
 	{"password2-signup", "create", "n n", f(l(`Password`, pw(`name="password1"`)), l(`Password`, pw(`name="password2"`)))},
+	{"name-of-another-password", "change", "- - -", f(l(`Current password`, pw(`name="apiPassword"`)), l(`New password`, pw(``)), l(`Confirm new password`, pw(``)))},
+	{"alta", "change", "- - -", f(l(`Contraseña de alta`, pw(``)), l(`New password`, pw(``)), l(`Confirm new password`, pw(``)))},
+	{"icon-class-around", "change", "- - -", f(`<div class="uses-material-icons">`, l(`PIN`, pw(`name="current_password"`)), `</div>`, l(`New password`, pw(``)), l(`Confirm new password`, pw(``)))},
+	{"verification-slot", "change", "- - -", f(l(`Current password`, pw(``)), l(`New password`, pw(``)), l(`Verification`, pw(``)))},
+	{"bracket-of-another", "change", "- - -", f(l(`Current password`, pw(``)), l(`New password`, pw(`name="smtp[password]"`)), l(`Confirm new password`, pw(``)))},
+	{"framework-prefixes", "change", "o n n", f(l(`Current password`, pw(`name="ctl00$MainContent$CurrentPassword"`)), l(`New password (min. 8 characters)`, pw(`id="update_password_password"`)), l(`Confirm password`, pw(`placeholder="8+ characters" name="user[password_confirmation]"`)))},
+	{"marked-pair-unknown-words", "change", "n n", f(l(`Nova senha`, pw(nw)), l(`Confirmar nova senha`, pw(nw)))},
+	{"marked-pair-pick", "change", "n n", f(l(`Pick a password`, pw(nw)), l(`Confirm pick a password`, pw(nw)))},
+	{"marked-current-says-new", "change", "- - -", f(l(`New password`, pw(cur)), l(`New password`, pw(nw)), l(`Confirm password`, pw(nw)))},
+	{"hostile-name", "create", "- -", f(l(`Password`, pw(`name="`+strings.Repeat("dela", 40)+`x"`)), l(`Confirm password`, pw(``)))},
 }
 
 // TestSetPassword fills each form, and fails where a password would go into an

@@ -353,7 +353,7 @@ function acred(op, arg) {
 
   // A node's text as a person reads it: not that of a button or an icon in it.
   const unread =
-    'button, [role="button"], svg, mat-icon, [class*="material-icons"], [class*="material-symbols"], select, textarea';
+    'button, [role="button"], svg, mat-icon, .material-icons, [class*="material-icons-"], [class*="material-symbols-"], select, textarea';
   const reading = (node) => {
     if (node.nodeType === Node.TEXT_NODE) return node.data;
     if (node.nodeType !== Node.ELEMENT_NODE || node.matches(unread)) return "";
@@ -373,61 +373,110 @@ function acred(op, arg) {
     ];
   }
 
-  // The words of the phrases, in English, German, French, and Spanish.
-  const secretWords = "password|passwd|passwort|pass|pwd|psw|pw|kennwort|motdepasse|contrasena";
-  const secret = new RegExp(secretWords);
-  const fillerWords =
-    "your|the|a|an|enter|type|choose|create|account|user|login|ihr(?:es|en|e)?|dein(?:es|en|e)?|das|ein(?:e)?" +
-    "|votre|ton|le|un|une|du|de|su|tu|el|la|una|del";
-  // What a name or ID may hold besides.
-  const nameWords = "input|field|form|item|txt|ember|mat|mui|signup|register|reset|id|ap|i|r";
-  const kindWords = {
-    current:
-      "current|cur|old|existing|previous|(?:aktuell|bisherig|derzeitig|jetzig|vorherig|alt)(?:es|er|en|em|e)?" +
-      "|actuelle|actuel|ancienne|ancien|existante|existant|courant|precedente|precedent|anterieur" +
-      "|actual|anterior|antigu[oa]|viej[oa]|vigente|existente",
-    new: "new|neu(?:es|er|en|em|e)?|nouveau|nouvel|nuev[oa]",
-    confirm:
-      "confirm(?:ation|acion|ez|ar|er|e)?|repeat|retype|reenter|verify|verification|check|again" +
-      "|best(?:a|ae)tig(?:en|ung)|wiederhol(?:ung|en|t|e)|wdh|repeter|repetez|ressaisir|retapez" +
-      "|repetir|repetida|repite|repita|re(?=pass|pwd|pw)",
+  // The words for a password and about one, in English, German, French, and
+  // Spanish, each to match a whole word.
+  const word = (words) => new RegExp(`^(?:${words})$`);
+  const wordKinds = {
+    secret: word("password|passwd|passwort|pass|pwd|psw|pw|kennwort|motdepasse|contrasena"),
+    filler: word(
+      "your|the|a|an|enter|type|choose|create|account|user|login|ihr(?:es|en|e)?|dein(?:es|en|e)?|das" +
+        "|eine?|votre|ton|le|une?|du|de|su|tu|el|la|una|del",
+    ),
+    current: word(
+      "current|cur|old|existing|previous|(?:aktuell|bisherig|derzeitig|jetzig|vorherig)(?:es|er|en|em|e)?" +
+        "|alt(?:es|er|en|em|e)?|actuelle|actuel|ancienne|ancien|existante|existant|courant|precedente" +
+        "|precedent|anterieur|actual|anterior|antigu[oa]|viej[oa]|vigente|existente",
+    ),
+    new: word("new|neu(?:es|er|en|em|e)?|nouveau|nouvel|nuev[oa]"),
+    confirm: word(
+      "confirm(?:ation|acion|ez|ar|er|e)?|repeat|retype|reenter|best(?:a|ae)tig(?:en|ung)" +
+        "|wiederhol(?:ung|en|t|e)|wdh|repeter|repetez|ressaisir|retapez|repetir|repetida|repite|repita",
+    ),
+    // These repeat a password only where it is named: "Verification" may be of a code.
+    weak: word("verify|verification|verificar|verifier|check|again|re"),
   };
-  const squeeze = (text) => plain(text).replace(/[\s\p{P}\p{S}]+/gu, "");
+  const isSecret = (text) => wordKinds.secret.test(text);
+  // What else a name or ID may hold: none of it says what the password is for.
+  const nameFiller =
+    /^(?:profile|member|main|content|ctl|plain|update|change|reset|signup|register|input|field|form|item|txt|first|second|ember|mat|mui|id|ap|i|r)$/;
 
-  // What a text says as a whole, marks of a required field and of a least length
-  // aside: "current", "new", "confirm", or "password" alone, "" for nothing, and
-  // undefined for anything else.
-  function phrase(text, ofName) {
+  // Whether a word may be part of one that is written together, as oldpassword.
+  const isPart = (word) =>
+    word === "user" ||
+    Object.entries(wordKinds).some(([kind, re]) => kind !== "filler" && re.test(word));
+
+  // word as at most so many words, or nothing.
+  function splitWord(word, most) {
+    if (isPart(word)) return [word];
+    for (let i = 2; most > 1 && i < word.length - 1; i++) {
+      const head = word.slice(0, i);
+      const rest = isPart(head) && splitWord(word.slice(i), most - 1);
+      if (rest) return [head, ...rest];
+    }
+  }
+
+  // The words of a text, those written together apart, marks of a required
+  // field and of a least length aside.
+  function wordsOf(text) {
     const aside =
-      /\((required|erforderlich|obligatoire|obligatorio)\)|(at least|minimum|mindestens|au moins|al menos) \d+( (characters|zeichen|caracteres))?|\d+ (characters|zeichen|caracteres) minimum/g;
-    const said = squeeze(plain(text).replace(aside, ""));
+      /\((required|erforderlich|obligatoire|obligatorio)\)|\b(at least|minimum|min\b\.?|mindestens|mind\.|au moins|al menos|minimo)( of)? ?\d{1,3}\+?( ?(characters?|chars|zeichen|caracteres))?( (minimum|min|minimo))?|\b\d{1,3}\+? ?(characters?|chars|zeichen|caracteres)( (minimum|min|minimo|or more))?/g;
+    const said = plain(text.replace(/([A-Z])(?=[A-Z][a-z])/g, "$1 ")).replace(aside, " ");
+    const whole = (said.match(/\p{L}+/gu) ?? [])
+      .join(" ")
+      .replace(/\bmot de passe\b/g, "motdepasse")
+      .replace(/\bre (type|enter)\b/g, "re$1");
+    const words = whole.split(" ").filter(Boolean);
+    return words.flatMap((word) => {
+      const split = splitWord(word, 3);
+      // Written together, the words have to name the password.
+      return split?.some(isSecret) ? split : word;
+    });
+  }
+
+  // What the words of a text say: "current", "new", "confirm", or "password"
+  // alone, "" for nothing, and undefined for anything else.
+  function phrase(text, ofName) {
+    // No phrase for a password is long.
+    if (text.length > 200) return;
+    const words = wordsOf(text);
     // A name of one or two letters says nothing.
-    if (said.length < (ofName ? 3 : 1)) return "";
-    // Nor does one that a framework made, such as mat-input-1.
-    if (ofName && new RegExp(`^(?:${nameWords})*$`).test(said)) return "";
-    const whole = (any, one) => new RegExp(`^(?:${any})*(?:${one})(?:${any})*$`).test(said);
-    if (whole(kindWords.new, kindWords.confirm)) return "confirm";
-    // Read by a person, all but a lone "confirm" has to name the password.
-    if (!ofName && !secret.test(said)) return;
-    const filler = ofName ? `${fillerWords}|${nameWords}` : fillerWords;
-    // "Clave" in a name is a password, and in a label may be any key.
-    const secrets = ofName ? `${secretWords}|clave` : secretWords;
-    const any = `${filler}|${secrets}`;
-    if (whole(`${any}|${kindWords.new}`, kindWords.confirm)) return "confirm";
-    const kind = ["current", "new"].find((key) => whole(any, kindWords[key]));
-    return kind ?? (whole(filler, secrets) ? "password" : undefined);
+    if (words.join("").length < (ofName ? 3 : 1)) return "";
+    const found = new Set();
+    for (const word of words) {
+      // "Clave" in a name is a password, and in a label may be any key.
+      let kind =
+        ofName && word === "clave"
+          ? "secret"
+          : Object.entries(wordKinds).find(([, re]) => re.test(word))?.[0];
+      kind ??= ofName && nameFiller.test(word) ? "filler" : undefined;
+      if (!kind) return;
+      found.add(kind);
+    }
+    // "Alt" alone is German, and "actual" Spanish: in English they say other things.
+    const beside = (re) => words.some((word) => re.test(word));
+    if (words.includes("alt") && !beside(/^(passwort|kennwort)$/)) return;
+    if (words.includes("actual") && !beside(/^(contrasena|clave)$/)) return;
+    const secret = found.has("secret");
+    // A name such as mat-input-1 or user says nothing.
+    if (ofName && found.size === 1 && found.has("filler")) return "";
+    if (found.has("weak") && !secret) return;
+    if (found.has("confirm") || found.has("weak")) {
+      // A person reads "Confirm" or "Confirm new" alone, and not "Confirm your account".
+      return !found.has("current") && (ofName || secret || !found.has("filler"))
+        ? "confirm"
+        : undefined;
+    }
+    if (!(ofName || secret) || (found.has("current") && found.has("new"))) return;
+    return ["current", "new"].find((kind) => found.has(kind)) ?? (secret ? "password" : undefined);
   }
 
   // Which password el says it takes, by itself: "current", "new", "confirm", or
-  // "password" for no more than that. Every text of it has to agree, so that a
-  // word found in a longer one accepts nothing: it may be a PIN's or an
-  // answer's.
+  // "password" for no more than that. Every text of it has to agree, so that one
+  // unknown word refuses: it may be a PIN's or an answer's. A description, which
+  // holds hints, is not read.
   function says(el) {
     const read = told(el);
-    // A form's prefix and numbers say nothing.
-    const named = [el.name, el.id].map((text) =>
-      text.replace(/^.*\[([^\]]+)\]$/, "$1").replace(/\p{N}/gu, ""),
-    );
+    const named = [el.name, el.id];
     const kinds = new Set([
       ...read.map((text) => phrase(text, false)),
       ...named.map((text) => phrase(text, true)),
@@ -439,11 +488,11 @@ function acred(op, arg) {
     if (kinds.has("confirm")) kinds.delete("new");
     if (kinds.size > 1) return;
     // password2 says it repeats, where nothing says more.
-    const second = [el.name, el.id].some((text) => /(pass(word|wd)?|pwd|pw)[_-]?2\]?$/i.test(text));
+    const second = named.some((text) => /(pass(word|wd)?|pwd|pw)[_-]?2\]?$/i.test(text));
     const [kind = second ? "confirm" : "password"] = kinds;
     // "Current" in a name and no word of a password anywhere may be of another
     // thing.
-    const ofPassword = () => [...read, ...named].some((text) => secret.test(squeeze(text)));
+    const ofPassword = () => [...read, ...named].some((text) => wordsOf(text).some(isSecret));
     if (password || kind === "confirm" || ofPassword()) return kind;
   }
 
@@ -453,6 +502,41 @@ function acred(op, arg) {
     const sign =
       /current|existing|existent|previous|aktuell|bisherig|derzeitig|jetzig|vorherig|actuel|ancien|existant|courant|precedent|actual|anterior|antigu|vigente|(?<![a-z])(old|alt(es|e|en|er|em)?|viej[oa])(?![a-z])|(old|alt(es)?)(user)?(pass|pwd|pw|psw|kennwort)|(pass(word|wd|wort)?|pwd|psw|kennwort)(old|alt)(?![a-z])/;
     return [el.name, el.id, ...told(el)].some((text) => sign.test(plain(text)));
+  }
+
+  // Whether el says, in a word that is known, that it takes a new password.
+  const saysNew = (el) =>
+    /(?<![a-z])(new(?![a-z])|new(?=pass|pwd|pw)|neu(es|er|en|em|e)?(?![a-z])|nouveau|nouvel|nuev[oa])/.test(
+      plain(ownText(el)),
+    );
+
+  // Whether second is the confirmation of first, where both are marked as new and
+  // either may be the current one, in words that are not all known: second has to
+  // start by saying that it repeats, and first be new or differ in nothing else.
+  // "Verify your identity" is no repeat of a new password.
+  function surelyRepeats(first, second) {
+    const repeats =
+      /^(confirm(ation|ez|ar|e|er|acion)?|repeat|retype|reenter|verify|verification|bestatig(en|ung)|wiederhol(en|ung|e)|repeter|repetez|ressaisir|retapez|repetir|repite|repita)$/;
+    const split = (text) =>
+      plain(text)
+        .split(/\P{L}+/u)
+        .filter(Boolean)
+        .join(" ")
+        .replace(/\bre (type|enter)\b/g, "re$1")
+        .split(" ");
+    const begins =
+      [label(second), second.placeholder].some((text) => repeats.test(split(text)[0])) ||
+      [second.name, second.id].some((text) => split(text).some((word) => repeats.test(word)));
+    const rest = (el) =>
+      [label(el), el.placeholder, el.name, el.id]
+        .map((text) =>
+          split(text)
+            .filter((word) => !repeats.test(word))
+            .join(" "),
+        )
+        .join("\n");
+    const doubtful = () => split(ownText(second)).some((word) => word.startsWith("verif"));
+    return begins && (rest(first) === rest(second) || (saysNew(first) && !doubtful()));
   }
 
   // Chooses the inputs of a form that sets a password, as signing up, or with
@@ -506,10 +590,17 @@ function acred(op, arg) {
       const told = !other || (rest.length === 1 && (isCurrent(other) || calledCurrent(other)));
       if (!told) return unclear([...rest, ...passwords]);
       current = other;
+      // Nor is one that calls itself new, or a confirmation, the current one,
+      // however it is marked.
+      if (current && isCurrent(current) && (saysNew(current) || says(current) === "confirm")) {
+        return unclear([current, ...passwords]);
+      }
       // With no current one, the first of two may be it, whatever it says of
       // confirming and however it is marked.
-      const pair = ["new", "password"].includes(kinds[0]) && kinds[1] === "confirm";
-      if (!current && passwords.length === 2 && !pair) return unclear(passwords);
+      const pair = () =>
+        (["new", "password"].includes(kinds[0]) && kinds[1] === "confirm") ||
+        (passwords.every(asksForNew) && surelyRepeats(...passwords));
+      if (!current && passwords.length === 2 && !pair()) return unclear(passwords);
       // One that cannot be filled must not be left to pass for filled.
       const held = every.filter(
         (el) =>
