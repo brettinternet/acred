@@ -62,6 +62,12 @@ type Client interface {
 	Activity(ctx context.Context) ([]activity.Entry, error)
 	// Remove removes the account, if it is still as summary shows it.
 	Remove(ctx context.Context, summary vault.AccountSummary) error
+	// OpenFile reads the export of another manager, or a backup, at path.
+	OpenFile(ctx context.Context, path string) (File, error)
+	// NewBackup refuses a path that takes no backup, and has the person approve
+	// one where BackupAsks. It may wait.
+	NewBackup(ctx context.Context, path string) (Backup, error)
+	BackupAsks() bool
 }
 
 // Browser is the bound browser and its open tabs.
@@ -113,6 +119,10 @@ func Run(ctx context.Context, options Options) error {
 	defer func() {
 		cancel()
 		m.awaitRunning()
+		// One that was approved and not written when acred ends.
+		if m.backup != nil && m.backup.target != nil {
+			m.backup.target.Abandon()
+		}
 		if m.clipboard.Clear(0) {
 			_, _ = io.WriteString(options.Output, ansi.SetSystemClipboard(" "))
 		}
@@ -139,6 +149,8 @@ const (
 	accountScreen
 	formScreen
 	activityScreen
+	fileScreen
+	backupScreen
 )
 
 type (
@@ -203,8 +215,12 @@ type model struct {
 	account   *account
 	reads     int // of accounts that were opened
 	form      *form
-	forms     int       // that were opened
-	picks     int       // lists of another manager that were opened
+	forms     int // that were opened
+	picks     int // lists of another manager that were opened
+	fileView  *fileView
+	backup    *backupView
+	files     int       // views of a file that were opened
+	whole     bool      // what was done or failed is read whole
 	ask       *question // which y or n answers
 	revealing *revealing
 	shown     *shown
@@ -343,7 +359,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.accounts, m.unreadable, m.loaded = msg.listing.Accounts, msg.listing.Unreadable, true
 			m.reselect()
 			cmd = m.accountsRead()
-		} else if !m.answered && m.screen != formScreen {
+		} else if !m.answered && m.screen != formScreen && m.screen != fileScreen && m.screen != backupScreen {
 			m.screen, m.filtering, m.scroll = statusScreen, false, 0
 		}
 		m.answered = true
@@ -368,7 +384,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinnerMsg:
 		m.spinning = false
 		if m.filling != nil || m.revealing != nil ||
-			m.form != nil && (m.form.saving || m.form.picker != nil && m.form.picker.waiting()) {
+			m.form != nil && (m.form.saving || m.form.picker != nil && m.form.picker.waiting()) ||
+			m.busy() != "" {
 			m.frame++
 			cmd = m.spin()
 		}
@@ -390,6 +407,22 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.saved(msg)
 	case removedMsg:
 		cmd = m.removed(msg)
+	case fileOpenedMsg:
+		m.fileOpened(msg)
+	case fileListedMsg:
+		m.fileListed(msg)
+	case fileWrittenMsg:
+		cmd = m.written(msg)
+	case backupOpenedMsg:
+		cmd = m.backupOpened(msg)
+	case backupWrittenMsg:
+		cmd = m.backupWritten(msg)
+	case copiedMsg:
+		if msg.err != nil {
+			m.failed = msg.err
+		} else {
+			cmd = m.copiedAs("the passphrase", Revealed{Value: msg.passphrase, Secret: true}, msg.copy)
+		}
 	case viewMsg:
 		m.viewed(msg)
 	case revealedMsg:
@@ -408,6 +441,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case m.screen == formScreen:
 			m.message, m.failed = "", nil
 			cmd = m.paste(msg.Content)
+		case m.screen == fileScreen:
+			m.message, m.failed = "", nil
+			m.pasteFile(msg.Content)
+		case m.screen == backupScreen:
+			m.message, m.failed = "", nil
+			m.pasteBackup(msg.Content)
 		case m.filtering:
 			line, _, _ := strings.Cut(msg.Content, "\n")
 			m.editFilter("", strings.TrimSuffix(line, "\r"))
@@ -445,15 +484,31 @@ func (m *model) quit() tea.Cmd {
 
 func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	key := keyName(msg)
-	m.message, m.done, m.failed = "", "", nil
+	m.message, m.done, m.failed, m.whole = "", "", nil, false
 	if key == "ctrl+c" {
 		return m.interrupt()
 	}
 	if m.ask != nil {
 		return m.answer(key)
 	}
-	if m.screen == formScreen {
+	switch {
+	case m.screen == formScreen:
 		return m.formKey(key, msg.Text)
+	case m.screen == fileScreen:
+		return m.fileKey(key, msg.Text)
+	case m.screen == backupScreen:
+		return m.backupKey(key, msg.Text)
+	// Nothing else leaves a view of a file, which would drop its choices.
+	case m.fileView != nil:
+		switch {
+		case key == "esc" || key == "?":
+			m.screen, m.scroll = fileScreen, 0
+		case key == "q":
+			return m.interrupt()
+		default:
+			m.scrollPage(key)
+		}
+		return nil
 	}
 	if m.panel != nil {
 		return m.panelKey(key)
@@ -508,9 +563,7 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.activityKey(key)
 	}
 	if m.screen != listScreen {
-		if delta, ok := listMove(key, m.pageRows()); ok {
-			m.scroll = clamp(clamp(m.scroll, 0, m.maxScroll())+delta, 0, m.maxScroll())
-		}
+		m.scrollPage(key)
 		return nil
 	}
 	if delta, ok := listMove(key, m.listLayout().rows); ok {
@@ -524,6 +577,10 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.openActivity()
 	case "a":
 		return m.openForm(nil)
+	case "i":
+		m.openFile()
+	case "b":
+		m.openBackup()
 	case "e", "d":
 		if shown := m.visible(); len(shown) > 0 {
 			if key == "e" {
@@ -550,10 +607,24 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// interrupt quits, and asks first where a form would lose what was typed.
+func (m *model) scrollPage(key string) {
+	if delta, ok := listMove(key, m.pageRows()); ok {
+		m.scroll = clamp(clamp(m.scroll, 0, m.maxScroll())+delta, 0, m.maxScroll())
+	}
+}
+
+// interrupt quits, and asks first where a form would lose what was typed, or a
+// list of a file what was chosen.
 func (m *model) interrupt() tea.Cmd {
 	f := m.form
-	if f == nil || m.ask != nil && m.ask.quit || !f.changed() {
+	discard := ""
+	switch {
+	case f != nil && f.changed():
+		discard = "the form"
+	case m.fileView != nil && m.fileView.phase == fileList && m.fileView.list.changed():
+		discard = "the choices"
+	}
+	if discard == "" || m.ask != nil && m.ask.quit {
 		return m.quit()
 	}
 	var cmd tea.Cmd
@@ -561,10 +632,10 @@ func (m *model) interrupt() tea.Cmd {
 	if m.ask != nil && m.ask.no != nil {
 		cmd = m.ask.no()
 	}
-	if f.saving {
+	if f != nil && f.saving {
 		f.cancel()
 	}
-	m.ask = &question{text: "Quit and discard the form?", yes: m.quit, quit: true}
+	m.ask = &question{text: "Quit and discard " + discard + "?", yes: m.quit, quit: true}
 	return cmd
 }
 

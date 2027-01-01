@@ -75,7 +75,7 @@ const instead = "export a CSV file, a Bitwarden .json file that is not encrypted
 var (
 	errUnknown   = errors.New("acred cannot import this file; " + instead)
 	errEncrypted = errors.New("the export is encrypted, which acred cannot read; " + instead)
-	errBackup    = errors.New("the file is a backup of acred's; bring it back with acred restore <file>")
+	ErrBackup    = errors.New("the file is a backup of acred's; bring it back with acred restore <file>")
 	errTooLarge  = fmt.Errorf("the file is too large to import: over %d MiB", maxData>>20)
 	errEntries   = fmt.Errorf("the file has more than %d entries, which is too many to import", maxEntries)
 )
@@ -140,12 +140,13 @@ func isZip(data []byte) bool { return bytes.HasPrefix(data, []byte("PK\x03\x04")
 // Parse reads an export, finding its format from what it holds.
 func Parse(data []byte) (File, error) {
 	switch {
+	// Before the size, since a backup may be larger than an export.
+	case bytes.HasPrefix(data, []byte("acred-backup-")):
+		return File{}, ErrBackup
 	case len(data) > maxData:
 		return File{}, errTooLarge
 	case isZip(data):
 		return parse1PUX(bytes.NewReader(data), int64(len(data)))
-	case bytes.HasPrefix(data, []byte("acred-backup-")):
-		return File{}, errBackup
 	// A KeePass database.
 	case bytes.HasPrefix(data, []byte{0x03, 0xd9, 0xa2, 0x9a}):
 		return File{}, errEncrypted

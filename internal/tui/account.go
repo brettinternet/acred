@@ -292,21 +292,27 @@ func (m *model) revealed(msg revealedMsg) tea.Cmd {
 		}
 		return nil
 	}
+	return m.copiedAs(whatOf(ran.field), got, msg.copy)
+}
+
+// copiedAs says where what was copied, sends it to the terminal where that is
+// the way, and times the clearing of a secret.
+func (m *model) copiedAs(what string, got Revealed, to clipboard.Copy) tea.Cmd {
 	var cmd tea.Cmd
-	id := msg.copy.ID
-	if msg.copy.Send {
+	id := to.ID
+	if to.Send {
 		// A terminal does not answer, so acred only knows that it sent it.
 		cmd, id = tea.SetClipboard(got.Value), m.clipboard.Sent(got.Secret)
 	}
-	text := "Sent " + whatOf(ran.field) + " to the terminal's clipboard"
-	if msg.copy.Known {
-		text = "Copied " + whatOf(ran.field)
+	text := "Sent " + what + " to the terminal's clipboard"
+	if to.Known {
+		text = "Copied " + what
 	}
 	if !got.Secret {
 		m.copied, m.done = nil, text
 		return cmd
 	}
-	m.copied = &copied{text: text, until: m.now().Add(clearedAfter), id: id, terminal: msg.copy.Send}
+	m.copied = &copied{text: text, until: m.now().Add(clearedAfter), id: id, terminal: to.Send}
 	return cmd
 }
 

@@ -249,10 +249,11 @@ type (
 		site, name string
 	}
 	askedMsg struct {
-		run    int
-		text   string
-		answer chan<- bool // buffered
-		next   tea.Cmd
+		text     string
+		answer   chan<- bool // buffered
+		next     tea.Cmd
+		live     func() bool // whether who asks is still waited for
+		declined func()
 	}
 	savedMsg struct {
 		run  int
@@ -880,13 +881,24 @@ func (m *model) save(anyway bool) tea.Cmd {
 	f.saving, f.declined, f.cancelled, f.cancel = true, false, false, cancel
 	run, client, built := f.run, m.client, f.build()
 	built.Anyway = anyway
+	live := func() bool { return m.form == f && f.saving }
+	work := m.asking(live, func() { f.declined = true }, func(ask Ask) tea.Msg {
+		name, err := client.Save(ctx, built, ask)
+		return savedMsg{run, name, err}
+	})
+	return tea.Batch(work, m.spin())
+}
+
+// asking runs work, which may put questions to the person with ask, off the
+// update loop. Each comes as an askedMsg, and what work returns after them.
+func (m *model) asking(live func() bool, declined func(), work func(ask Ask) tea.Msg) tea.Cmd {
 	// Room for a question and the end, so that nothing waits for a program that
 	// has quit.
 	events := make(chan tea.Msg, 2)
 	var next tea.Cmd = func() tea.Msg { return <-events }
 	ask := func(ctx context.Context, text string) (bool, error) {
 		answer := make(chan bool, 1)
-		events <- askedMsg{run, text, answer, next}
+		events <- askedMsg{text, answer, next, live, declined}
 		select {
 		case yes := <-answer:
 			return yes, nil
@@ -894,25 +906,24 @@ func (m *model) save(anyway bool) tea.Cmd {
 			return false, ctx.Err()
 		}
 	}
-	work := m.awaited(func() tea.Msg {
-		name, err := client.Save(ctx, built, ask)
-		events <- savedMsg{run, name, err}
+	return tea.Batch(m.awaited(func() tea.Msg {
+		events <- work(ask)
 		return nil
-	})
-	return tea.Batch(work, next, m.spin())
+	}), next)
 }
 
-// asked shows the question of a save, which waits for the answer.
+// asked shows a question of a save or a restore, which waits for the answer.
 func (m *model) asked(msg askedMsg) tea.Cmd {
-	f := m.form
-	if f == nil || msg.run != f.run || !f.saving || m.ask != nil && m.ask.quit {
+	if !msg.live() || m.ask != nil && m.ask.quit {
 		msg.answer <- false
 		return msg.next
 	}
 	answer := func(yes bool) func() tea.Cmd {
 		return func() tea.Cmd {
 			msg.answer <- yes
-			f.declined = f.declined || !yes
+			if !yes {
+				msg.declined()
+			}
 			return msg.next
 		}
 	}
