@@ -44,13 +44,29 @@ func (c tuiClient) Name(ctx context.Context, site string) (string, error) {
 	return freeAlias(ctx, accounts, site)
 }
 
-// Save asks in the terminal UI before a site is added to an account that keeps a
+// Save refuses a second copy, as the popup's does, with *tui.SecondCopy. It
+// asks in the terminal UI before a site is added to an account that keeps a
 // secret. What lets agents do more, or runs a new command, is approved as at the
 // terminal.
 func (c tuiClient) Save(ctx context.Context, form tui.Form, ask tui.Ask) (string, error) {
 	edit, err := c.edit(ctx, form)
 	if err != nil {
 		return "", err
+	}
+	if form.Alias == "" && !form.Anyway {
+		accounts, err := c.deps.accounts()
+		if err != nil {
+			return "", drawable(err)
+		}
+		// A listing that fails does not stop a save, nor does an account that cannot
+		// be read, which is not offered.
+		saved, err := accounts.List(ctx, "")
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if same, ok := vault.SameUsername(saved.Accounts, edit.Account.Username, edit.Account.Origins); err == nil && ok && vault.ValidateAlias(same.Alias) == nil {
+			return "", &tui.SecondCopy{Account: same}
+		}
 	}
 	o := c.operations()
 	o.grant.approve = func(ctx context.Context, change confirm.Change) error {
