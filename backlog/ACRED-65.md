@@ -1,7 +1,7 @@
 ---
 id: ACRED-65
 title: List every account in the popup, with this site first
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [extension, security]
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:15:20Z
-updated: 2026-12-31T18:57:05Z
+updated: 2027-01-01T08:06:59Z
 ---
 
 List the accounts of other sites in the popup, below those of the site in the tab, with a search once there are many.

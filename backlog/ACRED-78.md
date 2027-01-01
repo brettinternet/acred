@@ -1,7 +1,7 @@
 ---
 id: ACRED-78
 title: Import, back up, and restore in the terminal UI
-status: todo
+status: in-progress
 type: feature
 priority: low
 labels: [cli, security]
@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-46, ACRED-64, ACRED-76]
 files: [internal/tui/, internal/cli/tui.go, docs/]
 created: 2026-12-31T18:42:34Z
-updated: 2026-12-31T18:57:06Z
+updated: 2027-01-01T08:07:03Z
 ---
 
 Do in the terminal UI what `acred import`, `acred backup`, and `acred restore` do, with the accounts of a file in a list to look through before anything is written.

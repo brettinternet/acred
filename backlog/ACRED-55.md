@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2027-01-01T07:02:43Z
+updated: 2027-01-01T08:06:31Z
 ---
 
 One click, key press, or call signs in all the way, when a site asks for the username, the password, and the code on pages of their own.
@@ -67,22 +67,23 @@ Pressing anything else, such as "Stay signed in?" or a choice of second factor, 
 ## Acceptance criteria
 
 - [x] A sign-in that asks for the username, password, and code on separate pages takes one click in the popup, one acred fill, and one call over MCP
-  Evidence: ran 17fec56574be: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go test -count=1 -v -tags browser ./internal/e2e -run 'TestFollowSignIn|TestTwoStepLogin|TestPersonFillsFromThePopup'
+  Evidence: ran 1fee98d2d760: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -tags browser ./internal/fill ./internal/e2e -run 'TestFollowSignIn|TestTwoStepLogin|TestPersonFillsFromThePopup'
 - [x] A password or a code is submitted at most once, and a site that asks again ends the sign-in with asked_again
-  Evidence: ran 4301835734b1: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -v -tags browser ./internal/fill ./internal/e2e -run 'TestFollowsASignIn|TestFollowSignIn|TestLaterPages'
+  Evidence: ran 1fee98d2d760: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -tags browser ./internal/fill ./internal/e2e -run 'TestFollowsASignIn|TestFollowSignIn|TestLaterPages'
 - [x] Each step checks the page's origin again before the secret is read, and a page of another site gets nothing
-  Evidence: ran 17fec56574be: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go test -count=1 -v -tags browser ./internal/fill ./internal/e2e -run 'TestFollowsASignIn|TestFollowSignIn'
+  Evidence: ran 1fee98d2d760: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -tags browser ./internal/fill ./internal/e2e -run 'TestFollowsASignIn|TestFollowSignIn|TestCodeAfterThePassword'
 - [x] The result says which fields were filled and why the sign-in ended, and a page that comes after a submitted step never makes it a failure
-  Evidence: ran 4301835734b1: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -v -tags browser ./internal/fill ./internal/e2e -run 'TestFollowsASignIn|TestLaterPages|TestNoCodeAfterTheDeadline|TestFollowSignIn'
+  Evidence: ran 1fee98d2d760: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -tags browser ./internal/fill ./internal/e2e -run 'TestFollowsASignIn|TestLaterPages|TestNoCodeAfterTheDeadline|TestFollowSignIn'
 - [x] An account without TOTP takes no longer to sign in than before once its password was submitted
-  Evidence: ran 17fec56574be: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go test -count=1 -v ./internal/fill -run TestStopsWithNothingLeft
+  Evidence: ran 1fee98d2d760: mise exec go -- go test -count=1 ./internal/fill -run TestStopsWithNothingLeft
 - [x] A call over MCP ends within 60 seconds
-  Evidence: ran 17fec56574be: /Users/brett/.zinit/plugins/mise/mise/bin/mise exec go -- go test -count=1 -v ./internal/fill -run TestNoCodeAfterTheDeadline # proves only that no later code is written past the deadline; the 60 s was measured by the verifier over MCP with pages of its own, at most 55.6 s
+  Evidence: ran 1fee98d2d760: mise exec go -- go test -count=1 ./internal/fill -run TestNoCodeAfterTheDeadline # proves only that no later code is written past the deadline; the 60 s was measured by the verifier over MCP with pages of its own, at most 55.6 s; my rerun of its probe today: at most 55.6 s
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 17fec56574be: mise exec -- task ci
+  Evidence: ran 1fee98d2d760: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 17fec56574be: bash -c 'b=$(git merge-base main HEAD); fail=0; for f in $(git ls-tree -r --name-only $b | grep '\''_test[.]go$'\''); do test -f $f || { echo deleted $f; fail=1; continue; }; for re in '\''^func (Test|Fuzz|Benchmark)[A-Za-z0-9_]*'\'' '\''t[.]Run[(]"[^"]*"'\'' '\''[{](page|name): "[^"]*"'\'' '\''^[[:blank:]]+[{]"[^"]*",'\''; do gone=$(comm -23 <(git show $b:$f | grep -oE "$re" | sort) <(grep -oE "$re" $f | sort)); test -z "$gone" || { echo "$f: $gone"; fail=1; }; done; done; if git diff $b HEAD -- '\''*_test.go'\'' | grep -E '\''^[+].*(Skip(f|Now)?[(]|testing[.]Short)'\''; then fail=1; fi; exit $fail' # no test function or named case removed and no skip added since the merge base; changed assertions read: they expect one fill per sign-in
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 1fee98d2d760: bash /tmp/acred55-noremoved.sh # no test function or named case removed and no skip added since the merge base; changed assertions read: they expect one fill per sign-in
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 1fee98d2d760: read design.md, extension-ui.md, tui.md, README, and the MCP description against A-E at this commit

@@ -1,7 +1,7 @@
 ---
 id: ACRED-50
 title: Show and copy stored values in the extension
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [extension, security, config]
@@ -18,7 +18,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T17:33:18Z
-updated: 2026-12-31T18:42:39Z
+updated: 2027-01-01T08:06:56Z
 ---
 
 Show and copy the password, the one-time code, and the secret named fields of an account in the popup, approved outside the browser each time by default.
