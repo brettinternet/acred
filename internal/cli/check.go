@@ -70,15 +70,16 @@ func checkAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 				continue
 			}
 			if c.field == vault.FieldTOTP {
-				_, err = vault.RunTOTPCommand(ctx, c.command, summary.TOTPDigits)
+				_, err = accounts.RunTOTPCommand(ctx, account, summary.TOTPDigits)
 			} else {
-				_, err = vault.RunCommand(ctx, c.field, c.command)
+				_, err = accounts.RunCommand(ctx, account, c.field)
 			}
 			status := statusOK
 			if err != nil {
 				failure, ok := errors.AsType[*acrederr.Error](err)
 				if !ok || failure.Code != acrederr.SourceFailed {
-					return err
+					// Such as a token that cannot be read.
+					return ofAccount(summary.Alias, err)
 				}
 				status, failed = fmt.Sprint(failure.Details["status"]), true
 			}

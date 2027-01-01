@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -39,8 +40,8 @@ type grant struct {
 	// and the change is made only if the account is then as approve was told. Under
 	// revealConfirm it is also asked before reveal reads a secret.
 	approve func(context.Context, confirm.Change) error
-	// loosen is asked before agents are let do more with an account that exists.
-	// Nil refuses that.
+	// loosen is asked before agents are let do more with an account that exists,
+	// and before an account with a command is saved. Nil refuses both.
 	loosen func(context.Context, confirm.Change) error
 }
 
@@ -235,6 +236,38 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 				return none, err
 			}
 			loosened = old
+		}
+	}
+	// A command can hand over whatever it reaches, so the person approves it.
+	if account.HasCommand() {
+		if o.grant.loosen == nil {
+			return none, notPermitted("this client may not save an account with a command", map[string]any{"alias": account.Alias})
+		}
+		// What is asked about is what is written.
+		if account, err = account.Validate(allowHTTP); err != nil {
+			return none, err
+		}
+		asked, err := accounts.Current(ctx, account.Alias)
+		if err != nil {
+			return none, err
+		}
+		// Refused before the person is asked about it.
+		if err := check(asked); err != nil {
+			return none, err
+		}
+		change := confirm.Change{
+			Operation: confirm.Save, Alias: account.Alias, Origins: account.Origins, Replaces: asked != nil,
+			Command: true, Tokens: slices.Compact(slices.Sorted(maps.Values(account.Tokens))),
+		}
+		if err := o.grant.loosen(ctx, change); err != nil {
+			return none, err
+		}
+		rest := check
+		check = func(now *vault.AccountSummary) error {
+			if err := unchanged(asked, now); err != nil {
+				return err
+			}
+			return rest(now)
 		}
 	}
 	if o.grant.approve != nil {

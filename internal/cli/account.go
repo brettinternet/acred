@@ -103,6 +103,17 @@ as the page does, by an input's name, ID, label, or placeholder:
    acred account add aws --site https://signin.aws.amazon.com \
      --field account=123456789012 --secret-field pin
 
+A command prints a value from another credential manager at fill time. Saving
+an account that has one takes your approval, or where acred cannot ask for it,
+as on Linux and over SSH, your yes at the terminal. What opens that manager can
+be a token that acred keeps, so that it is not in the environment of an agent;
+see acred token.
+
+   acred token add op-work
+   acred account add github --site github.com \
+     --token OP_SERVICE_ACCOUNT_TOKEN=op-work \
+     --password-command 'op read op://dev/github/password'
+
 --agents says what agents, meaning acred fill and acred mcp, may do with the
 account: allow, the default; confirm, which asks you before each fill; or deny.
 Replacing an account keeps the setting unless you give --agents. See acred
@@ -116,6 +127,7 @@ account edit.`,
 					&urfave.StringFlag{Name: "username-command", Usage: "shell command that prints the username at fill time"},
 					&urfave.StringFlag{Name: "password-command", Usage: "shell command that prints the password at fill time"},
 					&urfave.StringFlag{Name: "totp-command", Usage: "shell command that prints the current 6-digit TOTP code at fill time"},
+					&urfave.StringSliceFlag{Name: "token", Usage: "variable=name: give the commands a saved token in that variable (repeatable)"},
 				),
 				// A page address or a field's value may hold a comma, which must not
 				// start another one.
@@ -337,6 +349,12 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 			return &usageError{msg: "--" + flag + " is empty"}
 		}
 	}
+	if account.Tokens, err = parseTokens(cmd); err != nil {
+		return err
+	}
+	if len(account.Tokens) > 0 && !account.HasCommand() {
+		return &usageError{msg: "--token is for a command; give --username-command, --password-command, or --totp-command"}
+	}
 	deps, err = deps.selectStore(ctx, cmd)
 	if err != nil {
 		return err
@@ -350,6 +368,9 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	}
 	// Before anything is typed for a save that would fail.
 	if err := accounts.CheckKey(); err != nil {
+		return err
+	}
+	if err := checkTokens(ctx, accounts, account.Tokens); err != nil {
 		return err
 	}
 	defer deps.Prompter.Close()
@@ -529,7 +550,7 @@ func askValues(ctx context.Context, prompter Prompter, account *vault.Account, s
 			return err
 		}
 		if len(account.Values)+len(account.SecretValues) > 0 || account.Username != "" || account.Password != "" || account.TOTP != nil ||
-			account.UsernameCommand+account.PasswordCommand+account.TOTPCommand != "" {
+			account.HasCommand() {
 			return nil
 		}
 		needs := "an account needs a username, password, or TOTP secret"

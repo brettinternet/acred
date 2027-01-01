@@ -93,12 +93,16 @@ func osError(problem string, err error) error {
 // damaged reports the file at path, naming the account if alias is the one it is
 // named for. Its fix deletes the file, since account rm needs the alias.
 func damaged(path, alias string) error {
-	file := "the account file " + path
+	kind, of := "account", ""
 	if entryName(alias) == filepath.Base(path) {
-		file += fmt.Sprintf(" of account %q", alias)
+		name, token := strings.CutPrefix(alias, tokenPrefix)
+		if token {
+			kind = "token"
+		}
+		of = fmt.Sprintf(" of %s %q", kind, name)
 	}
-	return fileError(acrederr.StoreDenied, "cannot open "+file+": it is damaged, was changed, or was sealed with another key",
-		"use the key it was saved with, or delete "+ShellQuote(path)+" and add the account again", ErrDamaged)
+	return fileError(acrederr.StoreDenied, "cannot open the "+kind+" file "+path+of+": it is damaged, was changed, or was sealed with another key",
+		"use the key it was saved with, or delete "+ShellQuote(path)+" and add the "+kind+" again", ErrDamaged)
 }
 
 // checkDir reports whether the directory exists, and refuses one that others
@@ -285,8 +289,13 @@ func (s *fileStore) Get(ctx context.Context, alias string) ([]byte, []byte, erro
 	}
 	secret, err := aead.Open(nil, nil, e.sealed, e.header)
 	if err != nil {
-		// Whoever asked for one account knows which it is.
-		return nil, nil, damaged(filepath.Join(s.dir, entryName(alias)), "")
+		// Whoever asked for one account knows which it is, but not which of its
+		// tokens.
+		named := ""
+		if strings.HasPrefix(alias, tokenPrefix) {
+			named = alias
+		}
+		return nil, nil, damaged(filepath.Join(s.dir, entryName(alias)), named)
 	}
 	return e.metadata, secret, nil
 }

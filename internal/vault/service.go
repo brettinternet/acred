@@ -224,6 +224,9 @@ func (s *Service) List(ctx context.Context, pageURL string) ([]AccountSummary, e
 	}
 	summaries := make([]AccountSummary, 0, len(records))
 	for _, r := range records {
+		if strings.HasPrefix(r.Alias, tokenPrefix) {
+			continue
+		}
 		sum, err := s.summary(r.Alias, r.Metadata)
 		if err != nil {
 			return nil, err

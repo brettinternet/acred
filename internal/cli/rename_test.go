@@ -57,10 +57,14 @@ func TestRenameKeepsTheAccount(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			h := newHarness(t)
 			store := open(t, h)
+			restore := h.approveSaves()
+			h.prompt.answers = []string{"made-up-token"}
+			h.run(t, ExitOK, "token", "add", "op-work")
 			h.prompt.answers = []string{"ann", testSeed, "4321"}
-			h.run(t, ExitOK, "account", "add", "github", "--site", "https://example.com",
+			h.run(t, ExitOK, "account", "add", "github", "--token", "OP_TOKEN=op-work", "--site", "https://example.com",
 				"--site", "http://intranet.example", "--allow-http", "--agents", "confirm",
 				"--password-command", "echo from-command", "--field", "company=initech", "--secret-field", "pin")
+			restore()
 			accounts := &vault.Service{Store: store}
 			summary, err := accounts.Lookup(t.Context(), "github")
 			if err != nil {
@@ -79,12 +83,16 @@ func TestRenameKeepsTheAccount(t *testing.T) {
 				if want := `Renamed account "` + step[0] + `" to "` + step[1] + "\"\n"; out != want {
 					t.Fatalf("output = %q", out)
 				}
-				records, err := store.List(t.Context())
+				// Without the token, which is no account.
+				records, err := accounts.List(t.Context(), "")
 				if err != nil || len(records) != 1 || records[0].Alias != step[1] {
 					t.Fatalf("accounts = %v, %v", records, err)
 				}
 			}
 			after := whole(t, store, "work")
+			if after.Tokens["OP_TOKEN"] != "op-work" {
+				t.Errorf("the renamed account names the tokens %v", after.Tokens)
+			}
 			before.Alias, before.SavedAt = after.Alias, after.SavedAt
 			if !reflect.DeepEqual(before, after) {
 				t.Fatalf("the account changed: %v, then %v", before, after)

@@ -152,7 +152,7 @@ func (o operations) reveal(ctx context.Context, operation, alias, field string) 
 		value, command = account.Password, account.PasswordCommand
 	}
 	if command != "" {
-		if value, err = vault.RunCommand(ctx, field, command); err != nil {
+		if value, err = accounts.RunCommand(ctx, account, field); err != nil {
 			return none, err
 		}
 	}
@@ -269,7 +269,7 @@ func (o operations) code(
 		}
 		code := revealed{Secret: true, Until: reservation.Start.Add(summary.TOTPPeriod)}
 		if account.TOTPCommand != "" {
-			code.Value, err = vault.RunTOTPCommand(ctx, account.TOTPCommand, summary.TOTPDigits)
+			code.Value, err = accounts.RunTOTPCommand(ctx, account, summary.TOTPDigits)
 			if err != nil {
 				return none, err
 			}

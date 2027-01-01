@@ -1,0 +1,196 @@
+package vault
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+)
+
+// A token is what opens another credential manager, such as
+// OP_SERVICE_ACCOUNT_TOKEN. It is an item of its own in the store, and an
+// account names the tokens its commands get. Its value leaves this package only
+// in the environment of such a command.
+
+// tokenPrefix starts a token's name in the store. No account name holds a "/",
+// so the two never collide, and no operation on accounts reaches a token.
+const tokenPrefix = "token/"
+
+const (
+	maxTokenName = 64
+	maxToken     = 4096 // bytes
+)
+
+// ValidTokenName reports whether a token can have the name. It is shown in
+// questions and messages as it is.
+func ValidTokenName(name string) bool {
+	return name != "" && len(name) <= maxTokenName && strings.IndexFunc(name, func(c rune) bool {
+		return c > unicode.MaxASCII || !unicode.IsLetter(c) && !unicode.IsDigit(c) && !strings.ContainsRune("._-", c)
+	}) < 0
+}
+
+// ValidVariable reports whether name can be the environment variable a command
+// gets a token in.
+func ValidVariable(name string) bool {
+	return name != "" && !unicode.IsDigit(rune(name[0])) && strings.IndexFunc(name, func(c rune) bool {
+		return c > unicode.MaxASCII || !unicode.IsLetter(c) && !unicode.IsDigit(c) && c != '_'
+	}) < 0
+}
+
+// CheckToken checks a token's value. Its error never quotes it.
+func CheckToken(value string) error {
+	if value == "" || len(value) > maxToken || strings.ContainsFunc(value, unicode.IsControl) {
+		return fmt.Errorf("a token is 1 to %d bytes, with no control characters", maxToken)
+	}
+	return nil
+}
+
+type tokenMetadata struct {
+	// SavedAt orders the items that a Secret Service replacement can leave.
+	SavedAt string `json:"saved_at"`
+}
+
+type tokenSecret struct {
+	Token string `json:"token"`
+}
+
+// ErrTokenChanged is a save of a token that is no longer as it was when asked
+// about.
+var ErrTokenChanged = errors.New("the token changed")
+
+// PutToken creates or replaces a token. asked is what TokenVersion gave when the
+// person was asked, and the token is written only if that still holds.
+func (s *Service) PutToken(ctx context.Context, name, value string, asked []byte) error {
+	if !ValidTokenName(name) {
+		return errors.New("not a token name")
+	}
+	if err := CheckToken(value); err != nil {
+		return err
+	}
+	meta, err := json.Marshal(tokenMetadata{SavedAt: s.now().Format(time.RFC3339Nano)})
+	if err != nil {
+		return err
+	}
+	sec, err := json.Marshal(tokenSecret{Token: value})
+	if err != nil {
+		return errors.New("encode the token")
+	}
+	unlock, err := s.Store.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	now, err := s.TokenVersion(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(now, asked) {
+		return ErrTokenChanged
+	}
+	return s.Store.Put(ctx, tokenPrefix+name, meta, sec)
+}
+
+// TokenVersion is what changes with each save of a token, or nil without one of
+// the name. It does not read the token.
+func (s *Service) TokenVersion(ctx context.Context, name string) ([]byte, error) {
+	if !ValidTokenName(name) {
+		return nil, nil
+	}
+	meta, err := s.Store.Metadata(ctx, tokenPrefix+name)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	return meta, err
+}
+
+// Tokens returns the names of the saved tokens, sorted, without reading any.
+func (s *Service) Tokens(ctx context.Context) ([]string, error) {
+	records, err := s.Store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for _, r := range records {
+		if name, ok := strings.CutPrefix(r.Alias, tokenPrefix); ok {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+// DeleteToken removes a token. It returns ErrNotFound without one.
+func (s *Service) DeleteToken(ctx context.Context, name string) error {
+	if !ValidTokenName(name) {
+		return ErrNotFound
+	}
+	unlock, err := s.Store.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return s.Store.Delete(ctx, tokenPrefix+name)
+}
+
+// environment reads the tokens that a's commands get, as variables. field is
+// that of the command about to run.
+func (s *Service) environment(ctx context.Context, a Account, field string) ([]string, error) {
+	var env []string
+	for _, variable := range slices.Sorted(maps.Keys(a.Tokens)) {
+		name := a.Tokens[variable]
+		_, sec, err := s.Store.Get(ctx, tokenPrefix+name)
+		if errors.Is(err, ErrNotFound) {
+			return nil, &acrederr.Error{
+				Code: acrederr.SourceFailed,
+				Message: fmt.Sprintf("the %s command did not run, since its token is not saved; save it with acred token add %s",
+					field, name),
+				Details: map[string]any{"field": field, "status": fmt.Sprintf("not run: token %q is not saved", name)},
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		var token tokenSecret
+		// A decoding error can quote a byte of the token.
+		if decodeStrict(sec, &token) != nil || CheckToken(token.Token) != nil {
+			return nil, &acrederr.Error{
+				Code:    acrederr.StoreDenied,
+				Message: "a token of this account cannot be read; save it again with acred token add " + name,
+			}
+		}
+		env = append(env, variable+"="+token.Token)
+	}
+	return env, nil
+}
+
+// RunCommand runs the command of a that prints its username or password, with
+// the tokens the account names.
+func (s *Service) RunCommand(ctx context.Context, a Account, field string) (string, error) {
+	command := a.UsernameCommand
+	if field == FieldPassword {
+		command = a.PasswordCommand
+	}
+	env, err := s.environment(ctx, a, field)
+	if err != nil {
+		return "", err
+	}
+	return RunCommand(ctx, field, command, env...)
+}
+
+// RunTOTPCommand is RunCommand for the TOTP command, which must print a code of
+// digits digits.
+func (s *Service) RunTOTPCommand(ctx context.Context, a Account, digits int) (string, error) {
+	env, err := s.environment(ctx, a, FieldTOTP)
+	if err != nil {
+		return "", err
+	}
+	return RunTOTPCommand(ctx, a.TOTPCommand, digits, env...)
+}

@@ -70,9 +70,18 @@ func (h *harness) withCommand(t *testing.T, alias, site, agents string) (ran str
 	t.Helper()
 	ran = filepath.Join(t.TempDir(), "ran")
 	h.prompt.answers = []string{"ann", testSeed}
+	defer h.approveSaves()()
 	h.run(t, ExitOK, "account", "add", alias, "--site", site, "--agents", agents,
 		"--password-command", "touch "+ran+"; echo from-command")
 	return ran
+}
+
+// approveSaves has the person approve what is saved, as a command takes, until
+// the returned function is called.
+func (h *harness) approveSaves() (restore func()) {
+	before := h.deps.Confirmer
+	h.deps.Confirmer = &answers{yes: true}
+	return func() { h.deps.Confirmer = before }
 }
 
 // untouched checks that a refused fill read no secret, ran no command, and
@@ -278,6 +287,7 @@ func TestAfterTheApproval(t *testing.T) {
 	h := newHarness(t)
 	ran := filepath.Join(t.TempDir(), "ran")
 	h.prompt.answers = []string{"ann", ""}
+	h.approveSaves()
 	h.run(t, ExitOK, "account", "add", "work", "--site", "https://example.com", "--agents", "confirm",
 		"--password-command", "touch "+ran+"; sleep 30; echo late")
 	accounts := &vault.Service{Store: h.store}

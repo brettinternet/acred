@@ -177,6 +177,13 @@ func (d Dependencies) unaskable() error {
 	return nil
 }
 
+// atScreen reports that the system says this process's session is one at the
+// computer's screen.
+func (d Dependencies) atScreen() bool {
+	c, ok := d.Confirmer.(interface{ AtScreen() bool })
+	return ok && c.AtScreen()
+}
+
 // ask puts one question to the person, one at a time among all of this user's
 // acreds, and returns nil only if they approved it within wait. The caller has
 // checked that the change can be shown.
@@ -262,17 +269,25 @@ func (d Dependencies) approveFill(ctx context.Context, change confirm.Change) er
 		map[string]any{"alias": change.Alias})
 }
 
-// approveMore asks before agents are let do more with an account: outside the
-// terminal where acred can, and else with a yes at the terminal.
+// approveMore asks before a change that lets more happen, which is agents doing
+// more with an account, or saving a command or a token: outside the terminal
+// where acred can, and else with a yes at the terminal.
 func (d Dependencies) approveMore(cmd *urfave.Command) func(context.Context, confirm.Change) error {
 	return func(ctx context.Context, change confirm.Change) error {
+		what := "letting agents do more"
+		switch change.Operation {
+		case confirm.Save:
+			what = "saving an account with a command"
+		case confirm.SaveToken:
+			what = "saving a token"
+		}
 		refused := func(why string) error {
-			return notPermitted("letting agents do more takes your approval, and "+why+"; nothing was changed",
+			return notPermitted(what+" takes your approval, and "+why+"; nothing was changed",
 				map[string]any{"alias": change.Alias})
 		}
 		text, err := change.Text()
 		if err != nil {
-			return refused("it cannot be shown: " + err.Error())
+			return refused("it cannot be shown: " + err.Error() + "; use a shorter name or fewer sites")
 		}
 		err = d.ask(ctx, change, confirmTimeout)
 		if !errors.Is(err, confirm.ErrUnavailable) {
@@ -280,6 +295,16 @@ func (d Dependencies) approveMore(cmd *urfave.Command) func(context.Context, con
 				return refused(err.Error())
 			}
 			return nil
+		}
+		// A caller can keep acred from asking, by the variables that say SSH or by
+		// cutting it off from the dialog, and then answer at the terminal itself.
+		if d.atScreen() {
+			why := "the dialog cannot be shown to this session, which is logged in at this computer's screen"
+			if errors.Is(err, errOverSSH) {
+				why = "SSH_CONNECTION or SSH_TTY is set in a session logged in at this computer's screen; " +
+					"unset them, or run acred from a session of the SSH connection"
+			}
+			return refused(why)
 		}
 		if cmd.Bool("json") || !d.Prompter.Terminal() {
 			err := refused("here it is a yes at a terminal")

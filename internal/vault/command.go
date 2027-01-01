@@ -19,19 +19,20 @@ const commandTimeout = 10 * time.Second
 const commandOutputLimit = 64 << 10
 
 // RunCommand runs an account's command for field ("username", "password", or
-// "totp") through the shell, with acred's environment and an empty stdin, and
-// returns its stdout less one trailing newline.
+// "totp") through the shell, with acred's environment, env replacing variables of
+// the same name, and an empty stdin, and returns its stdout less one trailing newline.
 //
 // The output is a secret, and so may be anything the command says about its
 // failure, so a source_failed error reports the exit status alone.
-func RunCommand(ctx context.Context, field, command string) (string, error) {
+func RunCommand(ctx context.Context, field, command string, env ...string) (string, error) {
 	runCtx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, "sh", "-c", command)
 	// A nil Stdin and Stderr are the null device.
 	stdout := &limitedOutput{}
 	cmd.Stdout = stdout
-	cmd.Env = os.Environ()
+	// Of two variables of one name, the last counts.
+	cmd.Env = append(os.Environ(), env...)
 	// Do not wait on a process that outlives the shell and holds stdout open.
 	cmd.WaitDelay = time.Second
 	killGroup(cmd)
@@ -70,8 +71,8 @@ func RunCommand(ctx context.Context, field, command string) (string, error) {
 
 // RunTOTPCommand is RunCommand for the TOTP command, which must print a code of
 // digits digits.
-func RunTOTPCommand(ctx context.Context, command string, digits int) (string, error) {
-	code, err := RunCommand(ctx, FieldTOTP, command)
+func RunTOTPCommand(ctx context.Context, command string, digits int, env ...string) (string, error) {
+	code, err := RunCommand(ctx, FieldTOTP, command, env...)
 	if err != nil {
 		return "", err
 	}

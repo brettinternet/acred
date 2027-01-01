@@ -22,6 +22,9 @@ const (
 	AddPasskey = "add-passkey"
 	// SetAgents lets agents do more with an account, up to Agents.
 	SetAgents = "set-agents"
+	// SaveToken saves a token, which the commands of accounts get. It names no
+	// site, and its Alias is the token's name.
+	SaveToken = "save-token"
 	// Show and Copy change nothing, and hand one value of an account to the
 	// person.
 	Show = "show"
@@ -38,6 +41,10 @@ type Change struct {
 	// Agents is the new setting of SetAgents: allow or confirm.
 	Agents string `json:"agents,omitempty"`
 	Field  string `json:"field,omitempty"` // of a Show or Copy
+	// Command says that a Save's account runs a command, and Tokens names the
+	// tokens it gets. The command is not shown.
+	Command bool     `json:"command,omitempty"`
+	Tokens  []string `json:"tokens,omitempty"`
 }
 
 // Confirmer asks the person about one change.
@@ -70,7 +77,7 @@ func (c Change) Text() (string, error) {
 		return "", ErrTooLong
 	}
 	unshowable := func(r rune) bool { return r <= ' ' || r > '~' || r == ',' || r == '"' }
-	if c.Operation != Show && c.Operation != Copy && len(c.Origins) == 0 {
+	if c.Operation != Show && c.Operation != Copy && c.Operation != SaveToken && len(c.Origins) == 0 {
 		return "", errors.New("a change names no site")
 	}
 	for _, o := range c.Origins {
@@ -81,6 +88,10 @@ func (c Change) Text() (string, error) {
 	origins := strings.Join(c.Origins, ", ")
 	var text string
 	switch {
+	case c.Operation == SaveToken && c.Replaces:
+		text = "replace the token " + alias + " that account commands get"
+	case c.Operation == SaveToken:
+		text = "save the token " + alias + " for account commands"
 	case (c.Operation == Show || c.Operation == Copy) && c.Field != "":
 		// A further field's name is quoted and escaped, as the alias is.
 		what := "the password"
@@ -106,6 +117,20 @@ func (c Change) Text() (string, error) {
 		text = "let agents use the account " + alias + " of " + origins + ", asking you each time"
 	default:
 		return "", errors.New("unknown operation")
+	}
+	if c.Command {
+		text += ", which runs a command on this computer"
+		for i, token := range c.Tokens {
+			switch {
+			case i > 0:
+				text += ", "
+			case len(c.Tokens) == 1:
+				text += " with the token "
+			default:
+				text += " with the tokens "
+			}
+			text += strconv.QuoteToASCII(token)
+		}
 	}
 	if len(text) > textLimit {
 		return "", ErrTooLong

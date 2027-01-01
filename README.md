@@ -274,18 +274,22 @@ See [further fields](docs/design.md#further-fields).
 ## Use your password manager
 
 Any field can be a command that runs when it is filled. The value stays in your manager, which syncs as
-before, and acred holds only the sites and the commands:
+before, and acred holds the sites, the commands, and, if you like, the token that opens the manager:
 
 ```sh
+acred token add op-work   # asks for the service account token, which then needs no variable
 acred account add github --site github.com \
+  --token OP_SERVICE_ACCOUNT_TOKEN=op-work \
   --username-command 'op read op://dev/github/username' \
   --password-command 'op read op://dev/github/password' \
   --totp-command 'op read "op://dev/github/one-time password?attribute=otp"'
 acred account check github   # did each command give a value? none is shown
 ```
 
-An agent with a shell can run `op` too, so give it a vault or service account that holds only what
-agents may use. See [other credential managers](docs/design.md#other-credential-managers).
+Saving a token or a command takes your approval. The token goes only to the commands of the accounts
+that name it, and the macOS keychain keeps the stored token from other processes, which the other
+stores do not. An agent with a shell can still get it, so give it a vault or service account that holds only what agents
+may use. See [tokens](docs/design.md#tokens) and [other credential managers](docs/design.md#other-credential-managers).
 
 ## Machines without a keyring
 

@@ -1,4 +1,5 @@
-// Package vault keeps accounts in the secret store, one item per account.
+// Package vault keeps accounts in the secret store, one item per account, and the
+// tokens that their commands get.
 //
 // An item has two JSON documents written together: metadata, which acred may
 // read before a fill passes its checks, and the secret, which a listing never
@@ -88,6 +89,8 @@ type Account struct {
 	UsernameCommand string
 	PasswordCommand string
 	TOTPCommand     string // prints a current code of DefaultDigits and DefaultPeriod
+	// Tokens names the tokens the commands get, by environment variable.
+	Tokens map[string]string
 
 	CreatedVia string
 	SavedAt    time.Time // set by Service.Save; ignored on input
@@ -96,6 +99,11 @@ type Account struct {
 func (a Account) String() string {
 	return fmt.Sprintf("vault.Account{Alias: %q, Origins: %q, Username: %q, Password: [redacted], TOTP: %v, CreatedVia: %q, SavedAt: %s}",
 		a.Alias, a.Origins, a.Username, a.TOTP, a.CreatedVia, a.SavedAt.Format(time.RFC3339Nano))
+}
+
+// HasCommand reports whether a command prints any of the account's values.
+func (a Account) HasCommand() bool {
+	return a.UsernameCommand != "" || a.PasswordCommand != "" || a.TOTPCommand != ""
 }
 
 // fields returns the names of the values the account has.
@@ -201,6 +209,8 @@ type secret struct {
 	UsernameCommand string      `json:"username_command,omitempty"`
 	PasswordCommand string      `json:"password_command,omitempty"`
 	TOTPCommand     string      `json:"totp_command,omitempty"`
+
+	Tokens map[string]string `json:"tokens,omitempty"`
 
 	Passkey *passkeySecret `json:"passkey,omitempty"`
 
@@ -316,8 +326,16 @@ func (a Account) Validate(allowHTTP bool) (Account, error) {
 	if a.TOTP != nil && a.TOTPCommand != "" {
 		return Account{}, errors.New("TOTP has both a secret and a command")
 	}
-	if a.CreatedVia != CreatedViaCLI && a.UsernameCommand+a.PasswordCommand+a.TOTPCommand != "" {
+	if a.CreatedVia != CreatedViaCLI && a.HasCommand() {
 		return Account{}, errors.New("commands are registered only at the terminal")
+	}
+	if len(a.Tokens) > 0 && !a.HasCommand() {
+		return Account{}, errors.New("a token is for a command, and the account has none")
+	}
+	for variable, name := range a.Tokens {
+		if !ValidVariable(variable) || !ValidTokenName(name) {
+			return Account{}, errors.New("a token is given as a variable and a token name")
+		}
 	}
 	if a.TOTP != nil {
 		// Rebuilding through New rejects a zero or hand-made Config.
@@ -351,7 +369,7 @@ func (a Account) encode() (meta, sec []byte, err error) {
 	s := secret{
 		Password:        a.Password,
 		UsernameCommand: a.UsernameCommand, PasswordCommand: a.PasswordCommand, TOTPCommand: a.TOTPCommand,
-		SecretValues: a.SecretValues,
+		Tokens: a.Tokens, SecretValues: a.SecretValues,
 	}
 	if a.TOTP != nil {
 		m.TOTP = &totpMetadata{Digits: a.TOTP.Digits(), PeriodSeconds: int64(a.TOTP.Period() / time.Second)}
@@ -495,6 +513,7 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 		UsernameCommand: s.UsernameCommand,
 		PasswordCommand: s.PasswordCommand,
 		TOTPCommand:     s.TOTPCommand,
+		Tokens:          s.Tokens,
 		Values:          sum.Values,
 		SecretValues:    s.SecretValues,
 		CreatedVia:      sum.CreatedVia,
