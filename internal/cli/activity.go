@@ -373,7 +373,7 @@ func checkActivity(log *activity.Log) *check {
 		return &check{
 			Name: "activity", Status: statusWarn,
 			Message: "activity is not shortened: " + err.Error(),
-			Fix:     "end the acred that holds the lock, or remove " + log.Path + ".lock",
+			Fix:     "if it stays so after a record, end the acred that holds " + log.Path + ".lock, or remove it",
 		}
 	}
 	return &check{

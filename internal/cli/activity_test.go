@@ -264,6 +264,16 @@ func TestActivityOfAnAddedSiteAndARefusedRestore(t *testing.T) {
 	if e := last(); e.Operation != "restore" || e.Result == activity.OK || e.Accounts != 0 {
 		t.Errorf("restore = %+v", e)
 	}
+	// An export is one entry, and one that was declined is none.
+	h.export(t, ExitOK, filepath.Join(t.TempDir(), "accounts.json"), "y")
+	if e := last(); e.Operation != "export" || e.Result != activity.OK || e.Accounts != 1 || e.Alias != "" {
+		t.Errorf("export = %+v", e)
+	}
+	before := last()
+	h.export(t, ExitError, filepath.Join(t.TempDir(), "declined.json"), "n")
+	if e := last(); !e.Time.Equal(before.Time) {
+		t.Errorf("a declined export = %+v", e)
+	}
 	h.prompt.answers = []string{"y"}
 	h.run(t, ExitOK, "import", exportFile(t, "name,url,username,password\nsite,https://new.example,ann,Second-pass\n"))
 	if e := last(); e.Operation != "import" || e.Result != activity.OK || e.Accounts != 1 || e.Alias != "" {

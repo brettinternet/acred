@@ -18,6 +18,7 @@ import (
 
 	"github.com/brettinternet/acred/internal/activity"
 	"github.com/brettinternet/acred/internal/chrometest"
+	"github.com/brettinternet/acred/internal/vault"
 )
 
 // TestPopupSaysThatAnAgentWasRefused refuses an agent, opens what fixes it from
@@ -119,4 +120,36 @@ func (p person) screenshot(t *testing.T, name string) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// TestPopupAddsAHostOfTheSameWebsite: the account is listed on another host of
+// its website, and an agent that was refused there still needs the host added.
+func TestPopupAddsAHostOfTheSameWebsite(t *testing.T) {
+	p := newWebsite(t, apex, gist)
+	p.deps.Activity = &activity.Log{Path: filepath.Join(os.Getenv("HOME"), ".local", "state", "acred", "activity.jsonl")}
+	account := vault.Account{Alias: "github", Origins: []string{apex}, Username: username, Password: password}
+	p.save(t, account)
+	// The agent reads the store of this process, the popup that of its host.
+	account.CreatedVia = vault.CreatedViaCLI
+	store, err := p.deps.OpenStore(vault.Options{})
+	if err == nil {
+		err = (&vault.Service{Store: store}).Save(t.Context(), account, false)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := gist + "/login"
+	p.x.OpenTab(t, login)
+	agent := p.mcp(t, "--extension", chrometest.Instance)
+	agent.call(t, "origin_not_allowed", "fill", map[string]any{"alias": "github"})
+	p.x.Click(t, login)
+	p.shows(t, "Agent refused: not for this site", "Open", "github")
+	popup := p.x.Popup(t)
+	p.x.Eval(t, popup, `function () { document.querySelector("#refused button").click() }`)
+	eventually(t, "the account's form with the host", func() bool {
+		return p.x.Eval(t, popup, `function () {
+			return [...document.querySelectorAll("#sites .site")].map((row) =>
+				[row.querySelector("input").value, row.querySelector(".new").hidden].join(" "))
+		}`) == fmt.Sprintf(`["%s true","%s false"]`, apex, gist)
+	})
 }

@@ -290,7 +290,7 @@ func (l *Log) Shortenable() error {
 		return err
 	}
 	if !whole || bytes.Count(data, []byte("\n")) > Limit+overLimit {
-		return fmt.Errorf("%s is well over %d entries, so another process may hold %s", l.Path, Limit, lock)
+		return fmt.Errorf("%s is well over %d entries; the next record shortens it unless another process holds %s", l.Path, Limit, lock)
 	}
 	return nil
 }

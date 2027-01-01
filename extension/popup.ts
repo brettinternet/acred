@@ -63,11 +63,12 @@ function refused(found?: Refused): void {
   const { reason, alias, add: adds } = found;
   $("refused").firstElementChild!.textContent = `Agent refused: ${reason}`;
   const button = $("refused").querySelector("button")!;
-  button.hidden = !alias && !adds;
+  // A new account is offered only where none is listed, which might be the one.
+  button.hidden = !alias && (adds !== "account" || rows().length > 0);
   button.textContent = alias ? "Open" : "Add account";
   button.onclick = () => {
     if (!alias) add();
-    else open(alias, false, adds === "site" && !row(alias) ? site!.origin : undefined);
+    else open(alias, false, adds === "site" ? site!.origin : undefined);
   };
 }
 

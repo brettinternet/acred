@@ -106,7 +106,9 @@ func (m *model) fix(e activity.Entry) (account *vault.AccountSummary, site strin
 		}
 		return &a, ""
 	}
-	if e.NeedsAccount() {
+	// One that the list shows for the site might be the one.
+	listed := func(a vault.AccountSummary) bool { return a.Fit(e.Origin, false).Allowed() }
+	if e.NeedsAccount() && !slices.ContainsFunc(m.accounts, listed) {
 		return nil, e.Origin
 	}
 	return nil, ""

@@ -117,7 +117,10 @@ func prepareExtension(t *testing.T, host string, hosts []string) (dir string, pr
 	}
 	patterns := []string{}
 	for _, host := range hosts {
-		patterns = append(patterns, "http://"+host+"/*")
+		if !strings.Contains(host, "://") {
+			host = "http://" + host
+		}
+		patterns = append(patterns, host+"/*")
 	}
 	manifest["host_permissions"] = patterns
 	if data, err = json.Marshal(manifest); err != nil {

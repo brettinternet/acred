@@ -46,6 +46,10 @@ func TestEnterOnARefusalOpensWhatFixesIt(t *testing.T) {
 			t.Errorf("%+v opens %v with site %q", e, account, site)
 		}
 	}
+	unread := activity.Entry{Client: "mcp", Operation: "save", Origin: "https://github.example", Result: "not_permitted"}
+	if account, site := m.fix(unread); account != nil || site != "" {
+		t.Errorf("a listed account's site opens %v with site %q", account, site)
+	}
 	press(t, m, "l", "/", "o", "t", "h", "e", "r")
 	if shown := m.visibleActivity(); len(shown) != 1 || !strings.Contains(shown[0].Origin, "other") {
 		t.Fatalf("filtered = %+v", shown)

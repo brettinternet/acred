@@ -48,7 +48,7 @@ The heading is the tab's host, with `http://` in front when the page is not HTTP
 
 ### A refused agent
 
-Where an agent was [refused](design.md#activity) on this site in the last 10 minutes, one line above the list says why. "Open" opens the account as `⋯` does. Where the site was not one of the account's, it opens the account's form with the site added, marked "new" and not yet saved. Where there was no account to use, "Add account" opens a new one with the site; with no account listed, it takes the place of the main button. The line goes after a sign-in there succeeds.
+Where an agent was [refused](design.md#activity) on this site in the last 10 minutes, one line above the list says why. "Open" opens the account as `⋯` does. Where the site was not one of the account's, it opens the account's form with the site added, marked "new" and not yet saved. Where an agent had no account to use and none is listed for the site, "Add account" opens a new one with the site, in place of the main button. The line goes after a sign-in there succeeds.
 
 ### Without the popup
 
