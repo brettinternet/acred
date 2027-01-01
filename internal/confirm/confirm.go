@@ -46,6 +46,9 @@ const (
 	Backup = "backup"
 	// Export writes the accounts to one file that is not encrypted.
 	Export = "export"
+	// Import adds the logins of a file as new accounts. It names no account and
+	// no site, which may be hundreds.
+	Import = "import"
 )
 
 // Change is the whole of what is decided: it holds no value of the account.
@@ -53,7 +56,7 @@ type Change struct {
 	Operation string   `json:"operation"` // one of the operations above
 	Alias     string   `json:"alias"`
 	NewAlias  string   `json:"new_alias,omitempty"` // the name that a Rename, or a Save, gives
-	Origins   []string `json:"origins"`             // none of a Show, Copy, Backup, or Export
+	Origins   []string `json:"origins"`             // none of a Show, Copy, Backup, Export, or Import
 	// Added are those of Origins that a Save or Edit adds to an account while it
 	// keeps a stored secret.
 	Added []string `json:"added,omitempty"`
@@ -91,7 +94,7 @@ type Change struct {
 	// tokens it gets. The command is not shown.
 	Command  bool     `json:"command,omitempty"`
 	Tokens   []string `json:"tokens,omitempty"`
-	Accounts int      `json:"accounts,omitempty"` // how many a Backup or Export writes
+	Accounts int      `json:"accounts,omitempty"` // how many a Backup or Export writes, or an Import adds
 }
 
 // Confirmer asks the person about one change.
@@ -125,7 +128,7 @@ func (c Change) Text() (string, error) {
 	}
 	unshowable := func(r rune) bool { return r <= ' ' || r > '~' || r == ',' || r == '"' }
 	if c.Operation != Show && c.Operation != Copy && c.Operation != SaveToken && c.Operation != Backup &&
-		c.Operation != Export && len(c.Origins) == 0 {
+		c.Operation != Export && c.Operation != Import && len(c.Origins) == 0 {
 		return "", errors.New("a change names no site")
 	}
 	for _, o := range slices.Concat(c.Origins, c.Added, c.Sites, c.Dropped, c.Websites, c.ToHost, c.ToWebsite) {
@@ -148,6 +151,10 @@ func (c Change) Text() (string, error) {
 		text = "write 1 account to a file that is not encrypted"
 	case c.Operation == Export && c.Accounts > 1:
 		text = "write all " + strconv.Itoa(c.Accounts) + " accounts to a file that is not encrypted"
+	case c.Operation == Import && c.Accounts == 1:
+		text = "add 1 account from a file"
+	case c.Operation == Import && c.Accounts > 1:
+		text = "add " + strconv.Itoa(c.Accounts) + " accounts from a file"
 	case (c.Operation == Show || c.Operation == Copy) && c.Field != "":
 		// A further field's name is quoted and escaped, as the alias is.
 		var what string

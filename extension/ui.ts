@@ -2,9 +2,11 @@
 // as text only, never as markup, and with nothing of a name left unseen.
 
 import {
+  PROGRESS,
   REVEAL,
   type Answer,
   type PersonResults,
+  type Progress,
   type Replies,
   type Request,
   type Reveal,
@@ -28,7 +30,11 @@ export async function send<R extends Request>(request: R): Promise<Replies[R["op
   }
   // It may have asked acred before it stopped.
   const changes = request.op === "save" || request.op === "remove";
-  const left = changes ? "; the change may not have been made" : "";
+  const left = changes
+    ? "; the change may not have been made"
+    : request.op === "import"
+      ? "; import the file again for what was not added"
+      : "";
   const error = { code: "browser_unavailable", message: message + left };
   return { error } as Replies[R["op"]];
 }
@@ -51,6 +57,22 @@ export function askSecret<Op extends Reveal["op"]>(
     port.postMessage(request);
   });
 }
+
+// Waits until the worker says that nothing runs, and how the last of it failed.
+export const ended = (alias: string) =>
+  new Promise<Progress>((resolve) => {
+    const port = chrome.runtime.connect(undefined, { name: PROGRESS });
+    port.onMessage.addListener((message) => {
+      const now = message as Progress;
+      if (now.running) return;
+      port.disconnect();
+      resolve(now);
+    });
+    port.onDisconnect.addListener(() => {
+      const message = "the extension stopped before it said how this ended";
+      resolve({ failure: { alias, message } });
+    });
+  });
 
 export const element = <Tag extends keyof HTMLElementTagNameMap>(
   tag: Tag,

@@ -28,7 +28,8 @@ import (
 const (
 	CreatedViaCLI = "cli"
 	CreatedViaMCP = "mcp"
-	// CreatedViaExtension is one saved in the form of the browser extension.
+	// CreatedViaExtension is one saved in the form of the browser extension, or
+	// imported in its settings.
 	CreatedViaExtension = "extension"
 )
 

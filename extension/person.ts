@@ -1,10 +1,20 @@
 // What the person started from the extension's pages, the shortcut, or the
-// right-click menu: to list, view, fill, save, remove, show, and copy. Nothing
-// here may log a message or keep one: the arguments of a fill and of a save, and
-// the answer to a show, hold secrets.
+// right-click menu: to list, view, fill, save, remove, import, show, and copy.
+// Nothing here may log a message or keep one: the arguments of a fill, a save,
+// and an import, and the answer to a show, hold secrets.
 
 import { ask, connection, instanceName, unavailable } from "./host";
-import type { Account, Failure, Progress, Replies, Reveal, Status, WireError } from "./messages";
+import type {
+  Account,
+  ExtensionRequest,
+  Failure,
+  Imported,
+  Progress,
+  Replies,
+  Reveal,
+  Status,
+  WireError,
+} from "./messages";
 import { pattern, webURL } from "./origins";
 
 export interface Fill {
@@ -13,9 +23,12 @@ export interface Fill {
 }
 
 export let filling: Fill | undefined; // while a fill the person started runs
-// While a save or removal does, which may wait for the person.
-let changing: { op: "save" | "remove"; alias: string } | undefined;
+// While a save, removal, or import does, which may wait for the person.
+let changing: { op: "save" | "remove" | "import"; alias: string } | undefined;
 let failure: Failure | undefined; // how the last of these, or a show or copy, failed
+// How the last import ended, until the settings page has shown it. It is lost
+// with the worker.
+let kept: { answered: Replies["import"]; failure?: Failure } | undefined;
 
 // What the browser says when no manifest names the host, as before acred is
 // installed.
@@ -38,10 +51,10 @@ export function watch(port: chrome.runtime.Port): void {
   port.postMessage(progress());
 }
 
-function changed(): void {
+function changed(imported?: Imported): void {
   for (const port of watchers) {
     try {
-      port.postMessage(progress());
+      port.postMessage({ ...progress(), imported });
     } catch {
       watchers.delete(port); // closed, and has not said so yet
     }
@@ -88,39 +101,60 @@ export async function seen(): Promise<void> {
 // counts as running. A change that was made and a form that was submitted are
 // marked for a moment, a fill left to the person to send is not, and a failure,
 // which holds no secret, is until a page shows it.
-async function ended(alias: string, error: WireError | undefined, done = true): Promise<void> {
+async function ended(
+  alias: string,
+  error: WireError | undefined,
+  done = true,
+  imported?: Imported,
+): Promise<void> {
   failure = error && { alias, message: error.message };
-  changed();
+  changed(imported);
   // The mark only repeats what the pages show.
   await badge(error ? "!" : done ? "✓" : "").catch(() => {});
 }
 
-// Saves or removes an account. It goes on if the page that asked closes, as a
-// popup may when the host asks the person.
-export async function change<Op extends "save" | "remove">(
+// Gives the settings page how the last import ended, once. A failure it shows is
+// off the toolbar button too.
+export async function outcome(): Promise<Replies["outcome"]> {
+  const shown = kept;
+  kept = undefined;
+  if (shown?.failure && shown.failure === failure) await seen();
+  return { result: { last: shown?.answered } };
+}
+
+// Saves or removes an account, or imports a file. It goes on if the page that
+// asked closes, as a popup may when the host asks the person.
+export async function change<Op extends "save" | "remove" | "import">(
   op: Op,
-  account: Op extends "save" ? Account : { alias: string },
+  args: Extract<ExtensionRequest, { op: Op }>["args"] | undefined,
 ): Promise<Replies[Op]> {
   if (changing) {
     const message = "another change is still waiting to be confirmed";
     return { error: { code: "not_permitted", message } };
   }
   // Of what was sent, only the name is kept: the one the list still has.
-  const { replaces } = account as Partial<Account>;
-  const alias = String(replaces?.alias ?? account?.alias ?? "");
+  const sent = args as Partial<Account> | undefined;
+  const alias = String(sent?.replaces?.alias ?? sent?.alias ?? "");
   changing = { op, alias };
   failure = undefined;
+  if (op === "import") kept = undefined;
   let answered: Replies[Op];
   try {
     changed();
     await badge("");
     // As it came: the host takes or refuses the whole of it.
-    answered = (await ask(op, account as never)) as Replies[Op];
+    const asked = ask(op, args as never);
+    args = undefined; // nothing of it is kept once it is sent
+    answered = (await asked) as Replies[Op];
   } catch {
     answered = unavailable("the extension failed; the change may not have been made");
   }
   changing = undefined;
-  await ended(alias, answered.error);
+  const imported = op === "import" ? (answered.result as Imported | undefined) : undefined;
+  const done = ended(alias, answered.error, true, imported);
+  // Before a page that was told of the end asks for it.
+  if (op === "import") kept = { answered: answered as Replies["import"], failure };
+  await done;
   return answered;
 }
 

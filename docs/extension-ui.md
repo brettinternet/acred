@@ -86,7 +86,7 @@ When the browser finds no native host, the popup shows only how to install acred
 - **Show**, beside the label of a password or a secret field, shows what was typed, and "Hide" masks it. It is there only while something is typed, and a sent or closed form is masked again. A page snapshot taken by an agent shows a masked input as bullets, and a shown one in plaintext.
 - **A line break** in text pasted or dropped into the password or a secret value, other than at its very end, is refused: the input takes none of the text, and the message is the one acred gives. The browser would otherwise make the break a space and save another secret. A break at the very end is dropped.
 
-A popup closes when it loses the focus, as it may to the system's confirmation. The worker therefore owns a save or a removal, as it already owns a fill:
+A popup closes when it loses the focus, as it may to the system's confirmation. The worker therefore owns a save, a removal, or an import, as it already owns a fill:
 
 | The change | Popup or window still open                                    | Popup closed                                            |
 | ---------- | ------------------------------------------------------------- | ------------------------------------------------------- |
@@ -100,7 +100,11 @@ A save that fails leaves the form as it was, with the focus on the button that s
 
 ### Settings
 
-What the browser also opens from its own menu: the browser name that `--extension` takes, and the sites agents may use, each with "Remove". Both are rarely changed, so they are not in the popup.
+What the browser also opens from its own menu: the browser name that `--extension` takes, "Import accounts…", and the sites agents may use, each with "Remove". All are rarely used, so they are not in the popup.
+
+"Import accounts…" opens the system's file dialog, which would close a popup, and [imports](design.md#importing-in-the-extension) the file that is chosen. The button reads "Importing…" until the import ends, which a screen reader is told, and it and the browser name are disabled, since a rename ends the connection. A settings page opened meanwhile waits in the same way. A worker carries the import on if the page closes, and marks how it ended as for a save. It keeps the result or the failure in its memory until a settings page shows it, which the next one opened does, once; a worker that the browser ended meanwhile has lost it.
+
+The result takes the place of the message, under the button, which stays where it is: how many were added, were already here, and were skipped, that the file still holds every password in the clear, and, under the heading "Not imported", in a list that scrolls: each skipped login with why, each added one that lacks something with what, and what is no login, followed by "and _n_ more" where not all are named, and by the columns that are not read. Only the counts and the sentence on the file are read out at once. A name and a reason are drawn as in the popup, with hidden characters as their codes. A file too large to send is refused in the page, before it is read, with `acred import`.
 
 ## Failures
 
@@ -125,7 +129,7 @@ A fill of an account whose command takes a [token](design.md#tokens) can also sh
 A message has a place of its own, kept while it is empty, so one of two lines pushes nothing away.
 
 - **Size:** the popup is always 380px wide. The list is at least 288px tall, and in step with a font size above "Medium" taller. That holds three accounts, whose name, username, and host each fit a line, and a message of two, so at any one font size loading, waiting, failing, and having no accounts are the same size. More accounts make it taller, and a search leaves it the size it had. The form is as tall as what is in it, so an added field, the offer to "Update _name_", or a long message can make it taller. Neither is taller than Chrome lets a popup be, 600px, which at a "Page zoom" above 100% is less of the page.
-- **Messages:** two lines are kept at the bottom of the list and of the form, and under the browser name in the settings. Past the height Chrome allows, what is between the heading and the message scrolls, in the list and in the form, so nothing lies under the heading, the message, or the footer. A longer message takes the free room above it. Where there is not enough, the popup grows by the rest, which moves the footer down by as much, until it is as tall as it may be, and then less of the list or form shows. In the settings a longer message moves the sites down. What has the focus in the list or the form is scrolled back into sight when a message takes its room.
+- **Messages:** two lines are kept at the bottom of the list and of the form, and under "Import accounts…" in the settings. Past the height Chrome allows, what is between the heading and the message scrolls, in the list and in the form, so nothing lies under the heading, the message, or the footer. A longer message takes the free room above it. Where there is not enough, the popup grows by the rest, which moves the footer down by as much, until it is as tall as it may be, and then less of the list or form shows. In the settings a longer message moves the sites down. What has the focus in the list or the form is scrolled back into sight when a message takes its room.
 - **Buttons and rows** keep their size when their words change: "Filling…" has the room of `TOTP`, or of the host in a row that has one and no `TOTP`, and "Remove _name_?" is cut short if the name is long.
 - **After a change** the list keeps its size, unseen, until the new one replaces it.
 

@@ -14,8 +14,9 @@ import (
 var ErrQuestionOpen = errors.New("a question to the person is open")
 
 // Request is what a person asks from the extension's own pages: list the
-// accounts, those that may be filled on their tab apart, fill one there, or view,
-// save, remove, show, or copy an account or a value of one.
+// accounts, those that may be filled on their tab apart, fill one there, view,
+// save, or remove an account, import a file of them, or show or copy a value of
+// one.
 type Request struct {
 	Op    string `json:"-"`
 	Tab   string `json:"tab"`             // fill: the tab the person is on

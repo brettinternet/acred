@@ -46,7 +46,7 @@ const agentAskTimeout = 45 * time.Second
 // agentDeadline is a variable for the tests.
 var agentDeadline = 55 * time.Second
 
-// saveSetting is what a save or removal from the extension takes.
+// saveSetting is what a save, removal, or import from the extension takes.
 func saveSetting(file configFile) (value, selectedBy string) {
 	if value, set := file.values[saveKey]; set {
 		return value, "file"
@@ -164,9 +164,12 @@ func (d Dependencies) answer(
 		asks, _ := fillSetting(file)
 		opts := fill.Options{Alias: request.Alias, TargetID: request.Tab, AskPerson: asks == fillConfirm}
 		return ops.fill(ctx, open, opts)
-	case confirm.Save, confirm.Remove:
+	case confirm.Save, confirm.Remove, confirm.Import:
 		if setting == saveDeny {
 			return nil, deniedBySetting()
+		}
+		if request.Op == confirm.Import {
+			return importFromExtension(ctx, ops.operations, request.Args)
 		}
 		if request.Op == confirm.Remove {
 			return removeFromExtension(ctx, ops, request.Args)
@@ -256,13 +259,13 @@ func (r *listResult) cut(room int) error {
 }
 
 // extensionGrant is that of a person at the browser, who lists, fills, and views,
-// and saves, edits, removes, and renames as extension.save says.
+// and saves, edits, removes, renames, and imports as extension.save says.
 func (d Dependencies) extensionGrant(setting string) grant {
-	g := grant{name: clientExtension, list: true, fill: true, view: true, person: true}
+	g := grant{name: clientExtension, list: true, fill: true, view: true, person: true, addsOnly: true}
 	if setting == saveDeny {
 		return g
 	}
-	g.edit, g.remove, g.rename, g.save = true, true, true, savePolicy{unrestricted: true}
+	g.edit, g.remove, g.rename, g.imports, g.save = true, true, true, true, savePolicy{unrestricted: true}
 	// What lets more happen is asked about under allow too.
 	g.oneQuestion, g.loosen = true, d.approve
 	if setting != saveAllow {
@@ -366,6 +369,9 @@ func cannotAsk(change confirm.Change) error {
 	// about whatever it says.
 	setting, _ := saveSetting(loadConfig())
 	switch {
+	case change.Operation == confirm.Import:
+		return notPermitted(
+			"acred cannot ask you here, so nothing was imported; run acred import <file> in a terminal", nil)
 	case setting != saveAllow:
 		return notPermitted("acred cannot ask you to confirm here, so nothing changed; extension.save is confirm", nil)
 	case len(change.Added) > 0 && change.Fixed:
@@ -393,7 +399,10 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 	case errors.Is(err, confirm.ErrUnavailable):
 		return unavailable
 	case errors.Is(err, errDeclined), errors.Is(err, errUnanswered):
-		return notPermitted("the change was not confirmed; nothing was changed", nil)
+		// With the answer, which the record of an import goes by.
+		return &acrederr.Error{
+			Code: acrederr.NotPermitted, Message: "the change was not confirmed; nothing was changed", Err: err,
+		}
 	case errors.Is(err, extension.ErrQuestionOpen):
 		return notPermitted("another question is waiting to be confirmed; answer it, then ask again", nil)
 	case err != nil:
@@ -565,7 +574,7 @@ func decodeArgs(args json.RawMessage, v any) error {
 	if err != io.EOF || !uniqueKeys(args) {
 		return &usageError{msg: "the extension saves alias, origins, username, password, totp, fields, " +
 			"secret_fields, agents, match, replaces, keep, and anyway, views and removes by alias, " +
-			"and shows and copies by alias, field, and saved_at; it takes nothing else"}
+			"shows and copies by alias, field, and saved_at, and imports data; it takes nothing else"}
 	}
 	return nil
 }

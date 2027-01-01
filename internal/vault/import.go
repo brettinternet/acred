@@ -147,7 +147,12 @@ func (l storedLogins) of(login Account) []*AccountSummary {
 // it would be in an empty store, so that an import that stopped adds the rest. A
 // new one whose name is taken gets a number. The secret of an account is read
 // only to compare such a login.
-func (s *Service) CompareImport(ctx context.Context, accounts []Account) ([]Imported, error) {
+//
+// With addOnly, an account with the login's username and one of its sites has it,
+// whatever its values, and one login of the file at most, so that an import that
+// stopped still adds the rest. No secret is read, so that nothing tells what an
+// account holds, not even the time this takes.
+func (s *Service) CompareImport(ctx context.Context, accounts []Account, addOnly bool) ([]Imported, error) {
 	listing, err := s.List(ctx, "")
 	if err != nil {
 		return nil, err
@@ -169,32 +174,47 @@ func (s *Service) CompareImport(ctx context.Context, accounts []Account) ([]Impo
 	// claimed are the accounts that a login of the file is, or differs from.
 	claimed := map[string]bool{}
 	differing := make([][]*AccountSummary, len(imported))
-	for i := range imported {
-		in := &imported[i]
-		if in.Twice {
-			continue
-		}
-		for _, here := range logins.of(in.Account) {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			old, read := secrets[here.Alias]
-			if !read {
-				if old, err = s.Reveal(ctx, *here); err != nil {
-					return nil, OfAccount(here.Alias, remedied(here.Alias, s.Reach, err))
-				}
-				secrets[here.Alias] = old
-			}
-			if len(differs(old, in.Account)) > 0 {
-				differing[i] = append(differing[i], here)
+	// Every login first takes an account with its very sites, so that none takes
+	// another's by a site that the two share.
+	for _, same := range []bool{true, false} {
+		for i := range imported {
+			in := &imported[i]
+			if in.Twice || in.Here != nil {
 				continue
 			}
-			in.Here, in.NotGiven = here, notGiven(old, *here, in.Account)
-			// A login with neither is every account's, and claims none.
-			if in.Account.Password != "" || in.Account.TOTP != nil {
-				claimed[here.Alias] = true
+			for _, here := range logins.of(in.Account) {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				if sameSites(here.Origins, in.Account.Origins) != same {
+					continue
+				}
+				if addOnly {
+					if claimed[here.Alias] {
+						continue
+					}
+					in.Here = here
+					claimed[here.Alias] = in.Account.Password != "" || in.Account.TOTP != nil
+					break
+				}
+				old, read := secrets[here.Alias]
+				if !read {
+					if old, err = s.Reveal(ctx, *here); err != nil {
+						return nil, OfAccount(here.Alias, remedied(here.Alias, s.Reach, err))
+					}
+					secrets[here.Alias] = old
+				}
+				if len(differs(old, in.Account)) > 0 {
+					differing[i] = append(differing[i], here)
+					continue
+				}
+				in.Here, in.NotGiven = here, notGiven(old, *here, in.Account)
+				// A login with neither is every account's, and claims none.
+				if in.Account.Password != "" || in.Account.TOTP != nil {
+					claimed[here.Alias] = true
+				}
+				break
 			}
-			break
 		}
 	}
 
@@ -222,6 +242,11 @@ func (s *Service) CompareImport(ctx context.Context, accounts []Account) ([]Impo
 		taken[in.Account.Alias] = true
 	}
 	return imported, nil
+}
+
+// sameSites says whether the two have the same sites, in any order.
+func sameSites(a, b []string) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(b, func(site string) bool { return !slices.Contains(a, site) })
 }
 
 // differs names the values of the login that the account does not have. An

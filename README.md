@@ -342,7 +342,9 @@ a CI or container secret. See [file store](docs/design.md#file-store).
 `acred import <file>` reads the export of another password manager, lists what it would add, change,
 and leave out, and asks before it writes. Imported accounts are `deny` for agents until you allow
 them (`--agents allow`, or `acred account edit <name> --agents allow` for one). In the
-[terminal UI](docs/tui.md#import-and-restore), `i` does the same with a list to choose from.
+[terminal UI](docs/tui.md#import-and-restore), `i` does the same with a list to choose from. In the
+[extension's settings](docs/design.md#importing-in-the-extension), "Import accounts…" adds the logins
+that are not here yet, after one approval, and changes nothing.
 
 | From            | Export                                                                             |
 | --------------- | ---------------------------------------------------------------------------------- |
