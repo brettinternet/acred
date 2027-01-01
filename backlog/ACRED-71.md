@@ -8,7 +8,7 @@ labels: [security, mcp]
 blocked_by: [ACRED-53]
 files: [internal/cli/, internal/fill/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2027-01-01T00:50:38Z
+updated: 2027-01-01T01:04:05Z
 ---
 
 Let the arguments of `acred mcp` name the accounts that its agent may use.
@@ -41,13 +41,20 @@ Telling agents apart, a limit by site, and the same for `acred fill`.
 
 ## Acceptance criteria
 
-- [ ] acred mcp --account, given once or several times, limits what the server lists and fills to the accounts whose alias matches any of them, and without the flag nothing changes
-- [ ] An account outside the globs is not listed, is in no candidates, makes no other account ambiguous, and is refused by name with not_permitted
-- [ ] save_account refuses an alias outside the globs
-- [ ] docs/design.md says what the flag does not stop: an agent with a shell
+- [x] acred mcp --account, given once or several times, limits what the server lists and fills to the accounts whose alias matches any of them, and without the flag nothing changes
+  Evidence: ran 6cbba9082d51: mise exec -- go test -count=1 ./internal/cli/
+- [x] An account outside the globs is not listed, is in no candidates, makes no other account ambiguous, and is refused by name with not_permitted
+  Evidence: ran 6cbba9082d51: mise exec -- go test -count=1 -run 'TestMCPAccountGlobs|TestFileStoreTampering' ./internal/cli/ ./internal/vault/
+- [x] save_account refuses an alias outside the globs
+  Evidence: ran 6cbba9082d51: mise exec -- go test -count=1 -run TestMCPAccountGlobs ./internal/cli/
+- [x] docs/design.md says what the flag does not stop: an agent with a shell
+  Evidence: ran 6cbba9082d51: grep -F 'It contains nothing:** an agent with a shell runs `acred fill`' docs/design.md
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 6cbba9082d51: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 6cbba9082d51: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep "^-[^-]"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 6cbba9082d51: Read README, docs/, mcp and account edit help: --account described in README, design.md (synopsis, list, rename, new section, trust boundaries, passkeys, file store); tool descriptions unchanged.
