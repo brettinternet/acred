@@ -1,14 +1,14 @@
 ---
 id: ACRED-74
 title: Fill a sign-in form inside a frame of another site
-status: in-progress
+status: done
 type: feature
 priority: low
 labels: [cdp, extension, security]
 blocked_by: [ACRED-41, ACRED-55]
 files: [internal/cdp/, internal/fill/, extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2027-01-01T14:23:42Z
+updated: 2027-01-01T15:28:00Z
 ---
 
 Fill a sign-in form that the page shows in a frame served by another site.
@@ -53,19 +53,19 @@ Closed shadow roots, frames inside frames, and registration in a frame.
 ## Acceptance criteria
 
 - [x] A sign-in form in a frame of another origin is filled and submitted over CDP when the account has the origins of both the frame and the page
-  Evidence: ran 67dcc5942d3a: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run 'TestFrames/cdp/^(same_site|another_site|a_page_that_leaves_after_the_submit)$' ./internal/e2e/
+  Evidence: ran fa4237c162eb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run 'TestFrames/cdp/^(same_site|another_site|a_page_that_leaves_after_the_submit)$' ./internal/e2e/
 - [x] A frame whose page is not one of the account's origins gets nothing, and fields in several frames are refused with ambiguous_field
-  Evidence: ran 67dcc5942d3a: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run 'TestFrames/.*/^(refused|sandboxed|no_address_of_its_own.*|hidden_while_a_command_runs|the_password_in.*)$' ./internal/e2e/
+  Evidence: ran fa4237c162eb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run 'TestFrames/.*/^(refused|sandboxed|no_address_of_its_own.*|hidden_while_a_command_runs|the_password_in.*)$' ./internal/e2e/
 - [x] The extension fills such a frame too, or docs/design.md says why it cannot
-  Evidence: ran 67dcc5942d3a: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run 'TestFrames/extension|TestPersonFillsAFrame|TestExtensionFrameLosesThePagesGrant' ./internal/e2e/ # the extension fills both kinds of frame once the frame site is allowed; docs/design.md#frames says what it cannot
+  Evidence: ran fa4237c162eb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run 'TestFrames/extension|TestPersonFillsAFrame|TestExtensionFrameLosesThePagesGrant' ./internal/e2e/ # the extension fills both kinds of frame once the frame site is allowed; docs/design.md#frames says what it cannot
 - [x] docs/design.md says what was found about hidden and covered frames
-  Evidence: ran 67dcc5942d3a: grep -n 'acred cannot tell that a frame is not covered' docs/design.md
+  Evidence: ran fa4237c162eb: grep -n 'acred cannot tell that a frame is not covered' docs/design.md
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 67dcc5942d3a: mise exec -- task ci # with CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium, task test:browser also exited 0 on this commit, on the second run; the first failed once in TestFollowSignIn with Chrome did not start
+  Evidence: ran fa4237c162eb: mise exec -- task ci # with CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium, task test:browser also exited 0 on this commit, on the second run; the first failed once in TestFollowSignIn with Chrome did not start
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed 67dcc5942d3a: no test deleted, skipped, or weakened; existing tests changed only for extension protocol 11, added outcome fields, and the added frame argument of Approve and Found
+  Evidence: claimed fa4237c162eb: Read by the supervisor on the landed commit: no test deleted, skipped, or weakened, and docs/design.md (Frames, Asking, Activity) says what the code does and what it cannot see.
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 67dcc5942d3a: docs/design.md (frames, confirmation, activity) narrowed to what the code does; README unchanged since; no command help changed
+  Evidence: claimed fa4237c162eb: Read by the supervisor on the landed commit: no test deleted, skipped, or weakened, and docs/design.md (Frames, Asking, Activity) says what the code does and what it cannot see.
