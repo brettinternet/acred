@@ -90,10 +90,45 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 				t.Errorf("the application received %d posts", len(posts))
 			}
 		})
-		// The page script and the wait for a form are the same over any transport.
+		// The page script, the wait for a form, and the keys are the same over any
+		// transport.
 		if transport.Name != "cdp" {
 			continue
 		}
+		// Enter again while the page is looked at opens no second tab, and quitting
+		// leaves the one.
+		t.Run(transport.Name+" again, then quit", func(t *testing.T) {
+			var browser chrometest.Chrome
+			e := newEnv(t)
+			t.Chdir(t.TempDir())
+			saveOpening(t, e, e.approved+"/", e.approved)
+			started := transport.Start(t)
+			browser = started.Chrome
+			t.Setenv(started.Env, started.Value)
+			drawn, press, exit := startTUI(t, e)
+			eventually(t, "the account", func() bool { return strings.Contains(drawn.text(), alias) })
+			tabs := func() (n int) {
+				pages, err := browser.Client.Pages(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, p := range pages {
+					if strings.HasPrefix(p.URL, e.approved) {
+						n++
+					}
+				}
+				return n
+			}
+			press("\r")
+			press("\r")
+			said(t, drawn, "Looking for a form")
+			press("\r")
+			press("q")
+			exit()
+			if n := tabs(); n != 1 {
+				t.Errorf("%d tabs of the page", n)
+			}
+		})
 		t.Run(transport.Name+" newsletter", func(t *testing.T) {
 			posted := make(chan string, 1)
 			var address string
