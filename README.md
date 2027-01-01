@@ -112,6 +112,8 @@ touch, and asks before a kept password may be filled on a new site. `o` opens an
 the clipboard of the computer you sit at. `l` lists [recent activity](docs/design.md#activity), where
 `enter` on a refusal opens what fixes it. A password takes Touch ID, which there is none of over SSH:
 start `acred tui --reveal allow` there ([showing and copying](docs/design.md#showing-and-copying)).
+`i` imports another manager's export or restores a backup, with the accounts in a list to choose from
+before anything is written, and `b` makes a backup ([terminal UI](docs/tui.md#import-and-restore)).
 
 ## Agents
 
@@ -336,7 +338,8 @@ a CI or container secret. See [file store](docs/design.md#file-store).
 
 `acred import <file>` reads the export of another password manager, lists what it would add, change,
 and leave out, and asks before it writes. Imported accounts are `deny` for agents until you allow
-them (`--agents allow`, or `acred account edit <name> --agents allow` for one).
+them (`--agents allow`, or `acred account edit <name> --agents allow` for one). In the
+[terminal UI](docs/tui.md#import-and-restore), `i` does the same with a list to choose from.
 
 | From            | Export                                                                             |
 | --------------- | ---------------------------------------------------------------------------------- |

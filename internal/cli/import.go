@@ -64,7 +64,7 @@ func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		return err
 	}
 	if agents == "" {
-		agents = vault.AgentsDeny
+		agents = importAgents
 	}
 	if deps, err = deps.selectStore(ctx, cmd); err != nil {
 		return err
@@ -86,18 +86,14 @@ func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		return err
 	}
 	path := cmd.Args().First()
-	file, err := importer.ReadFile(ctx, path)
+	file, err := readImport(ctx, path)
 	if err != nil {
 		return err
-	}
-	// A file of which nothing was read may still hold passwords.
-	if len(file.Logins)+len(file.Other) == 0 {
-		return errors.New("no login was found in the file; nothing was imported")
 	}
 	allowHTTP := cmd.Bool("allow-http")
 	plan, err := ops.compareImport(ctx, file, agents, allowHTTP)
 	if err != nil {
-		return vault.Explain("nothing was imported", err)
+		return vault.Explain(noImport, err)
 	}
 	if err := listImport(out, plan); err != nil {
 		return err
@@ -118,8 +114,55 @@ func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		written++
 	}
 
-	var here, skipped int
-	for _, row := range plan.rows {
+	here, skipped := plan.counts()
+	end := strings.Join(importEnd(added, changed, here, skipped, declined, file.OnDisk, path), "\n")
+	_, err = fmt.Fprintln(out, end)
+	if failed != nil {
+		return importStopped(failed)
+	}
+	return err
+}
+
+// importAgents is what agents may do with an imported account that nothing else
+// was said of.
+const importAgents = vault.AgentsDeny
+
+const noImport = "nothing was imported"
+
+// readImport reads an export of which at least something was read.
+func readImport(ctx context.Context, path string) (importer.File, error) {
+	file, err := importer.ReadFile(ctx, path)
+	if err != nil {
+		return importer.File{}, err
+	}
+	// A file of which nothing was read may still hold passwords.
+	if len(file.Logins)+len(file.Other) == 0 {
+		return importer.File{}, errors.New("no login was found in the file; nothing was imported")
+	}
+	return file, nil
+}
+
+// importEnd is what an import says at its end, a line for each thing.
+func importEnd(added, changed, here, skipped, declined int, onDisk bool, path string) []string {
+	end := fmt.Sprintf("Added %d, changed %d, already here %d, skipped %d", added, changed, here, skipped)
+	if declined > 0 {
+		end += fmt.Sprintf(", left as you said %d", declined)
+	}
+	lines := []string{end}
+	if onDisk {
+		lines = append(lines, shown(path)+" still holds every password in the clear; delete it")
+	}
+	return lines
+}
+
+// importStopped is a failure partway through an import.
+func importStopped(err error) error {
+	return vault.Explain("the import stopped; import the file again for the rest", err)
+}
+
+// counts are the logins that are here already and those that are skipped.
+func (p importPlan) counts() (here, skipped int) {
+	for _, row := range p.rows {
 		switch {
 		case row.skip != "":
 			skipped++
@@ -127,18 +170,7 @@ func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 			here++
 		}
 	}
-	end := fmt.Sprintf("Added %d, changed %d, already here %d, skipped %d", added, changed, here, skipped)
-	if declined > 0 {
-		end += fmt.Sprintf(", left as you said %d", declined)
-	}
-	if file.OnDisk {
-		end += fmt.Sprintf("\n%s still holds every password in the clear; delete it", shown(path))
-	}
-	_, err = fmt.Fprintln(out, end)
-	if failed != nil {
-		return vault.Explain("the import stopped; import the file again for the rest", failed)
-	}
-	return err
+	return here, skipped
 }
 
 const (
@@ -159,6 +191,9 @@ type importRow struct {
 }
 
 func (r importRow) isHere() bool { return r.Here != nil && len(r.Differs) == 0 }
+
+// takeable reports whether the person decides if the login is written.
+func (r importRow) takeable() bool { return r.skip == "" && !r.isHere() }
 
 // importPlan is what importing a file would do.
 type importPlan struct {
@@ -405,7 +440,7 @@ func listImport(out io.Writer, plan importPlan) error {
 		}
 	}
 	for _, other := range plan.other {
-		left.add(other.Kind+", which is not a login", cut(other.Title))
+		left.add(notLogin(other), cut(other.Title))
 	}
 	if err := w.Flush(); err != nil {
 		return err
@@ -415,16 +450,27 @@ func listImport(out io.Writer, plan importPlan) error {
 	}
 	fmt.Fprintln(out, "Left out of the file:")
 	left.print(out)
-	switch named, n := strings.Join(plan.columns, ", "), plan.otherColumns; {
-	case named != "" && n > 0:
-		fmt.Fprintf(out, "  columns that acred does not read: %s and %s\n", named, counted(n, "other"))
-	case named != "":
-		fmt.Fprintf(out, "  columns that acred does not read: %s\n", named)
-	case n > 0:
-		fmt.Fprintf(out, "  %s that acred does not read\n", counted(n, "column"))
+	if columns := plan.columnsNotRead(); columns != "" {
+		fmt.Fprintf(out, "  %s\n", columns)
 	}
 	return nil
 }
+
+// columnsNotRead says which columns of the file are not read, if any.
+func (p importPlan) columnsNotRead() string {
+	switch named, n := strings.Join(p.columns, ", "), p.otherColumns; {
+	case named != "" && n > 0:
+		return fmt.Sprintf("columns that acred does not read: %s and %s", named, counted(n, "other"))
+	case named != "":
+		return "columns that acred does not read: " + named
+	case n > 0:
+		return counted(n, "column") + " that acred does not read"
+	}
+	return ""
+}
+
+// notLogin says why an entry of a file that is no login is left out.
+func notLogin(other importer.Other) string { return other.Kind + ", which is not a login" }
 
 // omissions is what an import or an export leaves out: each thing, with the
 // names that have it, in the order first met.
@@ -467,7 +513,7 @@ func differing(values []string) string {
 func chooseImport(ctx context.Context, prompter Prompter, plan importPlan) (chosen []vault.Imported, declined int, err error) {
 	var added []vault.Imported
 	for _, row := range plan.rows {
-		if row.skip == "" && row.Here == nil {
+		if row.takeable() && row.Here == nil {
 			added = append(added, row.Imported)
 		}
 	}
@@ -483,7 +529,7 @@ func chooseImport(ctx context.Context, prompter Prompter, plan importPlan) (chos
 		}
 	}
 	for _, row := range plan.rows {
-		if row.skip != "" || row.Here == nil || row.isHere() {
+		if !row.takeable() || row.Here == nil {
 			continue
 		}
 		yes, err := askYesNo(ctx, prompter, fmt.Sprintf("Take the %s of the file into account %q? [y/N] ",
@@ -518,6 +564,9 @@ func (o operations) importLogins(
 		}
 		// What is begun is finished, whoever stops waiting.
 		if err := accounts.Import(context.WithoutCancel(ctx), in, allowHTTP); err != nil {
+			if errors.Is(err, vault.ErrChanged) {
+				err = changedMeanwhile(added)
+			}
 			return added, changed, vault.OfAccount(in.Account.Alias, err)
 		}
 		if in.Here == nil {
@@ -528,6 +577,16 @@ func (o operations) importLogins(
 	}
 	return added, changed, nil
 }
+
+// changedMeanwhile is vault.ErrChanged of an import that had added that many
+// accounts, which ErrChanged's "nothing was changed" would deny.
+type changedMeanwhile int
+
+func (n changedMeanwhile) Error() string {
+	return "it changed since it was listed and was not changed; " + accountCount(int(n)) + " added before it"
+}
+
+func (changedMeanwhile) Is(target error) bool { return target == vault.ErrChanged }
 
 // counted is n of a word.
 func counted(n int, word string) string {

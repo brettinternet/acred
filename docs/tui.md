@@ -2,7 +2,7 @@
 
 Implemented. [design.md](design.md) describes how acred behaves and stays the design of record for its security. [Changes to the contract](#changes-to-the-contract) says where the terminal UI changed it.
 
-The terminal UI (TUI) is for a person who works with acred in a terminal, on this machine or over SSH: to see the accounts, sign in on an open tab, see or copy a value, change accounts, and find out what is wrong. Looking at an account and editing it work as they do [in the extension](extension-accounts.md).
+The terminal UI (TUI) is for a person who works with acred in a terminal, on this machine or over SSH: to see the accounts, sign in on an open tab, see or copy a value, change accounts, bring accounts in from a file, back them up, and find out what is wrong. Looking at an account and editing it work as they do [in the extension](extension-accounts.md).
 
 ## Principles
 
@@ -63,6 +63,8 @@ There is no passphrase, and no SSH server in acred.
 | `F`                                       | Fill with options                                     |
 | `o` `y`                                   | [Open](#an-account), to see and copy its values       |
 | `a` `e` `d`                               | [Add, edit, remove](#changing-accounts)               |
+| `i`                                       | [Import or restore](#import-and-restore) a file       |
+| `b`                                       | [Back up](#backup) every account                      |
 | `s`                                       | [Status](#status)                                     |
 | `l`                                       | [Activity](#activity)                                 |
 | `/`                                       | Filter by name, username, and site                    |
@@ -70,6 +72,8 @@ There is no passphrase, and no SSH server in acred.
 | `?`                                       | Help                                                  |
 | `esc`                                     | Cancel what runs, else go back, else clear the filter |
 | `q` `ctrl+c`                              | Quit. While typing in a field, only `ctrl+c`          |
+
+`q` quits from the lists and views. It does nothing while typing in a field, while a file is read or a backup approved, while accounts or a backup are written, and on the screen of a made passphrase, which one key must not lose. `ctrl+c` quits everywhere, and asks first where a form or the choices of a file would be discarded.
 
 ## Filling
 
@@ -118,7 +122,7 @@ There is no passphrase, and no SSH server in acred.
 - What is shown or copied is what a fill would enter. A value that comes from a [command](design.md#other-credential-managers) runs it, and opening the account does not.
 - A TOTP code is the current one, and the TOTP secret is never shown or copied. It takes a period from the [TOTP queue](design.md#totp-queue), so that an agent signing in at the same moment gets another code, and so may wait for the next one. It has at least 10 seconds left when it is first given. Showing or copying again while it is valid gives the same code.
 - A shown value hides after 45 seconds, when its code ends, when the person leaves the account, and when the TUI quits.
-- A copied password, secret further field, or TOTP code is cleared after 45 seconds, and when the TUI quits. The status line counts down. A username, and a further field that is not secret, stays.
+- A copied password, secret further field, TOTP code, or passphrase of a backup is cleared after 45 seconds, and when the TUI quits. The status line counts down. A username, and a further field that is not secret, stays.
 - A copied value is not drawn, and no error or log holds a value.
 - One value is shown, and one is waited for, at a time. Leaving the account cancels what is waited for.
 
@@ -209,6 +213,51 @@ The [record of activity](design.md#activity), newest first, with the time, clien
 
 `enter` on a failed entry opens its account as it is, which has its setting for agents. Where the site was not one of the account's (`origin_not_allowed`), it opens the account's form with the site added, and where an agent had no account for the site, or was not permitted to save one, and no listed account is for the site, the form of a new account with the site.
 
+## Import and restore
+
+```text
+ acred  keychain   Chrome 159
+
+ import  2/5 taken · agents deny  ~/Downloads/passwords.csv
+
+   TAKE   NAME     USERNAME          SITE                          STATE
+ ▎ [ ]    github   ann               https://github.com            different
+   [x]    fresh    ann@example.com   https://fresh.example         new
+   [x]    deploy   ann               https://deploy.example        new
+          aws      ann               signin.aws.amazon.com         already here
+          nas      admin                                           skipped
+
+ github  ann · https://github.com
+ differs: password and TOTP secret
+
+                space take  ctrl+t agents  ctrl+s write  enter detail  esc back
+```
+
+`i` does what [`acred import`](design.md#import) and [`acred restore`](design.md#restoring) do, with the accounts of the file in a list to look through first. It asks for the path, on the computer that acred runs on, which over SSH is not the one you sit at; a leading `~` works. The file says which it is, and for a backup the passphrase is asked for next. What is compared, asked, written, and refused is as the commands have it.
+
+| Key                                       | Does                                                                             |
+| ----------------------------------------- | -------------------------------------------------------------------------------- |
+| `j` `k` `↓` `↑` `g` `G` `ctrl+d` `ctrl+u` | Move                                                                             |
+| `space`                                   | Take an account, or leave it out                                                 |
+| `ctrl+t`                                  | For an import, what agents may do with those it adds: `deny`, `confirm`, `allow` |
+| `enter`                                   | All that is known of the account                                                 |
+| `/`                                       | Filter by name, username, and site                                               |
+| `ctrl+s`                                  | Ask once, such as `Add 40 accounts and change 2? y/n`, and write what is taken   |
+| `esc`                                     | Stop the writing, else go back                                                   |
+
+- Each account is `different`, `new`, `already here`, or `skipped`, in that order. The new ones start as taken and the different ones as left; the others cannot be taken. Below the list, and in the detail, is which values differ, or why one is skipped, and never a value.
+- An entry of another manager's file that is not a login is listed as skipped, and columns that are not read are named above the list. An `http` site that is not this machine is skipped, since only `acred import --allow-http` takes it.
+- `agents` starts at `deny`. A restored account keeps its own setting. One with commands is marked `▲`, since they will run on this computer.
+- A restore then takes the approvals that the command takes, such as for each command, before anything is written.
+- An account that was changed since the list was made is left alone, and the line says so. As with the commands, an import stops there, and a restore writes none.
+- `esc` while it writes stops after the account that is being written, and the line says how many were saved. The accounts are then read again.
+- `esc` asks before it discards choices that were changed, and so do `q` and `ctrl+c`.
+- After an import, the line says that the file still holds every password in the clear.
+
+## Backup
+
+`b` does what [`acred backup`](design.md#making-one) does. It asks for the path, takes the approval as [`tui.reveal`](#passwords-and-secret-fields) says, and then asks for the passphrase twice. Enter on an empty one has one made, which is shown until `y` says that you wrote it down; `c` copies it, [as a password is copied](#where-a-copy-goes). `?` there shows the keys, `esc` among them, where the window has no room to name it. Nothing is written before that. [Export](design.md#export) stays at the command line.
+
 ## Status
 
 The checks of [`acred doctor`](design.md#doctor), with the same messages, codes, and fixes, wrapped to the window. They run after each read of the store, so opening Status reads nothing, and `r` runs them again.
@@ -217,6 +266,7 @@ The checks of [`acred doctor`](design.md#doctor), with the same messages, codes,
 
 - Bubble Tea writes everything typed, and everything drawn, to the file that `TEA_TRACE` names. acred removes that variable from its environment before it starts the TUI.
 - A secret being typed is kept only by its form, which drops it when it is saved or discarded, and a shown one only by its view, until it hides. Go cannot promise that memory is wiped.
+- A passphrase is drawn as eight bullets whatever its length, except one that acred made. It and what was read of a file are dropped when the view is left, by `esc`, by an error, or by the end. No view draws a value of a file.
 - A shown value is on the screen for anything that reads the terminal, such as `tmux capture-pane`, a session recorder, or an agent that works the same pane. The TUI is on the alternate screen, so it does not stay in the scrollback.
 - Text from accounts, pages, and errors is escaped before it is drawn, control and invisible format characters included, so that none can move the cursor, write to the clipboard, or pose as something else.
 - The report that lets a terminal reopen the TUI after a restart (OSC 7577) names the program, its flags, and its directory, and nothing of what was on the screen.

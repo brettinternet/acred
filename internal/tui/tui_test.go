@@ -44,9 +44,16 @@ type fakeClient struct {
 	items      []managers.Item // listed one at a time, with picks
 	picks      []Picked
 	log        []activity.Entry
+	file       File
+	backup     Backup
 }
 
 func (c *fakeClient) Activity(context.Context) ([]activity.Entry, error) { return c.log, nil }
+
+func (c *fakeClient) OpenFile(context.Context, string) (File, error) { return c.file, nil }
+
+func (c *fakeClient) NewBackup(context.Context, string) (Backup, error) { return c.backup, nil }
+func (c *fakeClient) BackupAsks() bool                                  { return false }
 
 func (c *fakeClient) View(context.Context, string) ([]Value, []string, error) {
 	return c.values, c.tokens, nil

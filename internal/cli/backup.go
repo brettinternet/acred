@@ -136,7 +136,7 @@ func backUp(ctx context.Context, cmd *urfave.Command, deps Dependencies, out, er
 		return err
 	}
 	written = len(approved)
-	_, err = fmt.Fprintf(out, "Backed up %s to %s\n", accountCount(len(approved)), path)
+	_, err = fmt.Fprintln(out, backedUp(len(approved), path))
 	return err
 }
 
@@ -214,6 +214,15 @@ func (o operations) exportAccounts(ctx context.Context) ([]vault.Item, error) {
 	})
 }
 
+var shortPassphrase = fmt.Sprintf("a passphrase has at least %d characters", backup.MinPassphrase)
+
+const passphrasesDiffer = "the two passphrases differ"
+
+// backedUp is what a backup says when it is written.
+func backedUp(accounts int, path string) string {
+	return fmt.Sprintf("Backed up %s to %s", accountCount(accounts), path)
+}
+
 // newPassphrase asks for the passphrase of a new backup until it is typed twice,
 // or makes one if none is typed.
 func newPassphrase(ctx context.Context, prompter Prompter) (string, error) {
@@ -230,7 +239,7 @@ func newPassphrase(ctx context.Context, prompter Prompter) (string, error) {
 			return passphrase, nil
 		}
 		if !backup.LongEnough(passphrase) {
-			prompter.Say(fmt.Sprintf("a passphrase has at least %d characters", backup.MinPassphrase))
+			prompter.Say(shortPassphrase)
 			continue
 		}
 		again, err := prompter.Secret(ctx, "Passphrase again: ")
@@ -240,7 +249,7 @@ func newPassphrase(ctx context.Context, prompter Prompter) (string, error) {
 		if again == passphrase {
 			return passphrase, nil
 		}
-		prompter.Say("the two passphrases differ")
+		prompter.Say(passphrasesDiffer)
 	}
 }
 
@@ -302,22 +311,31 @@ func restoreBackup(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 	if err := listIncoming(out, incoming, deps.reach); err != nil {
 		return err
 	}
+	left := leftOutOf(incoming, deps.reach)
+	choosing = true
+	err = writeIncoming(ctx, cmd, deps, ops, out, incoming)
+	if left == "" {
+		return err
+	}
+	if err == nil {
+		return errors.New(left)
+	}
+	return followed(err, left)
+}
+
+// leftOutOf names each account that a restore of incoming leaves out, and why,
+// or is "" if there is none.
+func leftOutOf(incoming []vault.Incoming, reach string) string {
 	var left []string
 	for _, in := range incoming {
-		if why := leftOut(in, deps.reach); why != "" {
+		if why := leftOut(in, reach); why != "" {
 			left = append(left, fmt.Sprintf("%q, %s", in.Account.Alias, why))
 		}
 	}
-	choosing = true
-	err = writeIncoming(ctx, cmd, deps, ops, out, incoming)
 	if len(left) == 0 {
-		return err
+		return ""
 	}
-	message := "left out " + strings.Join(left, "; left out ")
-	if err == nil {
-		return errors.New(message)
-	}
-	return followed(err, message)
+	return "left out " + strings.Join(left, "; left out ")
 }
 
 // followed is err with message after it, and without the details that a coded
@@ -346,33 +364,45 @@ func writeIncoming(
 		_, err = fmt.Fprintln(out, "Nothing to restore; no account was changed")
 		return err
 	}
-	n, err := ops.restore(ctx, chosen)
-	written := n
+	n, err := ops.restore(ctx, chosen, nil)
+	ops.recordRestore(ctx, n, err)
+	if err != nil {
+		return restoreFailed(chosen, n, err)
+	}
+	_, err = fmt.Fprintln(out, restored(n))
+	return err
+}
+
+// recordRestore records a restore that wrote n accounts before it ended.
+func (o operations) recordRestore(ctx context.Context, n int, err error) {
 	// The account that the restore stopped at is in use all the same.
 	if errors.Is(err, vault.ErrSaved) {
-		written++
+		n++
 	}
-	ops.recordBulk(ctx, "restore", written, err)
-	if err != nil {
-		done := make([]string, n)
-		for i, in := range chosen[:n] {
-			done[i] = fmt.Sprintf("%q", in.Account.Alias)
-		}
-		switch {
-		// The account that failed is not among those left as they were.
-		case vault.MayBeWritten(err):
-			message := "the restore stopped at a failed save; run it again, which lists what is left to restore"
-			if n > 0 {
-				message = "restored " + strings.Join(done, ", ") + "; " + message
-			}
-			return vault.Explain(message, err)
-		case n == 0:
-			return vault.Explain(noRestore, err)
-		}
-		return vault.Explain("restored only "+strings.Join(done, ", ")+"; run the restore again for the rest", err)
+	o.recordBulk(ctx, "restore", n, err)
+}
+
+// restored is what a restore says when n accounts are written.
+func restored(n int) string { return "Restored " + accountCount(n) }
+
+// restoreFailed is a failure of a restore of chosen, of which n were written.
+func restoreFailed(chosen []vault.Incoming, n int, err error) error {
+	done := make([]string, n)
+	for i, in := range chosen[:n] {
+		done[i] = fmt.Sprintf("%q", in.Account.Alias)
 	}
-	_, err = fmt.Fprintf(out, "Restored %s\n", accountCount(n))
-	return err
+	switch {
+	// The account that failed is not among those left as they were.
+	case vault.MayBeWritten(err):
+		message := "the restore stopped at a failed save; run it again, which lists what is left to restore"
+		if n > 0 {
+			message = "restored " + strings.Join(done, ", ") + "; " + message
+		}
+		return vault.Explain(message, err)
+	case n == 0:
+		return vault.Explain(noRestore, err)
+	}
+	return vault.Explain("restored only "+strings.Join(done, ", ")+"; run the restore again for the rest", err)
 }
 
 // compare is what restoring items would change.
@@ -387,8 +417,9 @@ func (o operations) compare(ctx context.Context, items []vault.Item) ([]vault.In
 	return accounts.Compare(ctx, o.deps.reach, items)
 }
 
-// restore writes the chosen accounts, and returns how many it wrote.
-func (o operations) restore(ctx context.Context, chosen []vault.Incoming) (int, error) {
+// restore writes the chosen accounts, and returns how many it wrote. It stops
+// between two of them once stop is closed.
+func (o operations) restore(ctx context.Context, chosen []vault.Incoming, stop <-chan struct{}) (int, error) {
 	if !o.grant.restore {
 		return 0, refuse("restore")
 	}
@@ -396,7 +427,7 @@ func (o operations) restore(ctx context.Context, chosen []vault.Incoming) (int, 
 	if err != nil {
 		return 0, err
 	}
-	return accounts.Restore(ctx, chosen)
+	return accounts.Restore(ctx, chosen, stop)
 }
 
 // listIncoming prints what a restore would change. It holds no value of an
@@ -406,39 +437,13 @@ func listIncoming(out io.Writer, incoming []vault.Incoming, reach string) error 
 	fmt.Fprintln(w, "NAME\tSITES\tHERE\tNOTES")
 	for _, in := range incoming {
 		here, sites := "new", listedSites(viewOf(in.Account))
-		var notes []string
 		if in.Here != nil {
 			here = "different"
 			if in.Same {
 				here = "same"
 			}
-			if was := listedSites(viewOf(*in.Here)); was != sites {
-				notes = append(notes, "sites here: "+was)
-			}
 		}
-		if in.Commands {
-			notes = append(notes, "runs commands on this computer")
-		}
-		if len(in.Tokens) > 0 {
-			notes = append(notes, "tokens: "+shownNames(in.Tokens))
-		}
-		if len(in.MissingTokens) > 0 {
-			how := "acred token add" + reach
-			if slices.ContainsFunc(in.MissingTokens, func(name string) bool { return vault.ValidateNewAlias(name) != nil }) {
-				// Its account names it, so a token under a new name is not enough.
-				how += " takes no such name: save under another, then the account again with --token"
-			}
-			notes = append(notes, "not saved here: "+shownNames(in.MissingTokens)+" ("+how+")")
-		}
-		if in.LoosensAgents() {
-			notes = append(notes, fmt.Sprintf("lets agents do more: %s, here %s", in.Account.Agents, in.Here.Agents))
-		}
-		if len(in.Websites) > 0 {
-			notes = append(notes, "lets agents do more: anywhere on "+strings.Join(in.Websites, ", "))
-		}
-		if in.LosesPasskey != nil {
-			notes = append(notes, "loses the passkey here")
-		}
+		notes := incomingNotes(in, reach)
 		if leftOut(in, "") != "" {
 			notes = append(notes, "left out")
 		}
@@ -447,6 +452,44 @@ func listIncoming(out io.Writer, incoming []vault.Incoming, reach string) error 
 	}
 	return w.Flush()
 }
+
+// incomingNotes are what is said of an account of a backup beside its name and
+// sites. None holds a value of it.
+func incomingNotes(in vault.Incoming, reach string) []string {
+	var notes []string
+	if in.Here != nil {
+		if was := listedSites(viewOf(*in.Here)); was != listedSites(viewOf(in.Account)) {
+			notes = append(notes, "sites here: "+was)
+		}
+	}
+	if in.Commands {
+		notes = append(notes, "runs commands on this computer")
+	}
+	if len(in.Tokens) > 0 {
+		notes = append(notes, "tokens: "+shownNames(in.Tokens))
+	}
+	if len(in.MissingTokens) > 0 {
+		how := "acred token add" + reach
+		if slices.ContainsFunc(in.MissingTokens, func(name string) bool { return vault.ValidateNewAlias(name) != nil }) {
+			// Its account names it, so a token under a new name is not enough.
+			how += " takes no such name: save under another, then the account again with --token"
+		}
+		notes = append(notes, "not saved here: "+shownNames(in.MissingTokens)+" ("+how+")")
+	}
+	if in.LoosensAgents() {
+		notes = append(notes, fmt.Sprintf("lets agents do more: %s, here %s", in.Account.Agents, in.Here.Agents))
+	}
+	if len(in.Websites) > 0 {
+		notes = append(notes, "lets agents do more: anywhere on "+strings.Join(in.Websites, ", "))
+	}
+	if in.LosesPasskey != nil {
+		notes = append(notes, "loses the passkey here")
+	}
+	return notes
+}
+
+// restorable reports whether the person decides if in is written.
+func restorable(in vault.Incoming) bool { return !in.Same && leftOut(in, "") == "" }
 
 // shown is a name, or other text of a store or a file, as text prints it: quoted
 // if drawn as it is it would not show all of itself.
@@ -536,7 +579,7 @@ func chooseIncoming(
 	var added, chosen []vault.Incoming
 	// The same ones are not written, so they are not asked about.
 	incoming = slices.DeleteFunc(slices.Clone(incoming),
-		func(in vault.Incoming) bool { return in.Same || leftOut(in, "") != "" })
+		func(in vault.Incoming) bool { return !restorable(in) })
 	for _, in := range incoming {
 		if in.Here == nil {
 			added = append(added, in)
@@ -577,13 +620,22 @@ func chooseIncoming(
 	if err := deps.Prompter.Close(); err != nil {
 		return nil, fmt.Errorf("restore terminal: %w", err)
 	}
-	approve := deps.approveMore(cmd)
+	if err := approveIncoming(ctx, chosen, deps.approveMore(cmd)); err != nil {
+		return nil, err
+	}
+	return chosen, nil
+}
+
+// approveIncoming takes every approval that writing chosen takes.
+func approveIncoming(
+	ctx context.Context, chosen []vault.Incoming, approve func(context.Context, confirm.Change) error,
+) error {
 	for _, in := range chosen {
 		for _, change := range approvals(in) {
 			if err := approve(ctx, change); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
-	return chosen, nil
+	return nil
 }

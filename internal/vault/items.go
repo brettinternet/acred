@@ -38,6 +38,9 @@ type Incoming struct {
 	Here    *AccountSummary // nil if the store has no account of the name
 	// Same says that the account here differs in nothing but when it was saved.
 	Same bool
+	// Differs names what differs from the account here, in words and without any
+	// value.
+	Differs []string
 	// Commands says that the account runs commands when it is filled, and Tokens
 	// names the tokens they get, sorted. MissingTokens are those of them that the
 	// store here has none of.
@@ -253,6 +256,9 @@ func (s *Service) Compare(ctx context.Context, reach string, items []Item) ([]In
 				return nil, OfAccount(item.Alias, remedied(item.Alias, reach, err))
 			}
 			in.Same = sameDocument(here.Metadata, item.Metadata, "saved_at") && sameDocument(here.Secret, item.Secret, "")
+			if !in.Same {
+				in.Differs = differences(old, account)
+			}
 			if k := old.Passkey; k != nil && (account.Passkey == nil || !bytes.Equal(k.PrivateKey, account.Passkey.PrivateKey)) {
 				in.LosesPasskey = in.Here.Passkey
 			}
@@ -263,6 +269,42 @@ func (s *Service) Compare(ctx context.Context, reach string, items []Item) ([]In
 		incoming = append(incoming, in)
 	}
 	return incoming, nil
+}
+
+// differences names what of an account of a backup is not as the account here
+// has it. It names fields, and no value.
+func differences(here, in Account) []string {
+	var differs []string
+	add := func(what string, differ bool) {
+		if differ {
+			differs = append(differs, what)
+		}
+	}
+	add("username", here.Username != in.Username || here.UsernameCommand != in.UsernameCommand)
+	add("password", here.Password != in.Password || here.PasswordCommand != in.PasswordCommand)
+	add("TOTP secret", !sameTOTP(here, in) || here.TOTPCommand != in.TOTPCommand)
+	add("passkey", !reflect.DeepEqual(here.Passkey, in.Passkey))
+	add("sites", !slices.Equal(here.Origins, in.Origins))
+	add("website choices", !maps.Equal(here.Match, in.Match))
+	var names []string
+	for _, values := range []map[string]string{here.Values, here.SecretValues, in.Values, in.SecretValues} {
+		names = append(names, slices.Collect(maps.Keys(values))...)
+	}
+	slices.Sort(names)
+	for _, name := range slices.Compact(names) {
+		a, plain := here.Values[name]
+		b, other := in.Values[name]
+		x, secret := here.SecretValues[name]
+		y, theirs := in.SecretValues[name]
+		add(fmt.Sprintf("the field %q", name), a != b || plain != other || x != y || secret != theirs)
+	}
+	add("setting for agents", here.Agents != in.Agents)
+	add("tokens", !maps.Equal(here.Tokens, in.Tokens))
+	add("where it was saved", here.CreatedVia != in.CreatedVia)
+	if len(differs) == 0 {
+		differs = []string{"other details"}
+	}
+	return differs
 }
 
 // sameDocument reports whether two JSON objects hold the same, apart from the
@@ -280,7 +322,8 @@ func sameDocument(a, b []byte, except string) bool {
 // Restore writes each of chosen, as it was backed up, over the account here of
 // its name. It writes none unless every account here is still the one Compare
 // saw. It returns how many it wrote, which is fewer than all only with an error.
-func (s *Service) Restore(ctx context.Context, chosen []Incoming) (int, error) {
+// Once stop, which may be nil, is closed, it writes no further account.
+func (s *Service) Restore(ctx context.Context, chosen []Incoming, stop <-chan struct{}) (int, error) {
 	unlock, err := s.Store.Lock(ctx)
 	if err != nil {
 		return 0, err
@@ -301,6 +344,11 @@ func (s *Service) Restore(ctx context.Context, chosen []Incoming) (int, error) {
 	// What is begun is finished, whoever stops waiting.
 	finish := context.WithoutCancel(ctx)
 	for n, in := range chosen {
+		select {
+		case <-stop:
+			return n, context.Canceled
+		default:
+		}
 		if err := s.Store.Put(finish, in.item.Alias, in.item.Metadata, in.item.Secret); err != nil {
 			return n, OfAccount(in.item.Alias, err)
 		}

@@ -60,6 +60,12 @@ func (l *lineInput) edit(key, text string) (handled, changed bool) {
 	return true, l.text != before
 }
 
+// oneLine is a paste without its final line break, and whether it is one line.
+func oneLine(content string) (string, bool) {
+	line := strings.TrimSuffix(strings.TrimSuffix(content, "\n"), "\r")
+	return line, !strings.ContainsAny(line, "\r\n")
+}
+
 // view renders the text with mark at the cursor.
 func (l lineInput) view(mark string) string {
 	return displayText(l.text[:l.cursor]) + mark + displayText(l.text[l.cursor:])

@@ -15,15 +15,24 @@ import (
 // View draws the screen, no row wider than the window.
 func (m *model) View() tea.View {
 	var body, notice []string
+	over := false // the notice covers the status line
 	left, height := m.statusLeft(), m.bodyRows()
 	// What the account says is read whole: where it was copied, and why not. The
 	// account is drawn above it, so that it covers no part of a shown value.
 	long := m.screen == accountScreen && !m.filtering && m.revealing == nil &&
 		(m.failed != nil || m.done != "" || m.copied != nil) ||
-		m.screen == formScreen && (m.failed != nil || m.message != "")
+		m.screen == formScreen && (m.failed != nil || m.message != "") ||
+		(m.screen == fileScreen || m.screen == backupScreen) && (m.failed != nil || m.message != "") ||
+		m.whole && (m.failed != nil || m.done != "")
 	if (long || m.ask != nil) && spansWidth(left) > m.width-1 {
-		notice, left = m.notice(height, left), nil
-		height -= len(notice)
+		// A result takes the status line too, where the rows above it are too few.
+		room := height
+		if m.whole && m.ask == nil {
+			room = m.height - len(m.aboveBody())
+		}
+		notice, left = m.notice(room, left), nil
+		over = len(notice) > height
+		height = max(0, height-len(notice))
 		// The question is cut, and takes no yes.
 		if m.ask != nil && !m.readable() {
 			left = []span{{" ▲ ", m.theme.warning}, {"Window too small · ", m.theme.text}, {"n", m.theme.key}}
@@ -40,6 +49,10 @@ func (m *model) View() tea.View {
 		body = m.formBody(height)
 	case activityScreen:
 		body = m.activityBody()
+	case fileScreen:
+		body = m.fileBody()
+	case backupScreen:
+		body = m.backupBody()
 	default:
 		body = m.listBody()
 		if m.panel != nil {
@@ -52,17 +65,16 @@ func (m *model) View() tea.View {
 		}
 		body = append(body[:height], notice...)
 	}
-	rows := []string{m.titleRow()}
-	if m.gap() {
-		rows = append(rows, "")
-	}
-	rows = append(rows, body...)
+	rows := append(m.aboveBody(), body...)
 	height = max(1, m.height-1)
+	if over {
+		height = m.height
+	}
 	rows = rows[:min(len(rows), height)]
 	for len(rows) < height {
 		rows = append(rows, "")
 	}
-	if m.height > 1 {
+	if m.height > 1 && !over {
 		rows = append(rows, m.statusRow(left))
 	}
 	view := tea.NewView(strings.Join(rows, "\n"))
@@ -71,6 +83,15 @@ func (m *model) View() tea.View {
 		view.ProgramResume = &tea.ProgramResume{Args: m.options.Resume, Dir: m.options.Dir}
 	}
 	return view
+}
+
+// aboveBody is the title, and the blank row below it in a window with room.
+func (m *model) aboveBody() []string {
+	rows := []string{m.titleRow()}
+	if m.gap() {
+		rows = append(rows, "")
+	}
+	return rows
 }
 
 func (m *model) gap() bool { return m.height >= 16 }
@@ -559,6 +580,7 @@ var helpColumns = [2][]helpSection{{
 }, {
 	{"Accounts", []helpEntry{
 		{"a e d", "add, edit, remove"},
+		{"i b", "import, back up"},
 		{"/", "filter"},
 		{"l", "activity"},
 		{"s", "status"},
@@ -566,6 +588,12 @@ var helpColumns = [2][]helpSection{{
 		{"?", "help"},
 		{"esc", "cancel, back, clear"},
 		{"q ctrl+c", "quit"},
+	}},
+	{"Import, restore", []helpEntry{
+		{"space", "take, leave"},
+		{"ctrl+t", "agents"},
+		{"ctrl+s", "write"},
+		{"enter", "detail"},
 	}},
 	{"Form", []helpEntry{
 		{"tab enter ↓ ↑", "move"},
@@ -652,6 +680,11 @@ func (m *model) statusLeft() []span {
 	// already marks.
 	case m.screen == formScreen && m.failed == nil && m.done == "" && m.message == "":
 		return nil
+	case m.busy() != "":
+		return []span{{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}, {m.busy(), t.text}}
+	case (m.screen == fileScreen || m.screen == backupScreen) &&
+		m.failed == nil && m.done == "" && m.message == "" && m.copied == nil:
+		return nil
 	case m.revealing != nil && m.screen == accountScreen:
 		return m.revealingSpans()
 	// What has ended since the last key comes before a fill that still runs.
@@ -678,6 +711,17 @@ func (m *model) statusLeft() []span {
 	return nil
 }
 
+// busy is what a view of a file or of a backup waits for, if anything.
+func (m *model) busy() string {
+	switch {
+	case m.fileView != nil:
+		return m.fileBusy()
+	case m.backup != nil:
+		return m.backupBusy()
+	}
+	return ""
+}
+
 // pickerInView is the list of another manager that takes what is typed, if any.
 func (m *model) pickerInView() *picker {
 	if m.screen != formScreen || m.ask != nil || m.failed != nil || m.message != "" ||
@@ -693,13 +737,23 @@ func (m *model) statusRow(left []span) string {
 		text := truncateLeft(p.filter.view("▏"), max(1, m.width/2))
 		return justify(m.width, style{}, []span{{" /", t.key}, {text, t.text}}, append(m.formHelp(), span{" ", style{}}))
 	}
+	if f := m.fileView; f != nil && m.screen == fileScreen && f.filtering && m.ask == nil {
+		text := truncateLeft(f.filter.view("▏"), max(1, m.width-2))
+		return fitSpans([]span{{" /", t.key}, {text, t.text}}, m.width, style{})
+	}
 	if m.filtering {
 		text := truncateLeft(m.currentFilter().view("▏"), max(1, m.width-2))
 		return fitSpans([]span{{" /", t.key}, {text, t.text}}, m.width, style{})
 	}
 	var right []span
 	switch {
-	case m.screen == formScreen:
+	case m.screen == formScreen || m.screen == backupScreen:
+	case m.screen == fileScreen:
+		if f := m.fileView; f.phase == fileList && !f.detail {
+			if rows, _, _ := m.fileRows(); len(f.list.shown) > rows && m.width >= narrowList {
+				right = []span{{fmt.Sprintf("%d/%d", f.cursor+1, len(f.list.shown)), t.faint}}
+			}
+		}
 	case m.screen == listScreen && len(m.visible()) > m.listLayout().rows:
 		right = []span{{fmt.Sprintf("%d/%d", m.cursor+1, len(m.visible())), t.faint}}
 	case m.screen == activityScreen && len(m.visibleActivity()) > m.listLayout().rows:
@@ -718,6 +772,10 @@ func (m *model) statusRow(left []span) string {
 		help = nil
 	case m.screen == formScreen:
 		help = m.formHelp()
+	case m.screen == fileScreen:
+		help = m.fileHelp()
+	case m.screen == backupScreen:
+		help = m.backupHelp()
 	case m.panel != nil && m.screen == listScreen:
 		help = []span{{"enter", t.key}, {" fill  ", t.muted}, {"esc", t.key}, {" back", t.muted}}
 		if m.panel.form {
@@ -751,6 +809,10 @@ func (m *model) statusRow(left []span) string {
 	}
 	if len(right) > 0 && help != nil {
 		help = append([]span{{"   ", style{}}}, help...)
+	}
+	// On a made passphrase the keys stay, and its title says that it was copied.
+	if m.screen == backupScreen && m.copiedUnsaid(left) {
+		left = nil
 	}
 	// The help entry point yields when a message needs the room.
 	if with := append(right[:len(right):len(right)], help...); spansWidth(left)+spansWidth(with)+4 <= m.width {

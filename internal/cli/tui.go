@@ -23,12 +23,14 @@ import (
 )
 
 // tuiGrant is the terminal UI's: a person's, which lists, fills, views, reveals,
-// and changes accounts, after it has named what is lost. It is not
+// and changes accounts, imports, backs up, and restores them, after it has named
+// what is lost. It is not
 // terminalGrant, since the grant is what tells a person from a command an agent
 // can run.
 var tuiGrant = grant{
 	name: clientTUI, list: true, fill: true, person: true, view: true, reveal: true, secretsSetting: revealKey,
 	save: savePolicy{unrestricted: true}, edit: true, rename: true, remove: true, dropPasskey: true,
+	backup: true, restore: true, imports: true,
 }
 
 const (
@@ -66,7 +68,9 @@ func tuiCommand(deps Dependencies, out io.Writer) *urfave.Command {
 		Description: `acred with no arguments does the same at a terminal. It shows the accounts and
 how many open tabs of the bound browser each may be filled on. Enter signs in
 with the selected one, F chooses what to fill, and o opens it to show or copy
-its values. a adds an account, e edits one, and d removes one. Where op or bw
+its values. a adds an account, e edits one, and d removes one. i reads the
+export of another password manager, or a backup, and lists what it would add
+and change before anything is written; b makes a backup. Where op or bw
 is installed, a new account can be made from an item of 1Password or
 Bitwarden. s shows what doctor finds. Press ? in it for the keys.
 
