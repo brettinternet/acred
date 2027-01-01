@@ -175,6 +175,8 @@ The exception is a page that stops answering (`page_unresponsive`). In a fill th
 
 A caller that cancels clears even after a submit, and a click that acred has still to make is then not made. A page that has navigated no longer has the values. One that acred cannot reach, because it does not answer the clearing either (as with a dialog open), the browser connection is lost, or its site was revoked, may keep them.
 
+A [native host](#browser-extension) that SIGINT, SIGTERM, or SIGHUP stops ends the running fills, the popup's and those over its socket, as a cancel does, so a fill that had submitted is cleared too, and so is one whose page had not yet run out of its time to answer. The host gives up its socket at once, so that another can take the name, fails every call in flight and from then on passes the browser only what clears or closes a realm, so that no fill begins. It exits once each fill that wrote to a page has cleared and closed its realm, and after 10 seconds at the latest; a further signal changes nothing. A host whose browser has closed the connection, which is how the browser stops it, ends at once and clears nothing, as does one that is killed.
+
 ## TOTP queue
 
 A code is accepted once, and there is one code per period, so concurrent sign-ins to one account have to take turns. acred queues them without a daemon. A caller reserves the earliest unreserved time step, starting from the current one, by exclusively creating a marker file for that account and step in the [cache directory](#cache-directory). It then waits for the step to begin, generates the code, and fills. Callers are served one per period in the order they arrived. A step with too little time left is skipped, and a caller that dies wastes only its own step.

@@ -22,6 +22,11 @@ const (
 	maxPending = 32 // of one connection
 	// sendTimeout ends a connection whose other end does not read.
 	sendTimeout = 5 * time.Second
+	// stopTimeout bounds how long a signalled host lasts for its fills to clear
+	// what they wrote. A page that does not answer holds a clearing for the call
+	// deadline of fill, which is half of this.
+	stopTimeout = 10 * time.Second
+	stopping    = "the native host is stopping"
 )
 
 // errNameInUse is a second instance asking for the name of a live one.
@@ -43,6 +48,7 @@ type relay struct {
 	name    string // the instance's
 	welcome json.RawMessage
 	served  sync.WaitGroup // the connections' goroutines
+	filling sync.WaitGroup // open realms that a fill has written to
 
 	writeMu sync.Mutex
 	browser io.Writer
@@ -53,6 +59,7 @@ type relay struct {
 	nextID  int64
 	pending map[int64]request
 	conns   map[*hostConn]bool
+	stopped bool // by a signal: only what clears a page still passes
 	closed  bool // no more connections are admitted
 	socket  int  // connections from the socket
 }
@@ -63,6 +70,7 @@ type request struct {
 	id    int64 // the one the connection gave it
 	op    string
 	realm string
+	clear bool // a call that clears what a fill wrote
 }
 
 type hostConn struct {
@@ -71,12 +79,14 @@ type hostConn struct {
 	done    chan struct{}
 	once    sync.Once
 	tab     string          // of the host's own connection, for a fill there
-	realms  map[string]bool // guarded by relay.mu
+	realms  map[string]bool // whether a fill wrote there; guarded by relay.mu
 	pending int             // guarded by relay.mu
 }
 
 // Serve runs the host for the caller the browser named, over the browser's
-// native messaging streams, until the browser closes them or ctx ends.
+// native messaging streams, until the browser closes them or ctx ends. When ctx
+// ends first, it gives up the socket, then lasts up to stopTimeout longer for
+// the running fills to clear what they wrote.
 func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Writer) error {
 	if caller != Origin {
 		return errors.New("refusing a caller that is not the acred extension")
@@ -105,6 +115,7 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 	if err != nil {
 		return refuse(err)
 	}
+	release = sync.OnceFunc(release)
 
 	r := &relay{
 		uid: h.UID, name: greeting.Name, welcome: welcome, browser: out, broken: make(chan struct{}),
@@ -143,12 +154,13 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 			}
 			// A fill can take a minute, and needs this loop for its answers.
 			r.mu.Lock()
-			if !r.closed {
+			if !r.closed && !r.stopped {
 				person.Go(func() { r.answerPerson(personCtx, h, m) })
 			}
 			r.mu.Unlock()
 		}
 	}()
+	abandoned := false
 	select {
 	case err = <-ended:
 		if errors.Is(err, io.EOF) {
@@ -156,6 +168,15 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 		}
 	case <-ctx.Done():
 		err = nil
+		// The next host can have the name while this one clears.
+		release()
+		select {
+		case <-r.stop(&person):
+		case <-ended: // nothing can be cleared without the browser
+		case <-r.broken:
+		case <-time.After(stopTimeout):
+			abandoned = true
+		}
 	case <-r.broken:
 		err = errors.New("cannot write to the browser")
 	}
@@ -167,9 +188,37 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 		c.close()
 	}
 	r.mu.Unlock()
-	person.Wait()
-	r.served.Wait()
+	// What did not end in time may never do so.
+	if !abandoned {
+		person.Wait()
+		r.served.Wait()
+	}
 	return err
+}
+
+// stop fails every request that does not clear a page, now and from here on, so
+// that each running fill ends and clears as it does when a call fails. The
+// channel closes once the person's requests have ended and no realm that a fill
+// wrote to is open.
+func (r *relay) stop(person *sync.WaitGroup) <-chan struct{} {
+	r.mu.Lock()
+	r.stopped = true
+	for id, p := range r.pending {
+		if p.clear || p.op == opClose {
+			continue
+		}
+		delete(r.pending, id)
+		p.conn.pending--
+		p.conn.send(message{ID: p.id, Error: &wireError{Code: acrederr.BrowserUnavailable, Message: stopping}})
+	}
+	r.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		person.Wait()
+		r.filling.Wait()
+		close(done)
+	}()
+	return done
 }
 
 // add admits and serves a connection of the served user, or returns nil.
@@ -181,11 +230,11 @@ func (r *relay) add(conn net.Conn) *hostConn {
 }
 
 // admitConn serves a connection: one of the socket's, or with a tab, the host's
-// own, which does not count against the socket's.
+// own, which does not count against the socket's. A stopped host takes none.
 func (r *relay) admitConn(conn net.Conn, tab string) *hostConn {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed || tab == "" && r.socket >= maxConns {
+	if r.closed || r.stopped || tab == "" && r.socket >= maxConns {
 		return nil
 	}
 	c := &hostConn{
@@ -245,6 +294,11 @@ func (r *relay) serve(c *hostConn) {
 		}
 		maps.DeleteFunc(r.pending, func(_ int64, p request) bool { return p.conn == c })
 		realms := slices.Collect(maps.Keys(c.realms))
+		for _, wrote := range c.realms {
+			if wrote {
+				r.filling.Done()
+			}
+		}
 		r.mu.Unlock()
 		for _, realm := range realms {
 			r.closeRealm(realm)
@@ -293,6 +347,10 @@ func (r *relay) admit(c *hostConn, m message, args socketArgs) (out message, cod
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var forwarded socketArgs
+	clears := m.Op == opCall && args.Op == "clear"
+	if r.stopped && !clears && m.Op != opClose {
+		return out, acrederr.BrowserUnavailable, stopping
+	}
 	switch m.Op {
 	case opPages:
 		forwarded = socketArgs{Origins: args.Origins}
@@ -302,15 +360,24 @@ func (r *relay) admit(c *hostConn, m message, args socketArgs) (out message, cod
 		}
 		r.nextID++
 		forwarded = socketArgs{Page: args.Page, Realm: strconv.FormatInt(r.nextID, 10)}
-		c.realms[forwarded.Realm] = true
+		c.realms[forwarded.Realm] = false
 	case opCall, opClose:
-		if !c.realms[args.Realm] {
+		wrote, open := c.realms[args.Realm]
+		if !open {
 			return out, acrederr.NotPermitted, "this connection has no such realm"
 		}
 		forwarded = socketArgs{Realm: args.Realm}
 		if m.Op == opCall {
 			forwarded.Op, forwarded.Arg = args.Op, args.Arg
+			// "fill" is the operation that writes secrets to the page.
+			if args.Op == "fill" && !wrote {
+				c.realms[args.Realm] = true
+				r.filling.Add(1)
+			}
 		} else {
+			if wrote {
+				r.filling.Done()
+			}
 			delete(c.realms, args.Realm)
 		}
 	default:
@@ -329,7 +396,7 @@ func (r *relay) admit(c *hostConn, m message, args socketArgs) (out message, cod
 	}
 	c.pending++
 	r.nextID++
-	r.pending[r.nextID] = request{conn: c, id: m.ID, op: m.Op, realm: forwarded.Realm}
+	r.pending[r.nextID] = request{conn: c, id: m.ID, op: m.Op, realm: forwarded.Realm, clear: clears}
 	return message{ID: r.nextID, Op: m.Op, Args: data}, "", ""
 }
 

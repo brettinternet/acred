@@ -39,6 +39,7 @@ type fakeExtension struct {
 	in     *io.PipeWriter
 	out    *io.PipeReader
 	served chan error
+	stop   context.CancelFunc // as a signal does
 }
 
 func startHost(t *testing.T, h Host, caller, name string) (*fakeExtension, message) {
@@ -53,6 +54,7 @@ func startHostRunning(t *testing.T, h Host, caller, name, script string) (*fakeE
 	outR, outW := io.Pipe()
 	e := &fakeExtension{in: inW, out: outR, served: make(chan error, 1)}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	e.stop = cancel
 	go func() {
 		e.served <- h.Serve(ctx, caller, inR, outW)
 		_ = inR.Close()
@@ -310,6 +312,81 @@ func TestOnlyThePersonsFillCarriesTheTab(t *testing.T) {
 	reply, err := readFrame(e.out, toBrowserLimit)
 	if err != nil || reply.ID != 1 || reply.Op != "" || reply.Error != nil {
 		t.Fatalf("answer to the extension = %+v, %v", reply, err)
+	}
+}
+
+// A signalled host lasts for the fills that wrote to a page, and passes the
+// browser nothing of them but what clears it. It waits for no fill once the
+// browser is gone, and for none that wrote nothing.
+func TestStoppedHostPassesOnlyWhatClears(t *testing.T) {
+	dir := testHome(t)
+	e, _ := startHost(t, Host{Dir: dir, UID: os.Getuid()}, Origin, "chromium")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c, err := Dial(ctx, "chromium")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	// The browser answers all but a fill, which its page is busy with.
+	asked := make(chan string, 16)
+	go func() {
+		for {
+			m, err := readFrame(e.out, toBrowserLimit)
+			if err != nil {
+				return
+			}
+			var args socketArgs
+			_ = json.Unmarshal(m.Args, &args)
+			asked <- m.Op + " " + args.Op
+			if args.Op != "fill" {
+				_ = writeFrame(e.in, message{ID: m.ID, Result: json.RawMessage(`{}`)}, fromBrowserLimit)
+			}
+		}
+	}()
+	open := func() fill.Realm {
+		t.Helper()
+		r, err := c.Open(ctx, "1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-asked
+		return r
+	}
+	wrote, unwritten := open(), open()
+	filled := make(chan error, 1)
+	go func() {
+		_, err := wrote.Call(ctx, "fill", nil)
+		filled <- err
+	}()
+	<-asked
+
+	e.stop()
+	if err := <-filled; !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
+		t.Fatalf("the running fill = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "chromium.sock")); !os.IsNotExist(err) {
+		t.Fatalf("socket of a stopped host: %v", err)
+	}
+	if _, err := unwritten.Call(ctx, "fill", nil); !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
+		t.Fatalf("a fill after the signal = %v", err)
+	}
+	if _, err := wrote.Call(ctx, "clear", nil); err != nil {
+		t.Fatalf("clear = %v", err)
+	}
+	if got := <-asked; got != "call clear" {
+		t.Fatalf("the browser was asked %q, want the clear alone", got)
+	}
+	select {
+	case <-e.served:
+		t.Fatal("the host ended with the realm of the fill open")
+	case <-time.After(100 * time.Millisecond):
+	}
+	_ = e.in.Close()
+	select {
+	case <-e.served:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the host waits although the browser is gone")
 	}
 }
 

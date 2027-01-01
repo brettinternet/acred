@@ -73,7 +73,7 @@ func (r *relay) connect(ctx context.Context, tab string) (*Client, error) {
 	c := r.admitConn(far, tab)
 	if c == nil {
 		_ = near.Close()
-		return nil, Unavailable(r.name, nil, "the host is stopping")
+		return nil, Unavailable(r.name, nil, stopping)
 	}
 	client := &Client{name: r.name, conn: near, pending: map[int64]chan message{}}
 	if err := client.greet(ctx); err != nil {
