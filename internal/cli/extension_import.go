@@ -42,10 +42,10 @@ func importFromExtension(ctx context.Context, ops operations, args json.RawMessa
 	if err := decodeArgs(args, &in); err != nil {
 		return nil, err
 	}
-	// One entry for the import, unless it was asked for nothing.
+	// One entry for the import, unless it was declined or asked for nothing.
 	written := 0
 	defer func() {
-		if written > 0 || err != nil {
+		if written > 0 || err != nil && !errors.Is(err, errDeclined) {
 			ops.recordBulk(ctx, "import", written, err)
 		}
 	}()

@@ -399,7 +399,10 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 	case errors.Is(err, confirm.ErrUnavailable):
 		return unavailable
 	case errors.Is(err, errDeclined), errors.Is(err, errUnanswered):
-		return notPermitted("the change was not confirmed; nothing was changed", nil)
+		// With the answer, which the record of an import goes by.
+		return &acrederr.Error{
+			Code: acrederr.NotPermitted, Message: "the change was not confirmed; nothing was changed", Err: err,
+		}
 	case errors.Is(err, extension.ErrQuestionOpen):
 		return notPermitted("another question is waiting to be confirmed; answer it, then ask again", nil)
 	case err != nil:

@@ -96,8 +96,9 @@ func TestExtensionImportRefused(t *testing.T) {
 		id := h.imports(file)
 		h.question().answer <- false
 		h.wants(id, acrederr.NotPermitted)
-		if got := h.stored(); len(got) != 0 {
-			t.Fatalf("stored %v", got)
+		entries, err := h.log.Entries()
+		if got := h.stored(); len(got) != 0 || len(entries) != 0 || err != nil {
+			t.Fatalf("stored %v, recorded %+v, %v", got, entries, err)
 		}
 	})
 	t.Run("denied while asked", func(t *testing.T) {
@@ -197,6 +198,21 @@ func TestExtensionImportTellsNothingOfAccounts(t *testing.T) {
 	}
 	if got := h.reads.Load() - reads; got != 0 {
 		t.Fatalf("%d secrets read", got)
+	}
+}
+
+// An account stands for one login of the file, so that importing again after a
+// stop adds the rest.
+func TestExtensionImportResumes(t *testing.T) {
+	h := startBrowserHost(t, "allow", true)
+	first := line("bank", "https://bank.example", fakePassword)
+	h.imported(h.imports(importHeader + first))
+	both := importHeader + first + line("bank", "https://bank.example", "second-password")
+	if got := h.imported(h.imports(both)); got.Added != 1 || got.Here != 1 {
+		t.Fatalf("result = %+v", got)
+	}
+	if got := h.imported(h.imports(both)); got.Added != 0 || got.Here != 2 {
+		t.Fatalf("again = %+v", got)
 	}
 }
 
