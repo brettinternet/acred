@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -127,6 +128,85 @@ func TestFormClearsAndRestores(t *testing.T) {
 	press(t, m, "tab", "tab", "tab", "enter", "c", "tab", "z", "q", "x", "j", "ctrl+t")
 	if strings.Contains(screenText(m), "zqxj") {
 		t.Fatalf("made a field that is not secret:\n%s", screenText(m))
+	}
+}
+
+// The account that has the username is offered in place of a second one. Taking
+// it keeps what it has, adds what was typed, and draws no typed secret, a field
+// it holds unmasked included; no saves a second one, and esc saves nothing.
+func TestFormOffersTheExistingAccount(t *testing.T) {
+	client := formAccount(t)
+	client.values = append(client.values, Value{Name: "company", Value: "initech"})
+	offer := &SecondCopy{Account: client.accounts[0]}
+	client.refusals = []error{offer, offer, offer}
+	m := start(t, client)
+	press(t, m, "a")
+	paste(t, m, "https://gist.github.example")
+	press(t, m, "tab", "tab")
+	paste(t, m, "ann")
+	press(t, m, "tab")
+	paste(t, m, "qzx-password-qzx")
+	press(t, m, "tab", "tab", "enter")
+	paste(t, m, "company")
+	press(t, m, "tab")
+	paste(t, m, "jvq-company-jvq")
+
+	press(t, m, "ctrl+s")
+	if !strings.Contains(screenText(m), "github has this username on this website. Edit it instead? y/n") {
+		t.Fatalf("not offered:\n%s", screenText(m))
+	}
+	press(t, m, "esc")
+	if m.form == nil || m.form.alias != "" || len(client.saves) != 1 {
+		t.Fatalf("esc: %d saves\n%s", len(client.saves), screenText(m))
+	}
+
+	press(t, m, "ctrl+s", "y")
+	if view := screenText(m); strings.Contains(view, "qzx-") || strings.Contains(view, "jvq-") ||
+		!strings.Contains(view, "edit github") || !strings.Contains(view, "removed when saved") {
+		t.Fatalf("not the edit:\n%s", view)
+	}
+	keep := Input{Keep: true}
+	want := Form{
+		Alias: "github", SavedAt: client.accounts[0].SavedAt, Name: "github", Agents: m.form.agents.savedChoice,
+		Sites:    []SiteInput{{"https://github.example", "website"}, {"https://gist.github.example", ""}},
+		Username: keep, Password: Input{Text: "qzx-password-qzx"}, TOTP: keep,
+		Fields: []FieldInput{{Name: "pin", Secret: true, Keep: true}, {Name: "company", Value: "jvq-company-jvq", Secret: true}},
+	}
+	if got := m.form.build(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+	press(t, m, "esc", "y", "a")
+	paste(t, m, "https://gist.github.example")
+	press(t, m, "ctrl+s", "n")
+	if last := client.saves[len(client.saves)-1]; m.form != nil || !last.Anyway || last.Alias != "" {
+		t.Fatalf("no second one: %+v\n%s", last, screenText(m))
+	}
+}
+
+// A question that the window cannot show whole says so, and takes no yes.
+func TestQuestionThatDoesNotFit(t *testing.T) {
+	for _, size := range [][2]int{{24, 8}, {40, 12}, {80, 24}} {
+		for _, answer := range []string{"n", "esc"} {
+			m := start(t, formAccount(t))
+			m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			yes := false
+			m.ask = &question{
+				text: strings.Repeat("long ", size[0]*size[1]/4),
+				yes:  func() tea.Cmd { yes = true; return nil },
+				n:    func() tea.Cmd { yes = true; return nil },
+			}
+			if view := screenText(m); !strings.Contains(view, "Window too small · n") {
+				t.Errorf("%v:\n%s", size, view)
+			}
+			press(t, m, "y")
+			if m.ask == nil {
+				t.Fatalf("%v: y answered", size)
+			}
+			press(t, m, answer)
+			if m.ask != nil || yes {
+				t.Errorf("%v: %s: asked %v, yes %v", size, answer, m.ask != nil, yes)
+			}
+		}
 	}
 }
 

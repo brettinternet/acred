@@ -24,6 +24,10 @@ func (m *model) View() tea.View {
 	if (long || m.ask != nil) && spansWidth(left) > m.width-1 {
 		notice, left = m.notice(height, left), nil
 		height -= len(notice)
+		// The question is cut, and takes no yes.
+		if m.ask != nil && !m.readable() {
+			left = []span{{" ▲ ", m.theme.warning}, {"Window too small · ", m.theme.text}, {"n", m.theme.key}}
+		}
 	}
 	switch m.screen {
 	case statusScreen:

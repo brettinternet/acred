@@ -56,6 +56,9 @@ type Form struct {
 
 	Fields []FieldInput
 	Agents string
+
+	// Anyway adds an account for a username that one of the website has.
+	Anyway bool
 }
 
 // Place is where in a form something was typed.
@@ -81,6 +84,12 @@ type FieldError struct {
 }
 
 func (e *FieldError) Error() string { return e.Message }
+
+// SecondCopy is the refusal of a new account whose username Account, of the same
+// website, has already.
+type SecondCopy struct{ Account vault.AccountSummary }
+
+func (e *SecondCopy) Error() string { return "this website has an account with this username" }
 
 // ErrSiteHTTP is an http site that takes "allow http".
 var ErrSiteHTTP = errors.New(`http on a host that is not this machine needs "allow http"`)
@@ -185,8 +194,10 @@ type form struct {
 	run     int
 	from    screen // to go back to
 	alias   string // of the account edited, empty to add
+	summary vault.AccountSummary
 	savedAt time.Time
 	loading bool
+	typed   *form // to add what it holds to the account, until that is read
 
 	name, addSite, allow, username, password, totp, addField, agents *formRow
 
@@ -211,7 +222,8 @@ type form struct {
 type question struct {
 	text    string
 	yes, no func() tea.Cmd
-	quit    bool // ctrl+c again quits
+	n       func() tea.Cmd // where n does not do what esc does
+	quit    bool           // ctrl+c again quits
 }
 
 type (
@@ -249,7 +261,7 @@ func (m *model) openForm(a *vault.AccountSummary) tea.Cmd {
 	var alias string
 	if a != nil {
 		alias = a.Alias
-		f.alias, f.savedAt = a.Alias, a.SavedAt
+		f.alias, f.summary, f.savedAt = a.Alias, *a, a.SavedAt
 	}
 	m.form, m.screen = f, formScreen
 	run, client := f.run, m.client
@@ -272,7 +284,7 @@ func (m *model) opened(msg openedMsg) tea.Cmd {
 	}
 	f.cancel()
 	if msg.err != nil {
-		m.closeForm()
+		m.stopLoading()
 		m.failed = msg.err
 		return nil
 	}
@@ -296,7 +308,7 @@ func (m *model) opened(msg openedMsg) tea.Cmd {
 		return m.suggestName()
 	}
 
-	s := m.summaryOf(f.alias)
+	s := f.summary
 	saved := func(r *formRow, text string, source Source) {
 		r.saved, r.savedText, r.savedSource, r.savedChoice = true, text, source, r.choice
 		r.restore()
@@ -337,7 +349,81 @@ func (m *model) opened(msg openedMsg) tea.Cmd {
 		}
 	}
 	f.initial = f.build()
+	if f.typed != nil {
+		m.addTyped(f.typed)
+		f.typed = nil
+	}
 	return nil
+}
+
+// addTyped puts what was typed to add an account into the form of the one that
+// has its username. That one's name, and what was not typed, stay.
+func (m *model) addTyped(typed *form) {
+	f := m.form
+	f.allowHTTP, f.focus = typed.allowHTTP, f.password
+	sites, _ := typed.filledSites()
+	for _, r := range sites {
+		site, err := m.client.Site(r.input.text, typed.allowHTTP)
+		if err != nil {
+			site = r.input.text
+		}
+		i := slices.IndexFunc(f.sites, func(s *formRow) bool { return s.saved && s.savedText == site })
+		switch {
+		case i < 0:
+			f.sites = append(f.sites, r)
+			if f.focus == f.password {
+				f.focus = r
+			}
+		case r.choice != "":
+			f.sites[i].choice = r.choice
+		}
+	}
+	take := func(to, from *formRow) {
+		same := to.saved && to.savedSource == from.source && to.savedText == from.input.text
+		if !same && (from.input.text != "" || from.source == Generated) {
+			to.source, to.input, to.edited = from.source, from.input, true
+		}
+	}
+	take(f.username, typed.username)
+	take(f.password, typed.password)
+	take(f.totp, typed.totp)
+	for _, r := range typed.filledFields() {
+		name := strings.TrimSpace(r.name.text)
+		i := slices.IndexFunc(f.fields, func(s *formRow) bool { return strings.EqualFold(s.name.text, name) })
+		switch {
+		case i < 0:
+			f.fields = append(f.fields, r)
+		case f.fields[i].secret == r.secret:
+			take(f.fields[i], r)
+		// A saved field stays as secret as it is, so one typed as the other takes
+		// its place.
+		case r.input.text != "":
+			f.fields[i].input, f.fields[i].edited = lineInput{}, true
+			f.fields = append(f.fields, r)
+		}
+	}
+	if typed.agents.choice != vault.AgentsAllow {
+		f.agents.choice = typed.agents.choice
+	}
+}
+
+// offerExisting asks whether to edit a, which has the typed username, in place
+// of adding another account.
+func (m *model) offerExisting(a vault.AccountSummary) {
+	f := m.form
+	m.ask = &question{
+		text: a.Alias + " has this username on this website. Edit it instead?",
+		yes: func() tea.Cmd {
+			m.closeForm()
+			// As after an add, so that the saved account is in view.
+			m.filter = lineInput{}
+			cmd := m.openForm(&a)
+			m.form.typed = f
+			return cmd
+		},
+		n:  func() tea.Cmd { return m.save(true) },
+		no: func() tea.Cmd { m.message = "Not saved"; return nil },
+	}
 }
 
 // offeredSite is the site of an open tab that no account fits, if there is
@@ -432,7 +518,12 @@ func (f *form) filledFields() []*formRow {
 	})
 }
 
-func (f *form) changed() bool { return !f.loading && !reflect.DeepEqual(f.build(), f.initial) }
+func (f *form) changed() bool {
+	if f.loading {
+		return f.typed != nil
+	}
+	return !reflect.DeepEqual(f.build(), f.initial)
+}
 
 // stop is a place the focus can be.
 type stop struct {
@@ -502,7 +593,7 @@ func (m *model) formKey(key, text string) tea.Cmd {
 	if key == "esc" {
 		switch {
 		case f.loading:
-			m.closeForm()
+			m.stopLoading()
 		case f.saving:
 			f.cancelled = true
 			f.cancel()
@@ -523,7 +614,7 @@ func (m *model) formKey(key, text string) tea.Cmd {
 	case "shift+tab", "up", "ctrl+p":
 		m.moveFocus(-1)
 	case "ctrl+s":
-		return m.save()
+		return m.save(false)
 	case "enter":
 		switch r.kind {
 		case rowAddSite, rowAddField:
@@ -704,8 +795,9 @@ func (m *model) cycle(r *formRow) {
 // masked reports whether the row holds a typed secret.
 func (r *formRow) masked() bool { return r.secret && r.source == Typed && !r.asSaved() }
 
-// save sends the form to be saved. The save may ask a question, and wait.
-func (m *model) save() tea.Cmd {
+// save sends the form to be saved, anyway as a second account for its username.
+// The save may ask a question, and wait.
+func (m *model) save(anyway bool) tea.Cmd {
 	f := m.form
 	for _, r := range m.rows() {
 		r.err, r.show = "", false
@@ -713,6 +805,7 @@ func (m *model) save() tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
 	f.saving, f.declined, f.cancelled, f.cancel = true, false, false, cancel
 	run, client, built := f.run, m.client, f.build()
+	built.Anyway = anyway
 	// Room for a question and the end, so that nothing waits for a program that
 	// has quit.
 	events := make(chan tea.Msg, 2)
@@ -767,6 +860,7 @@ func (m *model) saved(msg savedMsg) tea.Cmd {
 	if msg.err != nil {
 		var refused *FieldError
 		var unfinished *vault.UnfinishedRename
+		var second *SecondCopy
 		switch {
 		// It says what is in the store now, however the save was stopped.
 		case errors.As(msg.err, &unfinished):
@@ -778,6 +872,9 @@ func (m *model) saved(msg savedMsg) tea.Cmd {
 			m.refused(refused)
 		case f.cancelled || errors.Is(msg.err, context.Canceled):
 			m.message = "Cancelled"
+		// Not over the question of ctrl+c.
+		case errors.As(msg.err, &second) && m.ask == nil:
+			m.offerExisting(second.Account)
 		default:
 			m.failed = msg.err
 		}
@@ -831,6 +928,19 @@ func (m *model) refused(e *FieldError) {
 	r.err = e.Message
 	m.focusOn(r, onName)
 	m.message = "Not saved"
+}
+
+// stopLoading leaves a form that is not read: for the one whose values it was to
+// take, if there is one.
+func (m *model) stopLoading() {
+	typed := m.form.typed
+	if typed == nil {
+		m.closeForm()
+		return
+	}
+	m.form.cancel()
+	// A question of ctrl+c stays, so that its answer is not typed.
+	m.form = typed
 }
 
 func (m *model) closeForm() {

@@ -42,6 +42,12 @@ func TestTUISavesAsAccountAddDoes(t *testing.T) {
 		Fields:   []tui.FieldInput{{Name: "company", Value: "initech"}, {Name: "pin", Value: "4321", Secret: true}},
 	}
 	client.deps = h.deps
+	// The username is taken on the website, so the account that has it is offered.
+	var second *tui.SecondCopy
+	if _, err := client.Save(t.Context(), form, ask); !errors.As(err, &second) || second.Account.Alias != "added" {
+		t.Fatalf("second copy: %v", err)
+	}
+	form.Anyway = true
 	if name, err := client.Save(t.Context(), form, ask); err != nil || name != "formed" {
 		t.Fatalf("save: %q, %v", name, err)
 	}

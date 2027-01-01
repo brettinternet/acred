@@ -538,13 +538,16 @@ func (m *model) interrupt() tea.Cmd {
 }
 
 // answer takes y or n for the question. A question that is not all in view is
-// not answered yes.
+// not answered yes, and n then does what esc does.
 func (m *model) answer(key string) tea.Cmd {
 	q := m.ask
 	switch {
 	case key == "y" && m.readable():
 		m.ask = nil
 		return q.yes()
+	case key == "n" && q.n != nil && m.readable():
+		m.ask = nil
+		return q.n()
 	case key == "n" || key == "esc":
 		m.ask = nil
 		if q.no != nil {

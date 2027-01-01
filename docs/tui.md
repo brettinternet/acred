@@ -181,7 +181,7 @@ So over SSH the value lands on the clipboard of the computer the person sits at,
 
 One form adds and edits. Adding starts with nothing saved. A changed name renames the account. **Agents** is whether agents may use it: `allow`, `confirm`, or `deny`, the words of [`extension.save`](design.md#configuration). `ctrl+t` changes it, and on a site changes how much of the website it covers: `only this host`, `whole website`, or `whole website, agents too`.
 
-- **Add** offers the site of an open tab that no account fits, if there is exactly one, and suggests the name as `account add` does. What a site becomes is shown as it is typed. A name that is taken is refused at its field, since `e` is how an account is changed.
+- **Add** offers the site of an open tab that no account fits, if there is exactly one, and suggests the name as `account add` does. What a site becomes is shown as it is typed. A name that is taken is refused at its field, since `e` is how an account is changed. Where an account of the website has the typed username, [it is offered instead](design.md#one-account-across-a-website).
 - **Edit** (`e`) opens filled in, and **what is not touched stays**. A saved secret is eight bullets marked `saved`, and its value is not in the form. The first key replaces the whole of it. Clearing a field removes it, and it then says `removed when saved`. `ctrl+r` puts back what was saved, in any field.
 - The right side says what a save will do with each value: `saved` stays, `typed`, `generated`, or `command` replaces it, and `removed when saved` drops it. A saved value whose type is changed, with nothing typed yet, stays, marked `saved value stays` or `saved command stays`. A passkey is there as `kept`, and cannot be typed.
 - `tab` and `enter` move to the next field. On Username, Password, and TOTP secret, `ctrl+t` changes between typing the value and naming a command that prints it, and on Password also a [generated](design.md#accounts-and-secrets) one. A command is shown as it is typed, as on the command line. A saved one is marked `saved · command` and not shown, since it can hold a token.
@@ -193,6 +193,7 @@ One form adds and edits. Adding starts with nothing saved. A changed name rename
 - A refusal is shown at its field and keeps what was typed. No refusal repeats a site, name, or value.
 - `esc` asks before it discards a form in which anything was changed, and so does `ctrl+c`, the only key that quits from a form. While a save runs, `esc` cancels it.
 - **Remove** (`d`) asks, naming the account and its sites. `y` removes.
+- A question that the window cannot show whole takes no yes. The status line says `Window too small`, and `n` or `esc` declines; a larger window shows it all.
 - Editing and removing apply only if the account is still the one that was shown. Otherwise they are refused, to be tried again.
 
 An account saved or edited here has `created_via` `cli`. The rules of an edit, which are what is kept, what is removed, and what counts as a new site, are [those of design.md](design.md#editing-an-account), in one implementation that the extension is to use.
