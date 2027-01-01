@@ -1,9 +1,9 @@
 // The worker answers the native host's four operations: pages, open, call, and
 // close. For the extension's own pages, the keyboard shortcut, and the
-// right-click menu it also asks the host to list, view, fill, save, remove, show,
-// and copy. It stores nothing but the instance's name, and nothing here may log a
-// message or keep one: the arguments of a fill and of a save, and the answer to a
-// show, hold secrets.
+// right-click menu it also asks the host to list, view, fill, save, remove,
+// import, show, and copy. It stores nothing but the instance's name, and nothing
+// here may log a message or keep one: the arguments of a fill, a save, and an
+// import, and the answer to a show, hold secrets.
 
 import { connect, rename, serve, unavailable, wake } from "./host";
 import { PROGRESS, REVEAL, type Replies, type Request } from "./messages";
@@ -14,6 +14,11 @@ import { bind, operations } from "./realms";
 // content script.
 const own = (sender: chrome.runtime.MessageSender | undefined) =>
   sender?.id === chrome.runtime.id && !!sender.url?.startsWith(chrome.runtime.getURL(""));
+
+// Whether it is from the settings page, which alone may import. A popup closes
+// when the system's file dialog opens.
+const fromSettings = (sender: chrome.runtime.MessageSender) =>
+  sender.url?.split(/[?#]/)[0] === chrome.runtime.getURL("options.html");
 
 const FAILED = "the extension failed";
 
@@ -36,6 +41,11 @@ async function answer(request: Request): Promise<Replies[Request["op"]]> {
       return change("save", request.account);
     case "remove":
       return change("remove", request.account);
+    case "import": {
+      const answered = change("import", request.file);
+      request.file = undefined; // nothing of it is kept once it is sent
+      return answered;
+    }
     case "rename":
       await rename(request.name);
       return status();
@@ -54,6 +64,10 @@ function failed(request: Request): Replies[Request["op"]] {
 
 chrome.runtime.onMessage.addListener((request: Request, sender, respond) => {
   if (!own(sender)) return;
+  if (request?.op === "import" && !fromSettings(sender)) {
+    respond(unavailable("only the settings page imports"));
+    return;
+  }
   answer(request)
     .catch(() => failed(request))
     .then(respond);

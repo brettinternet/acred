@@ -42,6 +42,9 @@ type grant struct {
 	// imports permits adding the logins of another manager's export, and taking
 	// its password and TOTP secret into an account that has one.
 	imports bool
+	// addsOnly says that an import of this client takes a login that an account
+	// has for one that is here, whatever its values, and so changes none.
+	addsOnly bool
 	// edit permits changing an account's setting for agents and the choice for one
 	// of its sites, and, with save, editing it.
 	edit bool

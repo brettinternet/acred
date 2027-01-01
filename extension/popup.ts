@@ -3,16 +3,9 @@
 
 import { openAccount, type Away } from "./account";
 import { openForm, windowed } from "./form";
-import {
-  PROGRESS,
-  type Failure,
-  type Other,
-  type Progress,
-  type Refused,
-  type Running,
-} from "./messages";
+import type { Failure, Other, Refused, Running } from "./messages";
 import { pattern, webURL } from "./origins";
-import { $, element, fail, isolated, reveal, say, send, spelled } from "./ui";
+import { $, element, ended, fail, isolated, reveal, say, send, spelled } from "./ui";
 
 let site: URL | null = null; // the URL of the tab, if it is a web page
 // As the list was last read: the names of the accounts of other sites, whether
@@ -284,22 +277,6 @@ async function showFailure(failure: Failure): Promise<void> {
   reveal();
   await send({ op: "seen" });
 }
-
-// Waits until the worker says that nothing runs, and how the last of it failed.
-const ended = (alias: string) =>
-  new Promise<Progress>((resolve) => {
-    const port = chrome.runtime.connect(undefined, { name: PROGRESS });
-    port.onMessage.addListener((message) => {
-      const now = message as Progress;
-      if (now.running) return;
-      port.disconnect();
-      resolve(now);
-    });
-    port.onDisconnect.addListener(() => {
-      const message = "the extension stopped before it said how this ended";
-      resolve({ failure: { alias, message } });
-    });
-  });
 
 // Shows what runs until it ends. A fill that succeeds closes the popup, which
 // gives the keyboard back to the page.

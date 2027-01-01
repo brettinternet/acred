@@ -86,7 +86,7 @@ When the browser finds no native host, the popup shows only how to install acred
 - **Show**, beside the label of a password or a secret field, shows what was typed, and "Hide" masks it. It is there only while something is typed, and a sent or closed form is masked again. A page snapshot taken by an agent shows a masked input as bullets, and a shown one in plaintext.
 - **A line break** in text pasted or dropped into the password or a secret value, other than at its very end, is refused: the input takes none of the text, and the message is the one acred gives. The browser would otherwise make the break a space and save another secret. A break at the very end is dropped.
 
-A popup closes when it loses the focus, as it may to the system's confirmation. The worker therefore owns a save or a removal, as it already owns a fill:
+A popup closes when it loses the focus, as it may to the system's confirmation. The worker therefore owns a save, a removal, or an import, as it already owns a fill:
 
 | The change | Popup or window still open                                    | Popup closed                                            |
 | ---------- | ------------------------------------------------------------- | ------------------------------------------------------- |
@@ -100,7 +100,11 @@ A save that fails leaves the form as it was, with the focus on the button that s
 
 ### Settings
 
-What the browser also opens from its own menu: the browser name that `--extension` takes, and the sites agents may use, each with "Remove". Both are rarely changed, so they are not in the popup.
+What the browser also opens from its own menu: the browser name that `--extension` takes, "Import accounts…", and the sites agents may use, each with "Remove". All are rarely used, so they are not in the popup.
+
+"Import accounts…" opens the system's file dialog, which would close a popup, and [imports](design.md#importing-in-the-extension) the file that is chosen. The button reads "Waiting for approval…" until the import ends, and it and the browser name are disabled, since a rename ends the connection. A settings page opened meanwhile waits in the same way. A worker carries the import on if the page closes, and marks how it ended as for a save.
+
+The result takes the place of the message, under the button, which stays where it is: how many were added, were already here, and were skipped, that the file still holds every password in the clear, and each skipped login with why, in a list that scrolls, followed by "and _n_ more" where not all are named. A name is drawn as in the popup, with hidden characters as their codes. A file too large to send is refused in the page, before it is read, with `acred import`.
 
 ## Failures
 

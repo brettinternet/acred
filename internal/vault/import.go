@@ -147,7 +147,11 @@ func (l storedLogins) of(login Account) []*AccountSummary {
 // it would be in an empty store, so that an import that stopped adds the rest. A
 // new one whose name is taken gets a number. The secret of an account is read
 // only to compare such a login.
-func (s *Service) CompareImport(ctx context.Context, accounts []Account) ([]Imported, error) {
+//
+// With addOnly, an account with the login's username and one of its sites has it,
+// whatever its values. No secret is read, so that nothing tells what an account
+// holds, not even the time this takes.
+func (s *Service) CompareImport(ctx context.Context, accounts []Account, addOnly bool) ([]Imported, error) {
 	listing, err := s.List(ctx, "")
 	if err != nil {
 		return nil, err
@@ -177,6 +181,10 @@ func (s *Service) CompareImport(ctx context.Context, accounts []Account) ([]Impo
 		for _, here := range logins.of(in.Account) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
+			}
+			if addOnly {
+				in.Here = here
+				break
 			}
 			old, read := secrets[here.Alias]
 			if !read {

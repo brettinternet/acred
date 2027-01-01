@@ -149,6 +149,7 @@ func TestSocketCarriesOnlyTheTransport(t *testing.T) {
 		{opFill, socketArgs{}},
 		{"save", socketArgs{}},
 		{opHello, socketArgs{}},
+		{"import", socketArgs{}},
 		{opCall, socketArgs{Realm: "1", Op: "origin"}},
 		{opClose, socketArgs{Realm: "1"}},
 	} {

@@ -135,6 +135,11 @@ func readImport(ctx context.Context, path string) (importer.File, error) {
 	if err != nil {
 		return importer.File{}, err
 	}
+	return someLogins(file)
+}
+
+// someLogins is file, if at least something of it was read.
+func someLogins(file importer.File) (importer.File, error) {
 	// A file of which nothing was read may still hold passwords.
 	if len(file.Logins)+len(file.Other) == 0 {
 		return importer.File{}, errors.New("no login was found in the file; nothing was imported")
@@ -236,7 +241,7 @@ func (o operations) compareImport(
 			made, at = append(made, account), append(at, i)
 		}
 	}
-	imported, err := accounts.CompareImport(ctx, made)
+	imported, err := accounts.CompareImport(ctx, made, o.grant.addsOnly)
 	if err != nil {
 		return none, err
 	}

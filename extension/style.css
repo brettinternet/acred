@@ -171,8 +171,25 @@ main > p:not([hidden]) + form {
   overflow-y: auto;
 }
 
-#rename + [role="status"] {
+#file + [role="status"] {
   padding: 4px 0;
+}
+
+#import {
+  margin-top: 8px;
+}
+
+/* The logins that an import skipped, which may be many. */
+[role="status"] ul {
+  display: grid;
+  gap: 4px;
+  max-height: 12lh;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+[role="status"] li {
+  display: block;
 }
 
 .bad {

@@ -78,8 +78,9 @@ type tuiImport struct {
 
 func (f *tuiImport) Backup() bool { return false }
 
-// inTUI words a reason that names a flag of the command.
-func inTUI(reason string) string {
+// outsideCommand words a reason that names a flag of the command, for a client
+// that has none.
+func outsideCommand(reason string) string {
 	return strings.ReplaceAll(reason, "needs --allow-http", "needs acred import --allow-http")
 }
 
@@ -96,7 +97,7 @@ func (f *tuiImport) Entries(ctx context.Context, _ string) (tui.Entries, error) 
 		switch {
 		case row.skip != "":
 			e.State = tui.StateSkipped
-			e.Notes = append(e.Notes, "skipped: "+inTUI(row.skip))
+			e.Notes = append(e.Notes, "skipped: "+outsideCommand(row.skip))
 		case row.isHere():
 			e.State = tui.StateHere
 		case row.Here != nil:
@@ -104,7 +105,7 @@ func (f *tuiImport) Entries(ctx context.Context, _ string) (tui.Entries, error) 
 			e.Notes = append(e.Notes, "differs: "+differing(row.Differs))
 		}
 		for _, thing := range row.left {
-			e.Notes = append(e.Notes, "left out: "+inTUI(thing))
+			e.Notes = append(e.Notes, "left out: "+outsideCommand(thing))
 		}
 		entries.Entries[i] = e
 	}

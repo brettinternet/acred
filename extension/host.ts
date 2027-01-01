@@ -139,9 +139,11 @@ function drop(): void {
   for (const { op, resolve } of waiting.values()) {
     const left = ["save", "remove"].includes(op)
       ? "; the change may not have been made"
-      : ["view", "show", "copy"].includes(op)
-        ? ""
-        : "; values may still be in the page";
+      : op === "import"
+        ? "; import the file again for what was not added"
+        : ["view", "show", "copy"].includes(op)
+          ? ""
+          : "; values may still be in the page";
     resolve(unavailable(`the connection to acred was lost${left}`));
   }
   waiting.clear();

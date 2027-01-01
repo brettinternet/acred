@@ -62,8 +62,18 @@ export interface Listed {
   site?: string; // the host it was saved for, if the page is another
 }
 
+// What an import did: how many logins of the file, and of those skipped the
+// first, with why.
+export interface Imported {
+  added: number;
+  here: number;
+  skipped: number;
+  skips?: { name: string; reason: string }[];
+  more?: number; // skipped ones that skips leaves out
+}
+
 export interface Running {
-  op: "fill" | "save" | "remove";
+  op: "fill" | "save" | "remove" | "import";
   alias: string;
 }
 
@@ -78,6 +88,7 @@ export const PROGRESS = "progress";
 export interface Progress {
   running?: Running;
   failure?: Failure;
+  imported?: Imported; // only as an import ends
 }
 
 export interface Status extends Progress {
@@ -96,6 +107,8 @@ export type Request =
   | { op: "fill"; alias: string }
   | { op: "save"; account: Account }
   | { op: "remove"; account: { alias: string } }
+  // From the settings page alone. The file is in base64, and dropped once sent.
+  | { op: "import"; file?: { data: string } }
   | { op: "rename"; name: string };
 
 // An account or token that cannot be read, which the list leaves out.
@@ -144,6 +157,7 @@ export interface Replies {
   remove: Answer<Removed>;
   show: Answer<PersonResults["show"]>; // over a REVEAL port, as copy is
   copy: Answer<PersonResults["copy"]>;
+  import: Answer<Imported>;
   rename: Status;
 }
 
@@ -166,7 +180,8 @@ export type ExtensionRequest =
   | { op: "fill"; args: { tab: string; alias: string } }
   | { op: "save"; args: Account }
   | { op: "remove"; args: { alias: string } }
-  | { op: Reveal["op"]; args: Omit<Reveal, "op"> };
+  | { op: Reveal["op"]; args: Omit<Reveal, "op"> }
+  | { op: "import"; args: { data: string } };
 
 // The host's results of what a person asks.
 export interface PersonResults {
@@ -177,4 +192,5 @@ export interface PersonResults {
   remove: Removed;
   show: { value: string; expires_at?: string }; // when a code ends
   copy: { copied: string }; // the field, and never its value
+  import: Imported;
 }
