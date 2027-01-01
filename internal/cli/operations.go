@@ -145,7 +145,7 @@ func (o operations) fill(
 	if err != nil {
 		return fill.Result{}, err
 	}
-	opts.Reaches = o.grant.accounts.match
+	opts.Reaches, opts.Reach = o.grant.accounts.match, o.deps.reach
 	// A wrong alias is reported as such with no browser running. One the client
 	// does not reach is not looked up: the filler refuses it.
 	if opts.Alias != "" && o.grant.accounts.match(opts.Alias) {
@@ -591,7 +591,7 @@ func (o operations) rename(ctx context.Context, alias, newAlias string, savedAt 
 		return none, refuse("rename")
 	}
 	if vault.ValidateNewAlias(newAlias) != nil {
-		return none, &usageError{msg: aliasRules}
+		return none, &usageError{msg: vault.NameRule}
 	}
 	accounts, err := o.deps.accounts()
 	if err != nil {
@@ -613,9 +613,18 @@ func (o operations) rename(ctx context.Context, alias, newAlias string, savedAt 
 	if err != nil {
 		return none, err
 	}
-	if whole.HasCommand() && !commandAskable(newAlias, whole.Origins, tokenNames(whole)) {
+	// Where no name would fit, the rename makes nothing worse, and a backup says
+	// what else to do.
+	if whole.HasCommand() && !commandAskable(newAlias, whole.Origins, tokenNames(whole)) &&
+		commandAskable("a", whole.Origins, tokenNames(whole)) {
 		return none, notPermitted("this account runs a command, and the question to approve it would not fit "+
 			"with that name; take a shorter name", map[string]any{"alias": account.Alias})
+	}
+	// Nor is a backup made of an account whose websites a restore could not ask about.
+	if !websiteAskable(newAlias, account.Origins, account.Match) &&
+		websiteAskable("a", account.Origins, account.Match) {
+		return none, notPermitted("agents use this account on whole websites, and the question to approve that "+
+			"would not fit with that name; take a shorter name", map[string]any{"alias": account.Alias})
 	}
 	if o.grant.approve != nil {
 		// Refused before the person is asked about it.

@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/brettinternet/acred/internal/origin"
+	"github.com/brettinternet/acred/internal/vault"
 )
 
 // Refusals of a typed site. None repeats it, since it may be a secret typed in
@@ -77,9 +78,13 @@ func suggestedAlias(o string) string {
 	_, host, _ := strings.Cut(o, "://")
 	host = strings.TrimPrefix(strings.TrimPrefix(host, "*."), "www.")
 	host = strings.TrimSuffix(host, ":*")
+	// A name holds no bracket.
+	if rest, ok := strings.CutPrefix(host, "[::1]"); ok {
+		host = "localhost" + rest
+	}
 	// A colon inside an IPv6 host's brackets is not a port's.
 	if i := strings.LastIndexByte(host, ':'); i > strings.LastIndexByte(host, ']') {
 		host = host[:i] + "-" + host[i+1:]
 	}
-	return host
+	return vault.SuggestName(host)
 }

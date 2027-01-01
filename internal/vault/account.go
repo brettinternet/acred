@@ -249,40 +249,6 @@ func CheckPassword(password string) error {
 	return nil
 }
 
-// ValidateAlias rejects an alias that is empty or holds whitespace, control
-// characters, or path separators, so stores may use it as a name or path element.
-func ValidateAlias(alias string) error {
-	if alias == "" {
-		return errors.New("name is empty")
-	}
-	if !utf8.ValidString(alias) {
-		return errors.New("name is not valid UTF-8")
-	}
-	if alias == "." || alias == ".." {
-		return fmt.Errorf("name %q is reserved", alias)
-	}
-	for _, c := range alias {
-		if unicode.IsSpace(c) || unicode.IsControl(c) || c == '/' || c == '\\' {
-			return fmt.Errorf("name %q: whitespace, control characters, and path separators are not allowed", alias)
-		}
-	}
-	return nil
-}
-
-// ValidateNewAlias is ValidateAlias for an account being saved. It also rejects
-// format characters, such as zero-width and bidirectional controls, which can
-// make one alias look like another. An account already stored under such a name
-// can still be read and removed.
-func ValidateNewAlias(alias string) error {
-	if err := ValidateAlias(alias); err != nil {
-		return err
-	}
-	if strings.ContainsFunc(alias, func(c rune) bool { return unicode.Is(unicode.Cf, c) }) {
-		return fmt.Errorf("name %q: invisible format characters are not allowed", alias)
-	}
-	return nil
-}
-
 func createdVia(via string) bool {
 	return via == CreatedViaCLI || via == CreatedViaMCP || via == CreatedViaExtension
 }
@@ -492,8 +458,8 @@ func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 	named := namedFields(m.Values, m.SecretFields)
 	for _, name := range named {
 		if strings.EqualFold(name, FieldPasskey) || strings.EqualFold(name, "new-passkey") {
-			return fail(fmt.Errorf("%w: remove it with acred account rm %s, then add it again with acred account add "+
-				"and another name for that field", errPasskeyFieldName, ShellQuote(alias)))
+			return fail(fmt.Errorf("%w: remove it with %s, then add it again with acred account add "+
+				"and another name for that field", errPasskeyFieldName, AccountCommand("acred account rm", alias, "")))
 		}
 	}
 	if err := CheckFieldNames(named); err != nil {

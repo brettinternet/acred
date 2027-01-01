@@ -121,7 +121,7 @@ func TestRenameRefused(t *testing.T) {
 			before := []vault.Account{whole(t, store, "github"), whole(t, store, "work")}
 			for name, code := range map[string]int{
 				"work": ExitError, "": ExitUsage, "..": ExitUsage, "two words": ExitUsage, "a/b": ExitUsage,
-				"git\u200bhub": ExitUsage,
+				"git\u200bhub": ExitUsage, "github\ufe0f": ExitUsage, "github\u3164": ExitUsage, "-work": ExitUsage,
 			} {
 				h.run(t, code, "account", "edit", "github", "--name", name)
 			}

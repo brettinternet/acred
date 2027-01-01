@@ -137,7 +137,7 @@ func parseSavePolicy(cmd *urfave.Command) (savePolicy, error) {
 }
 
 type saveInput struct {
-	Alias     string   `json:"alias" jsonschema:"account alias"`
+	Alias     string   `json:"alias" jsonschema:"account name: 1 to 64 ASCII letters, digits, '.', '_', '-', '@', or '+', starting with a letter or digit"`
 	Origins   []string `json:"origins" jsonschema:"origins the account may be filled on, such as http://localhost:3000"`
 	AllowHTTP bool     `json:"allow_http,omitempty" jsonschema:"permit an http origin that is not loopback"`
 	Username  string   `json:"username,omitempty"`
@@ -244,7 +244,7 @@ func addFields(account *vault.Account, values, secrets map[string]string) error 
 // of it.
 func checkNewAlias(alias string) error {
 	if vault.ValidateNewAlias(alias) != nil {
-		return &usageError{msg: `alias must not be empty, ".", or "..", or hold whitespace, control or format characters, or path separators`}
+		return &usageError{msg: "alias: " + vault.NameRule}
 	}
 	return nil
 }

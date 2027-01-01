@@ -308,6 +308,31 @@ func TestAccountAddAsks(t *testing.T) {
 		t.Fatalf("list = %q", out)
 	}
 
+	// The suggestion for a long host, numbered past 999, is a name that add takes.
+	// Any item takes its name.
+	label := strings.Repeat("a", 63)
+	taken := []string{label + "."}
+	for n := 2; n <= 999; n++ {
+		taken = append(taken, vault.NumberName(label+".", n))
+	}
+	for _, name := range taken {
+		if err := h.store.Put(t.Context(), name, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.prompt.answers, h.prompt.prompts = []string{label + ".example", "", "ann", "", ""}, nil
+	h.run(t, ExitOK, "account", "add")
+	if want := "Name [" + label[:59] + "-1000]: "; h.prompt.prompts[1] != want {
+		t.Fatalf("prompt = %q, want %q", h.prompt.prompts[1], want)
+	}
+
+	// Nothing can list the stand-ins.
+	for _, name := range taken {
+		if err := h.store.Delete(t.Context(), name); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// Typing an existing alias at the prompt still asks before replacing it.
 	// With no question, the answers left would complete the account.
 	h.prompt.answers = []string{"evil.example", "mine", "n", testPassword, "", ""}

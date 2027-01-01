@@ -96,10 +96,21 @@ the sites it may be filled on.
 				Name:      "add",
 				Usage:     "Save a new account, or replace one",
 				ArgsUsage: "[name]",
+				// A name that starts with a hyphen is read as an option.
+				OnUsageError: func(_ context.Context, _ *urfave.Command, err error, _ bool) error {
+					message := err.Error()
+					if strings.HasPrefix(message, "flag provided but not defined: ") {
+						message += "; if that is the account's name, " + vault.NameRule
+					}
+					return &usageError{msg: message}
+				},
 				Description: `Run it in a terminal. It asks for the site and name you leave out, then for the
 username, password, and TOTP secret (what makes the TOTP codes). Press Enter
 to skip any of those three; an account needs one of them, or a field (below).
 The password and TOTP secret are not shown as you type.
+
+A name is 1 to 64 ASCII letters, digits, ".", "_", "-", "@", or "+", and
+starts with a letter or digit, such as github or work@example.com.
 
 A site can be a host (github.com, localhost:3000), a page address copied from the
 browser, or a pattern (below). A single word needs a port unless it names this machine. A
@@ -181,7 +192,7 @@ offers to replace that one.`,
 time.
 
 --name renames the account and keeps everything else. A name that another account
-has is refused. Agents have to use the new name, which is also what
+has is refused, as is one that account add does not take. Agents have to use the new name, which is also what
 acred mcp --account and --allow-save-alias are matched against.
 
 --agents says what agents, meaning acred fill and acred mcp, may do with the
@@ -394,9 +405,6 @@ func renameAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 	return err
 }
 
-// aliasRules says what a name may be, without repeating what was typed.
-const aliasRules = `a name cannot be empty, "." or "..", or hold spaces, control or invisible characters, or path separators`
-
 // addAccount saves a whole account, asking for what the command line leaves
 // out. Its secrets are only ever read from the terminal, never from arguments or
 // the environment; a field may instead name a command that prints it. The
@@ -409,7 +417,7 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	}
 	alias, hasAlias := cmd.Args().First(), cmd.Args().Present()
 	if hasAlias && vault.ValidateNewAlias(alias) != nil {
-		return &usageError{msg: aliasRules}
+		return &usageError{msg: vault.NameRule}
 	}
 	allowHTTP := cmd.Bool("allow-http")
 	var origins []string
@@ -520,6 +528,13 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		if !ok {
 			return nil
 		}
+		// A save takes no such name, so there is nothing to offer but a rename.
+		if vault.ValidateNewAlias(same.Alias) != nil {
+			deps.Prompter.Say(fmt.Sprintf("Account %q has this username on this website. To replace it, stop here and "+
+				"rename it first, since %s: %s", same.Alias, vault.NameRule,
+				vault.AccountCommand("acred account edit", same.Alias, " --name <new name>"+deps.reach)))
+			return nil
+		}
 		yes, err := askYesNo(ctx, deps.Prompter, replaceQuestion(same, account, secretNames, true))
 		if err != nil || !yes {
 			return err
@@ -607,7 +622,7 @@ func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, s
 		if _, coded := errors.AsType[*acrederr.Error](err); coded {
 			return "", err
 		}
-		suggestion = fmt.Sprintf("%s-%d", base, n)
+		suggestion = vault.NumberName(base, n)
 	}
 	for {
 		answer, err := prompter.Line(ctx, fmt.Sprintf("Name [%s]: ", suggestion))
@@ -621,7 +636,7 @@ func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, s
 		if vault.ValidateNewAlias(alias) == nil {
 			return alias, nil
 		}
-		prompter.Say(aliasRules)
+		prompter.Say(vault.NameRule)
 	}
 }
 

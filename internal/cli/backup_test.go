@@ -8,9 +8,11 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -378,7 +380,7 @@ func TestRestoreSaysWhatItWroteBeforeAFailure(t *testing.T) {
 // something of it must not make a backup unrestorable.
 func TestBackupKeepsWhatASaveWouldNowRefuse(t *testing.T) {
 	h, _ := backupHarness(t)
-	const name = "zero\u200bwidth"
+	const name = "wild"
 	meta := `{"origins":["https://*.github.io"],"fields":["password"],"created_via":"cli","saved_at":"2026-01-02T03:04:05Z"}`
 	if err := h.store.Put(t.Context(), name, []byte(meta), []byte(`{"password":"pass\tword"}`)); err != nil { // gitleaks:allow (test fixture)
 		t.Fatal(err)
@@ -389,15 +391,56 @@ func TestBackupKeepsWhatASaveWouldNowRefuse(t *testing.T) {
 	other := &vault.MemoryStore{}
 	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return other, nil }
 	h.prompt.answers = []string{testPassphrase, "y"}
-	out, _ := h.run(t, ExitOK, "restore", path)
-	if !strings.Contains(out, `"zero\u200bwidth"`) || strings.Contains(out, name) {
-		t.Errorf("stdout = %q, want the name quoted", out)
-	}
+	h.run(t, ExitOK, "restore", path)
 	if after := snapshot(t, other); !reflect.DeepEqual(after, before) {
 		t.Fatalf("restored %d accounts", len(after))
 	}
-	if out, _ := h.run(t, ExitOK, "account", "list"); !strings.Contains(out, `"zero\u200bwidth"`) {
-		t.Errorf("account list = %q, want the name quoted", out)
+}
+
+// An account under a name that a save no longer takes is used and renamed, by
+// the command that a backup prints for it; no backup or restore takes the name.
+func TestNameThatASaveRefuses(t *testing.T) {
+	long := strings.Repeat("l", 65)
+	for _, name := range []string{"-work", "zero\u200bwidth", "caf\u00e9", long} {
+		h, _ := backupHarness(t)
+		meta := `{"origins":["https://example.com"],"fields":["password"],"created_via":"cli","saved_at":"2026-01-02T03:04:05Z"}`
+		secret := `{"password":"<password>"}`
+		if err := h.store.Put(t.Context(), name, []byte(meta), []byte(secret)); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"account", "add", name}, {"account", "add", "--", name}} {
+			if _, errOut := h.run(t, ExitUsage, args...); !strings.Contains(errOut, vault.NameRule) {
+				t.Errorf("%q: stderr = %q, want the rule", args, errOut)
+			}
+		}
+		h.run(t, ExitOK, "account", "edit", "--agents", "deny", "--", name)
+
+		_, errOut := h.run(t, ExitError, "backup", filepath.Join(t.TempDir(), "accounts.acred"))
+		want := vault.AccountCommand("acred account edit", name, " --name <new name>")
+		if !strings.Contains(errOut, vault.NameRule) || !strings.Contains(errOut, want) {
+			t.Fatalf("%q: stderr = %q, want %q", name, errOut, want)
+		}
+		data, err := backup.Seal([]vault.Item{{Alias: name, Metadata: []byte(meta), Secret: []byte(secret)}}, testPassphrase)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(t.TempDir(), "old.acred")
+		if err := os.WriteFile(file, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.prompt.answers = []string{testPassphrase, "y"}
+		if _, errOut := h.run(t, ExitError, "restore", file); !strings.Contains(errOut, vault.NameRule) {
+			t.Errorf("%q: stderr = %q, want the rule", name, errOut)
+		}
+
+		// The command as bash reads it, less "acred".
+		command := strings.Replace(want, "<new name>", "renamed", 1)
+		words, err := exec.CommandContext(t.Context(), "bash", "-c", `printf '%s\0' `+command).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.run(t, ExitOK, strings.Split(strings.TrimSuffix(string(words), "\x00"), "\x00")[1:]...)
+		h.backUp(t)
 	}
 }
 
@@ -567,13 +610,34 @@ func TestRestoreAsksBeforeAgentsGetAWholeWebsite(t *testing.T) {
 
 	// No backup holds one whose question a restore into an empty store could
 	// not show, and would leave out.
-	long := strings.Repeat("仕事", 20)
-	h.run(t, ExitOK, "account", "edit", "wide", "--name", long)
-	_, errOut := h.run(t, ExitError, "backup", filepath.Join(t.TempDir(), "accounts.acred"))
+	// With this many websites the question fits a short name and not a long one.
+	many := func(name string, websites int) vault.Account {
+		a := vault.Account{
+			Alias: name, Password: testPassword, CreatedVia: vault.CreatedViaCLI, Match: map[string]string{},
+		}
+		for i := range websites {
+			o := fmt.Sprintf("https://example%02d.com", i)
+			a.Origins, a.Match[o] = append(a.Origins, o), vault.MatchWebsiteAgents
+		}
+		return a
+	}
+	if err := accounts.Save(t.Context(), many("many", 21), false); err != nil {
+		t.Fatal(err)
+	}
+	_, errOut := h.run(t, ExitError, "account", "edit", "many", "--name", strings.Repeat("l", 64))
+	if !strings.Contains(errOut, "shorter name") {
+		t.Fatalf("stderr = %q", errOut)
+	}
+	if err := accounts.Save(t.Context(), many("many", 24), false); err != nil {
+		t.Fatal(err)
+	}
+	_, errOut = h.run(t, ExitError, "backup", filepath.Join(t.TempDir(), "accounts.acred"))
 	if !strings.Contains(errOut, "--match website") {
 		t.Fatalf("stderr = %q", errOut)
 	}
-	h.run(t, ExitOK, "account", "edit", long, "--name", "wide")
+	if err := accounts.Delete(t.Context(), "many"); err != nil {
+		t.Fatal(err)
+	}
 
 	// A new account.
 	other := &vault.MemoryStore{}
@@ -656,9 +720,27 @@ func TestNoBackupHoldsACommandThatCannotBeApproved(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// With these sites the question fits the name "tool" and not a long one.
+	long := strings.Repeat("l", 64)
+	var sites []string
+	for i := range 11 {
+		sites = append(sites, fmt.Sprintf("https://host%02d.example.com", i))
+	}
+	summary, err := accounts.Lookup(t.Context(), "tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool, err := accounts.Reveal(t.Context(), summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool.Origins = sites
+	if err := accounts.Save(t.Context(), tool, false); err != nil {
+		t.Fatal(err)
+	}
 	// The sites leave room to save "tool" as new and none to replace it.
 	wide := "https://" + strings.Repeat("abcdefghij.", 28) + "a.test"
-	summary, err := accounts.Lookup(t.Context(), "tool")
+	summary, err = accounts.Lookup(t.Context(), "tool")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -681,7 +763,6 @@ func TestNoBackupHoldsACommandThatCannotBeApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const long = "банковский-счёт"
 	if _, errOut = h.run(t, ExitError, "account", "edit", "tool", "--name", long); !strings.Contains(errOut, "shorter name") {
 		t.Errorf("stderr = %q", errOut)
 	}

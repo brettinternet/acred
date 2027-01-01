@@ -426,7 +426,7 @@ func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage
 		return nil, err
 	}
 	if err := checkSites(in.Alias, in.Origins); err != nil {
-		return nil, err
+		return nil, ops.renameFirst(ctx, in.Alias, err)
 	}
 	account := vault.Account{
 		Alias: in.Alias, Origins: in.Origins, Username: in.Username, Password: in.Password,
@@ -449,6 +449,23 @@ func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage
 		return nil, err
 	}
 	return savedAccount{saved.Alias, saved.Origins}, nil
+}
+
+// renameFirst is refusal, or, for a replacement of an account whose name a save
+// no longer takes, how to rename it: the form of a replacement shows no name.
+func (o operations) renameFirst(ctx context.Context, name string, refusal error) error {
+	if vault.ValidateNewAlias(name) == nil {
+		return refusal
+	}
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return refusal
+	}
+	if old, err := accounts.Current(ctx, name); err != nil || old == nil {
+		return refusal
+	}
+	return &usageError{msg: vault.NameRule + "; rename the account first: " +
+		vault.AccountCommand("acred account edit", name, " --name <new name>"+o.deps.reach)}
 }
 
 // secondCopy refuses a new account whose username an account of the same website
@@ -482,7 +499,7 @@ func (o operations) secondCopy(ctx context.Context, account vault.Account) error
 // its origin.
 func checkSites(name string, sites []string) error {
 	if vault.ValidateNewAlias(name) != nil {
-		return &usageError{msg: aliasRules}
+		return &usageError{msg: vault.NameRule}
 	}
 	if len(sites) == 0 {
 		return &usageError{msg: "an account needs at least one site"}
