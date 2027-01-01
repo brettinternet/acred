@@ -22,79 +22,127 @@ import (
 )
 
 // Options that the browser's get() and create() reject are rejected by acred
-// with an error of the same kind, and nothing is signed or saved. c is a
+// with an error of the same kind, and nothing is signed or saved. In them c is a
 // challenge, and id the credential ID of the account's passkey.
 func TestPasskeyOptionsAsTheBrowserReadsThem(t *testing.T) {
 	site, accounts := passkeyAccount(t, &vault.MemoryStore{})
 	chrome := chrometest.Start(t)
 	filler := &fill.Filler{Browser: chrome.Client, Accounts: accounts}
 
-	// The options of a sign-in: the members of publicKey beside the challenge,
-	// or a whole argument when it starts with "(".
-	gets := []string{
-		``,
-		// challenge
-		`challenge: 5`, `challenge: "abc"`, `challenge: null`, `challenge: undefined`, `challenge: {}`,
-		`challenge: [1, 2]`, `challenge: new Uint8Array(0)`, `challenge: new Uint8Array(2000)`,
-		`challenge: new DataView(c.buffer)`, `challenge: c.buffer`,
-		// rpId
-		`rpId: "localhost"`, `rpId: undefined`, `rpId: null`, `rpId: ""`, `rpId: 5`, `rpId: {}`, `rpId: "LOCALHOST"`,
-		`rpId: "localhost."`, `rpId: "example.com"`,
-		// allowCredentials
-		`allowCredentials: undefined`, `allowCredentials: []`, `allowCredentials: 5`, `allowCredentials: {}`,
-		`allowCredentials: null`, `allowCredentials: "ab"`, `allowCredentials: [null]`, `allowCredentials: [5]`,
-		`allowCredentials: [{}]`, `allowCredentials: [{type: "public-key"}]`, `allowCredentials: [{id}]`,
-		`allowCredentials: [{type: "public-key", id: 5}]`, `allowCredentials: [{type: "other", id}]`,
-		`allowCredentials: new Set([{type: "public-key", id}])`,
-		`allowCredentials: [{type: {toString: () => "public-key"}, id}]`,
-		`allowCredentials: [{type: "public-key", id, transports: 5}]`,
-		// the rest
-		`userVerification: "bogus"`, `userVerification: null`, `userVerification: "required"`,
-		`timeout: -1`, `timeout: "abc"`, `timeout: 0`, `timeout: {}`, `extensions: 5`, `extensions: null`, `hints: 5`,
-		`({publicKey: 5})`, `({publicKey: "x"})`, `({publicKey: {}})`, `({publicKey: {challenge: c}, mediation: "bogus"})`,
-		`({publicKey: {challenge: c}, signal: null})`, `({publicKey: {challenge: c}, signal: {}})`,
+	// What the browser answers, by itself, to each: the name of its error, or
+	// "accepted" while it waits for a passkey. Each is the members of publicKey
+	// beside those of a good request, or a whole argument when it starts with
+	// "(".
+	gets := map[string][]string{
+		"accepted": {
+			``,
+			`challenge: new Uint8Array(0)`, `challenge: new Uint8Array(2000)`,
+			`challenge: new DataView(c.buffer)`, `challenge: c.buffer`,
+			`rpId: "localhost"`, `rpId: undefined`,
+			`allowCredentials: undefined`, `allowCredentials: []`, `allowCredentials: [{type: "other", id}]`,
+			`allowCredentials: new Set([{type: "public-key", id}])`,
+			`allowCredentials: [{type: {toString: () => "public-key"}, id}]`,
+			`userVerification: "bogus"`, `userVerification: null`, `userVerification: "required"`,
+			`timeout: -1`, `timeout: "abc"`, `timeout: 0`, `timeout: {}`, `extensions: null`,
+			`extensions: {unknown: 1}`, `extensions: {enforceCredentialProtectionPolicy: true}`,
+			`({publicKey: {challenge: c}, signal: new AbortController().signal})`,
+			`(new (class { #pk = {challenge: c}; get publicKey() { return this.#pk } })())`,
+			`({publicKey: {challenge: c}, password: false})`,
+			`({publicKey: {challenge: c}, password: true})`, `({publicKey: {challenge: c}, federated: {}})`,
+		},
+		"TypeError": {
+			`challenge: 5`, `challenge: "abc"`, `challenge: null`, `challenge: undefined`, `challenge: {}`,
+			`challenge: [1, 2]`,
+			`allowCredentials: 5`, `allowCredentials: {}`, `allowCredentials: null`, `allowCredentials: "ab"`,
+			`allowCredentials: [null]`, `allowCredentials: [5]`, `allowCredentials: [{}]`,
+			`allowCredentials: [{type: "public-key"}]`, `allowCredentials: [{id}]`,
+			`allowCredentials: [{type: "public-key", id: 5}]`,
+			`allowCredentials: [{type: "public-key", id, transports: 5}]`,
+			`extensions: 5`, `hints: 5`,
+			`({publicKey: 5})`, `({publicKey: "x"})`, `({publicKey: {}})`,
+			`({publicKey: {challenge: c}, mediation: "bogus"})`,
+			`({publicKey: {challenge: c}, signal: null})`, `({publicKey: {challenge: c}, signal: {}})`,
+			`({publicKey: {challenge: c}, signal: document.body})`, `({publicKey: {challenge: c}, signal: window})`,
+			`({publicKey: {challenge: c}, signal: new EventTarget()})`,
+			`({publicKey: {challenge: c}, signal: {addEventListener() {}, removeEventListener() {}}})`,
+			`({publicKey: {challenge: c}, identity: 5})`, `({publicKey: {challenge: c}, otp: 5})`,
+			`({publicKey: {challenge: c}, digital: {requests: []}})`, `({publicKey: {challenge: c}, uiMode: 5})`,
+		},
+		"SecurityError": {
+			`rpId: null`, `rpId: ""`, `rpId: 5`, `rpId: {}`, `rpId: "LOCALHOST"`, `rpId: "localhost."`,
+			`rpId: "example.com"`,
+		},
+		"AbortError": {`({publicKey: {challenge: c}, signal: AbortSignal.abort()})`},
+		"NotAllowedError": {
+			`extensions: {payment: {}}`, `extensions: {payment: {isPayment: true}}`,
+		},
 	}
-	// The options of a registration: what replaces or adds to those three.
-	creates := []string{
-		``,
-		`challenge: 5`, `challenge: null`, `challenge: new Uint8Array(0)`,
-		`rp: undefined`, `rp: 5`, `rp: {}`, `rp: {name: "n", id: null}`, `rp: {name: "n", id: ""}`,
-		`rp: {name: "n", id: undefined}`, `rp: {name: "n", id: 5}`, `rp: {id: "localhost"}`,
-		`user: undefined`, `user: {id: c, name: "n"}`, `user: {id: c, displayName: "n"}`,
-		`user: {name: "n", displayName: "n"}`, `user: {id: 5, name: "n", displayName: "n"}`,
-		`user: {id: new Uint8Array(0), name: "n", displayName: "n"}`,
-		`user: {id: new Uint8Array(65), name: "n", displayName: "n"}`,
-		`pubKeyCredParams: undefined`, `pubKeyCredParams: null`, `pubKeyCredParams: 5`, `pubKeyCredParams: {}`,
-		`pubKeyCredParams: []`, `pubKeyCredParams: [{}]`, `pubKeyCredParams: [{type: "public-key"}]`,
-		`pubKeyCredParams: [{alg: -7}]`, `pubKeyCredParams: [{type: "other", alg: -7}]`,
-		`pubKeyCredParams: [{type: "public-key", alg: "-7"}]`, `pubKeyCredParams: [{type: "public-key", alg: -7.5}]`,
-		`excludeCredentials: 5`, `excludeCredentials: null`, `excludeCredentials: {}`, `excludeCredentials: [{id}]`,
-		`excludeCredentials: [{type: "public-key", id: 5}]`, `excludeCredentials: [{type: "other", id}]`,
-		`authenticatorSelection: 5`, `authenticatorSelection: null`,
-		`authenticatorSelection: {userVerification: null}`, `authenticatorSelection: {authenticatorAttachment: null}`,
-		`attestation: 5`, `extensions: 5`, `extensions: {credProps: 1}`, `timeout: -1`, `timeout: {}`,
+	const platform = `authenticatorSelection: {authenticatorAttachment: "platform", residentKey: "required", ` +
+		`userVerification: "required"}, extensions: {payment: {isPayment: true}}`
+	// The rest of a good registration.
+	const good = `challenge: c, rp: {name: "n"}, user: {id: c, name: "n", displayName: "n"},
+		pubKeyCredParams: [{type: "public-key", alg: -7}]`
+	creates := map[string][]string{
+		"accepted": {
+			``,
+			`challenge: new Uint8Array(0)`, `rp: {name: "n", id: undefined}`,
+			`user: {id: new Uint8Array(0), name: "n", displayName: "n"}`,
+			`pubKeyCredParams: []`, `pubKeyCredParams: [{type: "public-key", alg: "-7"}]`,
+			`pubKeyCredParams: [{type: "public-key", alg: -7.5}]`, `excludeCredentials: [{type: "other", id}]`,
+			`authenticatorSelection: null`, `authenticatorSelection: {userVerification: null}`,
+			`authenticatorSelection: {authenticatorAttachment: null}`, `attestation: 5`,
+			`extensions: {credProps: 1}`, `extensions: {unknown: 1}`,
+			`extensions: {enforceCredentialProtectionPolicy: false}`, `extensions: {payment: {}}`, platform,
+			`timeout: -1`, `timeout: {}`,
+			`({publicKey: {` + good + `}, identity: 5})`, `({publicKey: {` + good + `}, uiMode: 5})`,
+		},
+		"TypeError": {
+			`challenge: 5`, `challenge: null`, `rp: undefined`, `rp: 5`, `rp: {}`, `rp: {id: "localhost"}`,
+			`user: undefined`, `user: {id: c, name: "n"}`, `user: {id: c, displayName: "n"}`,
+			`user: {name: "n", displayName: "n"}`, `user: {id: 5, name: "n", displayName: "n"}`,
+			`user: {id: new Uint8Array(65), name: "n", displayName: "n"}`,
+			`pubKeyCredParams: undefined`, `pubKeyCredParams: null`, `pubKeyCredParams: 5`, `pubKeyCredParams: {}`,
+			`pubKeyCredParams: [{}]`, `pubKeyCredParams: [{type: "public-key"}]`, `pubKeyCredParams: [{alg: -7}]`,
+			`excludeCredentials: 5`, `excludeCredentials: null`, `excludeCredentials: {}`,
+			`excludeCredentials: [{id}]`, `excludeCredentials: [{type: "public-key", id: 5}]`,
+			`authenticatorSelection: 5`, `extensions: 5`,
+			`({publicKey: {` + good + `}, password: true})`, `({publicKey: {` + good + `}, password: false})`,
+			`({publicKey: {` + good + `}, federated: {}})`,
+			`({publicKey: {` + good + `}, digital: {requests: []}})`,
+		},
+		"SecurityError": {`rp: {name: "n", id: null}`, `rp: {name: "n", id: ""}`, `rp: {name: "n", id: 5}`},
+		"NotSupportedError": {
+			`pubKeyCredParams: [{type: "other", alg: -7}]`,
+			`extensions: {enforceCredentialProtectionPolicy: true}`, `extensions: {payment: {isPayment: true}}`,
+		},
 	}
-
-	// What the browser takes and acred refuses all the same, with its error.
-	stricter := map[string]map[string]string{
+	// Where acred does not do as the browser: what it refuses all the same, and
+	// what it leaves to the browser, where the page's call goes on waiting.
+	// Otherwise it signs or saves what the browser accepts.
+	differs := map[string]map[string]string{
 		"get": {
-			`challenge: new Uint8Array(0)`:            "NotSupportedError",
-			`challenge: new Uint8Array(2000)`:         "NotSupportedError",
-			`allowCredentials: [{type: "other", id}]`: "NotAllowedError", // its passkey is not listed
+			`challenge: new Uint8Array(0)`:                  "NotSupportedError",
+			`challenge: new Uint8Array(2000)`:               "NotSupportedError",
+			`allowCredentials: [{type: "other", id}]`:       "NotAllowedError", // its passkey is not listed
+			`({publicKey: {challenge: c}, password: true})`: "accepted",
+			`({publicKey: {challenge: c}, federated: {}})`:  "accepted",
 		},
 		"create": {
 			`challenge: new Uint8Array(0)`:                               "NotSupportedError",
 			`user: {id: new Uint8Array(0), name: "n", displayName: "n"}`: "NotSupportedError",
+			platform: "NotSupportedError",
 		},
 	}
 
 	// run returns what the page's call ends with: the name of its error, "ok",
-	// or "accepted" while it waits.
-	run := func(t *testing.T, method, options string, answer func(tab string)) string {
+	// or "accepted" while it waits. It waits long for a call that is to end, and
+	// briefly for one that is to stay waiting. fillOnce, unless it is nil, puts
+	// acred in the page before the call and answers it after.
+	run := func(t *testing.T, method, options, want string, fillOnce func(tab string)) string {
 		t.Helper()
 		tab := chrome.OpenTab(t, site)
-		if answer != nil {
-			answer(tab) // puts acred in the page
+		if fillOnce != nil {
+			fillOnce(tab)
 		}
 		chrome.EvalMain(t, tab, `{
 			const c = new Uint8Array(32), id = new TextEncoder().encode("credential");
@@ -102,58 +150,70 @@ func TestPasskeyOptionsAsTheBrowserReadsThem(t *testing.T) {
 				.then(() => "ok", (error) => error.name);
 			void 0;
 		}`)
-		ended := func(ms string) string {
-			return strings.Trim(chrome.EvalMain(t, tab, `Promise.race([window.ended,
-				new Promise((resolve) => setTimeout(() => resolve("accepted"), `+ms+`))])`), `"`)
+		ended := func(ms int) string {
+			return strings.Trim(chrome.EvalMain(t, tab, fmt.Sprintf(`Promise.race([window.ended,
+				new Promise((resolve) => setTimeout(() => resolve("accepted"), %d))])`, ms)), `"`)
 		}
-		if answer == nil {
-			return ended("500")
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			if fillOnce != nil {
+				fillOnce(tab)
+			}
+			if want == "accepted" {
+				return ended(500)
+			}
+			// Short of the deadline, since one command has 5 seconds.
+			if got := ended(200); got != "accepted" || time.Now().After(deadline) {
+				return got
+			}
 		}
-		if got := ended("50"); got != "accepted" {
-			return got
-		}
-		answer(tab)
-		return ended("2000")
 	}
-	compare := func(method, options, whole string, opts fill.Options) {
+	compare := func(method, options, browser, whole string, opts fill.Options) {
 		t.Run(method+" "+options, func(t *testing.T) {
-			native := run(t, method, whole, nil)
+			if native := run(t, method, whole, browser, nil); native != browser {
+				t.Fatalf("%s: the browser: %s, want %s", options, native, browser)
+			}
+			want := browser
+			if r := differs[method][options]; r != "" {
+				want = r
+			} else if browser == "accepted" {
+				want = "ok"
+			}
 			signed := false
-			got := run(t, method, whole, func(tab string) {
+			got := run(t, method, whole, want, func(tab string) {
 				opts.TargetID = tab
 				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 				defer cancel()
 				result, err := filler.Fill(ctx, opts)
 				signed = signed || err == nil && len(result.Filled) > 0
 			})
-			want := native
-			if native == "accepted" {
-				want = "ok"
-				if r := stricter[method][options]; r != "" {
-					want = r
-				}
-			}
 			if got != want || signed != (want == "ok") {
-				t.Errorf("%s: the browser: %s; acred: %s, signed %v, want %s", options, native, got, signed, want)
+				t.Errorf("%s: the browser: %s; acred: %s, signed %v, want %s", options, browser, got, signed, want)
 			}
 		})
 	}
 	// A later member of an object literal takes the place of an earlier one.
-	for _, options := range gets {
-		whole := options
-		if !strings.HasPrefix(options, "(") {
-			whole = "({publicKey: {challenge: c, " + options + "}})"
+	for browser, cases := range gets {
+		for _, options := range cases {
+			whole := options
+			if !strings.HasPrefix(options, "(") {
+				whole = "({publicKey: {challenge: c, " + options + "}})"
+			}
+			compare("get", options, browser, whole, fill.Options{Alias: "site", Only: []string{vault.FieldPasskey}})
 		}
-		compare("get", options, whole, fill.Options{Alias: "site", Only: []string{vault.FieldPasskey}})
 	}
-	for _, options := range creates {
-		whole := `({publicKey: {challenge: c, rp: {name: "n"}, user: {id: c, name: "n", displayName: "n"},
-			pubKeyCredParams: [{type: "public-key", alg: -7}], ` + options + "}})"
-		compare("create", options, whole, fill.Options{
-			Alias: "site", Only: []string{fill.FieldNewPasskey},
-			Authorize: func(vault.AccountSummary) error { return nil },
-			Replace:   func(context.Context, vault.AccountSummary) error { return nil },
-		})
+	for browser, cases := range creates {
+		for _, options := range cases {
+			whole := options
+			if !strings.HasPrefix(options, "(") {
+				whole = "({publicKey: {" + good + ", " + options + "}})"
+			}
+			compare("create", options, browser, whole, fill.Options{
+				Alias: "site", Only: []string{fill.FieldNewPasskey},
+				Authorize: func(vault.AccountSummary) error { return nil },
+				Replace:   func(context.Context, vault.AccountSummary) error { return nil },
+			})
+		}
 	}
 }
 

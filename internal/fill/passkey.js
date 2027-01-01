@@ -95,23 +95,58 @@ function acredPasskey(op, arg) {
       };
     };
 
+    // The getter throws for anything but a signal, whatever it looks like.
+    const isSignal = (value) => {
+      try {
+        Object.getOwnPropertyDescriptor(AbortSignal.prototype, "aborted").get.call(value);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
     // Fails as the browser's own method would for options it cannot read. With
     // an aborted signal it reads them and starts nothing. Its prototype's is
     // called, which nothing that wrapped the page's has replaced.
-    const read = ({ publicKey, mediation, signal }) =>
-      CredentialsContainer.prototype[method]
-        .call(credentials, {
-          publicKey,
-          mediation,
-          // What is no signal is left for the browser to refuse.
-          signal:
-            signal === undefined || typeof signal?.addEventListener === "function"
-              ? AbortSignal.abort()
-              : signal,
-        })
-        .catch((error) => {
-          if (error.name !== "AbortError") throw error;
-        });
+    const read = (options) => {
+      const aborted = AbortSignal.abort();
+      // The page's options, each member as the browser asks for it, with only
+      // the signal replaced. What is no signal is left for it to refuse.
+      const probe = new Proxy(
+        {},
+        {
+          get: (_, name) => {
+            const value = Reflect.get(options, name);
+            return name === "signal" && (value === undefined || isSignal(value)) ? aborted : value;
+          },
+        },
+      );
+      return CredentialsContainer.prototype[method].call(credentials, probe).catch((error) => {
+        if (error.name !== "AbortError") throw error;
+      });
+    };
+
+    // The browser refuses these after the signal, so reading does not. acred has
+    // to as well: one asks for a failure, the other for another kind of
+    // signature. It ignores the extensions it does not know.
+    const unmet = ({ extensions }) => {
+      const refusal = (name) => new DOMException("acred does not have the extension", name);
+      if (method === "get") {
+        if (extensions?.payment !== undefined) return refusal("NotAllowedError");
+      } else if (extensions?.enforceCredentialProtectionPolicy || extensions?.payment?.isPayment) {
+        return refusal("NotSupportedError");
+      }
+    };
+
+    // Whether the call asks for something beside a passkey that acred cannot
+    // answer: another kind of credential, or uiMode.
+    const more = (options) =>
+      method === "get"
+        ? Boolean(options.password) ||
+          ["federated", "identity", "otp", "digital", "uiMode"].some(
+            (k) => options[k] !== undefined,
+          )
+        : ["password", "federated", "digital"].some((k) => options[k] !== undefined);
 
     // The page's call, which waits for acred.
     const hold = (options, aborted) => {
@@ -125,6 +160,11 @@ function acredPasskey(op, arg) {
           reject(signal.reason);
           // Aborted while it was read, acred goes as for a call that waited.
           if (!aborted) setTimeout(idle);
+          return;
+        }
+        const refused = unmet(publicKey);
+        if (refused) {
+          reject(refused);
           return;
         }
         const id = h.next++;
@@ -158,6 +198,7 @@ function acredPasskey(op, arg) {
         !options?.publicKey ||
         options.mediation === "conditional" ||
         options.mediation === "silent" ||
+        more(options) ||
         h.removed
       ) {
         return original.call(credentials, options);
