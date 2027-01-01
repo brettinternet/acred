@@ -102,8 +102,8 @@ func exportAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies,
 	list.WriteString("Left out of the file:\n")
 	left.print(&list)
 	list.WriteString("  of every account: the setting for agents\n" +
-		"  of every site: how far it fills; Bitwarden keeps it to its own host, another manager " +
-		"may fill wider than acred does, as KeePassXC on subdomains and other ports\n")
+		"  of every site: how far it fills; Bitwarden keeps it to its own host, and\n" +
+		"  KeePassXC also fills on subdomains and other ports\n")
 	if _, err := io.WriteString(out, list.String()); err != nil {
 		return err
 	}
