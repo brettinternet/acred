@@ -518,10 +518,7 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		if !ok {
 			return nil
 		}
-		// It keeps all its sites.
-		question := replaceQuestion(ctx, accounts, same, same.Origins,
-			fmt.Sprintf("Account %q has this username on this website.", same.Alias), "Replace it instead?")
-		yes, err := askYesNo(ctx, deps.Prompter, question)
+		yes, err := askYesNo(ctx, deps.Prompter, replaceQuestion(same, nil, true))
 		if err != nil || !yes {
 			return err
 		}
@@ -639,60 +636,72 @@ func confirmReplace(
 	case err != nil:
 		return nil, err
 	}
-	question := replaceQuestion(ctx, accounts, old, sites, fmt.Sprintf("Account %q exists.", alias), "Replace it?")
-	yes, err := askYesNo(ctx, prompter, question)
+	yes, err := askYesNo(ctx, prompter, replaceQuestion(old, sites, false))
 	if err == nil && !yes {
 		err = fmt.Errorf("account %q was not changed", alias)
 	}
 	return &old, err
 }
 
-// replaceQuestion asks about replacing old with an account for the sites, after
-// what lead says of it, and names what the new save does not keep unless it is
-// given again, never a value.
-func replaceQuestion(
-	ctx context.Context, accounts *vault.Service, old vault.AccountSummary, sites []string, lead, ask string,
-) string {
-	// Only the secret says which values commands print. One that cannot be read,
-	// as of a damaged item, still has its names in the metadata.
-	account, err := accounts.Reveal(ctx, old)
-	if err != nil {
-		account = vault.Account{}
+// replaceQuestion asks about replacing old with an account for the sites, or, as
+// an offer of a second copy, with one that keeps its sites. It says the rule,
+// which holds for whatever the account has, and names what the metadata shows of
+// that, never a value. The secret is not read, as it may not be readable.
+func replaceQuestion(old vault.AccountSummary, sites []string, offer bool) string {
+	question := fmt.Sprintf("Account %q exists. Everything you do not give again is removed", old.Alias)
+	ask := "Replace it?"
+	if offer {
+		question = fmt.Sprintf("Account %q has this username on this website. "+
+			"It keeps its sites; everything else you do not give again is removed", old.Alias)
+		sites, ask = old.Origins, "Replace it instead?"
 	}
-	var lost []string
-	if old.TOTPDigits > 0 && account.TOTPCommand == "" {
-		lost = append(lost, "the TOTP secret")
+	var named []string
+	if old.TOTPDigits > 0 {
+		named = append(named, "TOTP")
 	}
+	var fields []string
 	for _, name := range slices.Sorted(slices.Values(slices.Concat(slices.Collect(maps.Keys(old.Values)), old.SecretFields))) {
-		lost = append(lost, fmt.Sprintf("the field %q", name))
+		fields = append(fields, strconv.Quote(name))
 	}
-	if old.UsernameFromCommand {
-		lost = append(lost, "the username command")
-	}
-	if account.PasswordCommand != "" {
-		lost = append(lost, "the password command")
-	}
-	if account.TOTPCommand != "" {
-		lost = append(lost, "the TOTP command")
+	switch {
+	case len(fields) == 1:
+		named = append(named, "the field "+fields[0])
+	case len(fields) > 1:
+		named = append(named, "the fields "+andList(fields))
 	}
 	// Last, since a list of sites has commas of its own.
 	left := slices.DeleteFunc(slices.Clone(old.Origins), func(o string) bool { return slices.Contains(sites, o) })
-	const named = 3
+	const few = 3
 	switch {
 	case len(left) == 1:
-		lost = append(lost, "the site "+left[0])
-	case len(left) > named:
-		lost = append(lost, fmt.Sprintf("the sites %s, and %d more", strings.Join(left[:named], ", "), len(left)-named))
-	case len(left) > 0:
-		lost = append(lost, "the sites "+strings.Join(left, ", "))
+		named = append(named, "the site "+left[0])
+	case len(left) > few:
+		named = append(named, fmt.Sprintf("the sites %s, and %d more", strings.Join(left[:few], ", "), len(left)-few))
+	case len(left) > 1:
+		named = append(named, "the sites "+andList(left))
 	}
-	if len(lost) > 0 {
-		lead += " Not kept unless you give it again: " + strings.Join(lost, ", ") + "."
+	if len(named) > 0 {
+		question += ", including " + andList(named)
 	}
+	question += "."
 	if old.Passkey != nil {
-		lead += fmt.Sprintf(" Its passkey for %s is lost.", old.Passkey.RPID)
+		question += fmt.Sprintf(" Its passkey for %s is lost.", old.Passkey.RPID)
 	}
-	return lead + " " + ask + " [y/N] "
+	return question + " " + ask + " [y/N] "
+}
+
+// andList joins items as a sentence has them.
+func andList(items []string) string {
+	switch n := len(items); n {
+	case 0:
+		return ""
+	case 1:
+		return items[0]
+	case 2:
+		return items[0] + " and " + items[1]
+	default:
+		return strings.Join(items[:n-1], ", ") + ", and " + items[n-1]
+	}
 }
 
 // askYesNo asks a question whose default answer is no.

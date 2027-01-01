@@ -215,8 +215,8 @@ func TestAddOffersTheSameUsername(t *testing.T) {
 	}
 	h.run(t, ExitOK, args...)
 	restore()
-	// Asked either way, it names what is not kept unless given again, and no value.
-	const lost = `Not kept unless you give it again: the TOTP secret, the field "pin", the field "tenant", the password command`
+	// Asked either way, it says the rule and names what it can, and no value.
+	const byName = `Account "work" exists. Everything you do not give again is removed, including TOTP`
 	asks := func(want string) {
 		t.Helper()
 		if !slices.Contains(h.prompt.prompts, want) {
@@ -224,21 +224,24 @@ func TestAddOffersTheSameUsername(t *testing.T) {
 		}
 	}
 	// By name, the sites not given again are named too, a few of them.
-	const sites = ", the sites https://one.test, https://two.test, https://three.test, and 1 more."
+	const fields = `, the fields "pin" and "tenant"`
 	h.prompt.prompts, h.prompt.answers = nil, []string{"n"}
 	h.run(t, ExitError, "account", "add", "work", "--site", saved)
-	asks(`Account "work" exists. ` + lost + sites + " Replace it? [y/N] ")
+	asks(byName + fields +
+		", and the sites https://one.test, https://two.test, https://three.test, and 1 more. Replace it? [y/N] ")
 	// With no --site, it asks once it has one.
 	h.prompt.prompts, h.prompt.answers = nil, []string{others[0], "n"}
 	h.run(t, ExitError, "account", "add", "work")
-	asks(`Account "work" exists. ` + lost + ", the sites https://example.com, https://two.test, https://three.test, and 1 more. Replace it? [y/N] ")
+	asks(byName + fields +
+		", and the sites https://example.com, https://two.test, https://three.test, and 1 more. Replace it? [y/N] ")
 	if h.prompt.prompts[0] != "Site: " || len(h.prompt.prompts) != 2 {
 		t.Errorf("asked %q", h.prompt.prompts)
 	}
 	h.prompt.prompts, h.prompt.answers, h.prompt.replaceSame = nil, []string{"ann", testPassword + "2", ""}, "y"
 	h.run(t, ExitOK, "account", "add", "second", "--site", elsewhere)
 	// The offer keeps every site.
-	asks(`Account "work" has this username on this website. ` + lost + ". Replace it instead? [y/N] ")
+	asks(`Account "work" has this username on this website. It keeps its sites; everything else ` +
+		`you do not give again is removed, including TOTP and the fields "pin" and "tenant". Replace it instead? [y/N] `)
 	got := h.account(t, "work")
 	if got.Password != testPassword+"2" || !reflect.DeepEqual(got.Origins, slices.Concat([]string{saved}, others, []string{elsewhere})) {
 		t.Fatalf("account = %+v %v", got, got.Origins)
