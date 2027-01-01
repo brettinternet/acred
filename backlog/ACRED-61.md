@@ -1,7 +1,7 @@
 ---
 id: ACRED-61
 title: Open a site and sign in from the terminal UI
-status: in-progress
+status: done
 type: feature
 priority: low
 labels: [cli, cdp, extension]
@@ -17,7 +17,7 @@ files:
   - extension/
   - docs/
 created: 2026-12-31T18:05:40Z
-updated: 2027-01-01T16:16:45Z
+updated: 2027-01-01T17:02:02Z
 ---
 
 `enter` on an account that no open tab fits opens its site and signs in.
@@ -56,19 +56,19 @@ Starting a browser with a debugging port, opening pages for agents, and doing th
 ## Acceptance criteria
 
 - [x] With no tab open on the site, enter opens the account's page in the bound browser and signs in
-  Evidence: ran ada682ffa8eb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 ./internal/e2e -run TestTUIOpensAndSignsIn
+  Evidence: ran 38d0e094515b: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 ./internal/e2e -run TestTUIOpensAndSignsIn
 - [x] With the extension's browser not running, enter starts it on the page and signs in once it has connected
-  Evidence: ran ada682ffa8eb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 ./internal/e2e -run TestTUIStartsTheBrowser
+  Evidence: ran 38d0e094515b: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 ./internal/e2e -run TestTUIStartsTheBrowser
 - [x] The page to open is where the account was saved, without query or fragment, and can be changed
-  Evidence: ran ada682ffa8eb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 ./internal/vault ./internal/cli ./internal/e2e -run 'TestTakenPage|TestSiteOrigin|TestPageToOpen|TestExportIsReadBackByImport|TestPersonAddsFields'
+  Evidence: ran 38d0e094515b: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 ./internal/vault ./internal/cli ./internal/e2e -run 'TestTakenPage|TestSiteOrigin|TestPageToOpen|TestExportIsReadBackByImport|TestPersonAddsFields'
 - [x] Nothing is filled on a page of a site that the account does not have
-  Evidence: ran ada682ffa8eb: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 ./internal/cli ./internal/e2e -run '^(TestPageToOpen|TestTUIOpensAndSignsIn)$/another_site'
+  Evidence: ran 38d0e094515b: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 ./internal/cli ./internal/e2e -run '^(TestPageToOpen|TestTUIOpensAndSignsIn)$/another_site'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran ada682ffa8eb: mise exec -- task ci
+  Evidence: ran 38d0e094515b: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran ada682ffa8eb: bash -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func (Test|Fuzz)|^-.*t\.Run\(|^\+.*t\.Skip"'
+  Evidence: ran 38d0e094515b: bash -c '! git diff main...HEAD -- "*_test.go" | grep -E "^-func (Test|Fuzz)|^-.*t\.Run\(|^\+.*t\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed ada682ffa8eb: Read by the supervisor on the landed commit: README, docs/design.md (Opening the page, Import, Export, the socket), docs/tui.md, docs/extension-ui.md, and command help say what the code does.
+  Evidence: claimed 38d0e094515b: Read by the supervisor on the landed commit: README, docs/design.md (Opening the page, Import, Export, the socket), docs/tui.md, docs/extension-ui.md, and command help say what the code does.
