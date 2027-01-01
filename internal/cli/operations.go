@@ -27,8 +27,8 @@ type grant struct {
 	// backup permits writing every account, secrets and all, to a backup, and
 	// restore comparing one with the store and writing it back.
 	backup, restore bool
-	// edit permits changing an account's setting for agents, and the choice for
-	// one of its sites.
+	// edit permits changing an account's setting for agents and the choice for one
+	// of its sites, and, with save, editing it.
 	edit bool
 	// declined holds the origins that the person said agents may not use an
 	// account on, which are not asked about again. Nil keeps none.
@@ -52,7 +52,8 @@ type grant struct {
 	shown *shownAccount
 	// approve, if set, is asked before an account is saved, removed, or renamed,
 	// and the change is made only if the account is then as approve was told. Under
-	// revealConfirm it is also asked before reveal reads a secret.
+	// revealConfirm it is also asked before reveal reads a secret. An edit that
+	// adds a site while it keeps a secret is refused without it.
 	approve func(context.Context, confirm.Change) error
 	// loosen is asked before agents are let do more with an account that exists,
 	// before a site is set to the website for agents, and before an account with a
@@ -579,7 +580,7 @@ func (o operations) remove(ctx context.Context, alias string) error {
 	if err != nil {
 		return err
 	}
-	if o.grant.dropPasskey && o.grant.approve == nil {
+	if o.grant.dropPasskey && o.grant.approve == nil && o.grant.shown == nil {
 		return accounts.Delete(ctx, alias)
 	}
 	keeps := func(old vault.AccountSummary) error {
@@ -588,6 +589,15 @@ func (o operations) remove(ctx context.Context, alias string) error {
 				"remove it at the terminal with acred account rm", map[string]any{"alias": old.Alias})
 		}
 		return nil
+	}
+	if shown := o.grant.shown; shown != nil {
+		rest := keeps
+		keeps = func(old vault.AccountSummary) error {
+			if unchanged(shown.account, &old) != nil {
+				return vault.ErrChanged
+			}
+			return rest(old)
+		}
 	}
 	if o.grant.approve == nil {
 		return accounts.DeleteIf(ctx, alias, keeps)

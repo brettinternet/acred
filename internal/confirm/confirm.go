@@ -49,6 +49,9 @@ type Change struct {
 	Alias     string   `json:"alias"`
 	NewAlias  string   `json:"new_alias,omitempty"` // the name that Rename gives
 	Origins   []string `json:"origins"`             // none of a Show, Copy, or Backup
+	// Added are those of Origins that a Save adds to an account while it keeps a
+	// stored secret.
+	Added []string `json:"added,omitempty"`
 	// Replaces says that a save is of an alias that has an account, or of a token
 	// that is saved or that accounts name.
 	Replaces bool `json:"replaces"`
