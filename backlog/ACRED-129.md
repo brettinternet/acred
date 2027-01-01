@@ -1,11 +1,11 @@
 ---
 id: ACRED-129
 title: Check the other accounts when one does not open
-status: todo
+status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T05:30:06Z
-updated: 2027-01-01T05:30:06Z
+updated: 2027-01-01T06:16:34Z
 ---
 
 Two cases in which one bad item, or one bad setting, is still reported as more or less than it is. ACRED-127 settled how a listing reports an item that cannot be read.

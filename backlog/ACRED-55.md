@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2027-01-01T06:16:10Z
+updated: 2027-01-01T06:16:52Z
 ---
 
 One click, key press, or call signs in all the way, when a site asks for the username, the password, and the code on pages of their own.
@@ -82,7 +82,7 @@ Pressing anything else, such as "Stay signed in?" or a choice of second factor, 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 59cb03e82e1f: mise exec -- task ci
+  Evidence: ran 25d2e6a4579c: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed 59cb03e82e1f: no test removed or skipped; tests that expected two fills now expect one sign-in, and task ci and task test:browser pass
+  Evidence: claimed 25d2e6a4579c: no test removed or skipped; tests that expected two fills now expect one sign-in; task ci passes; test:browser had one load timeout, TestUnexpectedFailure, which passed 3 times alone
 - [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
