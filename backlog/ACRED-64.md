@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-45]
 files: [internal/backup/, internal/cli/, internal/vault/, docs/, README.md]
 created: 2026-12-31T18:05:40Z
-updated: 2027-01-01T02:31:34Z
+updated: 2027-01-01T02:55:55Z
 ---
 
 Write every account to one encrypted file, and bring them back from it, on this machine or another.

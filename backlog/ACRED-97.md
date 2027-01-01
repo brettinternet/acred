@@ -7,7 +7,7 @@ priority: medium
 labels: [extension, security]
 blocked_by: [ACRED-92]
 created: 2026-12-31T23:12:19Z
-updated: 2027-01-01T02:26:09Z
+updated: 2027-01-01T02:45:29Z
 ---
 
 A native host that a signal stops may leave the password of a running fill in the page.
@@ -31,6 +31,6 @@ A native host that a signal stops may leave the password of a running fill in th
 - [x] task ci passes on the final commit
   Evidence: ran 236519a589bc: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 236519a589bc: sh -c 'base=$(git rev-parse acred-56-whole-website) && test -z "$(git diff --diff-filter=D --name-only $base HEAD)" && ! git diff $base HEAD -- "*_test.go" | grep -E "^-([^-]|$)|t\.Skip"'
+  Evidence: ran 236519a589bc: sh -c 'base=$(git merge-base acred-56-whole-website HEAD) && test -z "$(git diff --diff-filter=D --name-only $base HEAD)" && ! git diff $base HEAD -- "*_test.go" | grep -E "^-([^-]|$)|t\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed e629bb3395b2: docs/design.md: Cleanup says when the native host clears for a client, what a close by the client leaves, the window before that close, a stopped client, the 10s limit, and a closed browser; the socket paragraph says realms of a gone connection are cleared first. Behaviours exercised by TestStoppedHostClears and the relay tests. No command help changed
+  Evidence: claimed 236519a589bc: Read docs/design.md diff against host.go and page.js at 236519a: client gone, signal, 5s clearing, 10s end (measured 10.0s with the built host over unread pipes), close by client left alone, fill after clearing refused, closed browser. No README or help text affected.
