@@ -11,6 +11,7 @@ importScripts("passkey.js");
 
 interface Realm {
   tabId: number;
+  framed?: boolean; // of a frame, whose page has to stay granted too
   by?: Fill; // the person's fill that opened it
   calls: Map<
     number,
@@ -64,13 +65,37 @@ async function pages({ origins, tab: asking }: Parameters<Operations["pages"]>[0
   return { pages: listed, permitted: origins ? await grantedAny(origins) : false };
 }
 
-async function open({ page, realm, tab: asking }: Parameters<Operations["open"]>[0]) {
-  const tabId = /^[0-9]{1,15}$/.test(page) ? Number(page) : -1;
+const tabOf = (page: string) => (/^[0-9]{1,15}$/.test(page) ? Number(page) : -1);
+
+// Whether the person granted the site of the page that a tab shows.
+const grantedTab = async (tabId: number) =>
+  granted((await chrome.tabs.get(tabId).catch(() => undefined))?.url);
+
+// The documents below the tab's main frame that the browser lets the extension
+// run a script in, each by its document ID.
+async function frames({ page, tab: asking }: Parameters<Operations["frames"]>[0]) {
+  if (asking !== undefined) {
+    if (!person(asking) || page !== asking) throw revoked();
+  } else if (!(await grantedTab(tabOf(page)))) throw revoked();
+  const injected = await chrome.scripting
+    .executeScript({
+      target: { tabId: tabOf(page), allFrames: true },
+      func: () => {},
+      injectImmediately: true,
+    })
+    .catch(() => {
+      throw gone();
+    });
+  return { frames: injected.filter((f) => f.frameId !== 0).map((f) => f.documentId) };
+}
+
+async function open({ page, realm, frame, tab: asking }: Parameters<Operations["open"]>[0]) {
+  const tabId = tabOf(page);
   // Registered before anything is awaited, so that a close finds it.
   // A realm of the person's fill lasts no longer than that fill.
   const by = asking !== undefined && person(asking) && page === asking ? filling : undefined;
   if (asking !== undefined && !by) throw revoked();
-  const entry: Realm = { tabId, by, calls: new Map(), next: 0 };
+  const entry: Realm = { tabId, by, framed: frame !== undefined, calls: new Map(), next: 0 };
   realms.set(realm, entry);
   const stillOpen = () => {
     if (realms.get(realm) !== entry) throw gone();
@@ -94,7 +119,8 @@ async function open({ page, realm, tab: asking }: Parameters<Operations["open"]>
     }
     stillOpen();
     const [injected] = await chrome.scripting.executeScript({
-      target: { tabId, frameIds: [0] },
+      // A frame is opened by its document, and the page by whatever it shows now.
+      target: frame ? { tabId, documentIds: [frame] } : { tabId, frameIds: [0] },
       files: ["page.js", "content.js"],
       injectImmediately: true,
     });
@@ -206,7 +232,11 @@ async function call({ realm, op, arg, main }: Parameters<Operations["call"]>[0])
   const entry = realms.get(realm);
   const port = entry?.port;
   // The person can revoke the site while the realm is open.
-  const permitted = port && (entry.by ? entry.by === filling : await granted(port.sender?.url));
+  const permitted =
+    port &&
+    (entry.by
+      ? entry.by === filling
+      : (await granted(port.sender?.url)) && (!entry.framed || (await grantedTab(entry.tabId))));
   if (!port || realms.get(realm) !== entry) throw gone();
   if (!permitted) {
     close({ realm });
@@ -235,6 +265,7 @@ function close({ realm }: Parameters<Operations["close"]>[0]) {
 
 export const operations: Operations = {
   pages,
+  frames,
   open,
   call,
   close,

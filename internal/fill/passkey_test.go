@@ -162,7 +162,7 @@ func TestRegisterPasskey(t *testing.T) {
 			Alias: "site", Only: []string{FieldNewPasskey},
 			Authorize: func(vault.AccountSummary) error { return nil },
 			Replace:   func(context.Context, vault.AccountSummary) error { return nil },
-			Approve:   func(context.Context, vault.AccountSummary, string) error { return approve },
+			Approve:   func(context.Context, vault.AccountSummary, string, string) error { return approve },
 		})
 		return err
 	}
@@ -183,7 +183,7 @@ func TestRegisterPasskey(t *testing.T) {
 	_, err = fx.filler.Fill(t.Context(), Options{
 		Alias: "site", Only: []string{FieldNewPasskey}, Deadline: time.Now().Add(100 * time.Millisecond),
 		Authorize: func(vault.AccountSummary) error { return nil },
-		Approve:   func(context.Context, vault.AccountSummary, string) error { return nil },
+		Approve:   func(context.Context, vault.AccountSummary, string, string) error { return nil },
 		Replace: func(ctx context.Context, _ vault.AccountSummary) error {
 			<-ctx.Done()
 			return ctx.Err()
@@ -237,7 +237,7 @@ func TestSignInWithPasskey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	yes := func(context.Context, vault.AccountSummary, string) error { return nil }
+	yes := func(context.Context, vault.AccountSummary, string, string) error { return nil }
 	declined := errors.New("declined")
 	// register gives the account its passkey, as one for rpID.
 	register := func(t *testing.T, rpID string) {
@@ -257,7 +257,7 @@ func TestSignInWithPasskey(t *testing.T) {
 		own      string // the relying party of the passkey, if not the page's
 		twice    bool
 		allowed  []string
-		approve  func(context.Context, vault.AccountSummary, string) error
+		approve  func(context.Context, vault.AccountSummary, string, string) error
 		deadline time.Duration
 		signs    bool
 	}{
@@ -267,15 +267,15 @@ func TestSignInWithPasskey(t *testing.T) {
 		"a passkey of another relying party": {own: "other.com", approve: yes},
 		"two requests at once":               {twice: true, approve: yes},
 		"a list without its key":             {allowed: []string{"b3RoZXI"}, approve: yes},
-		"declined": {approve: func(context.Context, vault.AccountSummary, string) error {
+		"declined": {approve: func(context.Context, vault.AccountSummary, string, string) error {
 			return declined
 		}},
 		"no way to ask": {},
-		"a replaced document": {approve: func(context.Context, vault.AccountSummary, string) error {
+		"a replaced document": {approve: func(context.Context, vault.AccountSummary, string, string) error {
 			page.replaced = true
 			return nil
 		}},
-		"no time left": {deadline: 50 * time.Millisecond, approve: func(ctx context.Context, _ vault.AccountSummary, _ string) error {
+		"no time left": {deadline: 50 * time.Millisecond, approve: func(ctx context.Context, _ vault.AccountSummary, _, _ string) error {
 			<-ctx.Done()
 			return nil
 		}},
@@ -291,12 +291,12 @@ func TestSignInWithPasskey(t *testing.T) {
 			asked := 0
 			opts := Options{Alias: "site", Only: []string{vault.FieldPasskey}}
 			if c.approve != nil {
-				opts.Approve = func(ctx context.Context, a vault.AccountSummary, origin string) error {
+				opts.Approve = func(ctx context.Context, a vault.AccountSummary, origin, _ string) error {
 					asked++
 					if reads := fx.store.n; reads != 0 {
 						t.Errorf("%d secret reads before the question", reads)
 					}
-					return c.approve(ctx, a, origin)
+					return c.approve(ctx, a, origin, "")
 				}
 			}
 			if c.deadline != 0 {
@@ -607,7 +607,7 @@ func TestPasskeyOfADeniedAccountIsNotNamed(t *testing.T) {
 		set(vault.AgentsConfirm)
 		opts := options(only)
 		fx.browser.steps["detect"] = step{reply: scriptReply{Filled: []string{only}}}
-		opts.Approve = func(context.Context, vault.AccountSummary, string) error {
+		opts.Approve = func(context.Context, vault.AccountSummary, string, string) error {
 			set(vault.AgentsDeny)
 			return &acrederr.Error{
 				Code: acrederr.NotPermitted, Message: "run acred fill " + alias + ", or remove '" + alias + "'",
@@ -625,7 +625,7 @@ func TestPasskeyOfADeniedAccountIsNotNamed(t *testing.T) {
 	// What became of the keys is still said.
 	set(vault.AgentsConfirm)
 	opts := options(FieldNewPasskey)
-	opts.Approve = func(context.Context, vault.AccountSummary, string) error { return nil }
+	opts.Approve = func(context.Context, vault.AccountSummary, string, string) error { return nil }
 	page.gone, page.during = true, func() { set(vault.AgentsDeny) }
 	_, err := fx.filler.Fill(t.Context(), opts)
 	e := wantError(t, err, acrederr.PasskeyRefused)
@@ -796,7 +796,7 @@ func TestPasskeyFirstSaveStoreFailure(t *testing.T) {
 				}
 				if tc.late {
 					opts.Deadline = time.Now().Add(time.Second)
-					opts.Approve = func(context.Context, vault.AccountSummary, string) error { return nil }
+					opts.Approve = func(context.Context, vault.AccountSummary, string, string) error { return nil }
 				}
 				return fx.filler.Fill(t.Context(), opts)
 			}

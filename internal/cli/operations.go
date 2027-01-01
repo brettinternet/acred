@@ -216,11 +216,18 @@ func (o operations) fill(
 	// What was approved, which covers the one further try of a person's fill and
 	// the later pages of a sign-in on the same origin.
 	var approved approval
-	opts.Approve = func(ctx context.Context, account vault.AccountSummary, page string) error {
-		if approved.covers(account, page) {
+	opts.Approve = func(ctx context.Context, account vault.AccountSummary, page, frame string) error {
+		// A frame of another site than the page's is part of what is approved.
+		on := page
+		if frame == page {
+			frame = ""
+		} else if frame != "" {
+			on += " " + frame
+		}
+		if approved.covers(account, on) {
 			return nil
 		}
-		change := confirm.Change{Operation: confirm.SignIn, Alias: account.Alias, Origins: []string{page}}
+		change := confirm.Change{Operation: confirm.SignIn, Alias: account.Alias, Origins: []string{page}, Frame: frame}
 		if slices.Contains(opts.Only, fill.FieldNewPasskey) {
 			change.Operation = confirm.AddPasskey
 		}
@@ -246,7 +253,7 @@ func (o operations) fill(
 		if err := stillToFill(&account, now); err != nil {
 			return err
 		}
-		approved.add(account, page)
+		approved.add(account, on)
 		return nil
 	}
 	// An agent is let onto another host of a website only by asking.

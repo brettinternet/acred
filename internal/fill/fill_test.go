@@ -478,7 +478,7 @@ func TestAfterTheApproval(t *testing.T) {
 	options := func(alias string, deadline time.Duration) Options {
 		return Options{
 			Alias: alias, Deadline: time.Now().Add(deadline),
-			Approve: func(context.Context, vault.AccountSummary, string) error { return nil },
+			Approve: func(context.Context, vault.AccountSummary, string, string) error { return nil },
 		}
 	}
 	refused := func(code string, opts Options) {
@@ -580,7 +580,7 @@ func TestRefusalOfAGrantedListNamesNoSite(t *testing.T) {
 	fx.browser.pages = []Page{{ID: "P2", URL: "https://other.example/"}}
 	fx.filler.Browser = grantedOnly{fx.browser}
 	page := "unset"
-	_, err := fx.filler.Fill(t.Context(), Options{Alias: "site", Found: func(_, p string, _ []string) { page = p }})
+	_, err := fx.filler.Fill(t.Context(), Options{Alias: "site", Found: func(_, p, _ string, _ []string) { page = p }})
 	wantError(t, err, acrederr.NotPermitted)
 	if page != "" {
 		t.Errorf("page = %q", page)

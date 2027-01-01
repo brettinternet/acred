@@ -26,6 +26,7 @@ var ErrVersion = errors.New("the extension and its host are of another version o
 var (
 	_ fill.Browser = (*Client)(nil)
 	_ fill.Access  = (*Client)(nil)
+	_ fill.Framed  = (*Client)(nil)
 	_ fill.Realm   = (*realm)(nil)
 
 	_ fill.MainWorld = (*realm)(nil)
@@ -251,7 +252,30 @@ func (c *Client) Permitted(ctx context.Context, origins []string) error {
 
 // Open opens a realm in the tab's main frame.
 func (c *Client) Open(ctx context.Context, pageID string) (fill.Realm, error) {
-	result, err := c.send(ctx, opOpen, socketArgs{Page: pageID})
+	return c.open(ctx, socketArgs{Page: pageID})
+}
+
+// Frames lists the documents below the tab's main frame that the extension has
+// access to.
+func (c *Client) Frames(ctx context.Context, pageID string) ([]string, error) {
+	result, err := c.send(ctx, opFrames, socketArgs{Page: pageID})
+	if err != nil {
+		return nil, c.realmErr(err)
+	}
+	var listed frameList
+	if err := json.Unmarshal(result, &listed); err != nil {
+		return nil, Unavailable(c.name, err, "the host listed no frames")
+	}
+	return listed.Frames, nil
+}
+
+// OpenFrame opens a realm in a document that Frames listed.
+func (c *Client) OpenFrame(ctx context.Context, pageID, frame string) (fill.Realm, error) {
+	return c.open(ctx, socketArgs{Page: pageID, Frame: frame})
+}
+
+func (c *Client) open(ctx context.Context, args socketArgs) (fill.Realm, error) {
+	result, err := c.send(ctx, opOpen, args)
 	if err != nil {
 		return nil, c.realmErr(err)
 	}

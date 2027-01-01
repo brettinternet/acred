@@ -56,10 +56,11 @@ type Options struct {
 	Person bool
 	// Found, if set, is told, as the fill ends, the account it was about, the
 	// fields of the pages that were sent, or may have been, and the
-	// origin of its page, each empty if it did not come to that. Where the fill
+	// origin of its page, and that of the frame it took where that is another, each
+	// empty if it did not come to that. Where the fill
 	// named no tab and only one was open, that one's is the page. It may name an
 	// account that the result does not, so it is not for the client.
-	Found func(alias, origin string, sent []string)
+	Found func(alias, origin, frame string, sent []string)
 	// Reaches reports whether the client reaches the account of this name. An
 	// account it does not reach is as one turned off for agents. Nil reaches all.
 	Reaches func(alias string) bool
@@ -67,7 +68,7 @@ type Options struct {
 	// Approve asks the person before an agent's fill of an account set to
 	// confirm, and before a person's under AskPerson, naming the page's origin.
 	// Nil is a client that cannot ask, which may not make such a fill.
-	Approve func(ctx context.Context, account vault.AccountSummary, origin string) error
+	Approve func(ctx context.Context, account vault.AccountSummary, origin, frame string) error
 	// Widen asks the person before an agent uses an account on another host of
 	// its website, adds that origin on a yes, and returns the account as it is
 	// then. Its question stands for Approve's too. Nil, or ErrCannotAsk, is a
@@ -126,7 +127,9 @@ func turnedOff(alias string) error {
 // approve has a fill approved where it takes that, which is an agent's of an
 // account set to confirm and a person's under AskPerson, and reports whether it
 // asked.
-func approve(ctx context.Context, account vault.AccountSummary, origin string, opts Options) (bool, error) {
+func approve(
+	ctx context.Context, account vault.AccountSummary, origin, frame string, opts Options,
+) (bool, error) {
 	takes := account.Agents == vault.AgentsConfirm
 	if opts.Person {
 		takes = opts.AskPerson
@@ -146,7 +149,7 @@ func approve(ctx context.Context, account vault.AccountSummary, origin string, o
 		ctx, cancel = context.WithDeadline(ctx, opts.Deadline)
 		defer cancel()
 	}
-	return true, opts.Approve(ctx, account, origin)
+	return true, opts.Approve(ctx, account, origin, frame)
 }
 
 // ErrCannotAsk is a Widen with no way to ask the person.
@@ -156,10 +159,10 @@ var ErrCannotAsk = errors.New("there is no way to ask the person here")
 // reports whether it asked, with the account as it is then. On another host of
 // its website the one question is whether agents may use the account there.
 func consent(
-	ctx context.Context, account vault.AccountSummary, origin string, opts Options,
+	ctx context.Context, account vault.AccountSummary, origin, frame string, opts Options,
 ) (bool, vault.AccountSummary, error) {
 	if opts.Person || account.Fit(origin, false) != vault.FitAsk {
-		asked, err := approve(ctx, account, origin, opts)
+		asked, err := approve(ctx, account, origin, frame, opts)
 		return asked, account, err
 	}
 	if opts.Widen == nil {
@@ -247,9 +250,12 @@ type Result struct {
 	// Alias is left out, and AliasWithheld says why, for an agent that named
 	// none, once a list would no longer tell it of the account or the store cannot
 	// be read.
-	Alias     string   `json:"alias,omitempty"`
-	Target    string   `json:"target"`
-	Origin    string   `json:"origin"`
+	Alias  string `json:"alias,omitempty"`
+	Target string `json:"target"`
+	Origin string `json:"origin"`
+	// Frame is the origin of the frame that was filled, if it was not the page's
+	// main frame.
+	Frame     string   `json:"frame,omitempty"`
 	Filled    []string `json:"filled"` // field names
 	Submitted bool     `json:"submitted"`
 	// Steps is how many pages of a sign-in were filled, and Ended why it ended.
@@ -404,6 +410,8 @@ type scriptArgs struct {
 	// Tell has "clear" answer whether it left a secret, not whether the fill
 	// failed.
 	Tell bool `json:"tell,omitempty"`
+	// Keep has "frames" remember the frame element in this place.
+	Keep *int `json:"keep,omitempty"`
 }
 
 // scriptReply is what the page script returns. A Code is a refusal.
@@ -426,21 +434,38 @@ type scriptReply struct {
 	Leaving     bool `json:"leaving"` // a navigation is under way
 	// Advice is about the options of a fill, for a caller that has them.
 	Advice string `json:"advice"`
+	Empty  bool   `json:"empty"` // the document has nothing to fill
+	Shown  []int  `json:"shown"` // the places of the shown frames
+	Index  int    `json:"index"` // the place of this frame, or -1
+	Web    bool   `json:"web"`   // the address of this frame is http or https
+	// Sites are the origins of the shown frames' addresses, "" for one that is
+	// not http or https.
+	Sites []string `json:"sites"`
+	At    *int     `json:"at"` // the place of the remembered frame while shown, or -1
 }
 
 // session is one fill's realm and how far the step in it has come, which decides
 // what a failed call means.
 type session struct {
-	realm     Realm
-	timeout   time.Duration
-	inPage    bool     // the secret may be in the page
-	wrote     bool     // the page was sent values to fill
-	cleared   bool     // the page confirmed that it cleared it again
-	submitted bool     // the form was submitted
-	pressed   bool     // acred may have pressed the submit button, and does not know the outcome
-	said      bool     // the failure already says all it is to say of the page
-	filled    []string // the fields of a step that wrote
-	revoked   bool     // the browser gave no access to the page
+	realm Realm // the document being filled
+	// top is the realm of the main frame and frame the origin of the document
+	// being filled, both only while that is a frame.
+	top   Realm
+	frame string
+	// got is the origin of the frame that got the password, or, with none given,
+	// of the one written to last, and "" where that is the page or a frame of
+	// its origin.
+	got         string
+	gotPassword bool
+	timeout     time.Duration
+	inPage      bool     // the secret may be in the page
+	wrote       bool     // the page was sent values to fill
+	cleared     bool     // the page confirmed that it cleared it again
+	submitted   bool     // the form was submitted
+	pressed     bool     // acred may have pressed the submit button, and does not know the outcome
+	said        bool     // the failure already says all it is to say of the page
+	filled      []string // the fields of a step that wrote
+	revoked     bool     // the browser gave no access to the page
 	// page is the origin that the page says it is, and only that of the one open
 	// tab, where a list of tabs had one.
 	page, only string
@@ -460,10 +485,12 @@ func (s *session) reset() {
 }
 
 func (s *session) close() {
-	if s.realm != nil {
-		_ = s.realm.Close()
-		s.realm = nil
+	for _, realm := range []Realm{s.realm, s.top} {
+		if realm != nil {
+			_ = realm.Close()
+		}
 	}
+	s.realm, s.top, s.frame = nil, nil, ""
 }
 
 // call runs one operation of the page script within the call deadline.
@@ -734,6 +761,17 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 		account, targetID = found[0].account, found[0].ID
 	}
 
+	// The frame that the page before was filled in, which is looked at again once
+	// the main frame has nothing.
+	var held Realm
+	if s.top != nil {
+		held, s.realm, s.top, s.frame = s.realm, s.top, nil, ""
+		defer func() {
+			if held != nil && held != s.realm {
+				_ = held.Close()
+			}
+		}()
+	}
 	if s.realm == nil {
 		if s.realm, err = f.open(ctx, s, targetID, opts); err != nil {
 			return Result{}, err
@@ -811,6 +849,13 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 		args.Digits = totp.DefaultDigits
 	}
 	reply, err = s.call(ctx, "detect", args)
+	// What the main frame has is filled. Only with nothing there, and on a page
+	// that is the account's very site, are its frames looked at. Registration
+	// is of the main frame alone.
+	if err != nil && reply.Empty && account.Fit(result.Origin, false) == vault.FitExact &&
+		!slices.Contains(opts.Only, FieldNewPassword) {
+		reply, err = f.inFrames(ctx, s, targetID, account, next, args, &held, reply, err)
+	}
 	// A person can press what acred cannot choose, so theirs is filled all the
 	// same and left to them.
 	if opts.Person && submit && acrederr.IsCode(err, acrederr.NoSubmitControl) {
@@ -839,7 +884,7 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 	// The person is asked once nothing else can refuse the fill, and before a
 	// TOTP step is reserved, a command runs, or the secret is read.
 	var asked bool
-	if asked, account, err = consent(ctx, account, result.Origin, opts); err != nil {
+	if asked, account, err = consent(ctx, account, result.Origin, s.frame, opts); err != nil {
 		return Result{}, err
 	}
 	if asked {
@@ -863,8 +908,10 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		_, err := s.call(ctx, "check", args)
-		return err
+		if _, err := s.call(ctx, "check", args); err != nil || s.top == nil {
+			return err
+		}
+		return s.stillShown(ctx)
 	}
 	if asked {
 		// The page may have left while the person was asked.
@@ -977,6 +1024,13 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 			return Result{}, err
 		}
 	}
+	// Every wait of the step is behind this, so a frame is looked at here, the
+	// last thing before the write: the page around it may have hidden it since.
+	if s.top != nil {
+		if err := check(); err != nil {
+			return Result{}, err
+		}
+	}
 	// Nothing is sent to the page once the time is up or the caller is gone, so
 	// this comes before the defer that clears it. What began in time may finish,
 	// since a half-filled page helps nobody.
@@ -1004,6 +1058,7 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 	}()
 
 	ctx, writing, s.wrote, s.filled = call, true, true, result.Filled
+	s.gave(args.Password != "")
 	reply, err = s.call(ctx, "fill", args)
 	if err != nil {
 		return Result{}, err

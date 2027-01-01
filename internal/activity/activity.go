@@ -43,12 +43,15 @@ type Entry struct {
 	Time   time.Time `json:"time"`
 	Client string    `json:"client"` // cli, tui, extension, or mcp
 	// ClientName is what an MCP client calls itself, which is only its claim.
-	ClientName string   `json:"client_name,omitempty"`
-	Operation  string   `json:"operation"`
-	Alias      string   `json:"alias,omitempty"`
-	Origin     string   `json:"origin,omitempty"`
-	Fields     []string `json:"fields,omitempty"` // names alone
-	Result     string   `json:"result"`
+	ClientName string `json:"client_name,omitempty"`
+	Operation  string `json:"operation"`
+	Alias      string `json:"alias,omitempty"`
+	Origin     string `json:"origin,omitempty"`
+	// Frame is the origin of the frame that was filled, where it is another than
+	// Origin, which is the page's.
+	Frame  string   `json:"frame,omitempty"`
+	Fields []string `json:"fields,omitempty"` // names alone
+	Result string   `json:"result"`
 	// Submitted marks a sign-in that did not end well after it was submitted.
 	Submitted bool `json:"submitted,omitempty"`
 	// Accounts is how many an import, backup, restore, or export was of.
@@ -85,6 +88,34 @@ func text(s string, most int) string {
 	return s
 }
 
+// site is the origin of s, or "" if it has none to keep.
+func site(s string) string {
+	if s == "" {
+		return ""
+	}
+	o, err := origin.Normalize(s)
+	if err != nil {
+		// A save names the account's site, which may be a wildcard.
+		var rule origin.Rule
+		if rule, err = origin.ParseAccountOrigin(s, true); err == nil {
+			o = rule.String()
+		}
+	}
+	if err != nil || len(o) > 300 {
+		return ""
+	}
+	return o
+}
+
+// Site is the site of e, with that of the frame that was filled where it is
+// another.
+func (e Entry) Site() string {
+	if e.Frame == "" {
+		return e.Origin
+	}
+	return e.Origin + " (frame " + e.Frame + ")"
+}
+
 // bounded is e as it is written and as it is read, since the file may have been
 // changed by other means.
 func bounded(e Entry) Entry {
@@ -92,20 +123,7 @@ func bounded(e Entry) Entry {
 	if r := []rune(e.Alias); len(r) > 128 {
 		e.Alias = string(r[:128])
 	}
-	if e.Origin != "" {
-		o, err := origin.Normalize(e.Origin)
-		if err != nil {
-			// A save names the account's site, which may be a wildcard.
-			var rule origin.Rule
-			if rule, err = origin.ParseAccountOrigin(e.Origin, true); err == nil {
-				o = rule.String()
-			}
-		}
-		if err != nil || len(o) > 300 {
-			o = ""
-		}
-		e.Origin = o
-	}
+	e.Origin, e.Frame = site(e.Origin), site(e.Frame)
 	e.Fields = slices.Clone(e.Fields[:min(len(e.Fields), 20)])
 	for i := range e.Fields {
 		e.Fields[i] = text(e.Fields[i], 64)

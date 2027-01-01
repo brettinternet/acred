@@ -69,7 +69,10 @@ function acred(op, arg) {
     found: found.map(describe),
     advice,
   });
-  const none = (what) => refuse("no_field", `no ${what} field on the page`);
+  // The refusal of a document that has nothing to fill, which has acred look in
+  // the frames of the page.
+  const nothing = (message) => ({ ...refuse("no_field", message), empty: true });
+  const none = (what) => nothing(`no ${what} field on the page`);
   const several = (what, found) =>
     refuse("ambiguous_field", `acred cannot tell which ${what} field to fill`, found);
 
@@ -571,7 +574,7 @@ function acred(op, arg) {
       !code.all.length &&
       !matched.some(({ field, found }) => field.secret && found.length)
     ) {
-      return refuse("no_field", "no sign-in form on this page");
+      return nothing("no sign-in form on this page");
     }
     if (severalUsers && (have("username") || !code.all.length)) return several("username", users);
     if (!code.fields && (have("totp") || (!password && !username))) return several(what, code.all);
@@ -632,7 +635,7 @@ function acred(op, arg) {
     }
     const present = [username && "username", password && "password", otp && "totp"].filter(Boolean);
     if (!present.length && !named.length) {
-      return refuse("no_field", "no sign-in form on this page");
+      return nothing("no sign-in form on this page");
     }
     // A field without a value is left out if another can be filled. A password
     // never is: submitting without it would not sign in.
@@ -1261,9 +1264,66 @@ function acred(op, arg) {
     }
   }
 
+  // Whether a frame that seen passes is also not inert, has more than nearly no
+  // size on the screen, transforms counted, and no inset clips it all away.
+  function reachable(frame) {
+    const boxOf = (node) => Element.prototype.getBoundingClientRect.call(node);
+    const { width, height } = boxOf(frame);
+    if (width <= 1 || height <= 1) return false;
+    const parentOf = getter(Node, "parentElement");
+    for (let node = frame; node; node = parentOf.call(node) ?? rootOf(node).host) {
+      if (Element.prototype.hasAttribute.call(node, "inert")) return false;
+      const inset = getComputedStyle(node).clipPath.match(/^inset\(([^)]*?)(?: round [^)]*)?\)/);
+      if (!inset) continue;
+      const box = boxOf(node);
+      const [top, right = top, bottom = top, left = right] = inset[1].split(" ");
+      const length = (side, of) =>
+        side.endsWith("%") ? (parseFloat(side) / 100) * of : parseFloat(side);
+      if (length(left, box.width) + length(right, box.width) >= box.width - 1) return false;
+      if (length(top, box.height) + length(bottom, box.height) >= box.height - 1) return false;
+    }
+    return true;
+  }
+
+  // The places among this document's frames of those that a person can see, and
+  // of the remembered one while it is among them. A browser counts no frame that
+  // is in a shadow root.
+  function frames() {
+    const shown = [];
+    const sites = [];
+    let at = -1;
+    for (const el of document.querySelectorAll("iframe")) {
+      for (let i = 0; i < window.length; i++) {
+        if (window[i] !== el.contentWindow) continue;
+        if (i === arg.keep) realm.kept = el;
+        if (!seen(el) || !reachable(el)) continue;
+        shown.push(i);
+        const web = !el.hasAttribute("srcdoc") && /^https?:/.test(el.src) && URL.canParse(el.src);
+        sites.push(web ? new URL(el.src).origin : "");
+        if (el === realm.kept) at = i;
+      }
+    }
+    return { shown, sites, at };
+  }
+
+  // The place of this document's window among the frames of the main frame, or
+  // -1 if it is not directly in it.
+  function place() {
+    if (window !== window.top && window.parent === window.top) {
+      for (let i = 0; i < window.parent.length; i++) {
+        if (window.parent[i] === window) return i;
+      }
+    }
+    return -1;
+  }
+
   switch (op) {
     case "origin":
       return { origin: self.origin };
+    case "frames":
+      return frames();
+    case "place":
+      return { index: place(), web: /^https?:$/.test(location.protocol) };
     case "detect": {
       const got = detect();
       if (got.code) return got;

@@ -24,7 +24,7 @@ const (
 	// HostName names the native messaging host.
 	HostName = "io.github.brettinternet.acred"
 
-	protocolVersion = 10
+	protocolVersion = 11
 )
 
 const (
@@ -41,13 +41,14 @@ const AnswerRoom = toBrowserLimit - 64
 // The operations the socket carries, the extension's first message, and the one
 // of its requests that the host treats apart.
 const (
-	opHello = "hello"
-	opFill  = "fill"
-	opList  = "list"
-	opPages = "pages"
-	opOpen  = "open"
-	opCall  = "call"
-	opClose = "close"
+	opHello  = "hello"
+	opFill   = "fill"
+	opList   = "list"
+	opPages  = "pages"
+	opFrames = "frames"
+	opOpen   = "open"
+	opCall   = "call"
+	opClose  = "close"
 )
 
 // message is a request, {"id", "op", "args"}, or its answer, {"id", "result"}
@@ -67,20 +68,23 @@ type wireError struct {
 	Details map[string]any `json:"details,omitempty"`
 }
 
-// socketArgs is every argument the four operations take, and the result of open.
+// socketArgs is every argument the five operations take, and the result of open.
 type socketArgs struct {
-	Origins []string        `json:"origins,omitempty"` // pages
-	Page    string          `json:"page,omitempty"`    // open
-	Realm   string          `json:"realm,omitempty"`   // call, close; given to open by the host
-	Op      string          `json:"op,omitempty"`      // call
-	Arg     json.RawMessage `json:"arg,omitempty"`     // call
+	Origins []string `json:"origins,omitempty"` // pages
+	Page    string   `json:"page,omitempty"`    // frames, open
+	// Frame is the document below the page's main frame to open, as frames
+	// listed it. Without one, open is of the main frame.
+	Frame string          `json:"frame,omitempty"` // open
+	Realm string          `json:"realm,omitempty"` // call, close; given to open by the host
+	Op    string          `json:"op,omitempty"`    // call
+	Arg   json.RawMessage `json:"arg,omitempty"`   // call
 	// Main has a call run the passkey script in the page's own world, in place of
 	// the page script.
 	Main bool `json:"main,omitempty"` // call
 	// Tab marks an operation of a fill the person started, which may use the
 	// access their click gave to that tab. Only the host sets it, on its own
 	// connection: forward builds what it sends, so none comes from the socket.
-	Tab string `json:"tab,omitempty"` // pages, open
+	Tab string `json:"tab,omitempty"` // pages, frames, open
 }
 
 type hello struct {
@@ -95,6 +99,10 @@ type pageList struct {
 	// Permitted says whether the extension has access to any of the origins asked
 	// about.
 	Permitted bool `json:"permitted,omitempty"`
+}
+
+type frameList struct {
+	Frames []string `json:"frames"`
 }
 
 type page struct {

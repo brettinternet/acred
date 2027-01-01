@@ -27,6 +27,10 @@ var goneMessages = []string{
 	"Inspected target navigated or closed",
 	"Execution context was destroyed",
 	"Session with given id not found",
+	"No frame for given id",
+	"No target with given id",
+	// A call on a document of another site that a navigation took.
+	"Couldn't parse value object in call argument",
 }
 
 var (
@@ -36,6 +40,7 @@ var (
 
 var (
 	_ fill.Browser = (*Client)(nil)
+	_ fill.Framed  = (*Client)(nil)
 	_ fill.Realm   = (*realm)(nil)
 
 	_ fill.MainWorld = (*realm)(nil)
@@ -51,7 +56,7 @@ type Client struct {
 	mu       sync.Mutex
 	nextID   int64
 	pending  map[int64]*pendingCall
-	attached map[string]chan targetInfo // tab session -> page targets it auto-attached
+	attached map[string]chan targetInfo // session -> targets it auto-attached
 	err      error                      // set once the connection has ended
 }
 
@@ -302,9 +307,97 @@ func (c *Client) ScriptDigest() string { return fill.ScriptDigest() }
 // Open opens a private isolated world in the main frame of a page. targetID
 // may name the page or the tab that holds it.
 func (c *Client) Open(ctx context.Context, targetID string) (fill.Realm, error) {
-	targets, err := c.targets(ctx, true)
+	pageID, err := c.pageOf(ctx, targetID)
 	if err != nil {
 		return nil, err
+	}
+	return c.openRealm(ctx, pageID, "")
+}
+
+// A frame of another site runs in a process of its own and is a target of its
+// own, with its frame's ID. Frames marks it so.
+const remoteFrame = "target:"
+
+// Frames lists the frames below the main frame, of the same process as the page
+// or of another.
+func (c *Client) Frames(ctx context.Context, targetID string) ([]string, error) {
+	pageID, err := c.pageOf(ctx, targetID)
+	if err != nil {
+		return nil, err
+	}
+	inProcess, remote, err := c.frameIDs(ctx, pageID)
+	if err != nil {
+		return nil, c.realmErr(err)
+	}
+	for _, id := range remote {
+		inProcess = append(inProcess, remoteFrame+id)
+	}
+	return inProcess, nil
+}
+
+// OpenFrame opens such a world in a frame that Frames listed.
+func (c *Client) OpenFrame(ctx context.Context, targetID, frame string) (fill.Realm, error) {
+	if id, ok := strings.CutPrefix(frame, remoteFrame); ok {
+		return c.openRealm(ctx, id, "")
+	}
+	pageID, err := c.pageOf(ctx, targetID)
+	if err != nil {
+		return nil, err
+	}
+	return c.openRealm(ctx, pageID, frame)
+}
+
+// frameIDs lists the frames below a page's main frame: those in its process, and
+// the targets of those that are not.
+func (c *Client) frameIDs(ctx context.Context, pageID string) (inProcess, remote []string, err error) {
+	session, err := c.attach(ctx, pageID)
+	if err != nil {
+		return nil, nil, err
+	}
+	targets, stop, err := c.autoAttach(ctx, session)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer stop()
+	var tree struct {
+		FrameTree frameTree `json:"frameTree"`
+	}
+	if err := c.send(ctx, session, "Page.getFrameTree", nil, &tree); err != nil {
+		return nil, nil, err
+	}
+	inProcess = tree.FrameTree.below(nil)
+	// Chrome reports the targets there are before it answers setAutoAttach.
+	for {
+		select {
+		case t := <-targets:
+			if t.Type == "iframe" {
+				remote = append(remote, t.TargetID)
+			}
+		default:
+			return inProcess, remote, nil
+		}
+	}
+}
+
+type frameTree struct {
+	Frame struct {
+		ID string `json:"id"`
+	} `json:"frame"`
+	ChildFrames []frameTree `json:"childFrames"`
+}
+
+func (t frameTree) below(ids []string) []string {
+	for _, child := range t.ChildFrames {
+		ids = child.below(append(ids, child.Frame.ID))
+	}
+	return ids
+}
+
+// pageOf returns the page that targetID names, or that the tab it names holds.
+func (c *Client) pageOf(ctx context.Context, targetID string) (string, error) {
+	targets, err := c.targets(ctx, true)
+	if err != nil {
+		return "", err
 	}
 	pageID := ""
 	for _, t := range targets {
@@ -316,61 +409,78 @@ func (c *Client) Open(ctx context.Context, targetID string) (fill.Realm, error) 
 			pageID = t.TargetID
 		case t.Type == "tab":
 			if pageID, err = c.tabPage(ctx, t.TargetID); err != nil {
-				return nil, err
+				return "", err
 			}
 		}
 	}
 	if pageID == "" {
-		return nil, &acrederr.Error{
+		return "", &acrederr.Error{
 			Code:    acrederr.NoMatchingTab,
 			Message: fmt.Sprintf("no page or tab with target ID %s", targetID),
 			Details: map[string]any{"target": targetID},
 		}
 	}
+	return pageID, nil
+}
 
+func (c *Client) attach(ctx context.Context, targetID string) (string, error) {
 	var attach struct {
 		SessionID string `json:"sessionId"`
 	}
-	err = c.send(ctx, "", "Target.attachToTarget", map[string]any{"targetId": pageID, "flatten": true}, &attach)
+	err := c.send(ctx, "", "Target.attachToTarget", map[string]any{"targetId": targetID, "flatten": true}, &attach)
+	return attach.SessionID, err
+}
+
+// openRealm attaches to a page or frame target and opens a world in the frame,
+// or in the target's own if frame is "".
+func (c *Client) openRealm(ctx context.Context, targetID, frame string) (fill.Realm, error) {
+	session, err := c.attach(ctx, targetID)
 	if err != nil {
 		return nil, c.realmErr(err)
 	}
-	r := &realm{c: c, session: attach.SessionID}
-	if r.object, err = c.isolatedGlobal(ctx, r.session); err != nil {
+	r := &realm{c: c, session: session}
+	if r.object, err = c.isolatedGlobal(ctx, session, frame); err != nil {
 		r.Close()
 		return nil, c.realmErr(err)
 	}
 	return r, nil
 }
 
-// tabPage returns the active page target of a tab target, which Chrome
-// reports only to a client attached to the tab.
-func (c *Client) tabPage(ctx context.Context, tabID string) (string, error) {
-	var attach struct {
-		SessionID string `json:"sessionId"`
-	}
-	err := c.send(ctx, "", "Target.attachToTarget", map[string]any{"targetId": tabID, "flatten": true}, &attach)
-	if err != nil {
-		return "", c.realmErr(err)
-	}
-	tab := attach.SessionID
-	ch := make(chan targetInfo, 8)
+// autoAttach has a session report the targets below it. stop, which is also done
+// on failure, detaches the session.
+func (c *Client) autoAttach(ctx context.Context, session string) (<-chan targetInfo, func(), error) {
+	ch := make(chan targetInfo, 256)
 	c.mu.Lock()
-	c.attached[tab] = ch
+	c.attached[session] = ch
 	c.mu.Unlock()
-	defer func() {
+	stop := func() {
 		c.mu.Lock()
-		delete(c.attached, tab)
+		delete(c.attached, session)
 		c.mu.Unlock()
-		detach(c, tab)
-	}()
-
-	err = c.send(ctx, tab, "Target.setAutoAttach", map[string]any{
+		detach(c, session)
+	}
+	err := c.send(ctx, session, "Target.setAutoAttach", map[string]any{
 		"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true,
 	}, nil)
 	if err != nil {
+		stop()
+		return nil, nil, err
+	}
+	return ch, stop, nil
+}
+
+// tabPage returns the active page target of a tab target, which Chrome
+// reports only to a client attached to the tab.
+func (c *Client) tabPage(ctx context.Context, tabID string) (string, error) {
+	tab, err := c.attach(ctx, tabID)
+	if err != nil {
 		return "", c.realmErr(err)
 	}
+	ch, stop, err := c.autoAttach(ctx, tab)
+	if err != nil {
+		return "", c.realmErr(err)
+	}
+	defer stop()
 	for {
 		select {
 		case t := <-ch:
@@ -383,26 +493,26 @@ func (c *Client) tabPage(ctx context.Context, tabID string) (string, error) {
 	}
 }
 
-// isolatedGlobal creates the acred world in the main frame and returns a
-// handle to its global object. The numeric context ID is used for this one
-// call only: Chrome reuses it across processes, so a later call by number can
-// run in the next document, while a call through the handle fails.
-func (c *Client) isolatedGlobal(ctx context.Context, session string) (string, error) {
-	var tree struct {
-		FrameTree struct {
-			Frame struct {
-				ID string `json:"id"`
-			} `json:"frame"`
-		} `json:"frameTree"`
-	}
-	if err := c.send(ctx, session, "Page.getFrameTree", nil, &tree); err != nil {
-		return "", err
+// isolatedGlobal creates the acred world in a frame, or in the session's main
+// frame if frame is "", and returns a handle to its global object. The numeric
+// context ID is used for this one call only: Chrome reuses it across processes,
+// so a later call by number can run in the next document, while a call through
+// the handle fails.
+func (c *Client) isolatedGlobal(ctx context.Context, session, frame string) (string, error) {
+	if frame == "" {
+		var tree struct {
+			FrameTree frameTree `json:"frameTree"`
+		}
+		if err := c.send(ctx, session, "Page.getFrameTree", nil, &tree); err != nil {
+			return "", err
+		}
+		frame = tree.FrameTree.Frame.ID
 	}
 	var world struct {
 		ExecutionContextID int64 `json:"executionContextId"`
 	}
 	err := c.send(ctx, session, "Page.createIsolatedWorld", map[string]any{
-		"frameId":             tree.FrameTree.Frame.ID,
+		"frameId":             frame,
 		"worldName":           "acred",
 		"grantUniveralAccess": false, // sic, the protocol's spelling
 	}, &world)

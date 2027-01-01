@@ -63,7 +63,7 @@ tasks:
     desc: Run the page script and end-to-end tests in headless Chrome or Chromium
     cmds:
       - mise exec bun -- bun install --frozen-lockfile --cwd internal/e2e/testdata/mcp
-      - mise exec go bun -- go test -tags browser -count=1 ./internal/fill/ ./internal/e2e/
+      - mise exec go bun -- go test -tags browser -count=1 -timeout 30m ./internal/fill/ ./internal/e2e/
 
   test:compiled:
     desc: Run the compiled Linux program against a throwaway gnome-keyring (through Docker off Linux)

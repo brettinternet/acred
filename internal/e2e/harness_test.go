@@ -102,6 +102,8 @@ type outcome struct {
 	raw       string
 	Alias     string   `json:"alias"`
 	Target    string   `json:"target"`
+	Origin    string   `json:"origin"`
+	Frame     string   `json:"frame"`
 	Filled    []string `json:"filled"`
 	Submitted bool     `json:"submitted"`
 	Steps     int      `json:"steps"`
