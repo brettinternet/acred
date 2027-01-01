@@ -103,7 +103,7 @@ func shell() error {
 	}
 	chrome := exec.Command(bin, "--headless=new", "--remote-debugging-port=0",
 		"--user-data-dir="+filepath.Join(root, cdp.DefaultProfileDir),
-		"--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "http://"+site+"/login")
+		"--no-first-run", "--no-default-browser-check", "--use-mock-keychain", chrometest.NoSignCopy, "http://"+site+"/login")
 	if err := chrome.Start(); err != nil {
 		return err
 	}

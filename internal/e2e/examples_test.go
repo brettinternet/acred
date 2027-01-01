@@ -110,8 +110,7 @@ func TestExamples(t *testing.T) {
 // not outlive the test program.
 func browserShim(t *testing.T) string {
 	t.Helper()
-	// The feature is off for the reason in chrometest's headless.
-	flags := "--headless=new --use-mock-keychain --disable-features=MacAppCodeSignClone"
+	flags := "--headless=new --use-mock-keychain " + chrometest.NoSignCopy
 	if runtime.GOOS == "linux" {
 		flags += " --no-sandbox"
 	}
@@ -596,6 +595,7 @@ func (r *run) servers() (*browserTool, *mcp.ClientSession) {
 		args := append([]string{filepath.Join(toolsDir, script)}, server.Args[1:]...)
 		if kind == devTools {
 			args = append(args, "--headless", "--executablePath="+chrometest.Binary(t), "--chromeArg=--use-mock-keychain",
+				"--chromeArg="+chrometest.NoSignCopy,
 				"--no-usage-statistics", "--no-performance-crux",
 				"--no-page-id-routing") // act on the selected tab
 			if runtime.GOOS == "linux" {

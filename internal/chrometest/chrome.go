@@ -30,6 +30,13 @@ type Chrome struct {
 	HTTP   string // the debugging port's HTTP endpoint
 }
 
+// NoSignCopy is the argument that keeps a browser from making a code signature
+// copy. On macOS a browser hard-links its program into a temporary copy of its
+// app, and one started meanwhile may be killed as it starts, or look for its
+// framework there and abort. A test browser is never updated under itself, which
+// is what the copy is for. Chromium heeds only the last --disable-features.
+const NoSignCopy = "--disable-features=MacAppCodeSignClone"
+
 // Values returns the value of every input, including those in shadow roots.
 const Values = `function () {
 	const all = (root) => [...root.querySelectorAll("*")].flatMap((el) =>
@@ -186,11 +193,7 @@ func headless(dir string) []string {
 	args := []string{
 		"--headless=new", "--user-data-dir=" + dir,
 		"--no-first-run", "--no-default-browser-check", "--use-mock-keychain",
-		// On macOS a browser hard-links its program into a temporary copy of its
-		// app, and one started meanwhile may be killed as it starts, or look for
-		// its framework there and abort. A test browser is never updated under
-		// itself, which is what the copy is for.
-		"--disable-features=MacAppCodeSignClone",
+		NoSignCopy,
 	}
 	if runtime.GOOS == "linux" {
 		args = append(args, "--no-sandbox")
