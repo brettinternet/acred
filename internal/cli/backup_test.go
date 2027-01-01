@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -432,12 +433,13 @@ func TestNameThatASaveRefuses(t *testing.T) {
 			t.Errorf("%q: stderr = %q, want the rule", name, errOut)
 		}
 
-		// The command as a shell splits it: its last word is the name, quoted.
-		printed := strings.Fields(strings.Replace(want, "<new name>", "renamed", 1))[1:]
-		for i := range printed {
-			printed[i] = strings.Trim(printed[i], "'")
+		// The command as bash reads it, less "acred".
+		command := strings.Replace(want, "<new name>", "renamed", 1)
+		words, err := exec.CommandContext(t.Context(), "bash", "-c", `printf '%s\0' `+command).Output()
+		if err != nil {
+			t.Fatal(err)
 		}
-		h.run(t, ExitOK, printed...)
+		h.run(t, ExitOK, strings.Split(strings.TrimSuffix(string(words), "\x00"), "\x00")[1:]...)
 		h.backUp(t)
 	}
 }

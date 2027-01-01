@@ -994,7 +994,7 @@ acred reads the file, refuses one that does not start as a backup of its format,
 
 Every account in the file has to be one that a backup [takes](#what-a-backup-takes), except for its questions to approve a command and whole websites, and every account here with the name of one has to be readable; otherwise the restore stops before it writes anything, naming the account.
 
-It then lists the accounts of the file: the name, quoted if it has characters that would not show, the sites with their choices, and whether it is `new`, the `same`, or `different` here, where the same means that nothing but the time it was saved differs. The list marks an account with commands, since they will run on this machine, names the tokens they get and which of those are not saved here, and marks one whose setting lets agents do more than the account here does, and one that newly lets agents use a whole website.
+It then lists the accounts of the file: the name, the sites with their choices, and whether it is `new`, the `same`, or `different` here, where the same means that nothing but the time it was saved differs. The list marks an account with commands, since they will run on this machine, names the tokens they get and which of those are not saved here, and marks one whose setting lets agents do more than the account here does, and one that newly lets agents use a whole website.
 
 - The new accounts are added after one question.
 - For each that differs, acred asks, and keeps the one that is here unless the answer is yes. The question says when a passkey here would be lost.

@@ -102,7 +102,7 @@ func TestHiddenNameIsPrintedEscaped(t *testing.T) {
 	if !strings.Contains(errOut, `alias: `+quoted) || strings.Contains(errOut, name) {
 		t.Errorf("fill = %q, want the name escaped", errOut)
 	}
-	if !strings.Contains(errOut, "acred account add "+vault.ShellQuote(name)) {
+	if !strings.Contains(errOut, vault.AccountCommand("acred account edit", name, " --name ")) {
 		t.Errorf("fill = %q, want advice that names the account", errOut)
 	}
 }
