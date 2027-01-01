@@ -233,6 +233,16 @@ func newTable(columns []column, cells [][][]span, width int) table {
 	return table{columns: columns, widths: widths}
 }
 
+// shortenSites takes from each site that is cut the scheme that nearly all have,
+// which gives up its room.
+func (tb table) shortenSites(cells [][][]span, column int) {
+	for _, row := range cells {
+		if spansWidth(row[column]) > tb.widths[column] {
+			row[column][0].text = strings.ReplaceAll(row[column][0].text, "https://", "")
+		}
+	}
+}
+
 func (tb table) header(t theme, width int) string {
 	cells := make([][]span, len(tb.columns))
 	for i, c := range tb.columns {
@@ -378,12 +388,7 @@ func (m *model) listBody() []string {
 	}
 	// Sized for every row, so that columns do not move while scrolling.
 	tb := newTable(accountColumns, cells, m.width)
-	// Where a site is cut, the scheme that nearly all have gives up its room.
-	for _, row := range cells {
-		if spansWidth(row[siteColumn]) > tb.widths[siteColumn] {
-			row[siteColumn][0].text = strings.ReplaceAll(row[siteColumn][0].text, "https://", "")
-		}
-	}
+	tb.shortenSites(cells, siteColumn)
 	rows = append(rows, tb.header(t, m.width))
 	for i := m.offset; i < min(len(cells), m.offset+layout.rows); i++ {
 		if i == m.cursor {
@@ -633,6 +638,13 @@ func (m *model) statusLeft() []span {
 	case m.screen == formScreen && m.form.saving:
 		return []span{{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}, {"Saving…", t.text},
 			{"  ", style{}}, {"esc", t.key}, {" cancel", t.muted}}
+	case m.screen == formScreen && m.form.picker != nil && m.form.picker.waiting():
+		p := m.form.picker
+		what := "Reading " + p.manager + "…"
+		if p.taking {
+			what = "Reading the item…"
+		}
+		return []span{{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}, {what, t.text}}
 	// The keys of the form matter more than a store or browser that the title
 	// already marks.
 	case m.screen == formScreen && m.failed == nil && m.done == "" && m.message == "":
@@ -663,8 +675,21 @@ func (m *model) statusLeft() []span {
 	return nil
 }
 
+// pickerInView is the list of another manager that takes what is typed, if any.
+func (m *model) pickerInView() *picker {
+	if m.screen != formScreen || m.ask != nil || m.failed != nil || m.message != "" ||
+		m.form.picker == nil || m.form.picker.waiting() {
+		return nil
+	}
+	return m.form.picker
+}
+
 func (m *model) statusRow(left []span) string {
 	t := m.theme
+	if p := m.pickerInView(); p != nil {
+		text := truncateLeft(p.filter.view("▏"), max(1, m.width/2))
+		return justify(m.width, style{}, []span{{" /", t.key}, {text, t.text}}, append(m.formHelp(), span{" ", style{}}))
+	}
 	if m.filtering {
 		text := truncateLeft(m.filter.view("▏"), max(1, m.width-2))
 		return fitSpans([]span{{" /", t.key}, {text, t.text}}, m.width, style{})

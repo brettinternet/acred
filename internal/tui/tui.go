@@ -19,6 +19,7 @@ import (
 
 	"github.com/brettinternet/acred/internal/clipboard"
 	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/managers"
 	"github.com/brettinternet/acred/internal/origin"
 	"github.com/brettinternet/acred/internal/vault"
 )
@@ -49,6 +50,12 @@ type Client interface {
 	// Save adds or edits an account, and returns its name. It may ask the person a
 	// question, and wait. A refusal of one thing typed is a *FieldError.
 	Save(ctx context.Context, form Form, ask Ask) (string, error)
+	// Managers is the other password managers whose command is installed.
+	Managers() []string
+	// Items lists the logins of one of them, without any value.
+	Items(ctx context.Context, manager string) ([]managers.Item, error)
+	// Pick is what choosing an item puts into a new account.
+	Pick(ctx context.Context, item managers.Item) (Picked, error)
 	// Remove removes the account, if it is still as summary shows it.
 	Remove(ctx context.Context, summary vault.AccountSummary) error
 }
@@ -192,6 +199,7 @@ type model struct {
 	reads     int // of accounts that were opened
 	form      *form
 	forms     int       // that were opened
+	picks     int       // lists of another manager that were opened
 	ask       *question // which y or n answers
 	revealing *revealing
 	shown     *shown
@@ -352,7 +360,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.filled(msg)
 	case spinnerMsg:
 		m.spinning = false
-		if m.filling != nil || m.revealing != nil || m.form != nil && m.form.saving {
+		if m.filling != nil || m.revealing != nil ||
+			m.form != nil && (m.form.saving || m.form.picker != nil && m.form.picker.waiting()) {
 			m.frame++
 			cmd = m.spin()
 		}
@@ -362,6 +371,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if f := m.form; f != nil && f.run == msg.run && f.suggestFor == msg.site {
 			f.suggestion = msg.name
 		}
+	case itemsMsg:
+		m.listed(msg)
+	case pickedMsg:
+		cmd = m.picked(msg)
 	case askedMsg:
 		cmd = m.asked(msg)
 	case savedMsg:

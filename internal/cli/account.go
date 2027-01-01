@@ -619,7 +619,11 @@ func askSite(ctx context.Context, prompter Prompter, allowHTTP bool) (string, er
 
 // freeAlias is a name for an account of site that no account has.
 func freeAlias(ctx context.Context, accounts *vault.Service, site string) (string, error) {
-	base := suggestedAlias(site)
+	return freeName(ctx, accounts, suggestedAlias(site))
+}
+
+// freeName is base, or else base with a number, which no account has.
+func freeName(ctx context.Context, accounts *vault.Service, base string) (string, error) {
 	suggestion := base
 	for n := 2; ; n++ {
 		_, err := accounts.Lookup(ctx, suggestion)

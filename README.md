@@ -305,6 +305,10 @@ acred account add github --site github.com \
 acred account check github   # did each command give a value? none is shown
 ```
 
+With `op` or `bw` installed, the [terminal UI](docs/tui.md#from-another-password-manager) writes these
+commands for you: add an account with `a`, press `ctrl+t` on a value until it says `From 1Password…` or
+`From Bitwarden…`, and choose the login from the list.
+
 Saving a token or a command takes your approval. The token goes only to the commands of the accounts
 that name it, and the macOS keychain keeps the stored token from other processes, which the other
 stores do not. An agent with a shell can still get it, so give it a vault or service account that holds only what agents

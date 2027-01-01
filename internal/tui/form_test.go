@@ -10,6 +10,7 @@ import (
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/managers"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -237,4 +238,56 @@ func TestFormStays(t *testing.T) {
 		t.Fatalf("screen %d", m.screen)
 	}
 	screenText(m)
+}
+
+func (c *fakeClient) Managers() []string { return c.managers }
+func (c *fakeClient) Items(context.Context, string) ([]managers.Item, error) {
+	return c.items[:1], nil
+}
+
+// Pick gives the next of picks, and the next item is then listed.
+func (c *fakeClient) Pick(context.Context, managers.Item) (Picked, error) {
+	picked := c.picks[0]
+	c.picks, c.items = c.picks[1:], c.items[1:]
+	return picked, nil
+}
+
+// A chosen item takes nothing from what was typed, or was edited after an
+// earlier one, where it has nothing to put there.
+func TestFormKeepsWhatAnItemDoesNotHave(t *testing.T) {
+	client := &fakeClient{
+		managers: []string{"Bitwarden"},
+		items:    []managers.Item{{}, {Sites: []string{"https://first.example"}}, {}},
+		picks: []Picked{
+			{},
+			{Name: "first", Commands: managers.Commands{Username: "user-1", Password: "pass-1", TOTP: "totp-1"}}, // gitleaks:allow (commands of a test)
+			{},
+		},
+	}
+	m := start(t, client)
+	press(t, m, "a", "shift+tab", "m", "y")
+	// From the name to the password, past its sources to the manager, and choose.
+	pick := func() {
+		t.Helper()
+		m.focusOn(m.form.password, false)
+		press(t, m, "ctrl+t", "ctrl+t", "ctrl+t", "enter", "enter")
+	}
+	pick()
+	if built := m.form.build(); built.Name != "my" {
+		t.Fatalf("an item with no name: %q\n%s", built.Name, screenText(m))
+	}
+	pick()
+	// The site and the password of the item are edited, the rest is not.
+	m.focusOn(m.form.sites[0], false)
+	press(t, m, "x")
+	m.focusOn(m.form.password, false)
+	press(t, m, "x")
+	// Round its sources would empty it, so the manager is chosen on the TOTP row.
+	m.focusOn(m.form.totp, false)
+	press(t, m, "ctrl+t", "enter", "enter")
+	built := m.form.build()
+	if built.Name != "" || len(built.Sites) != 1 || built.Sites[0].Text != "https://first.examplex" ||
+		built.Username != (Input{}) || built.Password != (Input{Text: "pass-1x", Source: Command}) {
+		t.Errorf("after a second item: %+v\n%s", built, screenText(m))
+	}
 }
