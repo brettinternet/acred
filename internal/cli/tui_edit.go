@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -68,7 +69,14 @@ func (c tuiClient) Save(ctx context.Context, form tui.Form, ask tui.Ask) (string
 	})
 	saved, err := o.edit(ctx, form.Alias, form.SavedAt, edit)
 	var unfinished *vault.UnfinishedRename
+	var long *unaskableEdit
 	switch {
+	case errors.As(err, &long):
+		at := &tui.FieldError{Place: tui.PlaceName, Message: long.Error()}
+		if long.Site != "" {
+			at.Place, at.Index = tui.PlaceSite, slices.Index(edit.Account.Origins, long.Site)
+		}
+		return "", at
 	case errors.As(err, &unfinished):
 		return "", &vault.UnfinishedRename{Err: drawable(err)}
 	case errors.Is(err, vault.ErrNameTaken):

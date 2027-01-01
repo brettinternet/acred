@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -150,5 +151,46 @@ func TestEditKeepsWhatASaveWouldRefuse(t *testing.T) {
 	before.Agents, before.SavedAt = vault.AgentsDeny, after.SavedAt
 	if !reflect.DeepEqual(after, before) {
 		t.Errorf("after = %+v", after)
+	}
+}
+
+// No edit leaves a command that could not be approved again, which a backup of
+// the whole store refuses.
+func TestEditStaysAskable(t *testing.T) {
+	h := newHarness(t)
+	meta := `{"origins":["https://a.example"],"fields":["password"],"created_via":"cli","saved_at":"2026-01-02T03:04:05Z"}`
+	if err := h.store.Put(t.Context(), "c", []byte(meta), []byte(`{"password_command":"echo p"}`)); err != nil {
+		t.Fatal(err)
+	}
+	before := whole(t, h.store, "c")
+	var asked []string
+	client, ask := h.client(&asked)
+	client.deps.Confirmer = nil
+	form := tui.Form{
+		Alias: "c", SavedAt: before.SavedAt, Name: "c", Agents: vault.AgentsAllow,
+		Sites: []tui.SiteInput{{Text: "https://a.example"}}, Password: tui.Input{Keep: true},
+	}
+	renamed, sites := form, form
+	renamed.Name = strings.Repeat("n", 400)
+	for i := range 12 {
+		sites.Sites = append(sites.Sites, tui.SiteInput{Text: strings.Repeat("h", 50) + strconv.Itoa(i) + ".example"})
+	}
+	for place, edit := range map[tui.Place]tui.Form{tui.PlaceName: renamed, tui.PlaceSite: sites} {
+		var at *tui.FieldError
+		if _, err := client.Save(t.Context(), edit, ask); !errors.As(err, &at) || at.Place != place {
+			t.Errorf("place %d: %v", place, err)
+		}
+	}
+	if got := whole(t, h.store, "c"); len(asked) != 0 || !reflect.DeepEqual(got, before) {
+		t.Errorf("asked %q, account %+v", asked, got)
+	}
+
+	// A new command under a new name is asked about by both.
+	form.Name, form.Password = "d", tui.Input{Text: "echo q", Source: tui.Command}
+	if _, err := client.Save(t.Context(), form, ask); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || !strings.Contains(asked[0], `"c" with one named "d"`) {
+		t.Errorf("asked %q", asked)
 	}
 }

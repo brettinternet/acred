@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"time"
 
@@ -16,8 +15,9 @@ import (
 // the account of alias that was saved at replaces, keeping what the edit names,
 // and any other is vault.ErrChanged.
 //
-// What lets agents do more, and a new command, is approved as for any save. A
-// site added while a stored secret is kept is in the change that approve is
+// No edit makes an account whose approval could not be asked again: that is an
+// *unaskableEdit. What lets agents do more, and a new command, is approved as
+// for any save. A site added while a stored secret is kept is in the change that approve is
 // given, and is refused without one.
 func (o operations) edit(ctx context.Context, alias string, replaces time.Time, edit vault.Edit) (accountView, error) {
 	var none accountView
@@ -73,6 +73,18 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 		return none, err
 	}
 	change.Origins = account.Origins
+	var added []string // sites that the account does not have
+	for _, site := range account.Origins {
+		if !slices.Contains(summary.Origins, site) {
+			added = append(added, site)
+		}
+	}
+	command := change
+	command.Command, command.Tokens = true, tokenNames(account)
+	newCommand := hasNewCommand(old, account)
+	if err := askableEdit(alias, account, added, command, newCommand); err != nil {
+		return none, err
+	}
 
 	if vault.LetsAgentsDoMore(summary.Agents, account.Agents) {
 		if err := o.askForMore(ctx, alias, vault.AgentSites(account.Origins, account.Match), account.Agents); err != nil {
@@ -86,23 +98,16 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 	}
 	// A command can hand over whatever it reaches, so the person approves a new
 	// one.
-	if hasNewCommand(old, account) {
+	if newCommand {
 		if o.grant.loosen == nil {
 			return none, notPermitted("this client may not save an account with a command", map[string]any{"alias": alias})
 		}
-		command := change
-		command.NewAlias, command.Command = "", true
-		command.Tokens = slices.Compact(slices.Sorted(maps.Values(account.Tokens)))
 		if err := o.grant.loosen(ctx, command); err != nil {
 			return none, err
 		}
 	}
 	if keepsSecret(summary, edit.Keep) {
-		for _, site := range account.Origins {
-			if !slices.Contains(summary.Origins, site) {
-				change.Added = append(change.Added, site)
-			}
-		}
+		change.Added = added
 	}
 	switch {
 	case o.grant.approve != nil:
@@ -119,6 +124,45 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 		return none, err
 	}
 	return viewOf(saved), nil
+}
+
+// unaskableEdit is an edit that would leave an account whose command, or agents'
+// use of it on its websites, could not be approved at a restore, which a backup
+// therefore refuses. Site is the added site that makes it so, and empty if it is
+// the name.
+type unaskableEdit struct {
+	Site string
+	error
+}
+
+func (e *unaskableEdit) Unwrap() error { return e.error }
+
+// askableEdit refuses such an edit of the account named alias. An account that
+// is past the limit already is still saved, unless the edit renames it, adds a
+// site, or gives it a new command, whose question is command.
+func askableEdit(alias string, account vault.Account, added []string, command confirm.Change, newCommand bool) error {
+	renamed := account.Alias != alias
+	if !renamed && len(added) == 0 && !newCommand {
+		return nil
+	}
+	fits := func(name string) bool {
+		return (!account.HasCommand() || commandAskable(name, account.Origins, command.Tokens)) &&
+			websiteAskable(name, account.Origins, account.Match)
+	}
+	// The question about a new command also names the name the account had.
+	var asked error
+	if newCommand {
+		_, asked = command.Text()
+	}
+	if asked == nil && fits(account.Alias) {
+		return nil
+	}
+	refused := &unaskableEdit{error: notPermitted("too long to ask your approval of; take a shorter name, "+
+		"or fewer sites or tokens", map[string]any{"alias": alias})}
+	if len(added) > 0 && !(renamed && fits(alias)) {
+		refused.Site = added[len(added)-1]
+	}
+	return refused
 }
 
 // keepsSecret reports whether the account keeps anything secret through an edit

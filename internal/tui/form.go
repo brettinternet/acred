@@ -934,6 +934,11 @@ func (m *model) noteOf(r *formRow) string {
 		return ""
 	case r.kind == rowSite && r.kept() && r.choice != r.savedChoice:
 		notes = []string{"changed"}
+	// Another source is chosen and nothing is typed for it.
+	case r.kept() && !r.asSaved() && r.savedSource == Command:
+		notes = []string{"saved command stays"}
+	case r.kept() && !r.asSaved():
+		notes = []string{"saved value stays"}
 	case r.kept():
 		notes = []string{"saved"}
 		if r.savedSource == Command {

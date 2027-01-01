@@ -92,7 +92,7 @@ There is no passphrase, and no SSH server in acred.
  ▎ Password   ••••••••
    TOTP code  492 817                                                       18s
    account    123456789012
-   pin        ••••••••                                           from a command
+   pin        ••••••••
    Sites      https://github.com
 
  saved at the terminal · Dec 30 14:02
@@ -171,7 +171,7 @@ So over SSH the value lands on the clipboard of the computer the person sits at,
  ▎ Password    ••••••••                                                    typed
    TOTP secret                                                removed when saved
    account     123456789012                                                saved
-   pin         ••••••••                                          saved · command
+   pin         ••••••••                                          saved
    + field
    Agents      allow                                                       saved
 
@@ -182,7 +182,7 @@ One form adds and edits. Adding starts with nothing saved. A changed name rename
 
 - **Add** offers the site of an open tab that no account fits, if there is exactly one, and suggests the name as `account add` does. What a site becomes is shown as it is typed. A name that is taken is refused at its field, since `e` is how an account is changed.
 - **Edit** (`e`) opens filled in, and **what is not touched stays**. A saved secret is eight bullets marked `saved`, and its value is not in the form. The first key replaces the whole of it. Clearing a field removes it, and it then says `removed when saved`. `ctrl+r` puts back what was saved, in any field.
-- The right side says what a save will do with each value: `saved` stays, `typed`, `generated`, or `command` replaces it, and `removed when saved` drops it. A passkey is there as `kept`, and cannot be typed.
+- The right side says what a save will do with each value: `saved` stays, `typed`, `generated`, or `command` replaces it, and `removed when saved` drops it. A saved value whose type is changed, with nothing typed yet, stays, marked `saved value stays` or `saved command stays`. A passkey is there as `kept`, and cannot be typed.
 - `tab` and `enter` move to the next field. On Username, Password, and TOTP secret, `ctrl+t` changes between typing the value and naming a command that prints it, and on Password also a [generated](design.md#accounts-and-secrets) one. A command is shown as it is typed, as on the command line. A saved one is marked `saved · command` and not shown, since it can hold a token.
 - `ctrl+o` shows and hides a secret that was typed. A saved one is shown in [the account](#an-account).
 - **`+ site`** and **`+ field`** add a line with `enter`. A field has a name and a value and starts as secret, because agents can list the ones that are not; `ctrl+t` changes that, and empties a value typed as secret. `ctrl+x` removes a site or a field; a saved one stays in view until the save, so that `ctrl+r` can put it back. An existing field keeps its name and whether it is secret.

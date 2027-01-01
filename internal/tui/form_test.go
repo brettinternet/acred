@@ -119,7 +119,8 @@ func TestFormClearsAndRestores(t *testing.T) {
 		t.Fatalf("restored: %+v", built())
 	}
 	press(t, m, "z", "q", "x", "j", "ctrl+t")
-	if strings.Contains(screenText(m), "zqxj") || built() != (Input{Keep: true}) {
+	if strings.Contains(screenText(m), "zqxj") || built() != (Input{Keep: true}) ||
+		!strings.Contains(screenText(m), "saved value stays") {
 		t.Fatalf("switched source: %+v\n%s", built(), screenText(m))
 	}
 	// A new field that stops being secret.
