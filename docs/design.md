@@ -786,7 +786,7 @@ Before it saves or answers anything, acred requires all of:
 
 - the document's origin, read in the isolated world as for every fill, to [fit the account](#one-account-across-a-website);
 - the requested relying party ID, which is that origin's host when the request leaves it out and may not be empty, to be that host or a parent of it that one party registered, so never a parent that is a public suffix. A host that is itself one, such as `github.io`, may be its own, as in a browser. The browser no longer checks this, so acred must;
-- one waiting request. Two are both refused;
+- one waiting request. The script says only that there are several, and one operation of it refuses them all;
 - a user ID of 1 to 64 bytes, an algorithm acred has, and no demand for a security key (`authenticatorAttachment: "cross-platform"`);
 - the site's list of excluded credentials not to hold the account's passkey.
 
@@ -822,7 +822,7 @@ Before it signs, acred requires all of:
 
 - the document's origin, read as for [registering](#registering), to fit the account, on a page that may have a passkey;
 - the requested relying party ID, by the same rules, and the origin's host when the request leaves it out, to be the one the passkey was registered for;
-- one waiting request. Two are both refused;
+- one waiting request. The script says only that there are several, and one operation of it refuses them all, but for one that another call is signing;
 - no other call signing that request;
 - a challenge of 1 to 1024 bytes;
 - the request's list of allowed credentials, if it has one, to hold the passkey's;

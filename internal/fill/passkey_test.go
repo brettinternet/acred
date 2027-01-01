@@ -60,14 +60,12 @@ func (m mainPage) Call(_ context.Context, op string, arg any) (json.RawMessage, 
 		reply.Gone = nil
 	}
 	if op == "wait" {
-		reply.Requests = []passkeyRequest{{ID: 1, Challenge: "Y2hhbGxlbmdl", User: "dXNlcg", Allowed: m.p.allowed}}
+		reply.Request = &passkeyRequest{ID: 1, Challenge: "Y2hhbGxlbmdl", User: "dXNlcg", Allowed: m.p.allowed}
 		if m.p.rp != "" {
-			reply.Requests[0].RP = &m.p.rp
+			reply.Request.RP = &m.p.rp
 		}
 		if m.p.twice {
-			second := reply.Requests[0]
-			second.ID = 2
-			reply.Requests = append(reply.Requests, second)
+			reply.Request, reply.Several = nil, true
 		}
 	}
 	return json.Marshal(reply)
