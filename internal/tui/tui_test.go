@@ -618,11 +618,11 @@ func TestPreviousPasswordsAreClosedUntilOpened(t *testing.T) {
 		secrets: map[string]Revealed{"password": {Value: "made-up-old", Secret: true}},
 	})
 	press(t, m, "o")
-	if got := screenText(m); !strings.Contains(got, "Previous") || strings.Contains(got, "Jan 2 15:04") {
+	if got := screenText(m); !strings.Contains(got, "Previous") || strings.Contains(got, replacedOn(replaced, time.Now())) {
 		t.Fatalf("closed = %s", got)
 	}
 	press(t, m, "j", "enter", "j", "v")
-	if got := screenText(m); !strings.Contains(got, "Jan 2 15:04") || !strings.Contains(got, "made-up-old") ||
+	if got := screenText(m); !strings.Contains(got, replacedOn(replaced, time.Now())) || !strings.Contains(got, "made-up-old") ||
 		strings.Count(got, "made-up-old") != 1 || !strings.Contains(got, "use again") {
 		t.Fatalf("opened = %s", got)
 	}

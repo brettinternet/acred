@@ -40,7 +40,13 @@ func (a Account) PreviousAt(replaced time.Time) (PreviousPassword, bool) {
 func (a *Account) keepPrevious(old Account) {
 	kept := slices.DeleteFunc(slices.Clone(old.Previous), func(p PreviousPassword) bool { return p.Password == a.Password })
 	if old.Password != "" && old.Password != a.Password {
-		kept = slices.Insert(kept, 0, PreviousPassword{Password: old.Password, Replaced: a.SavedAt, Origins: old.Origins})
+		// The time names the entry, so it is no other's, although the clock may
+		// stand still or be set back.
+		replaced := a.SavedAt
+		for slices.ContainsFunc(kept, func(p PreviousPassword) bool { return p.Replaced.Equal(replaced) }) {
+			replaced = replaced.Add(time.Nanosecond)
+		}
+		kept = slices.Insert(kept, 0, PreviousPassword{Password: old.Password, Replaced: replaced, Origins: old.Origins})
 	}
 	a.Previous = kept[:min(len(kept), maxPrevious)]
 }

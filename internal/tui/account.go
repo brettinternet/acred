@@ -482,6 +482,16 @@ func labelOf(field string) string {
 	return field
 }
 
+// replacedOn is when a previous password was replaced: the time of day, or the
+// year where that is not this one, in the same width.
+func replacedOn(replaced, now time.Time) string {
+	replaced = replaced.Local()
+	if replaced.Year() != now.Local().Year() {
+		return replaced.Format("Jan _2  2006")
+	}
+	return replaced.Format("Jan _2 15:04")
+}
+
 // whatOf names a value in a sentence.
 func whatOf(field string, previous time.Time) string {
 	if !previous.IsZero() {
@@ -543,12 +553,13 @@ func (m *model) accountBody(height int) []string {
 		case v.Name == "":
 			return "Previous"
 		case !v.Previous.IsZero():
-			return v.Previous.Local().Format("  Jan 2 15:04")
+			return " " + replacedOn(v.Previous, m.now())
 		}
 		return labelOf(v.Name)
 	}
 	values := a.rows()
-	for _, v := range values {
+	// The column holds the closed ones too, so that opening them moves nothing.
+	for _, v := range slices.Concat(a.values, values) {
 		labels = max(labels, ansi.StringWidth(displayText(rowLabel(v))))
 	}
 	labels = min(labels, max(9, m.width/3)) + 2

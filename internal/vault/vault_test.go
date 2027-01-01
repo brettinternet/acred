@@ -888,6 +888,20 @@ func TestPreviousPasswords(t *testing.T) {
 	if account, got := read(); account.Password != "p5" || got != "p7 p6 p4 p3 p2" {
 		t.Fatalf("restored %s, previous %s", account.Password, got)
 	}
+	// The time names an entry, also where the clock stands still or is set back.
+	stopped := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i, now := range []time.Time{stopped, stopped, stopped, stopped.Add(time.Nanosecond), stopped} {
+		svc.Now = func() time.Time { return now }
+		save(fmt.Sprintf("q%d", i), "", one)
+	}
+	account, _ = read()
+	named := map[int64]bool{}
+	for _, p := range account.Previous {
+		named[p.Replaced.UnixNano()] = true
+	}
+	if len(named) != len(account.Previous) {
+		t.Fatalf("times = %d of %d differ", len(named), len(account.Previous))
+	}
 	// Nor is a password lost where the account cannot be read to keep it.
 	meta, _, err := svc.Store.Get(ctx, "a")
 	if err != nil {

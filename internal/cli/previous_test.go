@@ -172,3 +172,33 @@ func TestTUIPreviousPasswords(t *testing.T) {
 		t.Fatal("not put back")
 	}
 }
+
+// A save over an account whose secret cannot be read would lose what it keeps,
+// so it is refused, by a message that names the account and the way out.
+func TestSaveOverAnUnreadableSecretNamesTheWayOut(t *testing.T) {
+	h := importHarness(t)
+	h.add(t, "site", "https://example.com", "")
+	meta, _, err := h.store.Get(t.Context(), "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.Put(t.Context(), "site", meta, []byte(`{"unknown":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	h.prompt.answers = []string{"y", "ann", testPassword, ""}
+	_, added := h.run(t, ExitError, "account", "add", "site", "--site", "https://example.com")
+	s := serveMCP(t, h.deps, "--allow-save", "*", "--allow-overwrite")
+	saved := s.call(t, true, "save_account", map[string]any{
+		"alias": "site", "origins": []string{"https://example.com"}, "password": "made-up-next", // gitleaks:allow (made up)
+	})
+	_, imported := h.run(t, ExitError, "import",
+		exportFile(t, "name,url,username,password\nsite,https://example.com,ann,made-up-next\n"))
+	for path, said := range map[string]string{"account add": added, "save_account": saved, "import": imported} {
+		for _, names := range []string{"site", "acred account rm"} {
+			if !strings.Contains(said, names) {
+				t.Errorf("%s does not say %q: %s", path, names, said)
+			}
+		}
+	}
+	h.run(t, ExitOK, "account", "rm", "--yes", "site")
+}

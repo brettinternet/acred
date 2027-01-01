@@ -790,6 +790,10 @@ func (m *model) statusRow(left []span) string {
 			{"esc", t.key}, {" back", t.muted}}
 		if v, ok := m.account.selected(); ok && !v.Previous.IsZero() {
 			help = append([]span{{"U", t.key}, {" use again  ", t.muted}}, help...)
+			// Where they do not all fit, esc, which goes back everywhere, is left out.
+			if spansWidth(help)+4 > m.width {
+				help = append(help[:len(help)-3], span{" show", t.muted})
+			}
 		}
 	case m.filling != nil:
 		help = nil

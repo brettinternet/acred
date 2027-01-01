@@ -214,13 +214,17 @@ function secret(
   return row;
 }
 
-const when = (time: string) =>
-  new Date(time).toLocaleString(undefined, {
+// The time of day, or the year where that is not this one.
+function when(time: string): string {
+  const date = new Date(time);
+  return date.toLocaleString(undefined, {
     month: "short",
     day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
+    ...(date.getFullYear() === new Date().getFullYear()
+      ? { hour: "2-digit", minute: "2-digit" }
+      : { year: "numeric" }),
   });
+}
 
 // Makes the previous password the password, and shows the account as it is then.
 async function use(viewed: Viewed, replaced_at: string, ways: Ways): Promise<void> {
