@@ -341,10 +341,32 @@ li span {
   visibility: hidden;
 }
 
-/* As wide as "Filling…", so that a long name does not wrap anew. */
-#accounts small {
-  min-width: 56px;
+/* As wide as "Filling…", so that a long name does not wrap anew. The host an
+   account was saved for is above it, and wraps rather than being cut. */
+#accounts .side {
+  display: grid;
+  flex: none;
+  max-width: 50%;
+  line-height: 18px;
   text-align: end;
+}
+
+#accounts .side small {
+  min-width: 56px;
+}
+
+#accounts .side small:empty {
+  display: none;
+}
+
+/* An empty one still holds its room where there is no host. */
+#accounts .side .mark:only-child {
+  display: block;
+}
+
+#other {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #accounts button {

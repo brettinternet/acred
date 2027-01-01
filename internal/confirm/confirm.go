@@ -22,6 +22,13 @@ const (
 	AddPasskey = "add-passkey"
 	// SetAgents lets agents do more with an account, up to Agents.
 	SetAgents = "set-agents"
+	// AddSite lets agents use an account on one more site, the one of Origins,
+	// which is another host of its website. With Passkey, a passkey is added
+	// there too.
+	AddSite = "add-site"
+	// SetWebsite lets agents use an account anywhere on the websites of Origins,
+	// which are domains.
+	SetWebsite = "set-website"
 	// SaveToken saves a token, which the commands of accounts get. It names no
 	// site, and its Alias is the token's name.
 	SaveToken = "save-token"
@@ -43,6 +50,8 @@ type Change struct {
 	// Agents is the new setting of SetAgents: allow or confirm.
 	Agents string `json:"agents,omitempty"`
 	Field  string `json:"field,omitempty"` // of a Show or Copy
+	// Passkey says that an AddSite adds a passkey.
+	Passkey bool `json:"passkey,omitempty"`
 	// Command says that a Save's account runs a command, and Tokens names the
 	// tokens it gets. The command is not shown.
 	Command bool     `json:"command,omitempty"`
@@ -117,6 +126,13 @@ func (c Change) Text() (string, error) {
 		text = "let agents use the account " + alias + " of " + origins + " without asking you"
 	case c.Operation == SetAgents && c.Agents == "confirm":
 		text = "let agents use the account " + alias + " of " + origins + ", asking you each time"
+	case c.Operation == AddSite:
+		text = "let agents also use the account " + alias + " on " + origins
+		if c.Passkey {
+			text += ", and add a passkey there"
+		}
+	case c.Operation == SetWebsite:
+		text = "let agents use the account " + alias + " anywhere on " + origins
 	default:
 		return "", errors.New("unknown operation")
 	}

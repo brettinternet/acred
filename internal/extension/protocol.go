@@ -24,7 +24,7 @@ const (
 	// HostName names the native messaging host.
 	HostName = "io.github.brettinternet.acred"
 
-	protocolVersion = 3
+	protocolVersion = 4
 )
 
 const (

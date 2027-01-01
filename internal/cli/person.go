@@ -55,6 +55,8 @@ type listedAccount struct {
 	Username string   `json:"username,omitempty"`
 	Origins  []string `json:"origins"`
 	TOTP     bool     `json:"totp"`
+	// Site is the host the account was saved for, if the page is another.
+	Site string `json:"site,omitempty"`
 }
 
 // savedAccount is what the host answers a save with.
@@ -103,16 +105,20 @@ func (d Dependencies) answer(
 			return nil, &usageError{msg: "list names no page"}
 		}
 		// The refusal of an address repeats it.
-		if _, err := origin.Normalize(request.URL); err != nil {
+		page, err := origin.Normalize(request.URL)
+		if err != nil {
 			return nil, &usageError{msg: "acred cannot use the address of this site"}
 		}
-		views, err := ops.list(ctx, request.URL)
+		accounts, err := ops.summaries(ctx, page)
 		if err != nil {
 			return nil, err
 		}
-		listed := make([]listedAccount, len(views))
-		for i, v := range views {
-			listed[i] = listedAccount{v.Alias, v.username, v.Origins, slices.Contains(v.Fields, vault.FieldTOTP)}
+		listed := make([]listedAccount, len(accounts))
+		for i, a := range accounts {
+			v := viewOf(a)
+			listed[i] = listedAccount{
+				v.Alias, v.username, v.Origins, slices.Contains(v.Fields, vault.FieldTOTP), a.SavedFor(page),
+			}
 		}
 		return map[string][]listedAccount{"accounts": listed}, nil
 	case "fill":
@@ -347,7 +353,7 @@ func decodeArgs(args json.RawMessage, v any) error {
 	// The end is the only thing that may follow the arguments.
 	if err != io.EOF || !uniqueKeys(args) {
 		return &usageError{msg: "the extension saves alias, origins, username, password, totp, fields, " +
-			"and secret_fields, and removes by alias; it takes nothing else"}
+			"secret_fields, and anyway, and removes by alias; it takes nothing else"}
 	}
 	return nil
 }
@@ -362,6 +368,8 @@ func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage
 
 		Fields       map[string]string `json:"fields"`
 		SecretFields map[string]string `json:"secret_fields"`
+		// Anyway saves a second account for a username of the same website.
+		Anyway bool `json:"anyway"`
 	}
 	if err := decodeArgs(args, &in); err != nil {
 		return nil, err
@@ -380,11 +388,42 @@ func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage
 	if account.TOTP, err = parseSeed(in.TOTP); err != nil {
 		return nil, err
 	}
+	if !in.Anyway {
+		if err := ops.secondCopy(ctx, account); err != nil {
+			return nil, err
+		}
+	}
 	saved, err := ops.save(ctx, account, false)
 	if err != nil {
 		return nil, err
 	}
 	return savedAccount{saved.Alias, saved.Origins}, nil
+}
+
+// secondCopy refuses a new account whose username an account of the same website
+// has already, and says which, so that the person can replace that one instead.
+func (o operations) secondCopy(ctx context.Context, account vault.Account) error {
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return err
+	}
+	if old, err := accounts.Current(ctx, account.Alias); err != nil || old != nil {
+		return err
+	}
+	// One account that cannot be read does not stop a save of another.
+	saved, err := accounts.List(ctx, "")
+	if err != nil {
+		return ctx.Err()
+	}
+	same, ok := vault.SameUsername(saved, account.Username, account.Origins)
+	if !ok {
+		return nil
+	}
+	return &acrederr.Error{
+		Code:    acrederr.DuplicateAccount,
+		Message: "this website already has an account with this username: " + same.Alias,
+		Details: map[string]any{"alias": same.Alias, "origins": same.Origins},
+	}
 }
 
 // checkSites refuses a name or sites that may not be saved, in the words of the

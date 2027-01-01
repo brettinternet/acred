@@ -40,7 +40,7 @@ type Filler struct {
 // Options says what to fill, where, and whether to submit.
 type Options struct {
 	// Alias names the account. Empty takes the one pair of open tab and saved
-	// account whose origins allow it.
+	// account that fits best: see vault.AccountSummary.Fit.
 	Alias string
 	// Only names the fields to fill, as ParseOnly returns them. Empty signs in:
 	// it fills whichever sign-in fields the page shows.
@@ -59,6 +59,11 @@ type Options struct {
 	// confirm, naming the page's origin. Nil is a client that cannot ask, which
 	// may not fill one.
 	Approve func(ctx context.Context, account vault.AccountSummary, origin string) error
+	// Widen asks the person before an agent uses an account on another host of
+	// its website, adds that origin on a yes, and returns the account as it is
+	// then. Its question stands for Approve's too. Nil, or ErrCannotAsk, is a
+	// client that cannot ask, which is refused as for any other site.
+	Widen func(ctx context.Context, account vault.AccountSummary, origin string) (vault.AccountSummary, error)
 	// Deadline is when an agent's call ends, or zero. It bounds the wait for an
 	// approval, and after one everything up to the first write to the page.
 	Deadline time.Time
@@ -114,6 +119,57 @@ func approve(ctx context.Context, account vault.AccountSummary, origin string, o
 		defer cancel()
 	}
 	return true, opts.Approve(ctx, account, origin)
+}
+
+// ErrCannotAsk is a Widen with no way to ask the person.
+var ErrCannotAsk = errors.New("there is no way to ask the person here")
+
+// consent has an agent's fill of an account approved where it takes that, and
+// reports whether it asked, with the account as it is then. On another host of
+// its website the one question is whether agents may use the account there.
+func consent(
+	ctx context.Context, account vault.AccountSummary, origin string, opts Options,
+) (bool, vault.AccountSummary, error) {
+	if opts.Person || account.Fit(origin, false) != vault.FitAsk {
+		asked, err := approve(ctx, account, origin, opts)
+		return asked, account, err
+	}
+	if opts.Widen == nil {
+		return false, account, notOnSite(account, origin, vault.FitAsk)
+	}
+	if !opts.Deadline.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, opts.Deadline)
+		defer cancel()
+	}
+	widened, err := opts.Widen(ctx, account, origin)
+	switch {
+	case errors.Is(err, ErrCannotAsk):
+		return false, account, notOnSite(account, origin, vault.FitAsk)
+	case err != nil:
+		return false, account, err
+	}
+	return true, widened, nil
+}
+
+// notOnSite refuses a page that the account does not fit, or not without a
+// question that cannot be put.
+func notOnSite(account vault.AccountSummary, origin string, fit vault.Fit) error {
+	refusal := &acrederr.Error{
+		Code:    acrederr.OriginNotAllowed,
+		Message: "this account is not for this site",
+		Details: map[string]any{"alias": account.Alias, "origin": origin, "allowed": account.AgentSites()},
+	}
+	if fit == vault.FitAsk || fit == vault.FitHost {
+		refusal.Message = "this account is for the same website, and agents use it only on its sites; " +
+			"the person can add this one to it"
+		command := "acred account add " + vault.ShellQuote(account.Alias)
+		for _, site := range append(slices.Clone(account.Origins), origin) {
+			command += " --site " + vault.ShellQuote(site)
+		}
+		refusal.Details["advice"] = "to add it, save the account again with every site: " + command
+	}
+	return refusal
 }
 
 // beforeWriting bounds, by the end of the call, what comes between an approval
@@ -406,7 +462,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		if err := refuseDenied(account, opts.Person); err != nil {
 			return Result{}, err
 		}
-		if targetID, err = f.selectTab(ctx, s, account, targetID); err != nil {
+		if targetID, err = f.selectTab(ctx, s, account, targetID, opts.Person); err != nil {
 			return Result{}, err
 		}
 	case targetID == "":
@@ -452,12 +508,9 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		account = found[0].account
 	}
 	alias := account.Alias
-	if !account.Matches(reply.Origin) {
-		return Result{}, &acrederr.Error{
-			Code:    acrederr.OriginNotAllowed,
-			Message: "this account is not for this site",
-			Details: map[string]any{"alias": alias, "origin": reply.Origin, "allowed": account.Origins},
-		}
+	// What an agent may only be let do is asked about once the page is checked.
+	if fit := account.Fit(reply.Origin, opts.Person); !fit.Allowed() && (fit != vault.FitAsk || opts.Widen == nil) {
+		return Result{}, notOnSite(account, reply.Origin, fit)
 	}
 	if err := account.CheckFillable(); err != nil {
 		return Result{}, ofAccount(alias, err)
@@ -498,8 +551,8 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}
 	// The person is asked once nothing else can refuse the fill, and before a
 	// TOTP step is reserved, a command runs, or the secret is read.
-	asked, err := approve(ctx, account, result.Origin, opts)
-	if err != nil {
+	var asked bool
+	if asked, account, err = consent(ctx, account, result.Origin, opts); err != nil {
 		return Result{}, err
 	}
 	call, writing := ctx, false
@@ -723,7 +776,7 @@ func checkValues(account vault.AccountSummary, fields []string) error {
 	return nil
 }
 
-// pair is a tab and a saved account whose origins allow it.
+// pair is a tab and a saved account that fits it.
 type pair struct {
 	Alias   string `json:"alias"`
 	ID      string `json:"id"`
@@ -732,22 +785,30 @@ type pair struct {
 }
 
 // pairs matches every tab with every saved account that the client may fill,
-// reading metadata alone.
+// reading metadata alone, and returns those that fit best: the very sites, else
+// the website, else for an agent what it may be let do, and else what it is
+// told of.
 func (f *Filler) pairs(ctx context.Context, tabs []Page, opts Options) ([]pair, error) {
 	accounts, err := f.Accounts.ListOf(ctx, "", opts.reaches)
 	if err != nil {
 		return nil, err
 	}
 	var pairs []pair
+	best := vault.FitNone
 	for _, p := range tabs {
 		o, err := origin.Normalize(p.URL)
 		if err != nil {
 			continue
 		}
 		for _, account := range accounts {
-			if account.Matches(o) && refuseDenied(account, opts.Person) == nil {
-				pairs = append(pairs, pair{Alias: account.Alias, ID: p.ID, URL: RedactURL(p.URL), account: account})
+			fit := account.Fit(o, opts.Person)
+			if fit == vault.FitNone || fit > best || refuseDenied(account, opts.Person) != nil {
+				continue
 			}
+			if fit < best {
+				pairs, best = nil, fit
+			}
+			pairs = append(pairs, pair{Alias: account.Alias, ID: p.ID, URL: RedactURL(p.URL), account: account})
 		}
 	}
 	return pairs, nil
@@ -770,9 +831,11 @@ func noOnePair(pairs []pair, open []Page) error {
 	}
 }
 
-// selectTab returns targetID, or the ID of the one page on an origin the
-// account allows. Browser focus plays no part.
-func (f *Filler) selectTab(ctx context.Context, s *session, account vault.AccountSummary, targetID string) (string, error) {
+// selectTab returns targetID, or the ID of the one page that fits the account
+// best, as pairs has it. Browser focus plays no part.
+func (f *Filler) selectTab(
+	ctx context.Context, s *session, account vault.AccountSummary, targetID string, person bool,
+) (string, error) {
 	if targetID != "" {
 		return targetID, nil
 	}
@@ -781,16 +844,26 @@ func (f *Filler) selectTab(ctx context.Context, s *session, account vault.Accoun
 		return "", err
 	}
 	var matches []Page
+	best := vault.FitNone
 	for _, p := range pages {
-		if o, err := origin.Normalize(p.URL); err == nil && account.Matches(o) {
-			matches = append(matches, p)
+		o, err := origin.Normalize(p.URL)
+		if err != nil {
+			continue
 		}
+		fit := account.Fit(o, person)
+		if fit == vault.FitNone || fit > best {
+			continue
+		}
+		if fit < best {
+			matches, best = nil, fit
+		}
+		matches = append(matches, p)
 	}
 	switch len(matches) {
 	case 1:
 		return matches[0].ID, nil
 	case 0:
-		if err := f.permitted(ctx, s, account.Origins); err != nil {
+		if err := f.permitted(ctx, s, account.AgentSites()); err != nil {
 			return "", err
 		}
 		return "", noMatchingTab(fmt.Sprintf("no tab is on a site of account %q", account.Alias), pages)

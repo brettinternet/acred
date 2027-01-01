@@ -80,6 +80,9 @@ type Account struct {
 	// Agents is the setting for agents. Empty on a save keeps that of the
 	// account replaced, and is allow for a new one.
 	Agents string
+	// Match holds the choice for a site, by its origin. A site with none on a
+	// save keeps that of the account replaced, and is MatchWebsite for a new one.
+	Match map[string]string
 
 	// Named fields, by name: see ValidFieldName.
 	Values       map[string]string // not secret; kept in the metadata
@@ -151,6 +154,8 @@ type AccountSummary struct {
 	CreatedVia   string
 	SavedAt      time.Time
 	Agents       string // AgentsAllow, AgentsConfirm, or AgentsDeny
+	// Match holds the choices that are not MatchWebsite, by origin.
+	Match map[string]string
 
 	rules []origin.Rule
 }
@@ -192,6 +197,8 @@ type metadata struct {
 	SavedAt      string            `json:"saved_at"`
 	// Agents is absent for allow.
 	Agents string `json:"agents,omitempty"`
+	// Match holds the choice of each site that is not MatchWebsite, by origin.
+	Match map[string]string `json:"match,omitempty"`
 }
 
 type totpMetadata struct {
@@ -306,6 +313,20 @@ func (a Account) Validate(allowHTTP bool) (Account, error) {
 		}
 	}
 	a.Origins = origins
+	if len(a.Match) > 0 {
+		match := map[string]string{}
+		for site, choice := range a.Match {
+			r, err := origin.ParseAccountOrigin(site, true)
+			if err != nil || !slices.Contains(origins, r.String()) {
+				return Account{}, errors.New("a choice is for a site that the account does not have")
+			}
+			if err := CheckSiteMatch(r.String(), choice); err != nil {
+				return Account{}, err
+			}
+			match[r.String()] = choice
+		}
+		a.Match = match
+	}
 	for _, f := range []struct{ name, value, command string }{
 		{"username", a.Username, a.UsernameCommand},
 		{"password", a.Password, a.PasswordCommand},
@@ -365,6 +386,14 @@ func (a Account) encode() (meta, sec []byte, err error) {
 	}
 	if a.Agents != AgentsAllow {
 		m.Agents = a.Agents
+	}
+	for _, o := range a.Origins {
+		if choice := a.Match[o]; choice != "" && choice != MatchWebsite {
+			if m.Match == nil {
+				m.Match = map[string]string{}
+			}
+			m.Match[o] = choice
+		}
 	}
 	s := secret{
 		Password:        a.Password,
@@ -459,6 +488,21 @@ func decodeSummary(alias string, meta []byte) (AccountSummary, error) {
 	case !ValidAgents(s.Agents):
 		s.Agents = AgentsDeny
 	}
+	for site, choice := range m.Match {
+		if !slices.Contains(origins, site) {
+			return fail(errors.New("a choice is for a site that the account does not have"))
+		}
+		// A choice acred does not know is the narrowest.
+		if !ValidMatch(choice) {
+			choice = MatchHost
+		}
+		if choice != MatchWebsite {
+			if s.Match == nil {
+				s.Match = map[string]string{}
+			}
+			s.Match[site] = choice
+		}
+	}
 	if k := m.Passkey; k != nil && (k.RPID == "" || len(k.CredentialID) == 0 || k.Algorithm == 0) {
 		return fail(errors.New("the passkey is incomplete"))
 	}
@@ -519,6 +563,7 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 		CreatedVia:      sum.CreatedVia,
 		SavedAt:         sum.SavedAt,
 		Agents:          sum.Agents,
+		Match:           sum.Match,
 	}
 	if s.TOTP != nil {
 		c, err := totp.New(s.TOTP.Seed, s.TOTP.Algorithm, sum.TOTPDigits, sum.TOTPPeriod)

@@ -21,8 +21,8 @@ type Service struct {
 
 // Save validates a whole account and creates or replaces its item in one write.
 // allowHTTP permits http origins on hosts that are not loopback; it is checked
-// only here. Apart from SetPasskey, SetAgents, and Rename, there is
-// deliberately no way to change part of an account.
+// only here. Apart from SetPasskey, SetAgents, SetMatch, AddSite, and Rename,
+// there is deliberately no way to change part of an account.
 func (s *Service) Save(ctx context.Context, a Account, allowHTTP bool) error {
 	_, err := s.SaveIf(ctx, a, allowHTTP, nil)
 	return err
@@ -31,7 +31,8 @@ func (s *Service) Save(ctx context.Context, a Account, allowHTTP bool) error {
 // SaveIf is Save, returning the summary of what it wrote. A non-nil check is
 // given the account that would be replaced, or nil if there is none, and its
 // error refuses the save. No other save lands between that check and the write.
-// An account with no setting for agents keeps that of the one it replaces.
+// An account with no setting for agents keeps that of the one it replaces, and a
+// site with no choice keeps the one it had there.
 func (s *Service) SaveIf(ctx context.Context, a Account, allowHTTP bool, check func(old *AccountSummary) error) (AccountSummary, error) {
 	var none AccountSummary
 	a, err := a.Validate(allowHTTP)
@@ -55,6 +56,7 @@ func (s *Service) SaveIf(ctx context.Context, a Account, allowHTTP bool, check f
 	if a.Agents == "" && old != nil {
 		a.Agents = old.Agents
 	}
+	a = a.Inheriting(old)
 	a.SavedAt = s.now()
 	meta, sec, err := a.encode()
 	if err != nil {
@@ -209,7 +211,8 @@ func (s *Service) DeleteIf(ctx context.Context, alias string, check func(Account
 }
 
 // List returns account summaries sorted by alias without reading any secret.
-// A non-empty pageURL keeps only the accounts that may be filled on its origin.
+// A non-empty pageURL keeps only the accounts that an agent may fill on its
+// origin without asking; see Fitting for a person.
 func (s *Service) List(ctx context.Context, pageURL string) ([]AccountSummary, error) {
 	return s.ListOf(ctx, pageURL, func(string) bool { return true })
 }
@@ -241,7 +244,7 @@ func (s *Service) ListOf(ctx context.Context, pageURL string, keep func(alias st
 		if err != nil {
 			return nil, err
 		}
-		if pageOrigin == "" || sum.Matches(pageOrigin) {
+		if pageOrigin == "" || sum.Fit(pageOrigin, false).Allowed() {
 			summaries = append(summaries, sum)
 		}
 	}

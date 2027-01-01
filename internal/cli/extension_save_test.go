@@ -125,7 +125,7 @@ func startBrowserHost(t *testing.T, setting string, confirmer bool) *browserHost
 		}
 	}()
 	t.Cleanup(h.close)
-	h.send("hello", map[string]any{"protocol": 3, "script": "x", "name": "test", "product": "Chromium/1.0"})
+	h.send("hello", map[string]any{"protocol": 4, "script": "x", "name": "test", "product": "Chromium/1.0"})
 	if r := h.reply(); r.Error != nil {
 		t.Fatalf("hello = %s", r.raw)
 	}
@@ -249,6 +249,8 @@ func extensionArgs(alias string) map[string]any {
 	return map[string]any{
 		"alias": alias, "origins": []string{"https://bank.example/"},
 		"username": fakeUser, "password": fakePassword, "totp": fakeSeed,
+		// The tests save several accounts of one username on one site.
+		"anyway": true,
 	}
 }
 

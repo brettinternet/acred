@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,9 @@ type fakePrompter struct {
 	asked      []string // "line" or "secret" per prompt
 	prompts    []string
 	said       []string
+	// replaceSame answers whether to replace the account of the same website that
+	// has the typed username, which takes no answer of answers.
+	replaceSame string
 }
 
 func (p *fakePrompter) Terminal() bool { return !p.noTerminal }
@@ -41,6 +45,9 @@ func (p *fakePrompter) Say(message string) { p.said = append(p.said, message) }
 
 func (p *fakePrompter) Line(_ context.Context, prompt string) (string, error) {
 	p.prompts = append(p.prompts, prompt)
+	if strings.Contains(prompt, "has this username") {
+		return p.replaceSame, nil
+	}
 	return p.next("line")
 }
 
@@ -64,6 +71,8 @@ type fakeBrowser struct {
 	pages  []fill.Page
 	opened string
 	sent   []string // the arguments of each page script call, as JSON
+	// origin is what the page says it is; empty is https://example.com.
+	origin string
 }
 
 func (b *fakeBrowser) Pages(context.Context) ([]fill.Page, error) { return b.pages, nil }
@@ -88,7 +97,7 @@ func (b *fakeBrowser) Call(_ context.Context, op string, arg any) (json.RawMessa
 	if filled == nil {
 		filled = []string{"username", "password"}
 	}
-	return json.Marshal(map[string]any{"origin": "https://example.com", "filled": filled, "left": true})
+	return json.Marshal(map[string]any{"origin": cmp.Or(b.origin, "https://example.com"), "filled": filled, "left": true})
 }
 
 type harness struct {

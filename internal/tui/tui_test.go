@@ -165,7 +165,7 @@ func TestListCountsTheTabsAnAccountFits(t *testing.T) {
 	for alias, want := range map[string]string{
 		"github": "▎ github ann https://github.example password ● 2 tabs",
 		"gitlab": "gitlab ann https://gitlab.example password ● open",
-		"mail":   "mail ann https://mail.example password",
+		"mail":   "mail ann https://mail.example password ● open", // on another host of its website
 	} {
 		if got := row(alias); got != want {
 			t.Errorf("row = %q, want %q", got, want)

@@ -322,6 +322,49 @@ func TestSignInWithPasskey(t *testing.T) {
 		})
 	}
 
+	// On another host of the website an agent asks before it signs, and the
+	// relying party still decides once the person has said yes.
+	const gist = "https://gist.example.com"
+	fx.browser.steps["origin"] = step{reply: scriptReply{Origin: gist}}
+	for _, c := range []struct {
+		name, rp     string
+		yes          bool
+		asked, signs int
+	}{
+		{"no", "example.com", false, 1, 0},
+		{"a relying party of the host alone", "", true, 0, 0},
+		{"yes", "example.com", true, 1, 1},
+		// The host is a site of the account by now.
+		{"a relying party of the added host", "", true, 0, 0},
+	} {
+		page.rp, page.allowed, page.replaced, page.twice, page.sent, page.ops = c.rp, nil, false, false, nil, nil
+		asked := 0
+		fx.store.n = 0
+		_, err := fx.filler.Fill(t.Context(), Options{
+			Alias: "site", Only: []string{vault.FieldPasskey}, Approve: yes,
+			Widen: func(ctx context.Context, a vault.AccountSummary, origin string) (vault.AccountSummary, error) {
+				asked++
+				if fx.store.n != 0 {
+					t.Errorf("%s: a secret was read before the question", c.name)
+				}
+				if !c.yes {
+					return vault.AccountSummary{}, declined
+				}
+				return fx.filler.Accounts.AddSite(ctx, a, origin)
+			},
+		})
+		answers := 0
+		for _, op := range page.ops {
+			if op == "answer" {
+				answers++
+			}
+		}
+		if asked != c.asked || answers != c.signs || (err == nil) != (c.signs == 1) || c.signs == 0 && fx.store.n != 0 {
+			t.Errorf("%s: err = %v, asked %d times, %d answers, %d secret reads", c.name, err, asked, answers, fx.store.n)
+		}
+	}
+	fx.browser.steps["origin"] = step{reply: scriptReply{Origin: "https://example.com"}}
+
 	// A signed answer that got no reply may still arrive, so the error does not
 	// say that nothing reached the page.
 	page.rp, page.allowed, page.replaced, page.twice, page.busy = "", nil, false, false, true

@@ -30,8 +30,9 @@ The popup is one page, whose list gives way to the form. It does not go from pag
 
 ### Accounts
 
-The heading is the tab's host, with `http://` in front when the page is not HTTPS. Each row is the account's name with its username under it, and `TOTP` if it has one. Sites are not repeated in the rows, because the heading has already said which site this is; the form shows them.
+The heading is the tab's host, with `http://` in front when the page is not HTTPS. Each row is the account's name with its username under it, and `TOTP` if it has one. Sites are not repeated in the rows, because the heading has already said which site this is; the form shows them. An account saved for [another host of the website](design.md#one-account-across-a-website) is the exception: its row says which, such as `github.com`, at its end, above `TOTP`, and those come after the accounts of the very site.
 
+- The heading and that host together say where the account is from before anything is pressed. A long host wraps and is not cut.
 - A username that is the same as the name is shown once, and one that a command prints is `from a command`. A long username is cut with an ellipsis, so it makes no row taller, and hovering it shows the whole. A long name wraps.
 - `↑` and `↓` move between accounts, `Enter` fills, `Tab` reaches the rest.
 - The account that `Enter` fills is on a gray background with `↵` at its end. The focus ring waits for the first key: the browser would otherwise draw one as the popup opens, for a person who has only clicked. An input always has it, to show where typing goes.
@@ -46,7 +47,7 @@ The heading is the tab's host, with `http://` in front when the page is not HTTP
 
 ### Without the popup
 
-`Alt+Shift+F`, and "Sign in with acred" in the right-click menu of an input, fill at once when one account fits, and open the popup otherwise. The menu has that one item, and only where text can be typed on a web page, so that it is not in the way elsewhere. It has no submenu of accounts, which would need the site before the click.
+`Alt+Shift+F`, and "Sign in with acred" in the right-click menu of an input, fill at once when one account is of the very site, or none is and one fits the website, and open the popup otherwise. The menu has that one item, and only where text can be typed on a web page, so that it is not in the way elsewhere. It has no submenu of accounts, which would need the site before the click.
 
 ### Setup
 
@@ -58,6 +59,7 @@ When the browser finds no native host, the popup shows only how to install acred
 
 - **Add** offers the tab's origin as the site and its host as the name, unless a listed account has that name. The focus starts on Username, so the usual case is two pastes and Enter.
 - **Replace** is what `⋯` opens. The popup reads no secret back and changes an account only as a whole, so the form does not claim to edit: its title and button say "Replace", the sites are filled in, and the rest is empty. It carries the one piece of helper text in the design, "Enter everything again. What is left empty is removed.", since an account would otherwise lose its TOTP secret silently.
+- **A second copy** is offered back. Saving a new account whose username an account of the website already has says "This website already has an account with this username: _name_.", the main button becomes "Save anyway", and "Replace _name_" under it turns the form to that account, with what was typed.
 - **Remove account** is on the same form. The first press changes it to "Remove _name_?", and the second removes. Moving the focus away resets it.
 - **Open in window** opens the same form in a small window, about as wide as the popup, which stays open while the person copies from elsewhere. With the browser fullscreen on macOS it opens as a fullscreen window of its own. Only the site and the name go with it, never what was typed, so it sits at the top, to be used before typing.
 - **Add field** adds a row for a [further field](design.md#further-fields) with a name, a value, "Secret", and `✕`, and puts the focus on the name. "Secret" starts checked, since a field that is not secret is in what agents can list, and the value is masked while it is. An empty row is ignored, and one with only a name or only a value is refused with the reason.

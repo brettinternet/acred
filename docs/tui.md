@@ -48,7 +48,7 @@ There is no passphrase, and no SSH server in acred.
 ```
 
 - The title names the store and the bound browser, so that a fill never goes to one the person cannot see, and `ssh` with the host name in an SSH session. A store or browser that fails is marked there with `✗`.
-- TAB says how many open tabs of the bound browser the account may be filled on. It is blank when there are none, `…` until the browser has answered once, and `—` when it does not answer.
+- TAB says how many open tabs of the bound browser the account may be filled on [by you](design.md#one-account-across-a-website), which includes other hosts of a website. It is blank when there are none, `…` until the browser has answered once, and `—` when it does not answer.
 - As the window narrows, a long SITE is cut first, then FIELDS goes, then SITE shrinks further, and then USERNAME goes. NAME and TAB stay. A site that is cut loses its `https://`. The two lines of detail, which name the fields of the selected account, appear only when there is room, as at 80×24.
 - Tabs are read again every 5 seconds, and after a fill. The store is read at the start, on `r`, and after a change, and never on a timer, since listing a locked Linux keyring asks for it to be unlocked.
 - Reading tabs writes nothing. Like `doctor`, it does not create `.acred/.gitignore`; a fill does.
