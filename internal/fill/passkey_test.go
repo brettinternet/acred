@@ -322,6 +322,32 @@ func TestSignInWithPasskey(t *testing.T) {
 		})
 	}
 
+	// A sign-in says what was stored of backup (BE): a passkey that does not say
+	// was registered as not eligible, and a site compares the two.
+	for _, eligible := range []bool{false, true} {
+		now, err := fx.filler.Accounts.Lookup(t.Context(), "site")
+		if err != nil {
+			t.Fatal(err)
+		}
+		own := *account.Passkey
+		own.BackupEligible = eligible
+		if _, _, err := fx.filler.Accounts.SetPasskey(t.Context(), now, &own); err != nil {
+			t.Fatal(err)
+		}
+		page.rp, page.allowed, page.replaced, page.twice, page.sent = "", nil, false, false, nil
+		if _, err := fx.filler.Fill(t.Context(), Options{Alias: "site", Only: []string{vault.FieldPasskey}, Approve: yes}); err != nil {
+			t.Fatal(err)
+		}
+		var answer passkeyArgs
+		if err := json.Unmarshal([]byte(page.sent[len(page.sent)-1]), &answer); err != nil {
+			t.Fatal(err)
+		}
+		data, err := base64.RawURLEncoding.DecodeString(answer.AuthenticatorData)
+		if err != nil || len(data) != 37 || data[32]&0x08 != 0 != eligible || data[32]&0x10 != 0 {
+			t.Fatalf("eligible %v: authenticator data %x, %v", eligible, data, err)
+		}
+	}
+
 	// On another host of the website an agent asks before it signs, and the
 	// relying party still decides once the person has said yes.
 	const gist = "https://gist.example.com"

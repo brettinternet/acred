@@ -351,7 +351,7 @@ func (f *Filler) signIn(
 	}
 	clientData := passkey.ClientData(passkey.Get, request.Challenge, result.Origin)
 	signed, err := passkey.Sign(rpID, own.Algorithm, secret.Passkey.PrivateKey, clientData,
-		request.Verification == "required")
+		request.Verification == "required", own.BackupEligible)
 	if err != nil {
 		return refuse("NotAllowedError", &acrederr.Error{
 			Code: acrederr.PasskeyRefused, Message: err.Error(),
@@ -491,7 +491,8 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 		return refuse("NotAllowedError", OutOfTime(account))
 	}
 	saved, previous, err := f.Accounts.SetPasskey(prep, account, &vault.Passkey{
-		RPID: rpID, CredentialID: made.CredentialID, Algorithm: algorithm, UserHandle: user, PrivateKey: made.PrivateKey,
+		RPID: rpID, CredentialID: made.CredentialID, Algorithm: algorithm, BackupEligible: made.BackupEligible,
+		UserHandle: user, PrivateKey: made.PrivateKey,
 	})
 	if err != nil {
 		if late() {

@@ -154,7 +154,7 @@ func (i Item) read() (Account, AccountSummary, error) {
 	}
 	// As a sign-in reads the key.
 	if k := account.Passkey; k != nil {
-		if _, err := passkey.Sign(k.RPID, k.Algorithm, k.PrivateKey, nil, false); err != nil {
+		if _, err := passkey.Sign(k.RPID, k.Algorithm, k.PrivateKey, nil, false, k.BackupEligible); err != nil {
 			return account, summary, errPasskeyKey
 		}
 	}

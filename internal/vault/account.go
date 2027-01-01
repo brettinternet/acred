@@ -417,7 +417,9 @@ func (a Account) encode() (meta, sec []byte, err error) {
 		m.TOTP = &totpMetadata{Digits: totp.DefaultDigits, PeriodSeconds: int64(totp.DefaultPeriod / time.Second)}
 	}
 	if k := a.Passkey; k != nil {
-		m.Passkey = &PasskeyInfo{RPID: k.RPID, CredentialID: k.CredentialID, Algorithm: k.Algorithm}
+		m.Passkey = &PasskeyInfo{
+			RPID: k.RPID, CredentialID: k.CredentialID, Algorithm: k.Algorithm, BackupEligible: k.BackupEligible,
+		}
 		s.Passkey = &passkeySecret{UserHandle: k.UserHandle, PrivateKey: k.PrivateKey}
 	}
 	if meta, err = json.Marshal(m); err != nil {
@@ -590,7 +592,7 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 	if k := s.Passkey; k != nil {
 		a.Passkey = &Passkey{
 			RPID: sum.Passkey.RPID, CredentialID: sum.Passkey.CredentialID, Algorithm: sum.Passkey.Algorithm,
-			UserHandle: k.UserHandle, PrivateKey: k.PrivateKey,
+			BackupEligible: sum.Passkey.BackupEligible, UserHandle: k.UserHandle, PrivateKey: k.PrivateKey,
 		}
 	}
 	if !slices.Equal(a.fields(), sum.Fields) {

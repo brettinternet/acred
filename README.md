@@ -250,8 +250,9 @@ acred fill github --only new-passkey
 acred makes the private key and keeps it; the browser never has it, and a
 [backup](#back-up-your-accounts) holds it too. It tells the site that a user was
 present, and verified where the site requires it, though nobody is there at that moment: adding the
-passkey is your consent. It uses ML-DSA where the site offers it; other algorithms are classical, and
-the result says so.
+passkey is your consent. It tells the site that the passkey can be backed up, not that it is, so a
+site that accepts only passkeys that stay on a device may refuse it. It uses ML-DSA where the site
+offers it; other algorithms are classical, and the result says so.
 
 To sign in with it, run this, press the site's passkey button, and run it again:
 

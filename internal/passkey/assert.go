@@ -21,9 +21,11 @@ type Assertion struct {
 
 // Sign makes the assertion for the relying party with the PKCS #8 private key of
 // a registration. As at Register, the site is told that a user was present, and
-// verified if it requires that. It fails for a key that is not of the algorithm.
-// No error quotes the key.
-func Sign(rpID string, algorithm int, privateKey, clientData []byte, verified bool) (Assertion, error) {
+// verified if it requires that. eligible is what the registration said of backup
+// (BE). It fails for a key that is not of the algorithm. No error quotes the key.
+func Sign(
+	rpID string, algorithm int, privateKey, clientData []byte, verified, eligible bool,
+) (Assertion, error) {
 	key, err := x509.ParsePKCS8PrivateKey(privateKey)
 	signer, ok := key.(crypto.Signer)
 	if err != nil || !ok || !of(algorithm, signer) {
@@ -32,6 +34,9 @@ func Sign(rpID string, algorithm int, privateKey, clientData []byte, verified bo
 	flags := byte(userPresent)
 	if verified {
 		flags |= userVerified
+	}
+	if eligible {
+		flags |= backupEligible
 	}
 	rpHash := sha256.Sum256([]byte(rpID))
 	data := append(rpHash[:], flags, 0, 0, 0, 0) // the counter

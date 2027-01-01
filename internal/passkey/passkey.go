@@ -65,6 +65,9 @@ type Registration struct {
 	CredentialID []byte
 	PrivateKey   []byte // PKCS #8; it goes to the store and nowhere else
 
+	// BackupEligible is what the site was told of backup (BE), which every
+	// sign-in has to say again.
+	BackupEligible bool
 	// These go to the page, and hold no secret.
 	PublicKey         []byte // SubjectPublicKeyInfo
 	AuthenticatorData []byte
@@ -81,21 +84,23 @@ func (r Registration) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(r.Stri
 
 // The flags of authenticator data.
 const (
-	userPresent  = 0x01
-	userVerified = 0x04
-	attestedData = 0x40
+	userPresent    = 0x01
+	userVerified   = 0x04
+	backupEligible = 0x08 // BE
+	attestedData   = 0x40
 )
 
 // Register makes a key for the relying party. The site is told that a user was
 // present, and verified if it requires that, on the consent given beforehand.
-// The signature counter is 0, which means there is none, and the passkey is not
-// eligible for backup.
+// The signature counter is 0, which means there is none. The passkey is eligible
+// for backup, since a backup of acred's can copy its key. It does not say that
+// it is backed up (BS), which acred cannot know.
 func Register(rpID string, algorithm int, verified bool) (Registration, error) {
 	private, public, cose, err := generate(algorithm)
 	if err != nil {
 		return Registration{}, err
 	}
-	r := Registration{CredentialID: make([]byte, 32)}
+	r := Registration{CredentialID: make([]byte, 32), BackupEligible: true}
 	_, _ = rand.Read(r.CredentialID) // never fails
 	if r.PrivateKey, err = x509.MarshalPKCS8PrivateKey(private); err != nil {
 		return Registration{}, errors.New("encode the private key")
@@ -103,7 +108,7 @@ func Register(rpID string, algorithm int, verified bool) (Registration, error) {
 	if r.PublicKey, err = x509.MarshalPKIXPublicKey(public); err != nil {
 		return Registration{}, err
 	}
-	flags := byte(userPresent | attestedData)
+	flags := byte(userPresent | backupEligible | attestedData)
 	if verified {
 		flags |= userVerified
 	}

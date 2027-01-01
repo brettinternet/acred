@@ -9,9 +9,11 @@ import (
 type Passkey struct {
 	RPID         string // the relying party it is for
 	CredentialID []byte
-	Algorithm    int    // the COSE algorithm
-	UserHandle   []byte // the site's ID of the user
-	PrivateKey   []byte // PKCS #8, kept in the item's secret
+	Algorithm    int // the COSE algorithm
+	// BackupEligible is what the site was told at registration (BE).
+	BackupEligible bool
+	UserHandle     []byte // the site's ID of the user
+	PrivateKey     []byte // PKCS #8, kept in the item's secret
 }
 
 func (k Passkey) String() string {
@@ -29,6 +31,8 @@ type PasskeyInfo struct {
 	RPID         string `json:"rp_id"`
 	CredentialID []byte `json:"credential_id"`
 	Algorithm    int    `json:"algorithm"`
+	// A stored passkey without it was registered as not eligible.
+	BackupEligible bool `json:"backup_eligible,omitempty"`
 }
 
 type passkeySecret struct {
