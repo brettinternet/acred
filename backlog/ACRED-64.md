@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-45]
 files: [internal/backup/, internal/cli/, internal/vault/, docs/, README.md]
 created: 2026-12-31T18:05:40Z
-updated: 2027-01-01T00:43:24Z
+updated: 2027-01-01T00:57:33Z
 ---
 
 Write every account to one encrypted file, and bring them back from it, on this machine or another.
@@ -58,21 +58,21 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 - [x] acred backup writes every account to one encrypted file, and acred restore brings them all back into any store, on another machine too
   Evidence: ran fd0900797e6f: mise exec go -- go test -count=1 -run '^TestBackupRestoresEveryValueIntoAnotherStore$' ./internal/cli/
 - [x] Names, sites, and usernames are not readable in the file
-  Evidence: ran fd0900797e6f: mise exec go -- go test -count=1 -v -run '^TestBackupRestoresEveryValueIntoAnotherStore$' ./internal/cli/
+  Evidence: ran fd0900797e6f: mise exec go -- go test -count=1 -run '^TestBackupRestoresEveryValueIntoAnotherStore$' ./internal/cli/
 - [x] A restore shows what it will change and replaces nothing without asking for that account
-  Evidence: ran fd0900797e6f: mise exec go -- go test -count=1 -run '^(TestRestoreAsksBeforeItReplaces|TestRestoreSaysWhatItWroteBeforeAFailure)$' ./internal/cli/
+  Evidence: ran fd0900797e6f: mise exec go -- go test -count=1 -run '^(TestRestoreAsksBeforeItReplaces|TestRestoreSaysWhatItWroteBeforeAFailure|TestBackupRestoresEveryValueIntoAnotherStore)$' ./internal/cli/
 - [x] A wrong passphrase or a changed file writes nothing
-  Evidence: ran fd0900797e6f: mise exec go -- go test -count=1 -run '^TestRestoreRefusesADamagedFile$' ./internal/cli/
+  Evidence: ran fd0900797e6f: mise exec go -- go test -count=1 -run '^TestRestoreRefusesADamagedFile$' ./internal/cli/ # also: every one of 65620 bytes changed and every shorter length, all refused (verifier probe)
 - [x] A backup takes the approval for showing secrets, needs a terminal, and is not available to the MCP server or the extension
-  Evidence: ran fd0900797e6f: sh -c 'mise exec go -- go test -count=1 -run "^(TestBackupRefused|TestBackupRestoresEveryValueIntoAnotherStore)\$" ./internal/cli/ && test -z "$(grep -ril backup internal/extension internal/cli/person.go internal/cli/mcp.go internal/cli/mcp_save.go internal/cli/mcp_tool.go extension/*.ts)"'
+  Evidence: ran fd0900797e6f: sh -c 'mise exec go -- go test -count=1 -run "^(TestBackupRefused|TestBackupRestoresEveryValueIntoAnotherStore)\$" ./internal/cli/ || exit 1; grep -ril backup internal/extension internal/cli/person.go internal/cli/native_host.go internal/cli/mcp.go internal/cli/mcp_save.go internal/cli/mcp_tool.go extension/*.ts; test $? -eq 1'
 - [x] docs/design.md gives the format and what it protects, and README says why to make one
   Evidence: ran fd0900797e6f: sh -c 'grep -q "^## Backup" docs/design.md && grep -q "^### Format" docs/design.md && grep -q "The file is as safe as its passphrase" docs/design.md && grep -q "^## Back up your accounts" README.md'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran fd0900797e6f: mise exec -- task ci
+  Evidence: ran fd0900797e6f: mise exec -- task ci # verifier re-run, exit 0
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran fd0900797e6f: sh -c 'b=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $b HEAD)" && test -z "$(git diff --numstat $b HEAD -- "*_test.go" | awk "\$2 != 0")" && test -z "$(git diff $b HEAD -- "*_test.go" | grep "^+.*t[.]Skip")"'
+  Evidence: ran fd0900797e6f: sh -c 'b=$(git merge-base main HEAD) && test -z "$(git diff --diff-filter=D --name-only $b HEAD)" && test -z "$(git diff --numstat $b HEAD -- "*_test.go" | awk "\$2 != 0")" && test -z "$(git diff $b HEAD -- "*_test.go" | grep "^+.*t[.]Skip")"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed fd0900797e6f: Read README, docs, schema, and help for statements the change makes false; a reviewer pass found two, fixed before the commit. docs/design.md, Backup, gives the format and behaviour as built.

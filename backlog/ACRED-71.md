@@ -1,14 +1,14 @@
 ---
 id: ACRED-71
 title: Limit an MCP server to some accounts
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [security, mcp]
 blocked_by: [ACRED-53]
 files: [internal/cli/, internal/fill/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2026-12-31T19:06:30Z
+updated: 2027-01-01T00:50:38Z
 ---
 
 Let the arguments of `acred mcp` name the accounts that its agent may use.

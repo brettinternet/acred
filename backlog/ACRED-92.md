@@ -6,7 +6,7 @@ type: bug
 priority: medium
 labels: [security, cdp]
 created: 2026-12-31T22:17:12Z
-updated: 2027-01-01T00:29:29Z
+updated: 2027-01-01T00:58:41Z
 ---
 
 A fill that is stopped while it runs leaves the password in the page if it was not going to submit, and the terminal UI then says "Cancelled".
@@ -35,4 +35,4 @@ Seen by the verifier of ACRED-44, with a page whose input handler blocks for 1.5
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran e81e7aff6d6a: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && [ -n "$d" ] && ! printf "%s\n" "$d" | grep -E "^-func Test|^\+.*t\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 944d39d32e26: mise exec -- task check:format # docs/design.md (dialog paragraph and Cleanup) and docs/tui.md reread sentence by sentence against the code and probes
+  Evidence: ran e81e7aff6d6a: mise exec -- task check:format # Verifier read design.md (dialog paragraph, Cleanup) and tui.md sentence by sentence against browser and pty probes on e81e7af; the command checks formatting only
