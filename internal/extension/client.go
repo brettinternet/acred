@@ -19,10 +19,16 @@ const closeTimeout = 2 * time.Second
 
 var errClosed = errors.New("extension connection closed")
 
+// ErrVersion is a host of another build of acred: the one the browser goes on
+// running after acred is updated, or a newer one than this acred.
+var ErrVersion = errors.New("the extension and its host are of another version of acred than this one")
+
 var (
 	_ fill.Browser = (*Client)(nil)
 	_ fill.Access  = (*Client)(nil)
 	_ fill.Realm   = (*realm)(nil)
+
+	_ fill.MainWorld = (*realm)(nil)
 )
 
 // Client is a connection to the browser of one instance. It implements
@@ -39,9 +45,18 @@ type Client struct {
 	err     error
 }
 
-// ConnectFix is what to do when no browser answers. The popup knows of causes
+// Fix is what to do about a Dial that failed with err.
+func Fix(err error) string {
+	if errors.Is(err, ErrVersion) {
+		return "update whichever is older, the extension or acred, reload an unpacked extension " +
+			"on the browser's extensions page, and start the browser again"
+	}
+	return connectFix
+}
+
+// connectFix is what to do when no browser answers. The popup knows of causes
 // that acred cannot, such as a host that refused the extension's protocol.
-const ConnectFix = "start the browser in which the acred extension has that name, after `acred extension install`; " +
+const connectFix = "start the browser in which the acred extension has that name, after `acred extension install`; " +
 	"the extension's popup shows why a browser is not connected"
 
 // Unavailable is a browser_unavailable failure that says which instance is bound.
@@ -61,7 +76,7 @@ func Dial(ctx context.Context, name string) (*Client, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, Unavailable(name, err, err.Error()+"; "+ConnectFix)
+		return nil, Unavailable(name, err, err.Error()+"; "+Fix(err))
 	}
 	go c.read()
 	return c, nil
@@ -106,7 +121,7 @@ func (c *Client) greet(ctx context.Context) error {
 		return fmt.Errorf("no greeting from the host: %w", err)
 	}
 	if json.Unmarshal(first.Result, &c.greeting) != nil || c.greeting.Protocol != protocolVersion {
-		return errors.New("the host speaks another protocol version")
+		return ErrVersion
 	}
 	return nil
 }
@@ -114,7 +129,7 @@ func (c *Client) greet(ctx context.Context) error {
 // Close closes the connection, which closes its realms.
 func (c *Client) Close() error { return c.conn.Close() }
 
-// ScriptDigest is the one the extension reported of the page script it runs.
+// ScriptDigest is the one the extension reported of the scripts it runs.
 func (c *Client) ScriptDigest() string { return c.greeting.Script }
 
 // Product is how the browser names itself.
@@ -268,11 +283,28 @@ type realm struct {
 
 // Call runs an operation of the page script.
 func (r *realm) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
+	return r.call(ctx, op, arg, false)
+}
+
+// Main returns a realm for the passkey script in the page's own world, in the
+// document this realm was opened in and no other.
+func (r *realm) Main(context.Context) (fill.Realm, error) { return mainRealm{r}, nil }
+
+// mainRealm is closed with the realm it came from.
+type mainRealm struct{ world *realm }
+
+func (m mainRealm) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
+	return m.world.call(ctx, op, arg, true)
+}
+
+func (m mainRealm) Close() error { return nil }
+
+func (r *realm) call(ctx context.Context, op string, arg any, main bool) (json.RawMessage, error) {
 	data, err := json.Marshal(arg)
 	if err != nil {
 		return nil, fmt.Errorf("encode %s argument: invalid value", op)
 	}
-	result, err := r.c.send(ctx, opCall, socketArgs{Realm: r.id, Op: op, Arg: data})
+	result, err := r.c.send(ctx, opCall, socketArgs{Realm: r.id, Op: op, Arg: data, Main: main})
 	if err != nil {
 		return nil, r.c.realmErr(err)
 	}

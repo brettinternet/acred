@@ -17,9 +17,10 @@ import (
 //go:embed page.js
 var Script string
 
-// ScriptDigest returns the hex SHA-256 digest of Script.
+// ScriptDigest returns the hex SHA-256 digest of the scripts a transport runs:
+// Script and PasskeyScript, one after the other.
 func ScriptDigest() string {
-	sum := sha256.Sum256([]byte(Script))
+	sum := sha256.Sum256([]byte(Script + PasskeyScript))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -39,7 +40,8 @@ type Browser interface {
 	// Open returns a private realm that runs the page script in the page's
 	// current document.
 	Open(ctx context.Context, pageID string) (Realm, error)
-	// ScriptDigest is the hex SHA-256 digest of the page script the browser runs.
+	// ScriptDigest is the digest, as ScriptDigest makes it, of the scripts the
+	// browser runs.
 	ScriptDigest() string
 }
 

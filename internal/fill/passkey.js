@@ -6,6 +6,21 @@
 function acredPasskey(op, arg) {
   "use strict";
   const { method } = arg;
+
+  // Through the extension. The browser can run this in a document that has taken
+  // the place of the one it was sent to, so nothing is done unless the extension's
+  // script in that one, which alone was told arg.word, says it here and now.
+  if (arg.word !== undefined) {
+    // Each realm open on the document answers with its own, so any may be it.
+    let heard = false;
+    const hear = (event) => {
+      if (event.detail === arg.word) heard = true;
+    };
+    window.addEventListener("acred.word", hear);
+    window.dispatchEvent(new Event("acred.ask"));
+    window.removeEventListener("acred.word", hear);
+    if (!heard) return { moved: true };
+  }
   const key = Symbol.for(`acred.passkey.${method}`);
   const credentials = navigator.credentials;
   let hook = window[key];

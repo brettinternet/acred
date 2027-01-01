@@ -58,7 +58,7 @@ which on macOS reports `store_unavailable` when it opens the store.
   `acred example-site` the pages the examples use).
 - `internal/chrometest`: headless Chrome or Chromium for tests, over each transport.
 - `extension/`: the browser extension, whose interface [extension-ui.md](extension-ui.md) describes, in
-  [TypeScript](#extension). Its content script is `internal/fill/page.js`, copied at build.
+  [TypeScript](#extension). Its content script is `internal/fill/page.js`, and it injects `internal/fill/passkey.js`, both copied at build.
 - `internal/e2e/demo`: the shell that `docs/demo.tape` records.
 - `internal/tui`: the terminal UI (Bubble Tea), over a `Client` interface that `internal/cli` implements.
 - `internal/clipboard`: copies to the clipboard of the computer the person sits at, and clears it.
@@ -71,7 +71,7 @@ Keep all application packages under `internal/`.
 
 The sources are strict TypeScript. `scripts/build-extension.sh`, which `task extension:build` and the
 browser tests run, bundles `worker.ts`, `popup.ts`, `options.ts`, and `content.ts` with `bun build`,
-unminified, and copies the manifest, pages, style, icons, and `internal/fill/page.js` byte for byte.
+unminified, and copies the manifest, pages, style, icons, `internal/fill/page.js`, and `passkey.js` byte for byte.
 Nothing is added at run time.
 
 | File          | Holds                                                                |
@@ -79,7 +79,7 @@ Nothing is added at run time.
 | `messages.ts` | The messages between the pages and the worker, and those of the host |
 | `worker.ts`   | The worker's events, and which request of a page does what           |
 | `host.ts`     | The connection to the native host                                    |
-| `realms.ts`   | The page script's realms, which the host calls                       |
+| `realms.ts`   | The realms the host calls, for the page and passkey scripts          |
 | `person.ts`   | What the person started, and the progress pushed to an open page     |
 | `origins.ts`  | Web addresses, origins, and match patterns                           |
 

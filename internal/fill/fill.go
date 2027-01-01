@@ -249,8 +249,8 @@ type Result struct {
 const unlisted = "the account was turned off for agents, removed, or renamed during this call, " +
 	"or can no longer be read"
 
-// checkScript refuses a browser that runs another page script than the one
-// acred was built with.
+// checkScript refuses a browser that runs other scripts than those acred was
+// built with.
 func checkScript(digest string) error {
 	want := ScriptDigest()
 	if digest == want {
