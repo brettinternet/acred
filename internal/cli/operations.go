@@ -160,12 +160,28 @@ func (o operations) fill(
 		}
 		opts.Authorize = o.grant.save.mayChange
 	}
+	// What the person approved of their own fill, which covers the one further
+	// try of it below.
+	var approved struct {
+		account *vault.AccountSummary
+		page    string
+	}
 	opts.Approve = func(ctx context.Context, account vault.AccountSummary, page string) error {
 		change := confirm.Change{Operation: confirm.SignIn, Alias: account.Alias, Origins: []string{page}}
 		if slices.Contains(opts.Only, fill.FieldNewPasskey) {
 			change.Operation = confirm.AddPasskey
 		}
-		if err := o.deps.approveFill(ctx, change, slices.Contains(opts.Only, vault.FieldPasskey)); err != nil {
+		var err error
+		switch {
+		case !o.grant.person:
+			err = o.deps.approveFill(ctx, change, slices.Contains(opts.Only, vault.FieldPasskey))
+		case approved.page == page && unchanged(approved.account, &account) == nil:
+			return nil
+		default:
+			change.Operation = confirm.Fill
+			err = o.deps.approveOwnFill(ctx, change)
+		}
+		if err != nil {
 			return err
 		}
 		now, err := accounts.Current(ctx, account.Alias)
@@ -176,7 +192,11 @@ func (o operations) fill(
 			}
 			return err
 		}
-		return unchanged(&account, now)
+		if err := unchanged(&account, now); err != nil {
+			return err
+		}
+		approved.account, approved.page = &account, page
+		return nil
 	}
 	// An agent is let onto another host of a website only by asking.
 	if !o.grant.person && o.deps.unaskable() == nil {

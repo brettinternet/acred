@@ -1,6 +1,7 @@
 // Package confirm asks the person at the computer, outside the browser and the
-// agent, whether to apply a change, to let an agent use an account, to show or
-// copy a secret value, or to write a backup.
+// agent, whether to apply a change, to let an agent use an account, to fill one
+// they chose in the browser, to show or copy a secret value, or to write a
+// backup.
 package confirm
 
 import (
@@ -20,6 +21,8 @@ const (
 	// the one page of Origins.
 	SignIn     = "sign-in"
 	AddPasskey = "add-passkey"
+	// Fill is a person's own fill from the browser, on the one page of Origins.
+	Fill = "fill"
 	// SetAgents lets agents do more with an account, up to Agents.
 	SetAgents = "set-agents"
 	// AddSite lets agents use an account on one more site, the one of Origins,
@@ -126,6 +129,8 @@ func (c Change) Text() (string, error) {
 		text = "replace the account " + alias + " with one for " + origins
 	case c.Operation == Save:
 		text = "save a new account " + alias + " for " + origins
+	case c.Operation == Fill:
+		text = "fill the account " + alias + " on " + origins
 	case c.Operation == SignIn:
 		text = "let an agent sign in to " + origins + " with the account " + alias
 	case c.Operation == AddPasskey:

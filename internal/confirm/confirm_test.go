@@ -15,6 +15,10 @@ func TestTextShowsTheWholeChange(t *testing.T) {
 	if err != nil || text != want {
 		t.Fatalf("Text = %q, %v; want %q", text, err, want)
 	}
+	text, err = Change{Operation: Fill, Alias: "work", Origins: []string{"https://github.com"}}.Text()
+	if err != nil || text != `fill the account "work" on https://github.com` {
+		t.Fatalf("Text = %q, %v", text, err)
+	}
 	for _, c := range []Change{
 		{Operation: Save, Alias: strings.Repeat("a", 65), Origins: origins},
 		{Operation: Save, Alias: "a", Origins: []string{"https://" + strings.Repeat("a.", 250) + "example"}},
