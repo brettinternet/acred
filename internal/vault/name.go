@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const maxName = 64
@@ -80,6 +82,32 @@ func SuggestName(s string) string {
 		return "account"
 	}
 	return s[:min(len(s), maxName)]
+}
+
+// maxTitle bounds what of a title is read for a name, far more than a name holds.
+const maxTitle = 1024 // bytes
+
+// NameFromTitle makes a name of the title of a login, such as of another
+// manager's, which need not follow NameRule. Accents are dropped, what else a
+// name cannot hold becomes "-", and it is "" if no letter or digit is left.
+func NameFromTitle(title string) string {
+	var b strings.Builder
+	gap := false
+	for _, c := range norm.NFKD.String(title[:min(len(title), maxTitle)]) {
+		switch {
+		case unicode.Is(unicode.Mn, c):
+		case nameRune(c):
+			if gap && b.Len() > 0 && c != '-' {
+				b.WriteByte('-')
+			}
+			gap = false
+			b.WriteRune(c)
+		default:
+			gap = true
+		}
+	}
+	name := strings.TrimLeftFunc(b.String(), func(c rune) bool { return !letterOrDigit(c) })
+	return strings.TrimRight(name[:min(len(name), maxName)], "-._@+")
 }
 
 // NumberName is name with the number n after it, for another account, cut so that
