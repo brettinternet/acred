@@ -1,7 +1,7 @@
 ---
 id: ACRED-79
 title: Import accounts in the extension
-status: in-progress
+status: done
 type: feature
 priority: low
 labels: [extension, security]
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:42:34Z
-updated: 2027-01-01T10:04:20Z
+updated: 2027-01-01T10:12:11Z
 ---
 
 Choose a file that another password manager exported in the extension's settings, and add its logins to acred after one approval.
@@ -64,25 +64,25 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 ## Acceptance criteria
 
 - [x] A file chosen on the settings page adds its new logins after one approval outside the browser, which says how many, and extension.save governs it as it does a save
-  Evidence: ran 7fb4315fd60e: bash -c 'set -o pipefail; mise exec go -- go test -count=1 -v -run "^(TestExtensionImportIsApproved|TestExtensionImportRefused|TestExtensionImportAgainAddsNothing)$" ./internal/cli | grep -c "^--- PASS" | grep -x 3 && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPersonImportsFromTheSettings$" ./internal/e2e | grep "^--- PASS: TestPersonImportsFromTheSettings"'
+  Evidence: ran 3a0b0eee146e: bash -c 'set -o pipefail; mise exec go -- go test -count=1 -v -run "^(TestExtensionImportIsApproved|TestExtensionImportRefused|TestExtensionImportAgainAddsNothing)$" ./internal/cli | grep -c "^--- PASS" | grep -x 3 && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPersonImportsFromTheSettings$" ./internal/e2e | grep "^--- PASS: TestPersonImportsFromTheSettings"'
 - [x] No account that is here is changed, and the answer does not say whether its password is the one in the file
-  Evidence: ran 7fb4315fd60e: bash -c 'set -o pipefail; mise exec go -- go test -count=1 -v -run "^(TestExtensionImportTellsNothingOfAccounts|TestExtensionImportOnlyAdds|TestExtensionImportResumes)$" ./internal/cli | grep -c "^--- PASS" | grep -x 3'
+  Evidence: ran 3a0b0eee146e: bash -c 'set -o pipefail; mise exec go -- go test -count=1 -v -run "^(TestExtensionImportTellsNothingOfAccounts|TestExtensionImportOnlyAdds|TestExtensionImportResumes)$" ./internal/cli | grep -c "^--- PASS" | grep -x 3'
 - [x] Imported accounts are set to deny for agents, and the popup fills them
-  Evidence: ran 7fb4315fd60e: bash -c 'set -o pipefail; CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPersonImportsFromTheSettings$" ./internal/e2e | grep "^--- PASS: TestPersonImportsFromTheSettings"'
+  Evidence: ran 3a0b0eee146e: bash -c 'set -o pipefail; CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPersonImportsFromTheSettings$" ./internal/e2e | grep "^--- PASS: TestPersonImportsFromTheSettings"'
 - [x] The page says how many were added, already here, and skipped, and why, and that the file still holds every password
-  Evidence: ran 7fb4315fd60e: bash -c 'set -o pipefail; mise exec go -- go test -count=1 -v -run "^(TestExtensionImportAnswerFits|TestExtensionImportNamesWhatIsLeft|TestExtensionImportNamesSkippedFirst)$" ./internal/cli | grep -c "^--- PASS" | grep -x 3 && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^(TestPersonImportsFromTheSettings|TestSettingsImportRefusals)$" ./internal/e2e | grep -c "^--- PASS" | grep -x 2'
+  Evidence: ran 3a0b0eee146e: bash -c 'set -o pipefail; mise exec go -- go test -count=1 -v -run "^(TestExtensionImportAnswerFits|TestExtensionImportNamesWhatIsLeft|TestExtensionImportNamesSkippedFirst)$" ./internal/cli | grep -c "^--- PASS" | grep -x 3 && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^(TestPersonImportsFromTheSettings|TestSettingsImportRefusals)$" ./internal/e2e | grep -c "^--- PASS" | grep -x 2'
 - [x] A file that is too large, or that cannot be approved here, is refused with a message that names acred import
-  Evidence: ran 7fb4315fd60e: bash -c 'set -o pipefail; mise exec go -- go test -count=1 -v -run "^TestExtensionImportRefused$" ./internal/cli | grep "^--- PASS" && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestSettingsImportRefusals$" ./internal/e2e | grep "^--- PASS: TestSettingsImportRefusals"'
+  Evidence: ran 3a0b0eee146e: bash -c 'set -o pipefail; mise exec go -- go test -count=1 -v -run "^TestExtensionImportRefused$" ./internal/cli | grep "^--- PASS" && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestSettingsImportRefusals$" ./internal/e2e | grep "^--- PASS: TestSettingsImportRefusals"'
 - [x] The file is in no storage, address, log, or error, and the socket for local processes and MCP cannot import
-  Evidence: ran 7fb4315fd60e: bash -c 'set -o pipefail; ! grep -nE "compareImport|importLogins|importFromExtension" internal/cli/mcp*.go && mise exec go -- go test -count=1 -v -run "^(TestSocketCarriesOnlyTheTransport|TestMCPTools)$" ./internal/extension ./internal/cli | grep -c "^--- PASS" | grep -x 2 && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPersonImportsFromTheSettings$" ./internal/e2e | grep "^--- PASS: TestPersonImportsFromTheSettings"'
+  Evidence: ran 3a0b0eee146e: bash -c 'set -o pipefail; ! grep -nE "compareImport|importLogins|importFromExtension" internal/cli/mcp*.go && mise exec go -- go test -count=1 -v -run "^(TestSocketCarriesOnlyTheTransport|TestMCPTools)$" ./internal/extension ./internal/cli | grep -c "^--- PASS" | grep -x 2 && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPersonImportsFromTheSettings$" ./internal/e2e | grep "^--- PASS: TestPersonImportsFromTheSettings"'
 - [x] docs/design.md says what the approval does not show, and why the extension has no backup, restore, or export
-  Evidence: ran 7fb4315fd60e: bash -c 'grep -q "What the approval does not show: the sites and the values" docs/design.md && grep -q "There is no backup, restore, or export in the extension" docs/design.md'
+  Evidence: ran 3a0b0eee146e: bash -c 'grep -q "What the approval does not show: the sites and the values" docs/design.md && grep -q "There is no backup, restore, or export in the extension" docs/design.md'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 7fb4315fd60e: task ci
+  Evidence: ran 3a0b0eee146e: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 7fb4315fd60e: bash -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only "$base" HEAD)" && ! git diff "$base" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*[^a-z]t\.Skip"'
+  Evidence: ran 3a0b0eee146e: bash -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only "$base" HEAD)" && ! git diff "$base" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*[^a-z]t\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 7fb4315fd60e: README, docs/design.md, docs/extension-ui.md, schema/config.schema.json and code comments read against main..7fb4315; design.md and extension-ui.md updated for the match by same sites, the byte limit, the kept result, the button and heading, and a killed process in the record of activity. docs/extension-ui.png predates this item and does not show the button (see handoff).
+  Evidence: claimed 3a0b0eee146e: Diff since the FAIL at c56c58b read by the supervisor
