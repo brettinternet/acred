@@ -119,6 +119,10 @@ async function open({ page, realm, frame, tab: asking }: Parameters<Operations["
     const tab = await chrome.tabs.get(tabId).catch(() => {
       throw new Refusal("no_matching_tab", "no tab has that target ID");
     });
+    // A tab that was opened has no document, and no address, until its server
+    // answers. That is a page on its way, not one of a site that was not granted.
+    const unloaded = !tab.url || tab.url === "about:blank";
+    if (!entry.by && unloaded && (await granted(tab.pendingUrl))) throw gone();
     // A click's access shows the tab's address, and none other does here.
     if (entry.by ? !pattern(tab.url) : !(await granted(tab.url))) {
       throw revoked();

@@ -90,6 +90,18 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 				t.Errorf("the application received %d posts", len(posts))
 			}
 		})
+		// An error page is not one that something was sent to.
+		if transport.Name == "extension" {
+			t.Run(transport.Name+" site down", func(t *testing.T) {
+				_, drawn, press := start(t, func(*env) (string, []string) {
+					closed := httptest.NewServer(http.NotFoundHandler())
+					closed.Close()
+					return "", []string{closed.URL}
+				})
+				press("\r")
+				said(t, drawn, "the page did not load")
+			})
+		}
 		// The page script, the wait for a form, and the keys are the same over any
 		// transport.
 		if transport.Name != "cdp" {

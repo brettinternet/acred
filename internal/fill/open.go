@@ -63,10 +63,11 @@ func (f *Filler) openTab(
 		s.only = ""
 		callCtx, cancel := context.WithTimeout(ctx, s.timeout)
 		defer cancel()
+		// Before the call: one that is cancelled may still open the tab.
+		AtStage(ctx, StageOpening, hostOf(page))
 		if targetID, err = opener.NewTab(callCtx, page); err != nil {
 			return "", "", s.fail(ctx, err)
 		}
-		AtStage(ctx, StageOpening, hostOf(page))
 	}
 	if s.opened, err = origin.Normalize(page); err != nil {
 		return "", "", err
@@ -197,6 +198,9 @@ func (f *Filler) awaitForm(
 		switch {
 		case ctx.Err() != nil:
 			return false, ctx.Err()
+		// It is there to stay.
+		case errors.Is(err, errShowsError):
+			return false, errNotLoaded()
 		case errors.Is(err, ErrLost), acrederr.IsCode(err, acrederr.NoMatchingTab):
 			return false, err
 		case errors.Is(err, ErrGone):
@@ -205,10 +209,13 @@ func (f *Filler) awaitForm(
 		if !until.IsZero() && time.Now().After(until) || until.IsZero() && time.Since(start) > loadWait {
 			switch {
 			// As after a redirect to a site that the extension may not enter.
-			case err != nil && (s.revoked || site == ""):
+			case err != nil && s.revoked:
 				return false, err
+			// ErrGone is all that is seen of a tab with no document yet.
+			case site == "" && (err == nil || errors.Is(err, ErrGone)):
+				return false, errNotLoaded()
 			case site == "":
-				return false, &acrederr.Error{Code: acrederr.PageUnresponsive, Message: "the page did not load"}
+				return false, err
 			case !s.fitsOpened(account, site):
 				return false, refuseOpened(account, site)
 			}
@@ -218,6 +225,11 @@ func (f *Filler) awaitForm(
 			return false, err
 		}
 	}
+}
+
+// errNotLoaded is the refusal of an opened page that never was there to fill.
+func errNotLoaded() error {
+	return &acrederr.Error{Code: acrederr.PageUnresponsive, Message: "the page did not load"}
 }
 
 // pause waits between two looks at a page.
