@@ -84,7 +84,8 @@ func (r Result) Ending() string {
 	case EndedUnclear:
 		return "acred cannot tell which field of the next page to fill; finish the sign-in on the page"
 	case EndedNoAccess:
-		return "acred has no access to the next page; allow its site in the extension, then fill again"
+		return "acred has no access to what the browser shows now, which may be the next page or a lost connection; " +
+			lookFirst + "; for acred to go on, allow the site in the extension"
 	case EndedOutOfTime:
 		if slices.ContainsFunc(r.Filled, func(f string) bool { return f != vault.FieldUsername }) {
 			return "the time ran out before the sign-in ended; " + lookFirst
@@ -190,6 +191,14 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	defer s.close()
 	// The record is of one sign-in, on the site of its first page.
 	var first string
+	var sent []string
+	give := func(fields []string) {
+		for _, field := range fields {
+			if !slices.Contains(sent, field) {
+				sent = append(sent, field)
+			}
+		}
+	}
 	if opts.Found != nil {
 		target := opts.TargetID
 		defer func() {
@@ -200,7 +209,11 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 			if page == "" && target == "" {
 				page = s.only
 			}
-			opts.Found(s.account.Alias, page)
+			// The page that the call ended on.
+			if s.submitted || s.pressed {
+				give(s.filled)
+			}
+			opts.Found(s.account.Alias, page, sent)
 		}()
 	}
 	// Deferred first, so that it says what the withholding below left.
@@ -246,6 +259,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		result.Ended = EndedNotSubmitted
 		return result, nil
 	}
+	give(result.Filled)
 
 	next := &follow{
 		account: s.account, given: slices.Clone(result.Filled), origins: []string{result.Origin},
@@ -278,6 +292,9 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		}
 		result.Steps++
 		result.Submitted = step.Submitted
+		if step.Submitted {
+			give(step.Filled)
+		}
 		for _, field := range step.Filled {
 			if !slices.Contains(result.Filled, field) {
 				result.Filled = append(result.Filled, field)
@@ -289,7 +306,62 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 			result.Ended = EndedNotSubmitted
 		}
 	}
+	// Nothing is looked for after a code with which all was given, but its page
+	// is waited for: a connection lost on the way is no sign-in.
+	if result.Ended == EndedDone && !next.more() && slices.Contains(result.Filled, vault.FieldTOTP) {
+		if err := f.arrive(ctx, s, opts, next); err != nil {
+			if ctx.Err() != nil {
+				return Result{}, ctx.Err()
+			}
+			end(&result, s, next, err)
+		}
+	}
 	return result, nil
+}
+
+// arrive waits for a navigation that is under way, and refuses where it ends on
+// no page of a site, or on one that acred has no access to.
+func (f *Filler) arrive(ctx context.Context, s *session, opts Options, next *follow) error {
+	bounded, cancel := context.WithDeadline(ctx, next.end)
+	defer cancel()
+	s.reset()
+	seen := time.Now()
+	for {
+		var reply scriptReply
+		var err error
+		if s.realm == nil {
+			s.realm, err = f.open(bounded, s, opts.TargetID, opts)
+		}
+		if err == nil {
+			reply, err = s.call(bounded, "ready", scriptArgs{})
+		}
+		if err == nil && !reply.Leaving {
+			if reply, err = s.call(bounded, "origin", scriptArgs{}); err == nil {
+				if !strings.HasPrefix(reply.Origin, "http") {
+					return ErrorPage()
+				}
+				return nil
+			}
+		}
+		switch {
+		case bounded.Err() != nil:
+			return &noStep{ended: EndedOutOfTime}
+		case s.revoked:
+			return err
+		// A tab that was closed has nothing to show.
+		case acrederr.IsCode(err, acrederr.NoMatchingTab):
+			return nil
+		case errors.Is(err, ErrGone):
+			s.close()
+		case err != nil && !acrederr.IsCode(err, acrederr.PageUnresponsive) && time.Since(seen) > defaultLookWait:
+			return err
+		}
+		select {
+		case <-bounded.Done():
+			return &noStep{ended: EndedOutOfTime}
+		case <-time.After(pollInterval):
+		}
+	}
 }
 
 // end records why err ended a sign-in that had submitted a step.

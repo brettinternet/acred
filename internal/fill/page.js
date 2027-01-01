@@ -97,7 +97,8 @@ function acred(op, arg) {
     return `${group.querySelector(":scope > legend")?.textContent ?? ""} ${label(group)}`;
   }
 
-  const otherCodes = /zip|postal|promo|coupon|discount|country|referr|gift/i;
+  const otherCodes =
+    /zip|postal|promo|coupon|discount|country|referr|gift|card|cvv|cvc|csc|captcha|human/i;
 
   // Whether, when signing in, el or its group says it takes some other code.
   function otherCode(el) {
@@ -161,11 +162,12 @@ function acred(op, arg) {
     return words.length > 0 && words.every((word) => plain.test(word));
   }
 
-  // The form's text and the page's headings, as a person sees them.
-  function around(el) {
-    const headings = [...walk(document)].filter((h) => h.matches('h1, h2, h3, [role="heading"]'));
-    return [el.form, ...headings].map((node) => node?.innerText ?? "").join(" ");
-  }
+  // The page's headings, as a person sees them.
+  const headings = () =>
+    [...walk(document)]
+      .filter((h) => h.matches('h1, h2, h3, [role="heading"]'))
+      .map((h) => h.innerText ?? "")
+      .join(" ");
 
   // What of code a page after a secret was given asks for as the code of a
   // sign-in. filled are the other inputs that acred fills.
@@ -173,6 +175,8 @@ function acred(op, arg) {
     const asks = (el) => {
       const named = autocomplete(el).filter((t) => !["", "on", "off"].includes(t));
       if (named.some((t) => t !== "one-time-code")) return false;
+      // Such as a card's code or a captcha, also with one-time-code.
+      if (otherCodes.test(`${ownText(el)} ${headings()}`)) return false;
       // Such as a card number: the code is then of that form, not of a sign-in.
       const other = allInputs().some(
         (o) =>
@@ -186,7 +190,9 @@ function acred(op, arg) {
       );
       if (other) return false;
       if (named.length || maskedCode(el) || saysSignInCode(ownText(el))) return true;
-      return (isBox(el) || calledCode(el)) && saysSignInCode(around(el));
+      return (
+        (isBox(el) || calledCode(el)) && saysSignInCode(`${el.form?.innerText ?? ""} ${headings()}`)
+      );
     };
     const all = code.all.filter(asks);
     if (all.length === code.all.length) return code;
@@ -1214,7 +1220,14 @@ function acred(op, arg) {
     const giveUp = async (why) => {
       // A person is left the values to send, unless an input shows a secret.
       const exposed = realm.chosen.named.some((n) => n.field.secret && n.el.type !== "password");
-      if (arg.person && !exposed) return { unsent: true };
+      // A page that redrew the form may have dropped them.
+      const stays = () =>
+        holding().length > 0 ||
+        holdsCode() ||
+        parts(realm.chosen).every(
+          ([el]) => !el || (getter(Node, "isConnected").call(el) && value.get.call(el) !== ""),
+        );
+      if (arg.person && !exposed && stays()) return { unsent: true };
       clear();
       if (realm.chosen.written !== undefined) await settle();
       return refuse("no_submit_control", `${why}; ${cleared()}`);

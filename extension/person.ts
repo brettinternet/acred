@@ -229,10 +229,7 @@ export async function fill(alias: string, atOnce: boolean): Promise<void> {
       // person is theirs to finish, with the cursor in it.
       const { ended: how, steps, advice = "", refusal, submitted } = answered.result ?? {};
       const toThem = how === "not_submitted" && steps === 1;
-      if (how === "no_access") {
-        // The page cannot be named: the access that would say which ended.
-        error = { code: how, message: "Continue on the next page." };
-      } else if (how === "failed") {
+      if (how === "failed") {
         error = refusal;
       } else if (advice && !toThem) {
         error = { code: how!, message: `${advice[0].toUpperCase()}${advice.slice(1)}.` };

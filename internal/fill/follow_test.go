@@ -97,6 +97,11 @@ func TestFollowsASignIn(t *testing.T) {
 			ended: EndedDone, steps: 1, fills: 1,
 		},
 		{
+			name: "a connection lost after the code", first: []string{"password", "totp"},
+			later: []fakePage{{origin: "null"}},
+			ended: EndedFailed, steps: 1, fills: 1,
+		},
+		{
 			name: "a field to choose", first: []string{"username"},
 			later: []fakePage{{detect: scriptReply{Code: "ambiguous_field"}}},
 			ended: EndedUnclear, steps: 1, fills: 1,

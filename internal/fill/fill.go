@@ -54,11 +54,12 @@ type Options struct {
 	// asks for more than is filled is not submitted, and after a fill that was
 	// not submitted the cursor goes on what is left.
 	Person bool
-	// Found, if set, is told, as the fill ends, the account it was about and the
+	// Found, if set, is told, as the fill ends, the account it was about, the
+	// fields of the pages that were sent, or may have been, and the
 	// origin of its page, each empty if it did not come to that. Where the fill
 	// named no tab and only one was open, that one's is the page. It may name an
 	// account that the result does not, so it is not for the client.
-	Found func(alias, origin string)
+	Found func(alias, origin string, sent []string)
 	// Reaches reports whether the client reaches the account of this name. An
 	// account it does not reach is as one turned off for agents. Nil reaches all.
 	Reaches func(alias string) bool
@@ -1046,7 +1047,12 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 	if !hasSecret {
 		s.timeout = min(s.timeout, blockCheckTimeout)
 	}
-	if reply, err := f.awaitSubmit(ctx, s); err != nil {
+	// A later page that takes its time is waited for, as long as the sign-in has.
+	var patient time.Time
+	if next != nil {
+		patient = next.end
+	}
+	if reply, err := f.awaitSubmit(ctx, s, patient); err != nil {
 		// A later page whose submit was blocked got nothing, and does not count.
 		if next != nil && acrederr.IsCode(err, acrederr.SubmitBlocked) {
 			if opts.Person && reply.Kept {
@@ -1077,7 +1083,8 @@ func submittedOr(result Result, err error) (Result, error) {
 // awaitSubmit waits for the page to drop the submitted secret, and clears it if
 // the page keeps it. Without a secret it waits only while browser validation
 // appears to block the submit. It refuses a submit still blocked at the end.
-func (f *Filler) awaitSubmit(ctx context.Context, s *session) (scriptReply, error) {
+// Until patient, a page that does not answer is asked again.
+func (f *Filler) awaitSubmit(ctx context.Context, s *session, patient time.Time) (scriptReply, error) {
 	wait := f.SubmitWait
 	if wait <= 0 {
 		wait = defaultSubmitWait
@@ -1085,10 +1092,12 @@ func (f *Filler) awaitSubmit(ctx context.Context, s *session) (scriptReply, erro
 	deadline := time.Now().Add(wait)
 	for {
 		reply, err := s.call(ctx, "left", scriptArgs{})
-		if err != nil || reply.Left {
+		// Over CDP the browser holds the call while a server takes its time.
+		held := acrederr.IsCode(err, acrederr.PageUnresponsive) && time.Now().Before(patient)
+		if !held && (err != nil || reply.Left) {
 			return reply, err
 		}
-		if time.Now().After(deadline) {
+		if !held && time.Now().After(deadline) {
 			return s.call(ctx, "clear", scriptArgs{})
 		}
 		select {

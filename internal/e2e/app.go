@@ -233,7 +233,11 @@ func (a *App) Approved() http.Handler {
 		write(w, http.StatusOK, body+"</ul>")
 	})
 	mux.HandleFunc("GET /password", func(w http.ResponseWriter, r *http.Request) {
-		write(w, http.StatusOK, `<h1>Enter your password</h1><form method="post" action="/login">
+		action := "/login"
+		if r.URL.Query().Has("slow") {
+			action += "?slow=1"
+		}
+		write(w, http.StatusOK, `<h1>Enter your password</h1><form method="post" action="`+action+`">
 <input type="hidden" name="username" value="`+html.EscapeString(r.URL.Query().Get("username"))+`">`+
 			passwordInput+`<button>Sign in</button></form>`)
 	})
@@ -258,16 +262,22 @@ func (a *App) Approved() http.Handler {
 	mux.HandleFunc("POST /passkey/register", a.postPasskey)
 	mux.HandleFunc("GET /passkey/request", a.getPasskeyRequest)
 	mux.HandleFunc("POST /passkey/login", a.postPasskeyLogin)
-	mux.HandleFunc("POST /login", a.postPassword)
+	mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("slow") {
+			time.Sleep(7 * time.Second)
+		}
+		a.postPassword(w, r)
+	})
 	mux.HandleFunc("POST /away", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, a.UnapprovedURL+"/login", http.StatusSeeOther)
 	})
 	mux.HandleFunc("POST /slow", func(w http.ResponseWriter, r *http.Request) {
 		username := r.PostFormValue("username")
 		a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: username == a.Username})
-		// Longer than a next step is looked for on a page that has loaded.
+		// Longer than a next step is looked for on a page that has loaded, and
+		// than a call to the page may take.
 		time.Sleep(7 * time.Second)
-		http.Redirect(w, r, "/password?username="+url.QueryEscape(username), http.StatusSeeOther)
+		http.Redirect(w, r, "/password?slow=1&username="+url.QueryEscape(username), http.StatusSeeOther)
 	})
 	mux.HandleFunc("POST /trusted", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()

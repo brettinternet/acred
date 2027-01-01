@@ -38,6 +38,10 @@ func TestCodeAfterThePassword(t *testing.T) {
 		"security code": `<h1>Two-factor authentication</h1>` + form(`<label>Security code <input name="code"></label>`),
 	}
 	refuses := map[string]string{
+		"card code":        form(`<label>Card verification code <input name="code"></label>`),
+		"cvv by name":      `<h1>Card verification</h1>` + form(`<label>Security code <input name="cvv"></label>`),
+		"human":            `<h1>Human verification</h1>` + form(`<label>Code <input name="code"></label>`),
+		"captcha by name":  form(`<label>Verification code <input name="captcha_code"></label>`),
 		"card":             form(card + `<label>Security code <input name="cvc" autocomplete="cc-csc"></label>`),
 		"card unmarked":    `<h1>Card verification</h1>` + form(card+`<label>Security code <input name="cvc" inputmode="numeric"></label>`),
 		"beside a card":    form(card + `<label>One-time code <input name="code"></label>`),

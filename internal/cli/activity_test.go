@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -186,6 +187,21 @@ func TestActivityOfAFollowedSignIn(t *testing.T) {
 		h.browser.first, h.browser.later, h.browser.submits = []string{"username", "password"}, later, 0
 		s.call(t, false, "fill", map[string]any{"alias": "site"})
 	}
+	// One cancelled after the password was sent, with a code still to give.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	fills := 0
+	h.browser.first, h.browser.later, h.browser.submits = []string{"username"}, []laterPage{{"https://example.com", []string{"password"}}}, 0
+	h.browser.filling = func() {
+		if fills++; fills == 2 {
+			cancel()
+		}
+	}
+	connect := func(context.Context) (Browser, error) { return h.browser, nil }
+	_, err := recorded{operations{h.deps, mcpGrant(savePolicy{})}}.fill(ctx, connect, fill.Options{Alias: "site", TargetID: "P1"})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled fill = %v", err)
+	}
 	entries, err := log.Entries()
 	if err != nil {
 		t.Fatal(err)
@@ -201,6 +217,7 @@ func TestActivityOfAFollowedSignIn(t *testing.T) {
 		}
 	}
 	want := []string{
+		"https://example.com username,password cancelled true",
 		"https://example.com username,password asked_again true",
 		"https://example.com username,password,totp ok false",
 	}

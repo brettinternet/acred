@@ -278,7 +278,7 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 	p.goTo(t, id, p.approved+"/away")
 	p.x.Click(t, p.approved+"/away")
 	p.choose(t, alias)
-	p.shows(t, "Continue on the next page.")
+	p.shows(t, "Acred has no access to what the browser shows now")
 }
 
 // TestPopupUsernames shows each username under its name, once where they are the

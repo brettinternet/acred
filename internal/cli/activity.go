@@ -117,7 +117,8 @@ func (o recorded) fill(
 ) (fill.Result, error) {
 	// The account and the page, which a refusal or a result may leave out.
 	var alias, page string
-	opts.Found = func(a, p string) { alias, page = a, p }
+	var sent []string
+	opts.Found = func(a, p string, s []string) { alias, page, sent = a, p, s }
 	ops, seen := o.watched()
 	result, err := ops.fill(ctx, connect, opts)
 	// A passkey fill that waits for the page has signed nothing yet.
@@ -138,8 +139,12 @@ func (o recorded) fill(
 		}
 	}
 	e := activity.Entry{Operation: "fill", Alias: alias, Origin: page, Fields: fields, Result: resultOf(err)}
-	if err == nil {
+	switch {
+	case err == nil:
 		endedAs(&e, result)
+	// A cancelled sign-in has given what its pages were sent.
+	case e.Result == resultCancelled && len(sent) > 0:
+		e.Fields, e.Submitted = sent, true
 	}
 	o.record(ctx, e)
 	return result, err

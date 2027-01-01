@@ -580,7 +580,7 @@ func TestRefusalOfAGrantedListNamesNoSite(t *testing.T) {
 	fx.browser.pages = []Page{{ID: "P2", URL: "https://other.example/"}}
 	fx.filler.Browser = grantedOnly{fx.browser}
 	page := "unset"
-	_, err := fx.filler.Fill(t.Context(), Options{Alias: "site", Found: func(_, p string) { page = p }})
+	_, err := fx.filler.Fill(t.Context(), Options{Alias: "site", Found: func(_, p string, _ []string) { page = p }})
 	wantError(t, err, acrederr.NotPermitted)
 	if page != "" {
 		t.Errorf("page = %q", page)
