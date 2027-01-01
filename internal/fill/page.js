@@ -175,8 +175,10 @@ function acred(op, arg) {
     const asks = (el) => {
       const named = autocomplete(el).filter((t) => !["", "on", "off"].includes(t));
       if (named.some((t) => t !== "one-time-code")) return false;
-      // Such as a card's code or a captcha, also with one-time-code.
-      if (otherCodes.test(`${ownText(el)} ${headings()}`)) return false;
+      // Such as a card's code or a captcha. A heading may say one of the words for
+      // another reason, as a bank's may say card, which the site's own mark settles.
+      if (otherCodes.test(named.length ? ownText(el) : `${ownText(el)} ${headings()}`))
+        return false;
       // Such as a card number: the code is then of that form, not of a sign-in.
       const other = allInputs().some(
         (o) =>

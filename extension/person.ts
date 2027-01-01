@@ -232,7 +232,7 @@ export async function fill(alias: string, atOnce: boolean): Promise<void> {
       if (how === "failed") {
         error = refusal;
       } else if (advice && !toThem) {
-        error = { code: how!, message: `${advice[0].toUpperCase()}${advice.slice(1)}.` };
+        error = { code: how!, message: advice };
       }
       // A refusal that says "this account" also says which, for the shortcut and
       // the menu, which named none.

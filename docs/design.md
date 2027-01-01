@@ -196,7 +196,7 @@ Once a password or code was given, a code goes only into a page that looks, by t
 - by itself: `autocomplete="one-time-code"`, or a masked code as [detection](#detection) has it;
 - by its own text: verification, authenticator or authentication, one-time, two-factor or two-step, 2fa, mfa, or otp;
 - digit boxes, and an input that is only called a code or a security code: only if the form or the headings of the page use one of those words as well. Length and `inputmode` decide nothing alone;
-- never: an input whose `autocomplete` names something else (`cc-*`, `postal-code`, and any other token than `on`, `off`, and `one-time-code`), a form that has another visible text input that acred does not fill, such as a card number, and an input whose name or label, or a heading of the page, says card, CVV, CVC, CSC, captcha, or human, or another word by which [detection](#detection) knows some other code, such as postal or gift.
+- never: an input whose `autocomplete` names something else (`cc-*`, `postal-code`, and any other token than `on`, `off`, and `one-time-code`), a form that has another visible text input that acred does not fill, such as a card number, and an input whose name or label, or, where it is not marked `one-time-code`, a heading of the page, says card, CVV, CVC, CSC, captcha, or human, or another word by which [detection](#detection) knows some other code, such as postal or gift.
 
 The rules read words and markup, so a page that asks for another code in the same words gets one too, such as a phone verification on a sign-up, or a field called "Code" under a heading that has one of the words by chance. That costs one code, used once, typed into the account's own site.
 

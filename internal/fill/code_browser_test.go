@@ -36,6 +36,7 @@ func TestCodeAfterThePassword(t *testing.T) {
 			`<input type="tel" name="otc" maxlength="8" autocomplete="off" placeholder="Code" aria-label="Enter code">`),
 		"boxes":         `<h1>Two-step verification</h1>` + form(boxes),
 		"security code": `<h1>Two-factor authentication</h1>` + form(`<label>Security code <input name="code"></label>`),
+		"a bank":        `<h1>Your credit card account</h1>` + form(`<label>Code <input name="code" autocomplete="one-time-code"></label>`),
 	}
 	refuses := map[string]string{
 		"card code":        form(`<label>Card verification code <input name="code"></label>`),
