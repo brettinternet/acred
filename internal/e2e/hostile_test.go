@@ -42,12 +42,12 @@ case "number": then((resolve) => resolve(31337133713371337n)); break;
 case "bare": then((resolve) => resolve(words)); break;
 case "reply": then((resolve) => {
 	const reply = Object.create(null);
-	reply.requests = words;
+	reply.request = words;
 	resolve(reply);
 }); break;
 case "cycle": then((resolve) => {
 	const reply = {};
-	reply.requests = reply;
+	reply.request = reply;
 	resolve(reply);
 }); break;
 case "global": Object.defineProperty(window, "globalThis", { get: boom }); break;
