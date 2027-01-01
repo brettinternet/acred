@@ -900,19 +900,17 @@ function acred(op, arg) {
     return fresh === undefined ? !replaced() : !allInputs().some(takesNew);
   }
 
-  // Whether the TOTP code is still in the page: whole in an input, or digit for
-  // digit in the boxes of a split one, or in new ones put in their place.
+  // Whether the TOTP code is still in the page: whole in an input, or spelt by
+  // the boxes of a split one, those filled and any new ones.
   const holdsCode = () => {
     const { code, wrote, before, otp } = realm.chosen;
     if (!code) return false;
     const inputs = allInputs();
     const whole = (el) => value.get.call(el) === code && (wrote.has(el) || before.get(el) !== code);
-    const spelt = (boxes) => boxes.map((el) => value.get.call(el)).join("") === code;
+    const boxes = inputs.filter((el) => otp.includes(el) || (!before.has(el) && isBox(el)));
     return (
       inputs.some(whole) ||
-      (otp.length > 1 &&
-        (spelt(otp.filter((el) => el.isConnected)) ||
-          spelt(inputs.filter((el) => !before.has(el) && isBox(el) && shown(el)))))
+      (otp.length > 1 && boxes.map((el) => value.get.call(el)).join("").includes(code))
     );
   };
 
