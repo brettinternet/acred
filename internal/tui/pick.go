@@ -13,7 +13,7 @@ import (
 
 // Picked is what an item of another manager puts into a form.
 type Picked struct {
-	Name     string // which no account has
+	Name     string // which no account has, empty where the item gives none
 	Commands managers.Commands
 }
 
@@ -157,9 +157,11 @@ func (m *model) picked(msg pickedMsg) tea.Cmd {
 		return nil
 	}
 	f := m.form
-	f.name.input = typed(msg.picked.Name)
-	// What the item does not have stays as typed, and what an earlier item put
-	// there goes.
+	// What the item does not have stays as typed or edited, and what an earlier
+	// item put there goes.
+	if name := msg.picked.Name; name != "" || f.name.picked {
+		f.name.input, f.name.picked = typed(name), name != ""
+	}
 	if len(msg.item.Sites) > 0 {
 		f.sites = nil
 	}

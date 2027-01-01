@@ -201,6 +201,16 @@ func TestManagerListingKeepsNoValue(t *testing.T) {
 		t.Errorf("without a TOTP secret = %+v, %v", picked, err)
 	}
 
+	// Neither its name nor a site gives the account a name.
+	put(t, dir, "bw-list.json", `[{"type":1,"id":"n1","name":"Банк"}]`)
+	listed, err := client.Items(t.Context(), "Bitwarden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unnamed, err := client.Pick(t.Context(), listed[0]); err != nil || unnamed.Name != "" {
+		t.Errorf("without a name = %+v, %v", unnamed, err)
+	}
+
 	for name, output := range map[string]string{
 		"cut short":   `[{"type":1,"id":"a","login":{` + strings.TrimSuffix(passwordJSON, `"`),
 		"wrong shape": `[{"type":1,"id":"a","name":{"` + managedPassword + `":1}}]`,
@@ -238,7 +248,7 @@ func TestManagerIDsThatAreNotPlain(t *testing.T) {
 	h := newHarness(t)
 	dir := standIns(t, "op", "bw")
 	client := tuiClient{deps: h.deps}
-	for _, id := range []string{`a"b`, "a'b", "a$(touch x)", "a`x`", "a\nb", "-help", "a b", "a;b", ""} {
+	for _, id := range []string{`a"b`, "a'b", "a$(touch x)", "a`x`", "a\nb", "-help", "a b", "a;b", "", strings.Repeat("a", 65)} {
 		quoted := fmt.Sprintf("%q", id)
 		put(t, dir, "bw-list.json", `[{"type":1,"id":`+quoted+`,"name":"x","login":{"password":"p"}}]`)
 		listed := []string{`{"id":` + quoted + `,"vault":{"id":"vault1"}}`, `{"id":"item1","vault":{"id":` + quoted + `}}`}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/managers"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -37,6 +38,9 @@ type fakeClient struct {
 	saves      []Form
 	values     []Value // of any account
 	secrets    map[string]Revealed
+	managers   []string
+	items      []managers.Item // listed one at a time, with picks
+	picks      []Picked
 }
 
 func (c *fakeClient) View(context.Context, string) ([]Value, error) { return c.values, nil }

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"strings"
+	"unicode"
 
 	"github.com/brettinternet/acred/internal/managers"
 	"github.com/brettinternet/acred/internal/tui"
@@ -27,10 +28,17 @@ func (c tuiClient) Pick(ctx context.Context, item managers.Item) (tui.Picked, er
 	if err != nil {
 		return none, drawable(err)
 	}
-	// The item's name, and else its first site's.
-	base := vault.SuggestName(strings.Join(strings.Fields(item.Name), "-"))
-	if base == vault.SuggestName("") && len(item.Sites) > 0 {
+	// The item's name, and else its first site's. With neither there is none to give.
+	var base string
+	switch title := strings.Join(strings.Fields(item.Name), "-"); {
+	case strings.ContainsFunc(title, func(r rune) bool {
+		return r <= unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r))
+	}):
+		base = vault.SuggestName(title)
+	case len(item.Sites) > 0:
 		base = suggestedAlias(item.Sites[0])
+	default:
+		return tui.Picked{Commands: commands}, nil
 	}
 	name, err := freeName(ctx, accounts, base)
 	if err != nil {

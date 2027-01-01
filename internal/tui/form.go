@@ -164,7 +164,8 @@ func (r *formRow) edit(key, text string) bool {
 	}
 	handled, changed := r.input.edit(key, text)
 	if changed {
-		r.err = ""
+		// What an item put there, once edited, is the person's.
+		r.err, r.picked = "", false
 		// Typed back to what it was is not a change.
 		r.edited = r.source != r.savedSource || r.savedText == "" || r.input.text != r.savedText
 		if r.kind == rowSite {
@@ -794,7 +795,7 @@ func (m *model) cycle(r *formRow) {
 		r.choice = after([]string{vault.AgentsAllow, vault.AgentsConfirm, vault.AgentsDeny}, r.choice)
 	case rowSite:
 		if choices := m.matches(r); choices != nil {
-			r.choice = after(choices, m.choiceOf(r))
+			r.choice, r.picked = after(choices, m.choiceOf(r)), false
 		}
 	case rowField:
 		if !r.saved {

@@ -171,8 +171,9 @@ func listBitwarden(ctx context.Context, site SiteFunc) ([]Item, error) {
 type Commands struct{ Username, Password, TOTP string }
 
 // safeID is what can be part of a command, which a shell runs: no character that
-// the shell reads, and no start that a program takes for an option.
-var safeID = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
+// the shell reads, no start that a program takes for an option, and no more than
+// a real ID needs.
+var safeID = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
 
 var errID = errors.New("this item's ID cannot go into a command")
 
