@@ -20,9 +20,9 @@ function edit(account?: Listed): void {
     fields.set("replace", account.alias);
     for (const origin of account.origins) fields.append("site", origin);
   } else {
-    // Not one that a save would refuse, such as an IPv6 address.
+    // Only a name that a save takes: ValidateNewAlias in internal/vault.
     const name = site!.hostname;
-    if (!row(name) && name.length <= 64 && !name.startsWith("[")) fields.set("name", name);
+    if (!row(name) && /^[a-z0-9][a-z0-9._@+-]{0,63}$/i.test(name)) fields.set("name", name);
     fields.set("site", site!.origin);
   }
   openForm(fields, (changed) => {

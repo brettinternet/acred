@@ -56,8 +56,7 @@ func ValidateAlias(alias string) error {
 	return nil
 }
 
-// SuggestName is a name made of what s holds that a name may, with room for a
-// number after it.
+// SuggestName is a name made of what s holds that a name may.
 func SuggestName(s string) string {
 	s = strings.Map(func(c rune) rune {
 		if nameRune(c) {
@@ -69,7 +68,14 @@ func SuggestName(s string) string {
 	if s == "" {
 		return "account"
 	}
-	return s[:min(len(s), maxName-len("-999"))]
+	return s[:min(len(s), maxName)]
+}
+
+// NumberName is name with the number n after it, for another account, cut so that
+// the two make a name.
+func NumberName(name string, n int) string {
+	number := fmt.Sprintf("-%d", n)
+	return name[:min(len(name), maxName-len(number))] + number
 }
 
 // AccountCommand is command, such as "acred account rm", on the account or token

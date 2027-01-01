@@ -622,7 +622,7 @@ func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, s
 		if _, coded := errors.AsType[*acrederr.Error](err); coded {
 			return "", err
 		}
-		suggestion = fmt.Sprintf("%s-%d", base, n)
+		suggestion = vault.NumberName(base, n)
 	}
 	for {
 		answer, err := prompter.Line(ctx, fmt.Sprintf("Name [%s]: ", suggestion))
