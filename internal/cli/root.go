@@ -151,8 +151,10 @@ $ACRED_STORE_KEY_FILE; $ACRED_STORE_PATH moves its directory.`,
 // handleUsage makes every command report bad input as a usageError, and gives
 // each command group without one an action that refuses an unknown subcommand.
 func handleUsage(cmd *urfave.Command) {
-	cmd.OnUsageError = func(_ context.Context, _ *urfave.Command, err error, _ bool) error {
-		return &usageError{msg: err.Error()}
+	if cmd.OnUsageError == nil {
+		cmd.OnUsageError = func(_ context.Context, _ *urfave.Command, err error, _ bool) error {
+			return &usageError{msg: err.Error()}
+		}
 	}
 	// urfave's help subcommand would swallow an argument named "help" or "h",
 	// such as an alias, and report success.

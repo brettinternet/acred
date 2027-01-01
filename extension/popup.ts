@@ -20,7 +20,9 @@ function edit(account?: Listed): void {
     fields.set("replace", account.alias);
     for (const origin of account.origins) fields.append("site", origin);
   } else {
-    if (!row(site!.hostname)) fields.set("name", site!.hostname);
+    // Not one that a save would refuse, such as an IPv6 address.
+    const name = site!.hostname;
+    if (!row(name) && name.length <= 64 && !name.startsWith("[")) fields.set("name", name);
     fields.set("site", site!.origin);
   }
   openForm(fields, (changed) => {

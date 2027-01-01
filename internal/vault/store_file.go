@@ -113,9 +113,10 @@ func damaged(path, alias string) error {
 	if entryName(alias) == filepath.Base(path) {
 		name := strings.TrimPrefix(alias, tokenPrefix)
 		of = fmt.Sprintf(" of %s %q", kind, name)
-		typed := kind == "token" && ValidTokenName(name) || kind == "account" && ValidateNewAlias(name) == nil
-		if typed && !strings.HasPrefix(name, "-") {
-			remove = "remove it with acred " + kind + " rm --store file " + ShellQuote(name)
+		typed := kind == "token" && ValidTokenName(name) || kind == "account" && ValidateAlias(name) == nil &&
+			!strings.ContainsFunc(name, func(c rune) bool { return !unicode.IsPrint(c) })
+		if typed {
+			remove = "remove it with " + AccountCommand("acred "+kind+" rm --store file", name, "")
 		}
 	}
 	return fileError(acrederr.StoreDenied, "cannot open the "+kind+" file "+path+of+": it is damaged, was changed, or was sealed with another key",

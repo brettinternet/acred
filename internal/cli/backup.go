@@ -192,19 +192,20 @@ func (o operations) exportAccounts(ctx context.Context) ([]vault.Item, error) {
 	}
 	reach := o.deps.reach
 	return accounts.Export(ctx, reach, func(a vault.Account) error {
-		name := vault.ShellQuote(a.Alias) + reach
+		rename := "rename it: " + vault.AccountCommand("acred account edit", a.Alias, " --name <shorter name>"+reach)
 		if !websiteAskable(a.Alias, a.Origins, a.Match) {
 			return errors.New("agents' use of this account's websites could not be approved at a restore; " +
-				"rename it: acred account edit " + name + " --name <shorter name>, or set fewer of its sites " +
-				"to website-agents: acred account edit " + name + " --site <site> --match website")
+				rename + ", or set fewer of its sites to website-agents: " +
+				vault.AccountCommand("acred account edit", a.Alias, " --site <site> --match website"+reach))
 		}
 		if !a.HasCommand() || commandAskable(a.Alias, a.Origins, tokenNames(a)) {
 			return nil
 		}
-		remedy := "rename it: acred account edit " + name + " --name <shorter name>"
+		remedy := rename
 		// Where no name is short enough, it is the rest of the question.
 		if !commandAskable("a", a.Origins, tokenNames(a)) {
-			remedy = "remove it with acred account rm " + name + " and add it again with fewer sites or tokens"
+			remedy = "remove it with " + vault.AccountCommand("acred account rm", a.Alias, reach) +
+				" and add it again with fewer sites or tokens"
 		}
 		return errors.New("this account's command could not be approved at a restore; " + remedy)
 	})
@@ -467,8 +468,8 @@ func leftOut(in vault.Incoming, reach string) string {
 				return "which has too long a name, or too many websites for agents, to ask your approval of; " +
 					"change that where it was backed up, and back up again"
 			}
-			return "which is too long to ask whether agents may do more with it; remove it here with acred account rm " +
-				vault.ShellQuote(in.Account.Alias) + reach + ", then restore again"
+			return "which is too long to ask whether agents may do more with it; remove it here with " +
+				vault.AccountCommand("acred account rm", in.Account.Alias, reach) + ", then restore again"
 		}
 	}
 	return ""

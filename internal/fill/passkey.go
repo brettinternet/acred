@@ -520,7 +520,8 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 			return none, &acrederr.Error{
 				Code: acrederr.NotPermitted,
 				Message: fmt.Sprintf("account %q has a passkey for %s, and replacing it is asked about at the terminal: "+
-					"run acred fill %s --only new-passkey there", account.Alias, old.RPID, vault.ShellQuote(account.Alias)),
+					"run %s there", account.Alias, old.RPID,
+					vault.AccountCommand("acred fill", account.Alias, opts.Reach+" --only new-passkey")),
 				Details: map[string]any{"alias": account.Alias, "rp_id": old.RPID},
 			}
 		}

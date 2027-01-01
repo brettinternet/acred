@@ -67,6 +67,8 @@ type Options struct {
 	// AskPerson has Approve asked before a person's fill too, whatever the
 	// account says of agents.
 	AskPerson bool
+	// Reach is what an acred command must add to reach the store, for remedies.
+	Reach string
 	// Deadline is when an agent's call ends, or zero. It bounds the wait for an
 	// approval, and after one everything up to the first write to the page.
 	Deadline time.Time
@@ -152,7 +154,7 @@ func consent(
 		return asked, account, err
 	}
 	if opts.Widen == nil {
-		return false, account, notOnSite(account, origin, vault.FitAsk)
+		return false, account, notOnSite(account, origin, vault.FitAsk, opts.Reach)
 	}
 	if !opts.Deadline.IsZero() {
 		var cancel context.CancelFunc
@@ -162,7 +164,7 @@ func consent(
 	widened, err := opts.Widen(ctx, account, origin)
 	switch {
 	case errors.Is(err, ErrCannotAsk):
-		return false, account, notOnSite(account, origin, vault.FitAsk)
+		return false, account, notOnSite(account, origin, vault.FitAsk, opts.Reach)
 	case err != nil:
 		return false, account, err
 	}
@@ -171,20 +173,34 @@ func consent(
 
 // notOnSite refuses a page that the account does not fit, or not without a
 // question that cannot be put.
-func notOnSite(account vault.AccountSummary, origin string, fit vault.Fit) error {
+func notOnSite(account vault.AccountSummary, site string, fit vault.Fit, reach string) error {
 	refusal := &acrederr.Error{
 		Code:    acrederr.OriginNotAllowed,
 		Message: "this account is not for this site",
-		Details: map[string]any{"alias": account.Alias, "origin": origin, "allowed": account.AgentSites()},
+		Details: map[string]any{"alias": account.Alias, "origin": site, "allowed": account.AgentSites()},
 	}
 	if fit == vault.FitAsk || fit == vault.FitHost {
 		refusal.Message = "this account is for the same website, and agents use it only on its sites; " +
 			"the person can add this one to it"
-		command := "acred account add " + vault.ShellQuote(account.Alias)
-		for _, site := range append(slices.Clone(account.Origins), origin) {
-			command += " --site " + vault.ShellQuote(site)
+		options := reach
+		var insecure bool
+		for _, s := range append(slices.Clone(account.Origins), site) {
+			options += " --site " + vault.ShellQuote(s)
+			_, err := origin.ParseAccountOrigin(s, false)
+			insecure = insecure || err != nil
 		}
-		refusal.Details["advice"] = "to add it, save the account again with every site: " + command
+		// account add asks for it again.
+		if insecure {
+			options += " --allow-http"
+		}
+		advice := "to add it, save the account again with every site: " +
+			vault.AccountCommand("acred account add", account.Alias, options)
+		// account add takes no such name.
+		if vault.ValidateNewAlias(account.Alias) != nil {
+			advice = "to add it, first rename the account, since " + vault.NameRule + ": " +
+				vault.AccountCommand("acred account edit", account.Alias, " --name <new name>"+reach)
+		}
+		refusal.Details["advice"] = advice
 	}
 	return refusal
 }
@@ -613,7 +629,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	alias := account.Alias
 	// What an agent may only be let do is asked about once the page is checked.
 	if fit := account.Fit(reply.Origin, opts.Person); !fit.Allowed() && (fit != vault.FitAsk || opts.Widen == nil) {
-		return Result{}, notOnSite(account, reply.Origin, fit)
+		return Result{}, notOnSite(account, reply.Origin, fit, opts.Reach)
 	}
 	if err := account.CheckFillable(); err != nil {
 		return Result{}, ofAccount(alias, err)

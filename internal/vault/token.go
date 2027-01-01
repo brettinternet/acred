@@ -178,8 +178,8 @@ func (s *Service) environment(ctx context.Context, a Account, field string) ([]s
 		if errors.Is(err, ErrNotFound) {
 			return nil, &acrederr.Error{
 				Code: acrederr.SourceFailed,
-				Message: fmt.Sprintf("the %s command did not run, since its token is not saved; save it with acred token add %s",
-					field, ShellQuote(name)),
+				Message: fmt.Sprintf("the %s command did not run, since its token is not saved; save it with %s",
+					field, AccountCommand("acred token add", name, "")),
 				Details: map[string]any{"field": field, "status": fmt.Sprintf("not run: token %q is not saved", name)},
 			}
 		}
@@ -191,7 +191,7 @@ func (s *Service) environment(ctx context.Context, a Account, field string) ([]s
 		if decodeStrict(sec, &token) != nil || CheckToken(token.Token) != nil {
 			return nil, &acrederr.Error{
 				Code:    acrederr.StoreDenied,
-				Message: "a token of this account cannot be read; save it again with acred token add " + ShellQuote(name),
+				Message: "a token of this account cannot be read; save it again with " + AccountCommand("acred token add", name, ""),
 			}
 		}
 		env = append(env, variable+"="+token.Token)

@@ -113,21 +113,25 @@ func remedied(alias, reach string, err error) error {
 	if ValidateAlias(alias) != nil {
 		return fmt.Errorf("%w; no acred command reaches it, so remove it with the store's own tools", err)
 	}
-	name := ShellQuote(alias) + reach
-	remedy := "remove it with acred account rm " + name + " and add it again"
+	if errors.Is(err, ErrName) {
+		return fmt.Errorf("%w; rename it: %s", err,
+			AccountCommand("acred account edit", alias, " --name <new name>"+reach))
+	}
+	rm := AccountCommand("acred account rm", alias, reach)
+	remedy := "remove it with " + rm + " and add it again"
 	if errors.Is(err, errPasskeyKey) {
-		remedy = "replace the passkey with acred fill " + name + " --only new-passkey, or remove the account " +
-			"with acred account rm " + name
+		remedy = "replace the passkey with " + AccountCommand("acred fill", alias, reach+" --only new-passkey") +
+			", or remove the account with " + rm
 	}
 	return fmt.Errorf("%w; update acred if a newer one saved it, or %s", err, remedy)
 }
 
 // read is the one rule for what a backup holds and a restore takes, so that
 // acred writes no file that it then refuses: the item must read as one of a
-// store does, under a name that no other kind of item has, with values of the
-// form a save requires. What a save refuses of a new account that one there may
-// hold, a wildcard at a public suffix, an invisible character in a name, or a
-// control character in a password, is not asked of it.
+// store does, under a name that a save takes, with values of the form a save
+// requires. What a save refuses of a new account that one there may hold, a
+// wildcard at a public suffix or a control character in a password, is not asked
+// of it.
 func (i Item) read() (Account, AccountSummary, error) {
 	// Decoding would change what is not UTF-8 without a word.
 	if !utf8.Valid(i.Metadata) || !utf8.Valid(i.Secret) {
@@ -167,7 +171,8 @@ func (i Item) read() (Account, AccountSummary, error) {
 	if m.Agents != "" && !ValidAgents(m.Agents) {
 		return account, summary, errors.New("this account's setting for agents is not one this version of acred knows")
 	}
-	return account, summary, nil
+	// Last, since a rename, its remedy, reads the rest.
+	return account, summary, ValidateNewAlias(i.Alias)
 }
 
 // OfAccount says which of several accounts err is about, which a message about
@@ -184,8 +189,11 @@ func (s *Service) Compare(ctx context.Context, reach string, items []Item) ([]In
 	for _, item := range items {
 		account, summary, err := item.read()
 		if err != nil {
-			return nil, Explain(fmt.Sprintf("account %q in the backup", item.Alias),
-				fmt.Errorf("%w; update acred if a newer one made the file, or back the account up again", err))
+			fix := "update acred if a newer one made the file, or back the account up again"
+			if errors.Is(err, ErrName) {
+				fix = "rename it where it was backed up, and back up again"
+			}
+			return nil, Explain(fmt.Sprintf("account %q in the backup", item.Alias), fmt.Errorf("%w; %s", err, fix))
 		}
 		in := Incoming{
 			Account: summary, item: item,
