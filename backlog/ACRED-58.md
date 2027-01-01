@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-53, ACRED-41, ACRED-46]
 files: [internal/activity/, internal/cli/, internal/tui/, extension/, docs/]
 created: 2026-12-31T18:05:39Z
-updated: 2027-01-01T08:03:34Z
+updated: 2027-01-01T08:20:28Z
 ---
 
 Keep a short record of sign-ins, refusals, and changes, and show it to the person.
@@ -49,21 +49,21 @@ Notifications of the operating system, sending the record anywhere, and a settin
 ## Acceptance criteria
 
 - [x] acred activity, the terminal UI, and the popup show recent sign-ins and refusals with the client, account, site, and result
-  Evidence: ran 6bd7318ed28c: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run TestPopupSaysThatAnAgentWasRefused | grep -e "--- PASS: TestPopupSaysThatAnAgentWasRefused" && mise exec -- go test -count=1 ./internal/cli ./internal/tui -run "TestActivity|TestRefusedOn|TestEnterOnARefusal"'
+  Evidence: ran 55c7f2b5ca19: sh -c 'mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run "TestPopupSaysThatAnAgentWasRefused|TestPopupAddsAHost" | grep -c -e "^--- PASS" | grep -qx 2 && mise exec -- go test -count=1 ./internal/cli ./internal/tui -run "TestActivity|TestRefusedOn|TestEnterOnARefusal"'
 - [x] A refusal leads to the form that fixes it, with the site filled in
-  Evidence: ran 9f3920b5afb6: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run TestPopupSaysThatAnAgentWasRefused | grep -e "--- PASS: TestPopupSaysThatAnAgentWasRefused" && mise exec -- go test -count=1 ./internal/cli ./internal/tui -run "TestActivity|TestRefusedOn|TestEnterOnARefusal"'
+  Evidence: ran 55c7f2b5ca19: sh -c 'mise exec -- go test -tags browser -count=1 -v ./internal/e2e -run "TestPopupSaysThatAnAgentWasRefused|TestPopupAddsAHost" | grep -c -e "^--- PASS" | grep -qx 2 && mise exec -- go test -count=1 ./internal/cli ./internal/tui -run "TestActivity|TestRefusedOn|TestEnterOnARefusal"'
 - [x] The file holds no value, username, URL path, or title, is readable by its owner only, and stays at 1000 entries
-  Evidence: ran 6bd7318ed28c: mise exec -- go test -count=1 ./internal/activity ./internal/cli -run 'TestManyWritersAtTheLimit|TestActivityHoldsNoValue'
+  Evidence: ran 55c7f2b5ca19: mise exec -- go test -count=1 ./internal/activity ./internal/cli -run 'TestManyWritersAtTheLimit|TestActivityHoldsNoValue'
 - [x] An operation succeeds when nothing can be recorded, and acred doctor says so
-  Evidence: ran 6bd7318ed28c: mise exec -- go test -count=1 -v ./internal/cli -run TestActivityThatCannotBeRecorded
+  Evidence: ran 55c7f2b5ca19: mise exec -- go test -count=1 -v ./internal/cli -run TestActivityThatCannotBeRecorded
 - [x] docs/design.md says what is recorded and that an agent with a shell can change it
-  Evidence: ran 9f3920b5afb6: sh -c 'grep -q "^## Activity" docs/design.md && grep -q "whoever can write the file, such as an agent with a shell, can change" docs/design.md && grep -q "It never has a value, a username" docs/design.md'
+  Evidence: ran 55c7f2b5ca19: sh -c 'grep -q "^## Activity" docs/design.md && grep -q "whoever can write the file, such as an agent with a shell, can change" docs/design.md && grep -q "It never has a value, a username" docs/design.md && grep -qF "An import, a backup, a restore, and an [export](#export) are one entry each" docs/design.md && grep -q "declined or had nothing to do records none" docs/design.md'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 6bd7318ed28c: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci'
+  Evidence: ran 55c7f2b5ca19: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 6bd7318ed28c: sh -c 'b="$(git merge-base main HEAD)"; ! git diff "$b" -- "*_test.go" | grep -qE "^-func Test|^\+.*t\.Skip" && test -z "$(git diff --diff-filter=D --name-only "$b" -- "*_test.go")"'
+  Evidence: ran 55c7f2b5ca19: sh -c 'b="$(git merge-base main HEAD)"; ! git diff "$b" -- "*_test.go" | grep -qE "^-func Test|^\+.*t\.Skip" && test -z "$(git diff --diff-filter=D --name-only "$b" -- "*_test.go")"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 9f3920b5afb6: read README, docs/, and help against the code after the fixes for the check at 579693a
+  Evidence: claimed 55c7f2b5ca19: read the Activity text of docs/design.md, docs/tui.md, docs/extension-ui.md, README, and help against the code at 55c7f2b
