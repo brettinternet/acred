@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -203,8 +204,62 @@ func TestExtensionRefusesWhatIsGivenTwice(t *testing.T) {
 	h.wants(h.send("save", added), "error")
 	// encoding/json takes either of two keys that differ in case.
 	h.wants(h.send("save", h.edit(map[string]any{"Keep": []string{"username"}})), "usage")
+	// A field's name is data, which the account's rule for names judges.
+	added = extensionArgs("new")
+	added["fields"] = map[string]string{"Pin": "1", "pin": "2"}
+	if said := h.wants(h.send("save", added), "usage").Error.Message; !strings.Contains(said, "ignoring case") {
+		t.Fatalf("said %q", said)
+	}
 	if a := h.account("work"); len(a.Match) != 0 || a.Password != "kept-password" || h.account("new") != nil {
 		t.Fatalf("saved: %+v", a)
+	}
+}
+
+// The line says each changed choice by its name in the form, which is true
+// whatever the account's other sites cover.
+func TestEditQuestionSaysTheChoice(t *testing.T) {
+	const (
+		apex, gist, bank   = "https://github.com", "https://gist.github.com", "https://bank.example"
+		host, web, agents  = vault.MatchHost, vault.MatchWebsite, vault.MatchWebsiteAgents
+		onlyThis, theWhole = ` to "Only this host" in `, ` to "Whole website" in `
+	)
+	for name, test := range map[string]struct {
+		was, is map[string]string
+		want    string
+	}{
+		"one site no longer the website for agents": {
+			map[string]string{apex: agents, bank: agents}, map[string]string{apex: agents, bank: web},
+			"set " + bank + theWhole + `the account "work"`,
+		},
+		"one of two websites narrowed": {
+			map[string]string{apex: web, bank: web}, map[string]string{apex: web, bank: host},
+			"set " + bank + onlyThis + `the account "work"`,
+		},
+		"one of two hosts of a website narrowed": {
+			map[string]string{apex: web, gist: web}, map[string]string{apex: web, gist: host},
+			"set " + gist + onlyThis + `the account "work"`,
+		},
+		"agents off one, another narrowed": {
+			map[string]string{apex: agents, bank: web}, map[string]string{apex: web, bank: host},
+			"set " + bank + onlyThis + `the account "work", and set ` + apex + theWhole + "it",
+		},
+		"both hosts of a website widened": {
+			map[string]string{apex: host, gist: host}, map[string]string{apex: web, gist: web},
+			"set " + apex + ", " + gist + theWhole + `the account "work"`,
+		},
+	} {
+		sites := slices.Sorted(maps.Keys(test.is))
+		// In the account's order, which is the apex first.
+		if i := slices.Index(sites, apex); i > 0 {
+			sites[0], sites[i] = sites[i], sites[0]
+		}
+		old := vault.Account{Alias: "work", Origins: sites, Match: test.was, Password: typedPassword}
+		account := old
+		account.Match = test.is
+		text, err := editQuestion(old, account, confirm.Change{Alias: "work", Origins: sites}).Text()
+		if err != nil || text != test.want {
+			t.Errorf("%s: asked %q, %v; want %q", name, text, err, test.want)
+		}
 	}
 }
 

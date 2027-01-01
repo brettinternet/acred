@@ -69,12 +69,10 @@ type Change struct {
 	// Websites are the domains that a Save or Edit newly lets agents use the
 	// account anywhere on.
 	Websites []string `json:"websites,omitempty"`
-	// Of the sites that stay, by what an Edit makes their choice: those filled
-	// only on themselves, the domains a person may then fill anywhere on, and
-	// those that agents are no longer to use the whole website of.
-	Narrowed  []string `json:"narrowed,omitempty"`
-	Widened   []string `json:"widened,omitempty"`
-	Withdrawn []string `json:"withdrawn,omitempty"`
+	// ToHost and ToWebsite are the sites that stay whose choice an Edit sets to
+	// "Only this host" or to "Whole website".
+	ToHost    []string `json:"to_host,omitempty"`
+	ToWebsite []string `json:"to_website,omitempty"`
 	// Exposed names the further fields that are no longer secret.
 	Exposed []string `json:"exposed,omitempty"`
 	// Fixed says that a value an Edit keeps cannot be typed again: a passkey or
@@ -130,7 +128,7 @@ func (c Change) Text() (string, error) {
 		c.Operation != Export && len(c.Origins) == 0 {
 		return "", errors.New("a change names no site")
 	}
-	for _, o := range slices.Concat(c.Origins, c.Added, c.Sites, c.Dropped, c.Websites, c.Narrowed, c.Widened, c.Withdrawn) {
+	for _, o := range slices.Concat(c.Origins, c.Added, c.Sites, c.Dropped, c.Websites, c.ToHost, c.ToWebsite) {
 		if o == "" || strings.ContainsFunc(o, unshowable) {
 			return "", errors.New("a site cannot be shown")
 		}
@@ -295,14 +293,20 @@ func (c Change) edit(alias, newAlias, origins string) string {
 	if len(c.Websites) > 0 {
 		add("let agents use ", " anywhere on "+strings.Join(c.Websites, ", "))
 	}
-	if len(c.Narrowed) > 0 {
-		add("let ", " be filled only on "+strings.Join(c.Narrowed, ", "))
-	}
-	if len(c.Widened) > 0 {
-		add("let ", " be filled anywhere on "+strings.Join(c.Widened, ", "))
-	}
-	if len(c.Withdrawn) > 0 {
-		add("let agents use ", " only on "+strings.Join(c.Withdrawn, ", "))
+	// A choice is said by its name in the form, and not by what it changes, which
+	// depends on the account's other sites.
+	for _, choice := range []struct {
+		name  string
+		sites []string
+	}{{"Only this host", c.ToHost}, {"Whole website", c.ToWebsite}} {
+		if len(choice.sites) == 0 {
+			continue
+		}
+		object := "it"
+		if len(clauses) == 0 {
+			object = account
+		}
+		clauses = append(clauses, "set "+strings.Join(choice.sites, ", ")+` to "`+choice.name+`" in `+object)
 	}
 	switch len(clauses) {
 	case 0:

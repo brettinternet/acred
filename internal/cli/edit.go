@@ -10,7 +10,6 @@ import (
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/confirm"
-	"github.com/brettinternet/acred/internal/origin"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -235,17 +234,13 @@ func editQuestion(old, account vault.Account, change confirm.Change) confirm.Cha
 		if !slices.Contains(old.Origins, site) || was == is {
 			continue
 		}
+		// Newly for agents is said by its website.
 		switch is {
 		case vault.MatchHost:
-			change.Narrowed = append(change.Narrowed, site)
+			change.ToHost = append(change.ToHost, site)
 		case vault.MatchWebsite:
-			if was == vault.MatchWebsiteAgents {
-				change.Withdrawn = append(change.Withdrawn, site)
-			} else if domain, ok := origin.Website(site); ok {
-				change.Widened = append(change.Widened, domain)
-			}
+			change.ToWebsite = append(change.ToWebsite, site)
 		}
-		// Newly for agents is said by its website.
 	}
 	change.Fixed = old.Passkey != nil || old.HasCommand()
 	return change

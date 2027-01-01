@@ -33,12 +33,12 @@ func TestTextShowsTheWholeChange(t *testing.T) {
 	// can list from now on is said to be.
 	text, err = Change{
 		Operation: Edit, Alias: "work", Origins: []string{"https://github.com"},
-		Given: []string{"office"}, Exposed: []string{"pin"}, Narrowed: []string{"https://a.example"},
-		Widened: []string{"github.com"}, Withdrawn: []string{"https://b.example"},
+		Given: []string{"office"}, Exposed: []string{"pin"},
+		ToHost: []string{"https://a.example"}, ToWebsite: []string{"https://b.example", "https://c.example"},
 	}.Text()
 	want = `add "office" to the account "work" of https://github.com, stop keeping "pin" secret in it, ` +
-		`so agents can list it, let it be filled only on https://a.example, let it be filled anywhere on ` +
-		`github.com, and let agents use it only on https://b.example`
+		`so agents can list it, set https://a.example to "Only this host" in it, and set https://b.example, ` +
+		`https://c.example to "Whole website" in it`
 	if err != nil || text != want {
 		t.Fatalf("Text = %q, %v; want %q", text, err, want)
 	}

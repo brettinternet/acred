@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -70,13 +71,14 @@ func foldKey(key string) string {
 	}, key)
 }
 
-// uniqueKeys reports whether no object in data, which is JSON, has a key twice,
-// ignoring case.
-// Decoding would keep the last and drop the other unnoticed.
+// uniqueKeys reports whether no object in data, which is JSON, has a key twice.
+// Decoding would keep the last and drop the other unnoticed. Keys that name the
+// members of a struct are one whatever their case. Those of the objects under
+// the names below are data, which the operations judge.
 func uniqueKeys(data []byte) bool {
 	d := json.NewDecoder(bytes.NewReader(data))
-	var walk func() bool
-	walk = func() bool {
+	var walk func(isData bool) bool
+	walk = func(isData bool) bool {
 		token, err := d.Token()
 		if err != nil {
 			return false
@@ -87,22 +89,33 @@ func uniqueKeys(data []byte) bool {
 		}
 		seen := map[string]bool{}
 		for d.More() {
+			holdsData := false
 			if open == '{' {
 				token, err := d.Token()
 				key, ok := token.(string)
-				if err != nil || !ok || seen[foldKey(key)] {
+				if err != nil || !ok {
 					return false
 				}
-				seen[foldKey(key)] = true
+				name := foldKey(key)
+				if isData {
+					name = key
+				}
+				if seen[name] {
+					return false
+				}
+				seen[name] = true
+				holdsData = slices.ContainsFunc([]string{"fields", "secret_fields", "match"}, func(m string) bool {
+					return strings.EqualFold(key, m)
+				})
 			}
-			if !walk() {
+			if !walk(holdsData) {
 				return false
 			}
 		}
 		_, err = d.Token() // the closing delimiter
 		return err == nil
 	}
-	return walk()
+	return walk(false)
 }
 
 func schemaFor[T any]() *jsonschema.Schema {
