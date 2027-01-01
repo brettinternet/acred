@@ -155,10 +155,15 @@ func xdgPath(variable, fallback, name string) string {
 	return filepath.Join(dir, "acred", name)
 }
 
-// loadConfig reads the configuration file. A missing file sets nothing.
+// loadConfig reads the configuration file.
 func loadConfig() configFile {
-	file := configFile{}
-	file.path, file.named = configPath()
+	path, named := configPath()
+	return loadConfigAt(path, named)
+}
+
+// loadConfigAt reads the configuration file at path. A missing file sets nothing.
+func loadConfigAt(path string, named bool) configFile {
+	file := configFile{path: path, named: named}
 	if file.path == "" {
 		return file
 	}

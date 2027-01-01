@@ -227,12 +227,25 @@ func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 		}
 	}
 	parts = append(parts, filling)
-	// The host gets none of the shell's variables, and without the file it asks
-	// for nothing.
+	// The host gets none of the shell's variables, so it may read the usual file
+	// where doctor read another. A setting that it would then take differently is
+	// reported.
 	usual := filepath.Join(os.Getenv("HOME"), ".config", "acred", "config.yaml")
-	if setting == fillConfirm && file.path != usual {
-		warn("the browser, which gets none of your shell's variables, may not read "+file.path,
-			"set "+fillKey+" in "+usual+" too")
+	host := loadConfigAt(usual, false)
+	var unread []string
+	for _, s := range []struct {
+		key string
+		of  func(configFile) (string, string)
+	}{{saveKey, saveSetting}, {fillKey, fillSetting}} {
+		value, selectedBy := s.of(file)
+		if hosts, _ := s.of(host); selectedBy == "file" && value != hosts {
+			unread = append(unread, s.key)
+		}
+	}
+	if len(unread) > 0 {
+		keys := strings.Join(unread, " and ")
+		warn("the browser, which gets none of your shell's variables, may not read "+file.path+", which sets "+keys,
+			"set "+keys+" in "+usual+" too")
 	}
 	result.Message = strings.Join(parts, "; ")
 	return result
