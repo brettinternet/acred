@@ -128,10 +128,12 @@ func (c *Client) Close() error {
 
 func (c *Client) readLoop() {
 	defer close(c.done)
+	// Why the connection ended, as its calls are told.
+	ended := errClosed
 	for {
 		_, data, err := c.conn.Read(c.ctx)
 		if err != nil {
-			c.shutdown()
+			c.shutdown(ended)
 			return
 		}
 		var m message
@@ -141,6 +143,14 @@ func (c *Client) readLoop() {
 		switch {
 		case m.ID != 0:
 			c.deliver(m)
+		case m.Method == "Inspector.detached" && m.SessionID == "":
+			// A connection to one tab or page, which Chrome closes with it.
+			var p struct {
+				Reason string `json:"reason"`
+			}
+			if json.Unmarshal(m.Params, &p) == nil && p.Reason == "target_closed" {
+				ended = errDetached
+			}
 		case m.Method == "Target.detachedFromTarget":
 			var p struct {
 				SessionID string `json:"sessionId"`
@@ -194,13 +204,13 @@ func (c *Client) failSession(session string) {
 	}
 }
 
-func (c *Client) shutdown() {
+func (c *Client) shutdown(ended error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.err = errClosed
+	c.err = ended
 	for id, call := range c.pending {
 		delete(c.pending, id)
-		call.ch <- reply{err: errClosed}
+		call.ch <- reply{err: ended}
 	}
 }
 
@@ -341,7 +351,7 @@ func (c *Client) tabPage(ctx context.Context, tabID string) (string, error) {
 	}
 	err := c.send(ctx, "", "Target.attachToTarget", map[string]any{"targetId": tabID, "flatten": true}, &attach)
 	if err != nil {
-		return "", c.browserErr(err)
+		return "", c.realmErr(err)
 	}
 	tab := attach.SessionID
 	ch := make(chan targetInfo, 8)
@@ -359,7 +369,7 @@ func (c *Client) tabPage(ctx context.Context, tabID string) (string, error) {
 		"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true,
 	}, nil)
 	if err != nil {
-		return "", c.browserErr(err)
+		return "", c.realmErr(err)
 	}
 	for {
 		select {
@@ -417,8 +427,12 @@ func (c *Client) isolatedGlobal(ctx context.Context, session string) (string, er
 	return eval.Result.ObjectID, nil
 }
 
-// browserErr maps a lost connection to browser_unavailable.
+// browserErr maps a closed connection to browser_unavailable. One that no tab
+// took with it is lost, which leaves a document as it was.
 func (c *Client) browserErr(err error) error {
+	if errors.Is(err, errClosed) {
+		err = fmt.Errorf("%w: %w", fill.ErrLost, err)
+	}
 	if errors.Is(err, errClosed) || errors.Is(err, errDetached) {
 		return &acrederr.Error{
 			Code:    acrederr.BrowserUnavailable,
@@ -429,9 +443,14 @@ func (c *Client) browserErr(err error) error {
 	return err
 }
 
-// realmErr maps a document or tab that went away to fill.ErrGone.
+// realmErr maps a document or tab that went away to fill.ErrGone. A lost
+// connection says nothing about the document, which may still hold what was
+// filled, so it is never ErrGone.
 func (c *Client) realmErr(err error) error {
-	if errors.Is(err, errClosed) || errors.Is(err, errDetached) {
+	if errors.Is(err, errClosed) {
+		return c.browserErr(err)
+	}
+	if errors.Is(err, errDetached) {
 		return fmt.Errorf("%w: %w", fill.ErrGone, err)
 	}
 	if ce, ok := errors.AsType[*commandError](err); ok {
