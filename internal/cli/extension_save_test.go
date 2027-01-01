@@ -7,8 +7,10 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -431,6 +433,47 @@ func TestExtensionSaveWithoutConfirmer(t *testing.T) {
 	}
 	if h.account("old").Password != "kept-password" {
 		t.Fatal("changed with no way to ask")
+	}
+}
+
+// What the popup says for an http site on another computer, pasted into a shell,
+// saves the account, and repeats no more of a site than its origin.
+func TestExtensionSaveHTTPSiteCommand(t *testing.T) {
+	const site = "http://intranet.example:8080"
+	for name, c := range map[string]struct {
+		sites []string
+		asks  bool // the command has no site, so account add asks for it
+	}{
+		"one":      {[]string{"HTTP://Intranet.example:8080/"}, false},
+		"several":  {[]string{"https://a.example", site}, true},
+		"too long": {[]string{"http://" + strings.Repeat("a", 60) + ".example"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := startBrowserHost(t, "allow", false)
+			args := extensionArgs("new")
+			args["origins"] = c.sites
+			said := h.wants(h.send("save", args), "usage").Error.Message
+			_, command, ok := strings.Cut(said, "run ")
+			command, asks := strings.CutSuffix(command, " in a terminal")
+			if !ok || asks != c.asks {
+				t.Fatalf("message = %q", said)
+			}
+			// As a shell reads it.
+			words, err := exec.CommandContext(t.Context(), "sh", "-c", `acred() { printf '%s\n' acred "$@"; }; `+command).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cli := newHarness(t)
+			cli.prompt.answers = []string{"new", "ann", testPassword, ""}
+			if asks {
+				cli.prompt.answers = append([]string{site}, cli.prompt.answers...)
+			}
+			cli.run(t, ExitOK, strings.Split(strings.TrimSuffix(string(words), "\n"), "\n")[1:]...)
+			saved, err := (&vault.Service{Store: cli.store}).Current(t.Context(), "new")
+			if err != nil || saved == nil || !slices.Equal(saved.Origins, []string{site}) {
+				t.Fatalf("saved %+v, %v; want %s", saved, err, site)
+			}
+		})
 	}
 }
 
