@@ -412,6 +412,7 @@ type session struct {
 	cleared   bool // the page confirmed that it cleared it again
 	submitted bool // the form was submitted
 	pressed   bool // acred may have pressed the submit button, and does not know the outcome
+	said      bool // the failure already says all it is to say of the page
 	// passkey is what became of a passkey request or key, naming no account.
 	passkey string
 }
@@ -451,18 +452,49 @@ const noAnswer = "the page did not answer, possibly because a dialog is open"
 // mayHaveSubmitted is what is said of a press of the button that got no answer.
 const mayHaveSubmitted = "the form may have been submitted"
 
-// leaves ends the message of a failure that is to say what it leaves in the page.
-// Only once the fill has ended, with what clearing it does, is that known.
+// wasSubmitted is what is said of a form that is known to have been submitted.
+const wasSubmitted = "the form was submitted"
+
+// leaves ends a failure's message with whether the form was or may have been
+// submitted and, for a page that did not answer or a lost connection, what is
+// left in it. Only once the fill has ended, with what clearing it does, is that
+// known. A blocked submit says its own.
 func (s *session) leaves(err error) error {
-	e, ok := errors.AsType[*acrederr.Error](err)
-	if !ok || e.Message != noAnswer && !errors.Is(err, ErrLost) {
+	if err == nil || s.said || acrederr.IsCode(err, acrederr.SubmitBlocked) {
+		return err
+	}
+	var became string
+	switch {
+	case s.pressed:
+		became = mayHaveSubmitted
+	case s.submitted:
+		became = wasSubmitted
+	}
+	e, coded := errors.AsType[*acrederr.Error](err)
+	if !coded {
+		if became == "" {
+			return err
+		}
+		return fmt.Errorf("%w; %s", err, became)
+	}
+	unseen := e.Message == noAnswer || errors.Is(err, ErrLost) // the page cannot be asked
+	if became == "" && !unseen {
 		return err
 	}
 	said := *e
-	if s.pressed {
-		said.Message += "; " + mayHaveSubmitted
+	if became != "" {
+		said.Message += "; " + became
 	}
-	said.Message += "; " + s.left()
+	if unseen {
+		said.Message += "; " + s.left()
+	}
+	if !s.pressed {
+		said.Details = maps.Clone(e.Details)
+		if said.Details == nil {
+			said.Details = map[string]any{}
+		}
+		said.Details["submitted"] = s.submitted
+	}
 	return &said
 }
 
@@ -568,7 +600,7 @@ func (s *session) withheld(err error, why, advice string) error {
 	case refusal.Code == acrederr.SubmitBlocked:
 		became = "the browser blocked the submit"
 	case s.submitted:
-		became, refusal.Details["submitted"] = "the form was submitted", true
+		became, refusal.Details["submitted"] = wasSubmitted, true
 	case s.pressed:
 		became = mayHaveSubmitted
 	case s.wrote:
@@ -581,6 +613,7 @@ func (s *session) withheld(err error, why, advice string) error {
 		became += "; " + s.left()
 	}
 	refusal.Message = why + "; " + became
+	s.said = true
 	return refusal
 }
 

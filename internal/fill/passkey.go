@@ -494,6 +494,7 @@ func (f *Filler) signIn(
 		Signature: encode(signed.Signature),
 	})
 	if err != nil {
+		s.said = true
 		return none, unconfirmedSignIn(err)
 	}
 	if answered.Gone == nil || *answered.Gone {

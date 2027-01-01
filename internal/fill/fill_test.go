@@ -278,6 +278,8 @@ func TestAfterDetection(t *testing.T) {
 	gone := step{err: ErrGone}
 	hang := step{hang: true}
 	lost := step{err: &acrederr.Error{Code: acrederr.BrowserUnavailable, Message: "lost", Err: ErrLost}}
+	// As the extension answers for a script that threw.
+	threw := step{err: &acrederr.Error{Code: acrederr.BrowserUnavailable, Message: "threw"}}
 	tests := []struct {
 		name      string
 		steps     map[string]step
@@ -307,24 +309,35 @@ func TestAfterDetection(t *testing.T) {
 		},
 		{
 			name: "connection lost at submit", steps: map[string]step{"submit": lost, "clear": lost},
-			code: acrederr.BrowserUnavailable, lastOp: "clear", says: "; the values may still be in the page",
+			code: acrederr.BrowserUnavailable, lastOp: "clear", unsure: true,
+			says: "; the form may have been submitted; the values may still be in the page",
 		},
 		{
 			name: "connection lost while waiting", steps: map[string]step{"left": lost, "clear": lost},
-			code: acrederr.BrowserUnavailable, lastOp: "clear", says: "; the values may still be in the page",
+			code: acrederr.BrowserUnavailable, lastOp: "clear", submitted: true,
+			says: "; the form was submitted; the values may still be in the page",
+		},
+		{
+			name: "script failed at submit", steps: map[string]step{"submit": threw},
+			code: acrederr.BrowserUnavailable, lastOp: "clear", unsure: true, says: "; the form may have been submitted",
+		},
+		{
+			name: "script failed after submit", steps: map[string]step{"left": threw},
+			code: acrederr.BrowserUnavailable, lastOp: "clear", submitted: true, says: "; the form was submitted",
 		},
 		{
 			// Without a secret only a blocked submit fails a fill, and a lost connection.
 			name:  "connection lost after a username was submitted",
 			steps: map[string]step{"detect": {reply: scriptReply{Filled: []string{"username"}}}, "left": lost},
-			code:  acrederr.BrowserUnavailable, lastOp: "left", says: "; nothing secret was put in the page",
+			code:  acrederr.BrowserUnavailable, lastOp: "left", submitted: true,
+			says: "; the form was submitted; nothing secret was put in the page",
 		},
 		{
 			name: "connection lost before anything was written", steps: map[string]step{"detect": lost},
 			code: acrederr.BrowserUnavailable, lastOp: "detect", says: "; nothing secret was put in the page",
 		},
 		{name: "dialog at submit", steps: map[string]step{"submit": hang}, code: acrederr.PageUnresponsive, lastOp: "submit", unsure: true, says: "; the form may have been submitted; the values may still be in the page"},
-		{name: "dialog after submit", steps: map[string]step{"left": hang}, code: acrederr.PageUnresponsive, submitted: true, lastOp: "left", says: "; the values may still be in the page"},
+		{name: "dialog after submit", steps: map[string]step{"left": hang}, code: acrederr.PageUnresponsive, submitted: true, lastOp: "left", says: "; the form was submitted; the values may still be in the page"},
 		{
 			name:  "blocked by validation",
 			steps: map[string]step{"left": {}, "clear": {reply: scriptReply{Code: acrederr.SubmitBlocked}}},
@@ -356,7 +369,7 @@ func TestAfterDetection(t *testing.T) {
 					t.Errorf("message = %q, want it to end %q", e.Message, tc.says)
 				}
 				got, ok := e.Details["submitted"]
-				if tc.code == acrederr.PageUnresponsive && (ok == tc.unsure || ok && got != tc.submitted) {
+				if (tc.code == acrederr.PageUnresponsive || tc.code == acrederr.BrowserUnavailable) && (ok == tc.unsure || ok && got != tc.submitted) {
 					t.Errorf("details = %v, want submitted %v, unsure %v", e.Details, tc.submitted, tc.unsure)
 				}
 			}
@@ -379,8 +392,13 @@ func TestScriptErrorClears(t *testing.T) {
 			fx := newFixture(t)
 			thrown := errors.New("the page script failed at " + op)
 			fx.browser.steps[op] = step{err: thrown}
-			if _, err := fx.signIn(t.Context(), "site", !noSubmit); !errors.Is(err, thrown) {
+			_, err := fx.signIn(t.Context(), "site", !noSubmit)
+			if !errors.Is(err, thrown) {
 				t.Fatalf("error = %v", err)
+			}
+			says := map[string]string{"submit": "; the form may have been submitted", "left": "; the form was submitted"}
+			if want := thrown.Error() + says[op]; err.Error() != want {
+				t.Errorf("error = %q, want %q", err, want)
 			}
 			if got := fx.browser.ops[len(fx.browser.ops)-1]; got != "clear" {
 				t.Errorf("ops = %v, want last clear", fx.browser.ops)
