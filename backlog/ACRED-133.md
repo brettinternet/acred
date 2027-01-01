@@ -8,7 +8,7 @@ labels: [extension, security]
 parent: ACRED-51
 blocked_by: [ACRED-59]
 created: 2027-01-01T12:41:33Z
-updated: 2027-01-01T14:33:54Z
+updated: 2027-01-01T15:54:49Z
 ---
 
 "Change password" in the popup refuses many real forms that a person finds plain, because the site marks no input with `autocomplete`.
@@ -51,3 +51,13 @@ These saved the account and filled nothing: a reset page that shows the new pass
 ### Decided by the owner (2027-01-01)
 - A form without marks is filled where every one of its password inputs says by its own label, name, or placeholder, as a whole phrase, which it is: the current, the new, or the confirmation. One unclear input refuses the form, and nothing is saved.
 - The rule for a whole phrase is the one that ACRED-59 ends with for the current password. Languages: English, German, French, and Spanish.
+
+### Plain forms that ACRED-59's rule refuses, found by its last check
+- "Votre mot de passe actuel", and "Ihr" and "Su": the formal words for "your".
+- A placeholder of dots beside a true label, a "Show" button or an icon's title inside the label.
+- "Neues Passwort bestätigen", and other confirmations whose verb comes last.
+
+### To close with it
+- An input whose `title`, or whose name such as `pin`, disagrees with a label "Current password" still gets the old password. Two inputs marked `new-password`, "New password" and "Verify your identity", both get the new one.
+- An unfilled password that was then filled by choosing the account is not forgotten, so the next "Change password" fills it again instead of making one.
+- After a lost connection to the host, the message does not say that the site may have the new password, though docs/design.md says so for any failure that leaves it unknown.
