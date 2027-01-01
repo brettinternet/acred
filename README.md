@@ -286,6 +286,8 @@ once you have allowed both. With
 It also shows, adds, edits, and removes accounts, reads the TOTP QR code that a site shows
 where the browser can, and you confirm changes with Touch ID
 or your password (by default, and macOS only; see [`extension.save`](docs/design.md#changing-accounts)).
+"Generate" in the form of a new account and "Change password" in an account's view make a password, save it, and
+[fill it into the page's form](docs/design.md#signing-up-and-changing-a-password), which you submit.
 An account's view shows and copies its password, secret fields, and TOTP code, each after the same
 confirmation (see [`extension.reveal`](docs/design.md#showing-and-copying-in-the-popup)).
 There and in the terminal UI, an account also keeps its

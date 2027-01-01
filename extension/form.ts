@@ -20,6 +20,7 @@ import {
   say,
   send,
   spelled,
+  where,
   windowed,
 } from "./ui";
 
@@ -37,6 +38,7 @@ const remove = $<HTMLButtonElement>("remove");
 const back = $<HTMLButtonElement>("back");
 const apart = $<HTMLButtonElement>("window");
 const other = $<HTMLButtonElement>("other");
+const generate = $<HTMLButtonElement>("generate");
 const scan = $<HTMLButtonElement>("scan");
 
 const sitesList = $("sites");
@@ -61,6 +63,9 @@ const isSecret = (box: Element) =>
 const pictured = windowed ? from : chrome.windows.WINDOW_ID_CURRENT;
 let scans = false; // whether there is such a window, and the browser reads QR codes
 
+// Whether acred is to make the password, which the page never has.
+let generating = false;
+
 // Draws what belongs to a value: a secret is masked until it is shown, and "Show"
 // is there only while there is something typed to show. A saved value that was
 // emptied says so, and can be restored.
@@ -77,7 +82,8 @@ function draw(box: Element, shown = box.querySelector(".show")?.textContent === 
     show.hidden = !secret || !typed;
   }
   const removed = input.dataset.was !== undefined && !input.value;
-  input.placeholder = removed ? "Removed when saved" : "";
+  const made = input === password && generating && !input.value;
+  input.placeholder = removed ? "Removed when saved" : made ? "Generated when saved" : "";
   const restore = box.querySelector<HTMLButtonElement>(".restore");
   if (restore) restore.hidden = !removed;
   if (box.contains(scan)) scan.hidden = !scans || input.disabled;
@@ -133,6 +139,8 @@ const maskAll = () => boxes().forEach((box) => draw(box, false));
 form.addEventListener("input", ({ target }) => {
   const box = (target as Element).closest(".shows");
   if (!box) return;
+  // Typing takes the place of a generated password.
+  if (target === password) generating = false;
   settle(box);
   draw(box);
 });
@@ -208,6 +216,13 @@ function addField(): Element {
   rows.append(row);
   return row;
 }
+generate.onclick = () => {
+  generating = true;
+  password.value = "";
+  draw(password.closest(".shows")!);
+  say("");
+  password.focus(); // where what it says now is read out
+};
 more.onclick = () => addField().querySelector<HTMLInputElement>(".name")!.focus();
 
 // A further field that the account has keeps its name and whether it is secret.
@@ -374,6 +389,8 @@ function show(given: Given): void {
   opens = given.viewed ? undefined : given.opens;
   adding = undefined;
   form.reset();
+  generating = false;
+  generate.hidden = !!viewed; // an account that exists has "Change password"
   rows.replaceChildren();
   saved.replaceChildren();
   sitesList.replaceChildren();
@@ -403,9 +420,13 @@ function show(given: Given): void {
   }
 }
 
+// Whether the form is all that its window was opened on.
+let lone = false;
+
 // A form that is alone, as in a window opened on it, has nowhere to go back to.
 export function openForm(given: Given, done: (saved?: string) => void, alone = false): void {
   left = done;
+  lone = alone;
   show(given);
   back.hidden = alone;
   $("list").hidden = $("account").hidden = true;
@@ -425,6 +446,7 @@ function leave(saved?: string): void {
 back.onclick = () => leave();
 
 apart.onclick = () => {
+  const { page } = where();
   const site = (value: string): [string, string] => ["site", value];
   void openWindow(
     viewed
@@ -436,6 +458,7 @@ apart.onclick = () => {
             .filter((each) => !each.includes("@"))
             .map(site),
           ...(opens ? [["opens", opens] as [string, string]] : []),
+          ...(page ? [["page", page] as [string, string]] : []),
         ],
   );
 };
@@ -476,6 +499,13 @@ void reads().then((can) => {
   draw(totp.closest(".shows")!);
 });
 
+// A window that has the form alone becomes one of the list, which says what is
+// to be said of what was saved.
+function toList(): void {
+  location.hash = String(new URLSearchParams({ list: "", from: String(where().window) }));
+  location.reload();
+}
+
 // Sends one change, whose button says that the host may be waiting for the person,
 // and leaves once it is made. One that is not leaves the form as it was. The
 // worker goes on with it if this page closes.
@@ -485,7 +515,8 @@ async function change(
 ): Promise<void> {
   const label = button.textContent;
   const edited = request.op === "save" && request.account.replaces;
-  const sent: Promise<Replies["save" | "remove"]> = send(request);
+  const at = where();
+  const sent: Promise<Replies["save" | "remove"]> = send({ ...request, ...at });
   maskAll();
   say("");
   busy(true);
@@ -494,9 +525,16 @@ async function change(
   button.textContent = label;
   busy(false);
   if (!error) {
-    leave(edited ? (result as { alias: string }).alias : "");
+    // A fill leaves the keyboard to the page, as a fill of the list does.
+    if ((result as { filled?: boolean }).filled) window.close();
+    // A password was made for a page, which was not filled with it.
+    else if (lone && request.op === "save" && request.account.generate_password && at.page) {
+      toList();
+    } else leave(edited ? (result as { alias: string }).alias : "");
     return;
   }
+  // Saved, and not filled: the list says so, and what can be done.
+  if (error.details?.saved) return lone ? toList() : leave("");
   fail(error.message);
   if (error.code === "duplicate_account") offer(error.details as typeof same);
   button.focus(); // what was typed is still there, so from where it was sent
@@ -577,6 +615,7 @@ form.onsubmit = (event) => {
     agents: agents.value as Agents,
     match: Object.fromEntries(match),
     ...typed,
+    ...(generating && !typed.password && { generate_password: true }),
     ...(viewed && { replaces: { alias: viewed.alias, saved_at: viewed.saved_at } }),
     ...(same && { anyway: true }),
     ...(opens && { opens }),

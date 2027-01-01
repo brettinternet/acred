@@ -8,7 +8,12 @@ import (
 	"strings"
 )
 
-const generatedLength = 24
+// The lengths of a generated password: GeneratedLength, or fewer for a site that
+// takes no more, and no fewer than MinGeneratedLength.
+const (
+	GeneratedLength    = 24
+	MinGeneratedLength = 12
+)
 
 // A generated password has at least one character of each class.
 var passwordClasses = []string{
@@ -18,11 +23,15 @@ var passwordClasses = []string{
 	"-_.!@#%*",
 }
 
-// GeneratePassword returns a random password of 24 characters.
-func GeneratePassword() (string, error) {
+// GeneratePassword returns a random password of that many characters, from
+// MinGeneratedLength to GeneratedLength.
+func GeneratePassword(length int) (string, error) {
+	if length < MinGeneratedLength || length > GeneratedLength {
+		return "", fmt.Errorf("generate password: a length is %d to %d", MinGeneratedLength, GeneratedLength)
+	}
 	alphabet := strings.Join(passwordClasses, "")
 	size := big.NewInt(int64(len(alphabet)))
-	password := make([]byte, generatedLength)
+	password := make([]byte, length)
 	// Drawing again until every class appears keeps each such password as likely
 	// as any other.
 	for {

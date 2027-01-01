@@ -13,7 +13,7 @@ import type {
   Replies,
   Reveal,
   Status,
-  Use,
+  Unfilled,
   WireError,
 } from "./messages";
 import { pattern, webURL } from "./origins";
@@ -24,10 +24,15 @@ export interface Fill {
 }
 
 export let filling: Fill | undefined; // while a fill the person started runs
-// While a save, removal, import, or use of a previous password does, which may
-// wait for the person.
-let changing: { op: "save" | "remove" | "import" | "use"; alias: string } | undefined;
+// While a save, removal, import, use of a previous password, or change of one
+// does, which may wait for the person.
+type Changes = "save" | "remove" | "import" | "use" | "change" | "refill";
+let changing: { op: Changes; alias: string } | undefined;
 let failure: Failure | undefined; // how the last of these, or a show or copy, failed
+// The new passwords that were saved and not filled, one to an account: its offers
+// stay if filling or putting the old one back fails, and "Change password" fills
+// it again.
+const unfilled = new Map<string, Unfilled>();
 // How the last import ended, until the settings page has shown it. It is lost
 // with the worker.
 let kept: { answered: Replies["import"]; failure?: Failure } | undefined;
@@ -37,7 +42,8 @@ let kept: { answered: Replies["import"]; failure?: Failure } | undefined;
 const NO_HOST = "Specified native messaging host not found.";
 
 const progress = (): Progress => ({
-  running: filling ? { op: "fill", alias: filling.alias } : changing,
+  // A change that fills a tab is one, and not a fill as well.
+  running: changing ?? (filling && { op: "fill", alias: filling.alias }),
   failure,
 });
 
@@ -112,11 +118,14 @@ async function ended(
   error: WireError | undefined,
   done = true,
   imported?: Imported,
+  note?: string, // said as a failure is, where none is
 ): Promise<void> {
-  failure = error && { alias, message: error.message };
+  const saved = error?.details?.saved as Unfilled | undefined;
+  failure = error && { alias, message: error.message, saved };
+  if (!error && note) failure = { alias, message: note, done: true };
   changed(imported);
   // The mark only repeats what the pages show.
-  await badge(error ? "!" : done ? "✓" : "").catch(() => {});
+  await badge(error ? "!" : done && !note ? "✓" : "").catch(() => {});
 }
 
 // Gives the settings page how the last import ended, once. A failure it shows is
@@ -128,12 +137,50 @@ export async function outcome(): Promise<Replies["outcome"]> {
   return { result: { last: shown?.answered } };
 }
 
-// Saves or removes an account, uses a previous password of it, or imports a
-// file. It goes on if the page that asked closes, as a popup may when the host
-// asks the person.
-export async function change<Op extends "save" | "remove" | "import" | "use">(
+// Makes and fills a new password for an account. One that was saved and not
+// filled is filled again, and no other is made, which would take the one the site
+// has out of those that are kept. It is the account's while no password was
+// replaced since, whatever else was edited.
+export function changePassword(
+  account: { alias: string; saved_at: string },
+  replaced_at: string | undefined,
+  at: { window?: number; page?: string },
+) {
+  const left = unfilled.get(account.alias);
+  if (!left || left.replaced_at !== replaced_at) return change("change", account, at);
+  unfilled.set(account.alias, { ...left, saved_at: account.saved_at });
+  return change("refill", { ...account, change: !!replaced_at }, at);
+}
+
+// Keeps what is known of unfilled passwords after a change of the account that
+// was sent under the name.
+function remember(
+  op: Changes,
+  alias: string,
+  sent: Partial<Account> | undefined,
+  error: WireError | undefined,
+): void {
+  const saved = error?.details?.saved as Unfilled | undefined;
+  if (saved) unfilled.set(saved.alias, saved);
+  if (error) return;
+  const left = unfilled.get(alias);
+  // Filled, put back, removed, or a new account of the name.
+  if (op !== "save" || !sent?.replaces) unfilled.delete(alias);
+  // An edit that renames it leaves the password.
+  else if (left && sent.alias && sent.alias !== alias) {
+    unfilled.delete(alias);
+    unfilled.set(sent.alias, { ...left, alias: sent.alias });
+  }
+}
+
+// Saves or removes an account, uses a previous password of it, imports a file,
+// or changes or fills again the password of an account. It goes on if the page
+// that asked closes, as a popup may when the host asks the person.
+export async function change<Op extends Changes>(
   op: Op,
   args: Extract<ExtensionRequest, { op: Op }>["args"] | undefined,
+  // Where a fill is to go, as fill takes it.
+  at: { window?: number; page?: string } = {},
 ): Promise<Replies[Op]> {
   if (changing) {
     const message = "another change is still waiting to be confirmed";
@@ -142,23 +189,68 @@ export async function change<Op extends "save" | "remove" | "import" | "use">(
   // Of what was sent, only the name is kept: the one the list still has.
   const sent = args as Partial<Account> | undefined;
   const alias = String(sent?.replaces?.alias ?? sent?.alias ?? "");
+  // A password that is made or changed is filled into the tab, which takes the
+  // access of the person's click, as their fill does.
+  const fills = op === "change" || op === "refill" || !!sent?.generate_password;
+  if (fills && filling) {
+    const message = "a fill is still running";
+    return { error: { code: "not_permitted", message } };
+  }
+  const savedAt = (args as { saved_at?: string } | undefined)?.saved_at;
   changing = { op, alias };
   failure = undefined;
   if (op === "import") kept = undefined;
   let answered: Replies[Op];
+  const running: Fill | undefined = fills ? { alias } : undefined;
+  filling ??= running;
   try {
     changed();
     await badge("");
-    // As it came: the host takes or refuses the whole of it.
-    const asked = ask(op, args as never);
-    args = undefined; // nothing of it is kept once it is sent
-    answered = (await asked) as Replies[Op];
+    let refused: string | undefined;
+    if (running) {
+      const tab = await activeTab(at.window);
+      const page = webURL(tab?.url)?.origin;
+      if (at.window && !tab) {
+        refused = "the window acred was opened from is closed";
+      } else if (at.page !== undefined && page !== at.page) {
+        refused = "the tab left the page acred was opened on";
+      } else if (page !== undefined && at.page !== undefined) {
+        running.tab = String(tab!.id);
+        (args as { tab?: string }).tab = running.tab;
+      } else if (op !== "save") {
+        // A save goes ahead without a tab, and fills nothing.
+        refused = "the tab shows no page to fill";
+      }
+    }
+    if (refused) {
+      const made = op === "refill" ? "filled" : "saved";
+      answered = { error: { code: "navigated", message: `${refused}, so nothing was ${made}` } };
+    } else {
+      // As it came: the host takes or refuses the whole of it.
+      const asked = ask(op, args as never);
+      args = undefined; // nothing of it is kept once it is sent
+      answered = (await asked) as Replies[Op];
+    }
   } catch {
     answered = unavailable("the extension failed; the change may not have been made");
   }
   changing = undefined;
+  if (running && filling === running) filling = undefined;
+  const { error } = answered;
+  // A new password that is still saved and not filled keeps its offers.
+  const left = unfilled.get(alias);
+  if ((op === "use" || op === "refill") && error && left && left.saved_at === savedAt) {
+    error.details = { ...error.details, saved: left };
+  }
+  remember(op, alias, sent, error);
   const imported = op === "import" ? (answered.result as Imported | undefined) : undefined;
-  const done = ended(alias, answered.error, true, imported);
+  // A form left to the person to send is not marked.
+  const filled = !!(answered.result as { filled?: boolean } | undefined)?.filled;
+  // A password made for a page that was not filled with it is said, also by the
+  // popup opened next where this one closed behind the question.
+  const nowhere = !!sent?.generate_password && !!at.page && !filled;
+  const note = nowhere ? "Saved; nothing was filled" : undefined;
+  const done = ended(alias, answered.error, !filled, imported, note);
   // Before a page that was told of the end asks for it.
   if (op === "import") kept = { answered: answered as Replies["import"], failure };
   await done;

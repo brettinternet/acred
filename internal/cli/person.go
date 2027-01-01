@@ -38,6 +38,9 @@ const (
 	fillConfirm = "confirm"
 )
 
+// fillAsks says in a refusal why the person was asked about a fill.
+const fillAsks = "extension.fill is confirm"
+
 // confirmTimeout is how long the person has to answer.
 const confirmTimeout = 2 * time.Minute
 
@@ -117,6 +120,8 @@ type listResult struct {
 type savedAccount struct {
 	Alias   string   `json:"alias"`
 	Origins []string `json:"origins"`
+	// Filled says that a fill followed, of a form that sets or changes a password.
+	Filled bool `json:"filled,omitempty"`
 }
 
 // person answers the extension in the native host. The browser starts the host
@@ -169,7 +174,13 @@ func (d Dependencies) answer(
 		asks, _ := fillSetting(file)
 		opts := fill.Options{Alias: request.Alias, TargetID: request.Tab, AskPerson: asks == fillConfirm}
 		return ops.fill(ctx, open, opts)
-	case confirm.Save, confirm.Remove, confirm.Import, opUse:
+	case opRefill:
+		if setting == saveDeny {
+			return nil, notPermitted("the configuration file sets extension.save to deny, "+
+				"so no new password is filled", nil)
+		}
+		return refillFromExtension(ctx, ops, request.Args, connect)
+	case confirm.Save, confirm.Remove, confirm.Import, opUse, opChange:
 		if setting == saveDeny {
 			return nil, deniedBySetting()
 		}
@@ -182,7 +193,10 @@ func (d Dependencies) answer(
 		if request.Op == opUse {
 			return useFromExtension(ctx, ops, request.Args)
 		}
-		return saveFromExtension(ctx, ops, request.Args)
+		if request.Op == opChange {
+			return changeFromExtension(ctx, ops, request.Args, connect)
+		}
+		return saveFromExtension(ctx, ops, request.Args, connect)
 	}
 	return nil, errors.New("the extension asked for an operation acred does not have")
 }
@@ -438,7 +452,8 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 
 // approveOwnFill asks the person before a fill that they started in the
 // browser, under extension.fill confirm.
-func (d Dependencies) approveOwnFill(ctx context.Context, change confirm.Change) error {
+// because names the setting that has them asked.
+func (d Dependencies) approveOwnFill(ctx context.Context, change confirm.Change, because string) error {
 	_, err := change.Text()
 	shown := err == nil
 	if shown {
@@ -461,7 +476,7 @@ func (d Dependencies) approveOwnFill(ctx context.Context, change confirm.Change)
 		why = "acred cannot ask you: " + err.Error()
 	}
 	// The popup starts it with a capital, so the setting's name comes last.
-	return notPermitted(why+", so nothing was filled; extension.fill is confirm",
+	return notPermitted(why+", so nothing was filled; "+because,
 		map[string]any{"alias": change.Alias})
 }
 
@@ -590,7 +605,8 @@ func decodeArgs(args json.RawMessage, v any) error {
 	// The end is the only thing that may follow the arguments.
 	if err != io.EOF || !uniqueKeys(args) {
 		return &usageError{msg: "the extension saves alias, origins, username, password, totp, fields, " +
-			"secret_fields, agents, match, replaces, keep, and anyway, views and removes by alias, " +
+			"secret_fields, agents, match, replaces, keep, anyway, generate_password, and tab, " +
+			"views and removes by alias, changes a password by alias, saved_at, and tab, " +
 			"shows and copies by alias, field, saved_at, and replaced_at, uses a previous password " +
 			"again by alias, saved_at, and replaced_at, and imports data; it takes nothing else"}
 	}
@@ -663,7 +679,10 @@ type savedAs struct {
 
 // saveFromExtension creates an account, or with replaces edits the one that was
 // viewed.
-func saveFromExtension(ctx context.Context, ops recorded, args json.RawMessage) (any, error) {
+func saveFromExtension(
+	ctx context.Context, ops recorded, args json.RawMessage,
+	connect func(context.Context) (*extension.Client, error),
+) (any, error) {
 	var in struct {
 		Alias    string   `json:"alias"`
 		Origins  []string `json:"origins"`
@@ -682,6 +701,10 @@ func saveFromExtension(ctx context.Context, ops recorded, args json.RawMessage) 
 		Anyway bool `json:"anyway"`
 		// Opens is the page that a new account is to open, as the list gave it.
 		Opens string `json:"opens"`
+		// GeneratePassword has acred make the password of a new account, and fill
+		// it into the form of Tab that sets one, if there is one.
+		GeneratePassword bool   `json:"generate_password"`
+		Tab              string `json:"tab"`
 	}
 	if err := decodeArgs(args, &in); err != nil {
 		return nil, err
@@ -704,6 +727,14 @@ func saveFromExtension(ctx context.Context, ops recorded, args json.RawMessage) 
 	} else if len(in.Keep) > 0 {
 		return nil, &usageError{msg: "a new account has nothing to keep"}
 	}
+	switch {
+	case in.GeneratePassword && in.Replaces != nil:
+		return nil, &usageError{msg: "a password is generated for a new account"}
+	case in.GeneratePassword && in.Password != "":
+		return nil, &usageError{msg: "a password is typed or generated, not both"}
+	case in.Tab != "" && !in.GeneratePassword:
+		return nil, &usageError{msg: "only a save with a generated password fills a tab"}
+	}
 	if err := checkSites(in.Alias, in.Origins, old); err != nil {
 		return nil, err
 	}
@@ -711,9 +742,8 @@ func saveFromExtension(ctx context.Context, ops recorded, args json.RawMessage) 
 		Alias: in.Alias, Origins: in.Origins, Username: in.Username, Password: in.Password,
 		Agents: in.Agents, Match: in.Match, CreatedVia: vault.CreatedViaExtension,
 	}
-	// Only an account made at the terminal may hold commands, so it stays one.
-	if old.CreatedVia == vault.CreatedViaCLI {
-		account.CreatedVia = vault.CreatedViaCLI
+	if in.Replaces != nil {
+		account.CreatedVia = editedVia(old)
 	}
 	if err := addFields(&account, in.Fields, in.SecretFields); err != nil {
 		return nil, &usageError{msg: err.Error()}
@@ -731,16 +761,54 @@ func saveFromExtension(ctx context.Context, ops recorded, args json.RawMessage) 
 			return nil, err
 		}
 	}
-	saved, err := ops.edit(ctx, from.Alias, from.SavedAt, vault.Edit{Account: account, Keep: in.Keep})
-	// Its own words are about a rename.
-	if in.Replaces == nil && errors.Is(err, vault.ErrNameTaken) {
-		return nil, errors.New("another account has this name; nothing was saved")
+	// write saves the account as o, with a password of that length made for it
+	// where one is to be generated.
+	write := func(ctx context.Context, o operations, length int) (accountView, error) {
+		if in.GeneratePassword {
+			var err error
+			if account.Password, err = vault.GeneratePassword(length); err != nil {
+				return accountView{}, err
+			}
+		}
+		saved, err := recorded{o}.edit(ctx, from.Alias, from.SavedAt, vault.Edit{Account: account, Keep: in.Keep})
+		// Its own words are about a rename.
+		if in.Replaces == nil && errors.Is(err, vault.ErrNameTaken) {
+			return saved, errNameTaken
+		}
+		return saved, err
 	}
+	if in.Tab != "" {
+		// The sites as they will be stored, and a name that is free, before the
+		// page is read or anything is asked.
+		normalized, err := vault.Edit{Account: account}.Normalized()
+		if err != nil {
+			return nil, err
+		}
+		account = normalized.Account
+		accounts, err := ops.deps.accounts()
+		if err != nil {
+			return nil, err
+		}
+		if err := accounts.Free(ctx, account.Alias); errors.Is(err, vault.ErrNameTaken) {
+			return nil, errNameTaken
+		} else if err != nil {
+			return nil, err
+		}
+		unsaved, err := vault.Unsaved(account.Alias, account.Origins, account.Match, newAccountFields(account.Username))
+		if err != nil {
+			return nil, err
+		}
+		return passwordFill{ops, connect, in.Tab, false}.saveAndFill(ctx, unsaved, write)
+	}
+	saved, err := write(ctx, ops.operations, vault.GeneratedLength)
 	if err != nil {
 		return nil, err
 	}
-	return savedAccount{saved.Alias, saved.Origins}, nil
+	return savedAccount{Alias: saved.Alias, Origins: saved.Origins}, nil
 }
+
+// errNameTaken is a save of a new account under a name that another has.
+var errNameTaken = errors.New("another account has this name; nothing was saved")
 
 // secondCopy refuses a new account whose username an account of the same website
 // has already, and says which, so that the person can replace that one instead.
@@ -833,7 +901,7 @@ func useFromExtension(ctx context.Context, ops recorded, args json.RawMessage) (
 	if err != nil {
 		return nil, err
 	}
-	return savedAccount{saved.Alias, saved.Origins}, nil
+	return savedAccount{Alias: saved.Alias, Origins: saved.Origins}, nil
 }
 
 func removeFromExtension(ctx context.Context, ops recorded, args json.RawMessage) (any, error) {

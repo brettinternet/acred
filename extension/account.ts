@@ -15,6 +15,7 @@ import {
   say,
   send,
   spelled,
+  where,
   whole,
 } from "./ui";
 
@@ -40,6 +41,7 @@ export interface Ways {
   edit: (viewed: Viewed, add?: string) => void; // add: the form with that site
   now?: boolean; // the form at once, over a list to go back to
   away?: Promise<Away | undefined>;
+  fits?: Promise<boolean>; // the account may be filled on the page
 }
 
 const values = $("values");
@@ -47,6 +49,7 @@ const edit = $<HTMLButtonElement>("edit");
 const close = $<HTMLButtonElement>("close");
 const addSite = $<HTMLButtonElement>("add-site");
 const apart = $<HTMLButtonElement>("account-window");
+const changePassword = $<HTMLButtonElement>("change");
 
 let opened = 0; // so that a slow answer does not draw over a later one
 let hiders: (() => void)[] = []; // one for each value that may be shown
@@ -61,7 +64,7 @@ addEventListener("pagehide", hideAll);
 function mark(): void {
   for (const button of values.querySelectorAll("button"))
     button.ariaDisabled = waiting && button.textContent !== "Hide" ? "true" : null;
-  edit.disabled = addSite.disabled = apart.disabled = waiting;
+  edit.disabled = addSite.disabled = apart.disabled = changePassword.disabled = waiting;
 }
 values.addEventListener(
   "click",
@@ -262,7 +265,36 @@ async function use(viewed: Viewed, replaced_at: string, ways: Ways): Promise<voi
   waiting = false;
   mark();
   say("");
-  if (!error) return openAccount(alias, ways, "Password put back");
+  if (!error) return openAccount(alias, ways, "Old password restored");
+  fail(error.message);
+  reveal();
+  await send({ op: "seen" });
+}
+
+// Has acred make a new password, save it, and fill it with the old one into the
+// page that changes it.
+async function change(viewed: Viewed, ways: Ways): Promise<void> {
+  const own = opened;
+  const { alias, saved_at } = viewed;
+  hideAll();
+  say("Waiting for approval…");
+  waiting = true;
+  mark();
+  const account = { alias, saved_at };
+  const replaced_at = viewed.previous?.[0];
+  const { error } = await send({ op: "change", account, replaced_at, ...where() });
+  // A fill leaves the keyboard to the page.
+  if (!error) return window.close();
+  if (own !== opened) return;
+  waiting = false;
+  mark();
+  say("");
+  // Saved, and not filled: the list says so, and what can be done.
+  if (error.details?.saved && ways.back) {
+    leave();
+    ways.back();
+    return;
+  }
   fail(error.message);
   reveal();
   await send({ op: "seen" });
@@ -342,6 +374,8 @@ export async function openAccount(alias: string, ways: Ways, done = ""): Promise
   $("account-name").replaceChildren(isolated(alias));
   values.replaceChildren();
   $("away").hidden = true;
+  changePassword.hidden = true;
+  changePassword.disabled = false;
   $("form").hidden = true;
   $("account").hidden = false;
   say("");
@@ -354,6 +388,7 @@ export async function openAccount(alias: string, ways: Ways, done = ""): Promise
   edit.disabled = true;
   const { result, error } = await send({ op: "view", alias });
   const away = await ways.away;
+  const fits = await ways.fits;
   if (own !== opened) return;
   if (error) {
     fail(error.message);
@@ -362,6 +397,10 @@ export async function openAccount(alias: string, ways: Ways, done = ""): Promise
   }
   values.replaceChildren(...shown(result, ways));
   if (away) offer(result, away, ways.edit);
+  // A password that a command prints is changed where the command reads it.
+  changePassword.hidden =
+    !fits || !result.fields.some(({ name, command }) => name === "password" && !command);
+  changePassword.onclick = () => void change(result, ways);
   say(done);
   edit.disabled = false;
   edit.onclick = () => {

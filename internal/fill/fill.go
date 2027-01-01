@@ -262,7 +262,8 @@ type Result struct {
 	Filled    []string `json:"filled"` // field names
 	Submitted bool     `json:"submitted"`
 	// Steps is how many pages of a sign-in were filled, and Ended why it ended.
-	// Both are left out of a fill that is one step by its options.
+	// Both are left out of a fill that is one step by its options, and of one that
+	// sets a password.
 	Steps int    `json:"steps,omitempty"`
 	Ended string `json:"ended,omitempty"`
 	// AskedFor is the field that a page asked for again.
@@ -412,6 +413,10 @@ type scriptArgs struct {
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
 	Code     string `json:"code,omitempty"`
+	// Sets is "create" or "change" for a form that sets or changes a password:
+	// see SetPassword. Previous is then what the current password's input takes.
+	Sets     string `json:"sets,omitempty"`
+	Previous string `json:"previous,omitempty"`
 	// Unanswered tells "clear" that a call ran out, not that the fill failed or
 	// was given up: a page that has submitted by itself is then left to send its
 	// values.
@@ -441,6 +446,15 @@ type scriptReply struct {
 	Unsent      bool `json:"unsent"`  // "submit" left a person's values to be sent by them
 	Loading     bool `json:"loading"` // the document has not loaded
 	Leaving     bool `json:"leaving"` // a navigation is under way
+	// Absent says that no form of the page sets a password, and Limit is the
+	// most characters that an input of a new one takes, or 0 for no limit, and
+	// Least the fewest that one asks for.
+	Absent bool `json:"absent"`
+	Limit  int  `json:"limit"`
+	Least  int  `json:"least"`
+	// Placed says that a fill was refused once a new password was in an input of
+	// the page.
+	Placed bool `json:"placed"`
 	// Advice is about the options of a fill, for a caller that has them.
 	Advice string `json:"advice"`
 	Empty  bool   `json:"empty"` // the document has nothing to fill

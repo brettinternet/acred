@@ -705,7 +705,7 @@ func TestAccountOfEarlierBuild(t *testing.T) {
 func TestGeneratePassword(t *testing.T) {
 	seen := map[string]bool{}
 	for range 500 {
-		p, err := GeneratePassword()
+		p, err := GeneratePassword(GeneratedLength)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -3,7 +3,7 @@
 
 import { openAccount, type Away } from "./account";
 import { openForm } from "./form";
-import type { Failure, Other, Refused, Running, Viewed } from "./messages";
+import type { Failure, Other, Refused, Running, Unfilled, Viewed, WireError } from "./messages";
 import { pattern, webURL } from "./origins";
 import {
   $,
@@ -14,10 +14,12 @@ import {
   given,
   isolated,
   openWindow,
+  pageIs,
   reveal,
   say,
   send,
   spelled,
+  where,
   windowed,
 } from "./ui";
 
@@ -89,6 +91,7 @@ function open(alias: string, changed = false, add?: string, read?: Promise<void>
     back: () => back(changed),
     now: add !== undefined,
     away: Promise.resolve(read).then(() => (row(alias) ? undefined : away())),
+    fits: Promise.resolve(read).then(() => here && !!row(alias)),
     edit: (viewed, chosen) => {
       const given = { viewed, add: chosen ?? add };
       add = undefined; // "Edit" again is of the account as it is
@@ -230,7 +233,7 @@ async function list(): Promise<void> {
       fill.append(named, side);
       fill.onclick = async () => {
         say("");
-        const { error } = await send({ op: "fill", alias, window: from, page: site?.origin });
+        const { error } = await send({ op: "fill", alias, ...where() });
         // With no answer, what runs would not tell whether this fill did.
         if (error) await showFailure({ alias, message: error.message });
         else await follow({ op: "fill", alias });
@@ -291,11 +294,50 @@ const disable = (running: boolean) => {
   }
 };
 
+// What can be done where a new password was saved and not filled.
+function offers({ alias, saved_at, replaced_at }: Unfilled): void {
+  const status = $("list").querySelector("[role=status]")!;
+  const offer = (text: string, does: () => void) => {
+    const button = element("button", text);
+    button.onclick = does;
+    status.append(button);
+  };
+  const ended = async (error: WireError | undefined, done: () => void) => {
+    if (!error) return done();
+    await showFailure({
+      alias,
+      message: error.message,
+      saved: { alias, saved_at, replaced_at },
+    });
+  };
+  const during = (waits: string) => {
+    say(waits);
+    disable(true);
+  };
+  const change = !!replaced_at;
+  offer("Fill again", async () => {
+    during("Filling…");
+    const account = { alias, saved_at, change };
+    const { error } = await send({ op: "refill", account, ...where() });
+    disable(false);
+    await ended(error, () => window.close());
+  });
+  if (!replaced_at) return;
+  offer("Restore old password", async () => {
+    during("Waiting for approval…");
+    const { error } = await send({ op: "use", account: { alias, saved_at, replaced_at } });
+    disable(false);
+    await ended(error, () => say("Old password restored"));
+  });
+}
+
 async function showFailure(failure: Failure): Promise<void> {
-  const { alias, message } = failure;
+  const { alias, message, saved, done } = failure;
   const shown = row(alias);
   // Named where no row in sight has the name.
-  fail(message, undefined, shown && !shown.closest("li")!.hidden ? "" : alias);
+  if (done) say(message);
+  else fail(message, undefined, shown && !shown.closest("li")!.hidden ? "" : alias);
+  if (saved) offers(saved);
   shown?.focus();
   reveal();
   await send({ op: "seen" });
@@ -412,6 +454,7 @@ async function access(): Promise<void> {
 // The site of the tab, which the list is headed by.
 async function headed(url: URL | null): Promise<void> {
   site = url;
+  pageIs(url?.origin);
   $("site").textContent = url ? short(url.origin) : "acred";
   $("access").hidden = true;
   if (url) await access();
