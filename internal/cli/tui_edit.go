@@ -150,7 +150,7 @@ func (c tuiClient) edit(ctx context.Context, form tui.Form) (vault.Edit, error) 
 	// A name that is kept may be one that could not be saved today, which
 	// Apply says.
 	if account.Alias != form.Alias && vault.ValidateNewAlias(account.Alias) != nil {
-		return refuse(tui.PlaceName, 0, aliasRules)
+		return refuse(tui.PlaceName, 0, vault.NameRule)
 	}
 
 	controlled := func(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -152,13 +153,24 @@ func TestEditKeepsWhatASaveWouldRefuse(t *testing.T) {
 	if !reflect.DeepEqual(after, before) {
 		t.Errorf("after = %+v", after)
 	}
+	// A name that is changed is held to the rule for one.
+	form.Name, form.SavedAt = "café", after.SavedAt
+	var at *tui.FieldError
+	if _, err := client.Save(t.Context(), form, ask); !errors.As(err, &at) || at.Place != tui.PlaceName ||
+		at.Message != vault.NameRule {
+		t.Errorf("new name: %v", err)
+	}
 }
 
 // No edit leaves a command that could not be approved again, which a backup of
 // the whole store refuses.
 func TestEditStaysAskable(t *testing.T) {
 	h := newHarness(t)
-	meta := `{"origins":["https://a.example"],"fields":["password"],"created_via":"cli","saved_at":"2026-01-02T03:04:05Z"}`
+	long := func(i int) string { return "https://" + strings.Repeat("h", 50) + strconv.Itoa(i) + ".example" }
+	// Sites that leave room for the question with a short name, and not one of 64.
+	origins := []string{long(0), long(1), long(2), long(3)}
+	meta := `{"origins":["` + strings.Join(origins, `","`) +
+		`"],"fields":["password"],"created_via":"cli","saved_at":"2026-01-02T03:04:05Z"}`
 	if err := h.store.Put(t.Context(), "c", []byte(meta), []byte(`{"password_command":"echo p"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -168,12 +180,16 @@ func TestEditStaysAskable(t *testing.T) {
 	client.deps.Confirmer = nil
 	form := tui.Form{
 		Alias: "c", SavedAt: before.SavedAt, Name: "c", Agents: vault.AgentsAllow,
-		Sites: []tui.SiteInput{{Text: "https://a.example"}}, Password: tui.Input{Keep: true},
+		Password: tui.Input{Keep: true},
+	}
+	for _, o := range origins {
+		form.Sites = append(form.Sites, tui.SiteInput{Text: o})
 	}
 	renamed, sites := form, form
-	renamed.Name = strings.Repeat("n", 400)
-	for i := range 12 {
-		sites.Sites = append(sites.Sites, tui.SiteInput{Text: strings.Repeat("h", 50) + strconv.Itoa(i) + ".example"})
+	renamed.Name = strings.Repeat("n", 64)
+	sites.Sites = slices.Clone(form.Sites)
+	for i := range 8 {
+		sites.Sites = append(sites.Sites, tui.SiteInput{Text: long(4 + i)})
 	}
 	for place, edit := range map[tui.Place]tui.Form{tui.PlaceName: renamed, tui.PlaceSite: sites} {
 		var at *tui.FieldError
