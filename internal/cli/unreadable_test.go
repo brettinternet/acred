@@ -2,12 +2,15 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/brettinternet/acred/internal/tui"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -69,20 +72,48 @@ func TestUnreadableAccountIsNotNamedToAgent(t *testing.T) {
 		}
 		for _, flags := range flags {
 			s := serveMCP(t, h.deps, flags...)
-			for _, call := range []struct {
-				tool string
-				args map[string]any
-			}{{"list_accounts", nil}, {"fill", map[string]any{}}, {"fill", map[string]any{"target": "P1"}}} {
-				e := s.fail(t, call.tool, call.args)
-				text := fmt.Sprint(e.Message, e.Details)
+			quiet := func(call, text string) {
 				if strings.Contains(text, "bank") || strings.Contains(text, dir) ||
-					!strings.Contains(e.Message, "acred account list --store file") {
-					t.Errorf("%s: %s %v: %s", tc.what, call.tool, call.args, text)
+					!strings.Contains(text, "acred account list --store file") {
+					t.Errorf("%s: %s: %s", tc.what, call, text)
 				}
+			}
+			// The others are listed, beside word that one is not.
+			listed := s.call(t, false, "list_accounts", nil)
+			quiet("list_accounts", listed)
+			if !strings.Contains(listed, `"dev"`) {
+				t.Errorf("%s: list_accounts leaves out the account that can be read: %s", tc.what, listed)
+			}
+			// A fill without a name goes on only past a token, which is no account.
+			for _, args := range []map[string]any{{}, {"target": "P1"}} {
+				if tc.file == token {
+					if text := s.call(t, false, "fill", args); !strings.Contains(text, `"dev"`) {
+						t.Errorf("%s: fill %v: %s", tc.what, args, text)
+					}
+					continue
+				}
+				e := s.fail(t, "fill", args)
+				quiet("fill", fmt.Sprint(e.Message, e.Details))
+			}
+		}
+		// Nor does the terminal UI's form save a new account over one.
+		if tc.name != "" {
+			before, err := os.ReadFile(bank)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = tuiClient{deps: h.deps}.Save(t.Context(), tui.Form{
+				Name: tc.name, Sites: []tui.SiteInput{{Text: site}}, Password: tui.Input{Text: "another"},
+			}, nil)
+			if after, readErr := os.ReadFile(bank); err == nil || readErr != nil || !bytes.Equal(after, before) {
+				t.Errorf("%s: the form saved over it: %v", tc.what, err)
 			}
 		}
 		// The command that the agent names shows the person which it is.
-		_, errOut := h.run(t, ExitError, "account", "list", "--store", "file")
+		out, errOut := h.run(t, ExitError, "account", "list", "--store", "file")
+		if !strings.Contains(out, "dev") {
+			t.Errorf("%s: account list leaves out the account that can be read: %s", tc.what, out)
+		}
 		for _, want := range []string{tc.file, tc.name} {
 			if !strings.Contains(errOut, want) {
 				t.Errorf("%s: account list: %s", tc.what, errOut)
@@ -90,6 +121,18 @@ func TestUnreadableAccountIsNotNamedToAgent(t *testing.T) {
 		}
 		if tc.name != "" && !strings.Contains(errOut, "acred account rm --store file "+tc.name) {
 			t.Errorf("%s: account list does not say how to remove it: %s", tc.what, errOut)
+		}
+		// A script is given what was left out beside the list.
+		out, _ = h.run(t, ExitError, "--json", "account", "list", "--store", "file")
+		var whole struct {
+			Accounts   []accountView    `json:"accounts"`
+			Unreadable []unreadableView `json:"unreadable"`
+		}
+		if err := json.Unmarshal([]byte(out), &whole); err != nil ||
+			!slices.ContainsFunc(whole.Accounts, func(a accountView) bool { return a.Alias == "dev" }) ||
+			len(whole.Unreadable) != 1 || whole.Unreadable[0].Name != tc.name ||
+			!strings.Contains(whole.Unreadable[0].Message, tc.file) {
+			t.Errorf("%s: account list --json: %s (%v)", tc.what, out, err)
 		}
 		_, _ = os.Remove(foreign), os.Remove(token)
 		if err := os.Chmod(bank, 0o600); err != nil {

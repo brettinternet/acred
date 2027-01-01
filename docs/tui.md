@@ -53,6 +53,7 @@ There is no passphrase, and no SSH server in acred.
 - Tabs are read again every 5 seconds, and after a fill. The store is read at the start, on `r`, and after a change, and never on a timer, since listing a locked Linux keyring asks for it to be unlocked.
 - Reading tabs writes nothing. Like `doctor`, it does not create `.acred/.gitignore`; a fill does.
 - With no accounts, the list says so and offers `a`.
+- An account or token that [cannot be read](design.md#an-account-that-cannot-be-read) is named in a line above the list, and [Status](#status) says why and what to do.
 - If the store fails at the start, Status opens in place of the list.
 
 | Key                                       | Does                                                  |

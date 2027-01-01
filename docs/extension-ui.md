@@ -42,6 +42,7 @@ The heading is the tab's host, with `http://` in front when the page is not HTTP
 - Where acred [cannot safely submit](design.md#filling-as-a-person), as on a sign-up page or a form that asks for more, it fills what it can, and the next empty input of the page has the focus, so the person types on and presses the button. That counts as success, without the `✓`.
 - On failure the message is between the list and the footer, [worded](#failures) without its code.
 - If the accounts cannot be listed, the reason and "Retry" take their place.
+- What [cannot be read](design.md#an-account-that-cannot-be-read) is named above the list, as in "Cannot read github. Run acred account list.", and "No accounts" is then not said.
 - With no accounts, "Add account" is the main button and has the focus. On a page that is not a website, the popup says "No site to fill" and offers only Settings.
 - "Allow agents on this site" is the browser's site access for the tab's site, as a checkbox: checking asks the browser, and clearing revokes.
 

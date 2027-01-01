@@ -100,11 +100,12 @@ func (s *Service) TokenVersion(ctx context.Context, name string) ([]byte, error)
 	return meta, err
 }
 
-// Tokens returns the names of the saved tokens, sorted, without reading any.
-func (s *Service) Tokens(ctx context.Context) ([]string, error) {
-	records, err := s.Store.List(ctx)
+// Tokens returns the names of the saved tokens, sorted, without reading any,
+// and those of them that cannot be read.
+func (s *Service) Tokens(ctx context.Context) ([]string, []Unreadable, error) {
+	records, unreadable, err := s.records(ctx, func(alias string) bool { return strings.HasPrefix(alias, tokenPrefix) })
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	names := []string{}
 	for _, r := range records {
@@ -113,7 +114,8 @@ func (s *Service) Tokens(ctx context.Context) ([]string, error) {
 		}
 	}
 	slices.Sort(names)
-	return names, nil
+	unreadable = slices.DeleteFunc(unreadable, func(u Unreadable) bool { return !u.Token })
+	return names, unreadable, nil
 }
 
 // TokenMayBeNamed reports whether an account names the token, saved or not, or
@@ -121,8 +123,8 @@ func (s *Service) Tokens(ctx context.Context) ([]string, error) {
 // so, so it reads them.
 func (s *Service) TokenMayBeNamed(ctx context.Context, name string) bool {
 	account := func(alias string) bool { return !strings.HasPrefix(alias, tokenPrefix) }
-	records, err := s.records(ctx, account)
-	if err != nil {
+	records, unreadable, err := s.records(ctx, account)
+	if err != nil || everyAccount(unreadable) != nil {
 		return true
 	}
 	for _, r := range records {

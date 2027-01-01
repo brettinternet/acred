@@ -487,7 +487,11 @@ func TestOverlappingRegistrations(t *testing.T) {
 // A passkey that the store does not take back is left to the person, who can
 // act only on an error that says what to do, also once the account is gone.
 func TestPasskeyNotUndone(t *testing.T) {
-	for _, tc := range []struct{ hadOne, removed bool }{{}, {hadOne: true}, {removed: true}, {hadOne: true, removed: true}} {
+	for _, tc := range []struct{ hadOne, removed, unread bool }{
+		{}, {hadOne: true}, {removed: true}, {hadOne: true, removed: true},
+		// Another account that cannot be read may be this one, renamed.
+		{removed: true, unread: true}, {hadOne: true, removed: true, unread: true},
+	} {
 		hadOne := tc.hadOne
 		fx := newFixture(t)
 		page := &pageWorld{fakeBrowser: fx.browser}
@@ -512,13 +516,19 @@ func TestPasskeyNotUndone(t *testing.T) {
 			} else if err := fx.filler.Accounts.Delete(t.Context(), "site"); err != nil {
 				t.Fatal(err)
 			}
+			if tc.unread {
+				if err := fx.store.Put(t.Context(), "damaged", []byte("{"), nil); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 		err := register()
 		became := "went with the account"
+		told := tc.removed && !tc.unread // that the account is gone
 		switch {
-		case !tc.removed && hadOne:
+		case !told && hadOne:
 			became = "is lost"
-		case !tc.removed:
+		case !told:
 			became = "could not be taken out"
 		}
 		for _, todo := range []string{became, "acred account add", "acred fill site --only new-passkey"} {

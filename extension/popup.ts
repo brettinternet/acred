@@ -35,7 +35,7 @@ function edit(account?: Listed): void {
 function stuck(error?: { message: string }): void {
   $("stuck").hidden = !error;
   if (!error) return;
-  $("accounts").hidden = $("empty").hidden = $("add").hidden = true;
+  $("accounts").hidden = $("empty").hidden = $("add").hidden = $("unread").hidden = true;
   fail(error.message, $("reason"));
   retry.focus();
 }
@@ -85,6 +85,18 @@ async function list(): Promise<void> {
   );
   const none = !result.accounts.length;
   $("empty").hidden = !none;
+  // What is left out is named, so that the list is not taken for the whole.
+  const unread = result.unreadable ?? [];
+  $("unread").hidden = !unread.length;
+  $("unread").replaceChildren(
+    "Cannot read ",
+    ...unread.flatMap(({ name, token }, i) => {
+      const what = name ? (token ? "token " : "") : token ? "a token" : "an account";
+      return [i ? ", " : "", what, name ? isolated(name) : ""];
+    }),
+    ". Run acred account list.",
+  );
+  $("none").hidden = unread.length > 0;
   $("add").hidden = none;
   (none ? $("first") : rows()[0]!).focus();
 }

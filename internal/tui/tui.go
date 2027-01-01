@@ -26,8 +26,8 @@ import (
 // Client is acred's operations, as the person at the terminal may use them.
 // Any call may wait a long time, as a locked keyring does for a person.
 type Client interface {
-	Accounts(ctx context.Context) ([]vault.AccountSummary, error) // no secret is read
-	Tabs(ctx context.Context) (Browser, error)                    // name, and pages with URLs for a person
+	Accounts(ctx context.Context) (vault.Listing, error) // no secret is read
+	Tabs(ctx context.Context) (Browser, error)           // name, and pages with URLs for a person
 	// Checks is doctor's. readErr, if set, is why Accounts just failed, and the
 	// store is then not asked again.
 	Checks(ctx context.Context, readErr error) []Check
@@ -132,7 +132,7 @@ const (
 type (
 	accountsMsg struct {
 		generation int
-		accounts   []vault.AccountSummary
+		listing    vault.Listing
 		err        error
 	}
 	checksMsg struct {
@@ -163,6 +163,7 @@ type model struct {
 
 	// The store's answers. A list stays in view after a later read fails.
 	accounts   []vault.AccountSummary
+	unreadable []vault.Unreadable // what the list leaves out
 	loaded     bool
 	answered   bool
 	storeErr   error
@@ -245,8 +246,8 @@ func (m *model) loadAccounts() tea.Cmd {
 	m.cancelRead = cancel
 	generation, client := m.generation, m.client
 	return func() tea.Msg {
-		accounts, err := client.Accounts(ctx)
-		return accountsMsg{generation, accounts, err}
+		listing, err := client.Accounts(ctx)
+		return accountsMsg{generation, listing, err}
 	}
 }
 
@@ -324,7 +325,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cancelRead()
 		m.reading, m.storeErr = false, msg.err
 		if msg.err == nil {
-			m.accounts, m.loaded = msg.accounts, true
+			m.accounts, m.unreadable, m.loaded = msg.listing.Accounts, msg.listing.Unreadable, true
 			m.reselect()
 			cmd = m.accountsRead()
 		} else if !m.answered && m.screen != formScreen {

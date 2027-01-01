@@ -43,7 +43,7 @@ func (r *Remedy) Error() string { return r.Problem + "; " + r.Fix }
 
 func (r *Remedy) Unwrap() error { return r.Cause }
 
-// UnreadableError is the failure of a listing at one stored item that cannot be
+// UnreadableError is the refusal to go on without a stored item that cannot be
 // read, and so cannot say its setting for agents. Its text names the item or its
 // file, which a caller does not repeat to an agent that named none.
 type UnreadableError struct{ Err error }

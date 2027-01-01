@@ -65,8 +65,15 @@ export type Request =
   | { op: "remove"; account: { alias: string } }
   | { op: "rename"; name: string };
 
+// An account or token that cannot be read, which the list leaves out.
+export interface Unread {
+  name?: string;
+  token?: boolean;
+}
+
 export interface Listing {
   accounts: Listed[];
+  unreadable?: Unread[];
 }
 export interface Saved {
   alias: string;

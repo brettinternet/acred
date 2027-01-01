@@ -996,7 +996,12 @@ type pair struct {
 // the website, else for an agent what it may be let do, and else what it is
 // told of.
 func (f *Filler) pairs(ctx context.Context, tabs []Page, opts Options) ([]pair, error) {
-	accounts, err := f.Accounts.ListOf(ctx, "", opts.reaches)
+	// One that cannot be read may have any site, so it might fit a tab too.
+	listing, err := f.Accounts.ListOf(ctx, "", opts.reaches)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := listing.Whole()
 	if err != nil {
 		return nil, err
 	}
