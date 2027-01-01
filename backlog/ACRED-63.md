@@ -1,7 +1,7 @@
 ---
 id: ACRED-63
 title: Pick 1Password and Bitwarden items from a list
-status: todo
+status: in-progress
 type: feature
 priority: low
 labels: [cli, security]
@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-46]
 files: [internal/tui/, internal/cli/, internal/managers/, docs/]
 created: 2026-12-31T18:05:40Z
-updated: 2026-12-31T18:42:43Z
+updated: 2027-01-01T05:42:37Z
 ---
 
 In the terminal UI, make an account from an item of 1Password or Bitwarden by choosing it from a list.

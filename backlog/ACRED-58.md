@@ -1,7 +1,7 @@
 ---
 id: ACRED-58
 title: Show what agents signed in to and were refused
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [security, cli, mcp, extension]
@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-53, ACRED-41, ACRED-46]
 files: [internal/activity/, internal/cli/, internal/tui/, extension/, docs/]
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:57:07Z
+updated: 2027-01-01T05:42:30Z
 ---
 
 Keep a short record of sign-ins, refusals, and changes, and show it to the person.

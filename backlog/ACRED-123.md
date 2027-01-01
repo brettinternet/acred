@@ -5,7 +5,7 @@ status: in-progress
 type: bug
 priority: medium
 created: 2027-01-01T04:32:31Z
-updated: 2027-01-01T05:29:29Z
+updated: 2027-01-01T05:47:40Z
 ---
 
 What calls a store does not yet use what ACRED-116 lets it say: `vault.ErrSaved`, a save that failed after the item was written and is in use, and `vault.ErrUnsettled`, one of which that is not known. Both come from the Linux keyring. The second case below can cost a passkey that works.
@@ -24,12 +24,18 @@ By the worker of ACRED-116, from reading, not run:
 
 ## Acceptance criteria
 
-- [ ] A passkey whose first save was written although the store failed is given to the page, and one of which that is not known leaves the old passkey in use or says that it may be lost
-- [ ] A registration, restore, or rename whose save was written or may have been does not say that nothing was saved
-- [ ] On Linux, a removal that was not answered says whether the account is still there, or how to find out
+- [x] A passkey whose first save was written although the store failed is given to the page, and one of which that is not known leaves the old passkey in use or says that it may be lost
+  Evidence: ran 03fbdc490ecd: mise exec go -- go test -count=1 -v ./internal/fill -run 'TestPasskeyFirstSaveStoreFailure|TestPasskeyPutBackStoreFailure'
+- [x] A registration, restore, or rename whose save was written or may have been does not say that nothing was saved
+  Evidence: ran 03fbdc490ecd: mise exec go -- go test -count=1 -v ./internal/fill ./internal/cli ./internal/vault -run 'TestPasskeyFirstSaveStoreFailure|TestRestoreStoppedAtAWrittenSave|TestRenameFailingHalfway|TestFileStoreSaveThatCannotBeSynced'
+- [x] On Linux, a removal that was not answered says whether the account is still there, or how to find out
+  Evidence: ran 03fbdc490ecd: sh -c './scripts/test-linux-keyring.sh vault 2>&1 | grep -e "--- PASS: TestSecretServiceUnansweredDelete " -e "--- PASS: TestSecretServiceUnansweredBeforeDelete " -e "^ok " | wc -l | grep -qw 3'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 03fbdc490ecd: task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 03fbdc490ecd: sh -c 'git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -e "^-func Test" -e "^-.*t\.Skip" -e "^-.*t\.Error" -e "^-.*t\.Fatal" | wc -l | grep -qw 0'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 03fbdc490ecd: mise exec -- task check:format # Read README, docs and help against the diff: docs/design.md states the failed-save behavior of registration, rename, restore and Linux removal; no README or help text names it; task check:format passes

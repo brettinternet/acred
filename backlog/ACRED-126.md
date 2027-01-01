@@ -1,11 +1,11 @@
 ---
 id: ACRED-126
 title: Offer the existing account in the add form of the terminal UI
-status: todo
+status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T04:42:53Z
-updated: 2027-01-01T04:42:53Z
+updated: 2027-01-01T05:42:21Z
 ---
 
 Two gaps of the add and edit form in the terminal UI.

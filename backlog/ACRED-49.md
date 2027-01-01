@@ -1,7 +1,7 @@
 ---
 id: ACRED-49
 title: View and edit an account in the extension
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [extension, security]
@@ -17,7 +17,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T17:33:18Z
-updated: 2026-12-31T18:42:41Z
+updated: 2027-01-01T05:42:26Z
 ---
 
 Open a stored account in the popup, see what it holds, and change only what needs changing.

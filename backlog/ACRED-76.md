@@ -1,7 +1,7 @@
 ---
 id: ACRED-76
 title: Import accounts from other password managers
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [cli, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-53, ACRED-46]
 related: [ACRED-63]
 files: [internal/importer/, internal/cli/, internal/vault/, docs/, README.md]
 created: 2026-12-31T18:42:34Z
-updated: 2026-12-31T18:57:06Z
+updated: 2027-01-01T05:42:33Z
 ---
 
 Read the file that another password manager exports, show what is in it, and add its logins to acred.
