@@ -458,12 +458,12 @@ func ofAccount(alias string, err error) error {
 
 // usable refuses an account that an agent may no longer use: one that is turned
 // off for agents, is not there, or cannot be read.
-func (f *Filler) usable(ctx context.Context, alias string) error {
+func (f *Filler) usable(ctx context.Context, alias string) (vault.AccountSummary, error) {
 	account, err := f.Accounts.Lookup(ctx, alias)
 	if err != nil {
-		return err
+		return account, err
 	}
-	return refuseDenied(account, false)
+	return account, refuseDenied(account, false)
 }
 
 // listed reports whether a list would still tell an agent of the account that was
@@ -472,7 +472,8 @@ func (f *Filler) listed(ctx context.Context, alias string, timeout time.Duration
 	// The failure may be that the call ran out.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
-	return f.usable(ctx, alias) == nil
+	_, err := f.usable(ctx, alias)
+	return err == nil
 }
 
 // withheld is all an agent is told of a failure once it may not be told the name
@@ -768,11 +769,16 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	default:
 		args.Code = secret.TOTP.CodeAt(reservation.Step)
 	}
-	// The last point at which an agent's fill is refused for an account it may no
-	// longer use: commands may have run since the account was read. A change from
+	// The last point at which an agent's fill is refused for an account that
+	// changed: commands may have run since it was read. Its name may be another
+	// account's by now, so the time it was saved is compared too. A change from
 	// here on does not stop the fill.
 	if !opts.Person {
-		if err := f.usable(ctx, alias); err != nil {
+		now, err := f.usable(ctx, alias)
+		if err == nil && !now.SavedAt.Equal(account.SavedAt) {
+			err = vault.ErrReplaced
+		}
+		if err != nil {
 			return Result{}, err
 		}
 	}

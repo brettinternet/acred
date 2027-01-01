@@ -154,6 +154,10 @@ func (s *Service) Current(ctx context.Context, alias string) (*AccountSummary, e
 	}
 }
 
+// ErrReplaced refuses to go on with an account that was changed since it was
+// checked.
+var ErrReplaced = errors.New("the account was replaced after it was checked; retry")
+
 // Reveal reads the whole account that summary describes. It fails if the
 // account was replaced since summary was read, so a new secret is never used
 // under origins that were checked for the old one; the caller should retry.
@@ -172,7 +176,7 @@ func (s *Service) Reveal(ctx context.Context, summary AccountSummary) (Account, 
 	// The origins are compared too: a store may check its metadata against the
 	// secret only in this read.
 	if !cur.SavedAt.Equal(summary.SavedAt) || !slices.Equal(cur.Origins, summary.Origins) {
-		return Account{}, errors.New("the account was replaced after it was checked; retry")
+		return Account{}, ErrReplaced
 	}
 	return a, nil
 }

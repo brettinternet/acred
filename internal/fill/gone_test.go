@@ -33,9 +33,24 @@ func TestAccountGoneDuringAFill(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		// The name is another account's by then.
+		"name reused": func(t *testing.T, s *vault.Service, a vault.AccountSummary) {
+			if _, err := s.Rename(t.Context(), a, "moved", &totp.Queue{CacheDir: t.TempDir()}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Save(t.Context(), vault.Account{
+				Alias: a.Alias, Origins: a.Origins, Password: testPassword, CreatedVia: vault.CreatedViaCLI,
+			}, false); err != nil {
+				t.Fatal(err)
+			}
+		},
 	}
 	for name, change := range changes {
 		for _, written := range []bool{false, true} {
+			// After the write the name is listed again, and is the one the fill used.
+			if written && name == "name reused" {
+				continue
+			}
 			for _, opts := range []Options{{}, {Alias: "plain"}, {Person: true}} {
 				t.Run(fmt.Sprintf("%s written=%t named=%q person=%t", name, written, opts.Alias, opts.Person), func(t *testing.T) {
 					fx := newFixture(t)
@@ -59,12 +74,19 @@ func TestAccountGoneDuringAFill(t *testing.T) {
 					result, err := fx.filler.Fill(t.Context(), opts)
 					switch {
 					case !written && !opts.Person:
-						e, ok := errors.AsType[*acrederr.Error](err)
-						if !ok || slices.Contains(fx.browser.ops, "fill") {
+						if err == nil || slices.Contains(fx.browser.ops, "fill") {
 							t.Fatalf("filled: %+v, %v, %v", result, fx.browser.ops, err)
 						}
+						// A reused name is listed, so the failure may give it.
+						e, ok := errors.AsType[*acrederr.Error](err)
+						if opts.Alias != "" || name == "name reused" {
+							return
+						}
+						if !ok {
+							t.Fatal(err)
+						}
 						data, jsonErr := json.Marshal(e.Details)
-						if jsonErr != nil || opts.Alias == "" && strings.Contains(e.Message+string(data), "plain") {
+						if jsonErr != nil || strings.Contains(e.Message+string(data), "plain") {
 							t.Errorf("failure = %s %s, %v", e.Message, data, jsonErr)
 						}
 					case err != nil:
