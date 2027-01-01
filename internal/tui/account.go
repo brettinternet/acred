@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -24,6 +25,8 @@ type Value struct {
 	Command bool   // a command prints it
 	Asks    bool   // showing or copying it asks the person first
 	Off     bool   // it cannot be had; Reveal says why
+	// Previous, if set, is when this previous password was replaced.
+	Previous time.Time
 }
 
 // Revealed is one value, as a fill would enter it.
@@ -49,11 +52,44 @@ type account struct {
 	cursor  int
 	read    int // of values; an earlier one is out of date
 	cancel  context.CancelFunc
+	opened  bool // the previous passwords are in view
+	using   bool // one of them is being made the password
+	// declined says that the person answered no to that.
+	declined bool
+}
+
+// rows are what the account draws: its values, with the previous passwords
+// under one line, which has no name and opens them.
+func (a *account) rows() []Value {
+	var rows []Value
+	headed := false
+	for _, v := range a.values {
+		if !v.Previous.IsZero() {
+			if !headed {
+				rows, headed = append(rows, Value{}), true
+			}
+			if !a.opened {
+				continue
+			}
+		}
+		rows = append(rows, v)
+	}
+	return rows
+}
+
+// selected is the row under the cursor.
+func (a *account) selected() (Value, bool) {
+	rows := a.rows()
+	if a.cursor >= len(rows) {
+		return Value{}, false
+	}
+	return rows[a.cursor], true
 }
 
 // revealing is the value that is being shown or copied. There is at most one.
 type revealing struct {
 	alias, field string
+	previous     time.Time
 	show         bool
 	started      time.Time
 	cancel       context.CancelFunc
@@ -63,6 +99,7 @@ type revealing struct {
 // shown is the value that is drawn. Nothing else of the model holds it.
 type shown struct {
 	field, value string
+	previous     time.Time // of a previous password
 	until        time.Time // when it hides
 	codeEnds     time.Time // of a TOTP code
 }
@@ -91,6 +128,10 @@ type (
 		send bool
 	}
 	secondMsg struct{}
+	usedMsg   struct {
+		account *account
+		err     error
+	}
 )
 
 // awaited runs f off the update loop. acred does not end while it runs.
@@ -147,7 +188,7 @@ func (m *model) viewed(msg viewMsg) {
 		return
 	}
 	a.values, a.loaded = msg.values, true
-	a.cursor = clamp(a.cursor, 0, max(0, len(a.values)-1))
+	a.cursor = clamp(a.cursor, 0, max(0, len(a.rows())-1))
 }
 
 // accountsRead keeps the open account in step with the store.
@@ -185,8 +226,12 @@ func (m *model) summaryOf(alias string) vault.AccountSummary {
 
 func (m *model) accountKey(key string) tea.Cmd {
 	a := m.account
+	// While a password is put back, which may ask, nothing else starts.
+	if a.using && key != "esc" {
+		return nil
+	}
 	if delta, ok := listMove(key, m.pageRows()); ok {
-		a.cursor = clamp(a.cursor+delta, 0, max(0, len(a.values)-1))
+		a.cursor = clamp(a.cursor+delta, 0, max(0, len(a.rows())-1))
 		return nil
 	}
 	switch key {
@@ -202,38 +247,88 @@ func (m *model) accountKey(key string) tea.Cmd {
 		m.askRemove(s)
 		return nil
 	case "u":
-		return m.reveal(vault.FieldUsername, false)
+		return m.reveal(vault.FieldUsername, time.Time{}, false)
 	case "p":
-		return m.reveal(vault.FieldPassword, false)
+		return m.reveal(vault.FieldPassword, time.Time{}, false)
 	case "t":
-		return m.reveal(vault.FieldTOTP, false)
+		return m.reveal(vault.FieldTOTP, time.Time{}, false)
 	}
-	if len(a.values) == 0 {
+	v, ok := a.selected()
+	if !ok {
 		return nil
 	}
-	field := a.values[a.cursor].Name
+	if v.Name == "" {
+		if key == "enter" || key == "y" || key == "v" {
+			a.opened = !a.opened
+			if !a.opened && m.shown != nil && !m.shown.previous.IsZero() {
+				m.shown = nil
+			}
+		}
+		return nil
+	}
 	switch key {
 	case "enter", "y":
-		return m.reveal(field, false)
+		return m.reveal(v.Name, v.Previous, false)
 	case "v":
-		if m.shown != nil && m.shown.field == field {
+		if m.shown.is(v) {
 			m.shown = nil
 			return nil
 		}
-		return m.reveal(field, true)
+		return m.reveal(v.Name, v.Previous, true)
+	case "U":
+		if !v.Previous.IsZero() {
+			return m.useAgain(v.Previous)
+		}
 	}
 	return nil
 }
 
+// is reports that the value shown is that of v.
+func (s *shown) is(v Value) bool {
+	return s != nil && s.field == v.Name && s.previous.Equal(v.Previous)
+}
+
+// useAgain makes the previous password replaced at that time the password of
+// the open account.
+func (m *model) useAgain(replaced time.Time) tea.Cmd {
+	a := m.account
+	a.using, a.declined, m.shown = true, false, nil
+	client, ctx, alias, savedAt := m.client, m.ctx, a.alias, a.savedAt
+	live := func() bool { return m.account == a && a.using }
+	return m.asking(live, func() { a.declined = true }, func(ask Ask) tea.Msg {
+		return usedMsg{a, client.UseAgain(ctx, alias, savedAt, replaced, ask)}
+	})
+}
+
+// used says how putting a previous password back ended.
+func (m *model) used(msg usedMsg) tea.Cmd {
+	msg.account.using = false
+	switch {
+	case msg.account.declined:
+		m.message = "Not saved"
+		return nil
+	case msg.err != nil:
+		m.failed = msg.err
+		if !errors.Is(msg.err, vault.ErrChanged) {
+			return nil
+		}
+	default:
+		m.done = "Password put back"
+	}
+	return m.readAgain()
+}
+
 // reveal shows or copies one value of the open account. Both may wait for an
 // approval or for a TOTP period.
-func (m *model) reveal(field string, show bool) tea.Cmd {
+func (m *model) reveal(field string, previous time.Time, show bool) tea.Cmd {
 	if m.revealing != nil {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	alias := m.account.alias
-	m.revealing = &revealing{alias: alias, field: field, show: show, started: m.now(), cancel: cancel}
+	m.revealing = &revealing{
+		alias: alias, field: field, previous: previous, show: show, started: m.now(), cancel: cancel,
+	}
 	if show {
 		m.shown = nil
 	}
@@ -243,7 +338,7 @@ func (m *model) reveal(field string, show bool) tea.Cmd {
 		if ctx.Err() != nil {
 			return revealedMsg{err: ctx.Err()}
 		}
-		got, err := client.Reveal(ctx, alias, field, show)
+		got, err := client.Reveal(ctx, alias, field, previous, show)
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -288,11 +383,13 @@ func (m *model) revealed(msg revealedMsg) tea.Cmd {
 			until = got.Until
 		}
 		if m.screen == accountScreen && m.account != nil && m.account.alias == ran.alias && m.now().Before(until) {
-			m.shown = &shown{field: ran.field, value: got.Value, until: until, codeEnds: got.Until}
+			m.shown = &shown{
+				field: ran.field, previous: ran.previous, value: got.Value, until: until, codeEnds: got.Until,
+			}
 		}
 		return nil
 	}
-	return m.copiedAs(whatOf(ran.field), got, msg.copy)
+	return m.copiedAs(whatOf(ran.field, ran.previous), got, msg.copy)
 }
 
 // copiedAs says where what was copied, sends it to the terminal where that is
@@ -386,7 +483,10 @@ func labelOf(field string) string {
 }
 
 // whatOf names a value in a sentence.
-func whatOf(field string) string {
+func whatOf(field string, previous time.Time) string {
+	if !previous.IsZero() {
+		return "the previous password"
+	}
 	switch field {
 	case vault.FieldUsername:
 		return "the username"
@@ -401,9 +501,10 @@ func whatOf(field string) string {
 func (m *model) revealingSpans() []span {
 	t, r := m.theme, m.revealing
 	asks := m.account != nil && slices.ContainsFunc(m.account.values, func(v Value) bool {
-		return v.Name == r.field && v.Asks
+		return v.Name == r.field && v.Previous.Equal(r.previous) && v.Asks
 	})
-	text := "Copying " + whatOf(r.field) + "…"
+	what := whatOf(r.field, r.previous)
+	text := "Copying " + what + "…"
 	switch {
 	case r.cancelled:
 		text = "Cancelling…"
@@ -412,7 +513,7 @@ func (m *model) revealingSpans() []span {
 	case asks:
 		text = "Waiting for approval…"
 	case r.show:
-		text = "Reading " + whatOf(r.field) + "…"
+		text = "Reading " + what + "…"
 	}
 	spans := []span{{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}, {text, t.text}}
 	if !r.cancelled {
@@ -437,8 +538,18 @@ func (m *model) accountBody(height int) []string {
 	}
 
 	labels := ansi.StringWidth("Sites")
-	for _, v := range a.values {
-		labels = max(labels, ansi.StringWidth(displayText(labelOf(v.Name))))
+	rowLabel := func(v Value) string {
+		switch {
+		case v.Name == "":
+			return "Previous"
+		case !v.Previous.IsZero():
+			return v.Previous.Local().Format("  Jan 2 15:04")
+		}
+		return labelOf(v.Name)
+	}
+	values := a.rows()
+	for _, v := range values {
+		labels = max(labels, ansi.StringWidth(displayText(rowLabel(v))))
 	}
 	labels = min(labels, max(9, m.width/3)) + 2
 
@@ -483,7 +594,7 @@ func (m *model) accountBody(height int) []string {
 			last = len(lines) - 1
 		}
 	}
-	for i, v := range a.values {
+	for i, v := range values {
 		value, valueStyle, note := v.Value, t.text, ""
 		switch {
 		case v.Off:
@@ -497,16 +608,22 @@ func (m *model) accountBody(height int) []string {
 				value = "••••••"
 			}
 		}
+		if v.Name == "" {
+			value, valueStyle = "▸", t.muted
+			if a.opened {
+				value = "▾"
+			}
+		}
 		sh := m.shown
-		if sh != nil && sh.field == v.Name {
+		if sh.is(v) {
 			value, valueStyle = sh.value, t.text
 			if !sh.codeEnds.IsZero() {
 				value, note = grouped(value), strconv.Itoa(secondsUntil(m.now(), sh.codeEnds))+"s"
 			}
 		}
 		from := len(lines)
-		add(i == a.cursor, labelOf(v.Name), value, valueStyle, note)
-		if sh != nil && sh.field == v.Name {
+		add(i == a.cursor, rowLabel(v), value, valueStyle, note)
+		if sh.is(v) {
 			top, end = from, len(lines)
 		}
 	}

@@ -114,14 +114,19 @@ function item(label: string | Node, values: (string | Node)[], buttons: HTMLButt
 
 // Asks the host for one value. Nothing is returned where it refused, or the view
 // was left, by which its answer is dropped.
-async function asked<Op extends Reveal["op"]>(op: Op, viewed: Viewed, field: string) {
+async function asked<Op extends Reveal["op"]>(
+  op: Op,
+  viewed: Viewed,
+  field: string,
+  replaced_at?: string,
+) {
   const own = opened;
   // A code may be waited for, as a fill waits.
   say(viewed.asks ? "Waiting for approval…" : field === "totp" ? "Waiting for a TOTP code…" : "");
   waiting = true;
   mark();
   const { alias, saved_at } = viewed;
-  const { result, error } = await askSecret({ op, alias, field, saved_at });
+  const { result, error } = await askSecret({ op, alias, field, saved_at, replaced_at });
   if (own !== opened) return;
   waiting = false;
   mark();
@@ -134,11 +139,20 @@ async function asked<Op extends Reveal["op"]>(op: Op, viewed: Viewed, field: str
 }
 
 // A secret: that it is there, and "Show" and "Copy" where they are possible. A
-// passkey has neither.
-function secret(viewed: Viewed, name: string, label: string | Node, command: boolean) {
+// passkey has neither. With replaced, it is the previous password of that time,
+// and "more" are its further buttons.
+function secret(
+  viewed: Viewed,
+  name: string,
+  label: string | Node,
+  command: boolean,
+  replaced?: string,
+  more: HTMLButtonElement[] = [],
+) {
   // A code is six long, as most are.
   const masked = command ? "From a command" : name === "totp" ? "••••••" : "••••••••";
-  const what = name === "password" ? "password" : name === "totp" ? "TOTP code" : spelled(name);
+  let what = name === "password" ? "password" : name === "totp" ? "TOTP code" : spelled(name);
+  if (replaced) what = `password replaced ${when(replaced)}`;
   const can = name === "passkey" ? [] : viewed.may;
   const named = element("span", "");
   const left = element("span", "", { className: "left" });
@@ -150,11 +164,11 @@ function secret(viewed: Viewed, name: string, label: string | Node, command: boo
     const button = action("Copy", what);
     const done = copied(button);
     button.onclick = async () => {
-      if (await asked("copy", viewed, name)) done();
+      if (await asked("copy", viewed, name, replaced)) done();
     };
     buttons.push(button);
   }
-  const row = item(named, [masked], buttons);
+  const row = item(named, [masked], [...buttons, ...more]);
   const place = row.querySelector("dd")!;
 
   let timer: number | undefined; // while the value is shown
@@ -171,8 +185,9 @@ function secret(viewed: Viewed, name: string, label: string | Node, command: boo
   hiders.push(hide);
   show.onclick = async () => {
     if (timer !== undefined) return hide();
-    const result = await asked("show", viewed, name);
-    if (!result) return;
+    const result = await asked("show", viewed, name, replaced);
+    // Nothing is put behind a line that was closed while the person was asked.
+    if (!result || row.closest("details:not([open])")) return;
     const ends = result.expires_at ? Date.parse(result.expires_at) : undefined;
     const until = Math.min(Date.now() + SHOWN_FOR, ends ?? Infinity);
     place.className = "shown";
@@ -199,7 +214,58 @@ function secret(viewed: Viewed, name: string, label: string | Node, command: boo
   return row;
 }
 
-function shown(viewed: Viewed): HTMLElement[] {
+const when = (time: string) =>
+  new Date(time).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+// Makes the previous password the password, and shows the account as it is then.
+async function use(viewed: Viewed, replaced_at: string, ways: Ways): Promise<void> {
+  const own = opened;
+  const { alias, saved_at } = viewed;
+  hideAll();
+  say("Waiting for approval…");
+  waiting = true;
+  mark();
+  const { error } = await send({ op: "use", account: { alias, saved_at, replaced_at } });
+  if (own !== opened) return;
+  waiting = false;
+  mark();
+  say("");
+  if (!error) return openAccount(alias, ways);
+  fail(error.message);
+  reveal();
+  await send({ op: "seen" });
+}
+
+// The previous passwords, closed until opened.
+function previous(viewed: Viewed, ways: Ways): HTMLDivElement {
+  const list = element("dl", "");
+  for (const replaced of viewed.previous!) {
+    const again = action("Use again", `password replaced ${when(replaced)}`);
+    again.onclick = () => void use(viewed, replaced, ways);
+    list.append(secret(viewed, "password", when(replaced), false, replaced, [again]));
+  }
+  const closed = element("details", "");
+  closed.append(element("summary", "Previous passwords"), list);
+  // What is shown does not stay behind a closed line.
+  closed.ontoggle = () => {
+    if (closed.open) return;
+    for (const button of list.querySelectorAll("button")) {
+      if (button.textContent === "Hide") button.click();
+    }
+  };
+  const under = element("dd", "");
+  under.append(closed);
+  const row = element("div", "", { className: "previous" });
+  row.append(under);
+  return row;
+}
+
+function shown(viewed: Viewed, ways: Ways): HTMLElement[] {
   const rows = viewed.fields.map(({ name, value = "", secret: hidden, command }) => {
     const label = Object.hasOwn(LABELS, name) ? LABELS[name]! : isolated(name);
     if (hidden) return secret(viewed, name, label, !!command);
@@ -207,6 +273,13 @@ function shown(viewed: Viewed): HTMLElement[] {
     const what = name === "username" ? "username" : spelled(name);
     return item(label, [isolated(value)], [copy(what, value)]);
   });
+  if (viewed.previous?.length) {
+    // Under the password, or where it would be.
+    const at = viewed.fields.findLastIndex(
+      ({ name }) => name === "username" || name === "password",
+    );
+    rows.splice(at + 1, 0, previous(viewed, ways));
+  }
   return [...rows, item("Sites", viewed.origins.map(isolated))];
 }
 
@@ -261,7 +334,7 @@ export async function openAccount(alias: string, ways: Ways): Promise<void> {
     close.focus();
     return;
   }
-  values.replaceChildren(...shown(result));
+  values.replaceChildren(...shown(result, ways));
   if (away) offer(result, away, ways.edit);
   edit.disabled = false;
   edit.onclick = () => {

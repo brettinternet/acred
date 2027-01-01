@@ -66,6 +66,7 @@ func TestEditKeepsWhatItKeeps(t *testing.T) {
 			after := whole(t, store, "work")
 			want := before
 			want.Alias, want.Password, want.SavedAt = "work", testPassword+"-next", after.SavedAt
+			want.Previous = []vault.PreviousPassword{{Password: testPassword, Replaced: after.SavedAt, Origins: before.Origins}}
 			if !reflect.DeepEqual(after, want) {
 				t.Errorf("after = %+v %v %v, want %+v %v %v", after, after.SecretValues, after.Tokens,
 					want, want.SecretValues, want.Tokens)

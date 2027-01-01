@@ -394,6 +394,19 @@ dl .tools button::after {
   visibility: hidden;
 }
 
+/* The previous passwords, under one line across the row. */
+.previous > dd {
+  grid-column: 1 / -1;
+}
+
+.previous summary {
+  color: var(--quiet);
+}
+
+.previous dt {
+  white-space: nowrap;
+}
+
 /* The seconds a shown code has left. */
 .left:not(:empty) {
   margin-left: 0.5em;

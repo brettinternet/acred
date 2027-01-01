@@ -88,6 +88,10 @@ type Change struct {
 	// that changes it, which may also be deny.
 	Agents string `json:"agents,omitempty"`
 	Field  string `json:"field,omitempty"` // of a Show or Copy
+	// Previous says that a Show or Copy is of a previous password, and Restored
+	// that a save makes one the password again.
+	Previous bool `json:"previous,omitempty"`
+	Restored bool `json:"restored,omitempty"`
 	// Passkey says that an AddSite adds a passkey.
 	Passkey bool `json:"passkey,omitempty"`
 	// Command says that a Save's account runs a command, and Tokens names the
@@ -158,10 +162,12 @@ func (c Change) Text() (string, error) {
 	case (c.Operation == Show || c.Operation == Copy) && c.Field != "":
 		// A further field's name is quoted and escaped, as the alias is.
 		var what string
-		switch c.Field {
-		case "password":
+		switch {
+		case c.Previous:
+			what = "a previous password"
+		case c.Field == "password":
 			what = "the password"
-		case "totp":
+		case c.Field == "totp":
 			what = "a TOTP code"
 		default:
 			what = strconv.QuoteToASCII(c.Field)

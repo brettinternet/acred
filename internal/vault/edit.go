@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/brettinternet/acred/internal/origin"
 	"github.com/brettinternet/acred/internal/totp"
@@ -26,6 +27,9 @@ type Edit struct {
 	// AllowHTTP permits a new http site that is not this machine. A site that the
 	// account has stays as it is.
 	AllowHTTP bool
+	// Restore, if set, is when the previous password was replaced that becomes
+	// the password again. The password is then neither given nor kept.
+	Restore time.Time
 }
 
 // Normalized returns e with its sites, and the choice for each, in canonical
@@ -89,6 +93,13 @@ func (e Edit) Apply(old Account) (Account, error) {
 			return none, errors.New("a value to keep is one the account has, and is not given as well")
 		}
 	}
+	if !e.Restore.IsZero() {
+		previous, ok := old.PreviousAt(e.Restore)
+		if !ok || a.Password != "" || a.PasswordCommand != "" {
+			return none, ErrChanged
+		}
+		a.Password = previous.Password
+	}
 	a.Passkey, a.Tokens = old.Passkey, nil
 	if a.HasCommand() {
 		a.Tokens = old.Tokens
@@ -142,6 +153,10 @@ func (e Edit) validate(a, old Account) (Account, error) {
 	}
 	if a.Alias == old.Alias {
 		probe.Alias = stand
+	}
+	// One that was stored is not held to what a save asks of a new one.
+	if !e.Restore.IsZero() {
+		probe.Password = stand
 	}
 	for _, name := range e.Keep {
 		switch name {
@@ -202,6 +217,7 @@ func (s *Service) Edit(ctx context.Context, summary AccountSummary, edit Edit, q
 		return none, err
 	}
 	account.SavedAt = s.now()
+	account.keepPrevious(old)
 	if account.Alias != old.Alias {
 		return s.move(ctx, summary, account, queue)
 	}

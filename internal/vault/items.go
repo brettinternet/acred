@@ -255,7 +255,8 @@ func (s *Service) Compare(ctx context.Context, reach string, items []Item) ([]In
 			if err != nil {
 				return nil, OfAccount(item.Alias, remedied(item.Alias, reach, err))
 			}
-			in.Same = sameDocument(here.Metadata, item.Metadata, "saved_at") && sameDocument(here.Secret, item.Secret, "")
+			// Previous passwords alone are no difference: nothing says that there are any.
+			in.Same = sameDocument(here.Metadata, item.Metadata, "saved_at") && sameDocument(here.Secret, item.Secret, "previous")
 			if !in.Same {
 				in.Differs = differences(old, account)
 			}

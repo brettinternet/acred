@@ -13,6 +13,7 @@ import type {
   Replies,
   Reveal,
   Status,
+  Use,
   WireError,
 } from "./messages";
 import { pattern, webURL } from "./origins";
@@ -23,8 +24,9 @@ export interface Fill {
 }
 
 export let filling: Fill | undefined; // while a fill the person started runs
-// While a save, removal, or import does, which may wait for the person.
-let changing: { op: "save" | "remove" | "import"; alias: string } | undefined;
+// While a save, removal, import, or use of a previous password does, which may
+// wait for the person.
+let changing: { op: "save" | "remove" | "import" | "use"; alias: string } | undefined;
 let failure: Failure | undefined; // how the last of these, or a show or copy, failed
 // How the last import ended, until the settings page has shown it. It is lost
 // with the worker.
@@ -122,9 +124,10 @@ export async function outcome(): Promise<Replies["outcome"]> {
   return { result: { last: shown?.answered } };
 }
 
-// Saves or removes an account, or imports a file. It goes on if the page that
-// asked closes, as a popup may when the host asks the person.
-export async function change<Op extends "save" | "remove" | "import">(
+// Saves or removes an account, uses a previous password of it, or imports a
+// file. It goes on if the page that asked closes, as a popup may when the host
+// asks the person.
+export async function change<Op extends "save" | "remove" | "import" | "use">(
   op: Op,
   args: Extract<ExtensionRequest, { op: Op }>["args"] | undefined,
 ): Promise<Replies[Op]> {
@@ -167,11 +170,11 @@ export function reveal(port: chrome.runtime.Port): void {
     void chrome.runtime.lastError; // set for a page put in the back/forward cache
     gone = true;
   });
-  const once = async ({ op, alias, field, saved_at }: Reveal) => {
+  const once = async ({ op, alias, field, saved_at, replaced_at }: Reveal) => {
     port.onMessage.removeListener(once);
     let answered: Replies["show" | "copy"];
     try {
-      answered = await ask(op, { alias, field, saved_at });
+      answered = await ask(op, { alias, field, saved_at, replaced_at });
     } catch {
       answered = unavailable("the extension failed");
     }

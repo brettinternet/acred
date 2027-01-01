@@ -24,6 +24,7 @@ How a person looks at, edits, and uses a stored account in the popup. Opening an
 - The username and the further fields that are not secret are in view. A secret is eight bullets whatever its length, and a code six.
 - **Copy** changes to "Copied" for two seconds, which the status says too, for a screen reader.
 - **Show** changes to "Hide". A shown value hides again after 45 seconds, when the person leaves the view, and when the popup closes. It is in `ui-monospace`, which tells `l` from `1`, and draws its line breaks and tabs.
+- **Previous passwords**, under the password and closed until opened, have "Show", "Copy", and "Use again" for [each](design.md#previous-passwords).
 - **TOTP** shows and copies the current code, with the seconds it has left. The TOTP secret never leaves acred.
 - A value that comes from a [command](design.md#other-credential-managers) says "From a command" in place of its value. For a password or code, "Show" and "Copy" run the command, and opening the account does not. A username that a command prints has neither.
 - The focus starts on the first "Copy", and `Tab` reaches the rest in order. Each button is named for its field, such as "Copy password".

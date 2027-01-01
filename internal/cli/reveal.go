@@ -29,6 +29,9 @@ type accountDetail struct {
 	vault.AccountSummary
 	Values []accountValue
 	Tokens []string // the names that its commands get, sorted
+	// Previous are when the previous passwords were replaced, newest first. Each
+	// asks, or is off, as the password would.
+	Previous []time.Time
 }
 
 // accountValue is one value of an account, without what is secret.
@@ -62,6 +65,9 @@ func (o operations) view(ctx context.Context, alias string) (accountDetail, erro
 	}
 	withheld := o.withheld() != nil
 	detail := accountDetail{AccountSummary: summary, Tokens: tokenNames(account)}
+	for _, previous := range account.Previous {
+		detail.Previous = append(detail.Previous, previous.Replaced)
+	}
 	for _, name := range summary.Fields {
 		value := accountValue{Name: name}
 		switch {
@@ -97,9 +103,11 @@ type revealed struct {
 // show or copy it, as operation says. No command prints it. A refusal is
 // decided from the metadata, and comes before the secret is read, a command
 // runs, or the person is asked. savedAt is that of the account the client was
-// shown, and zero for a client that names none.
+// shown, and zero for a client that names none. A replaced that is not zero
+// asks for the previous password that was replaced then, which takes what the
+// password does.
 func (o operations) reveal(
-	ctx context.Context, operation, alias, field string, savedAt time.Time,
+	ctx context.Context, operation, alias, field string, savedAt, replaced time.Time,
 ) (revealed, error) {
 	var none revealed
 	if !o.grant.reveal {
@@ -125,6 +133,15 @@ func (o operations) reveal(
 	_, plain := summary.Values[field]
 	secret := false
 	switch {
+	case !replaced.IsZero():
+		// The account need not have a password now.
+		if field != vault.FieldPassword {
+			return noValue("only a password has previous ones")
+		}
+		secret = true
+		if err := o.allowSecret(ctx, operation, accounts, summary, field, true); err != nil {
+			return none, err
+		}
 	case !slices.Contains(summary.Fields, field):
 		return noValue("account " + shown(summary.Alias) + " has no such field")
 	case plain:
@@ -139,14 +156,14 @@ func (o operations) reveal(
 		}
 	case field == vault.FieldTOTP:
 		if o.grant.inBrowser {
-			if err := o.allowSecret(ctx, operation, accounts, summary, field); err != nil {
+			if err := o.allowSecret(ctx, operation, accounts, summary, field, false); err != nil {
 				return none, err
 			}
 		}
 		return o.code(ctx, accounts, summary)
 	case field == vault.FieldPassword || slices.Contains(summary.SecretFields, field):
 		secret = true
-		if err := o.allowSecret(ctx, operation, accounts, summary, field); err != nil {
+		if err := o.allowSecret(ctx, operation, accounts, summary, field, false); err != nil {
 			return none, err
 		}
 	default:
@@ -156,6 +173,13 @@ func (o operations) reveal(
 	account, err := accounts.Reveal(ctx, summary)
 	if err != nil {
 		return none, err
+	}
+	if !replaced.IsZero() {
+		previous, ok := account.PreviousAt(replaced)
+		if !ok {
+			return none, changedSinceShown()
+		}
+		return revealed{Value: previous.Password, Secret: true}, nil
 	}
 	value, command := account.SecretValues[field], ""
 	switch field {
@@ -175,7 +199,8 @@ func (o operations) reveal(
 // allowSecret refuses a value that the setting withholds, and asks the person
 // where the setting says to.
 func (o operations) allowSecret(
-	ctx context.Context, operation string, accounts *vault.Service, summary vault.AccountSummary, field string,
+	ctx context.Context, operation string, accounts *vault.Service, summary vault.AccountSummary,
+	field string, previous bool,
 ) error {
 	if err := o.withheld(); err != nil {
 		return err
@@ -183,7 +208,7 @@ func (o operations) allowSecret(
 	if o.grant.secrets != revealConfirm {
 		return nil
 	}
-	if err := o.askToReveal(ctx, confirm.Change{Operation: operation, Alias: summary.Alias, Field: field}); err != nil {
+	if err := o.askToReveal(ctx, confirm.Change{Operation: operation, Alias: summary.Alias, Field: field, Previous: previous}); err != nil {
 		return err
 	}
 	// The account may have been saved again while the person was asked.

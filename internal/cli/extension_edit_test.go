@@ -95,6 +95,7 @@ func TestExtensionEditKeepsWhatItKeeps(t *testing.T) {
 	after := h.account("work")
 	expected := *before
 	expected.Password, expected.SavedAt = typedPassword, after.SavedAt
+	expected.Previous = []vault.PreviousPassword{{Password: before.Password, Replaced: after.SavedAt, Origins: before.Origins}}
 	if !reflect.DeepEqual(*after, expected) {
 		t.Fatalf("after = %+v %v, want %+v %v", after, after.SecretValues, expected, expected.SecretValues)
 	}

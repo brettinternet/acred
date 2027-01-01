@@ -41,7 +41,11 @@ type Client interface {
 	View(ctx context.Context, alias string) (values []Value, tokens []string, err error)
 	// Reveal returns one value of an account, to be shown or else copied. It may
 	// wait for the person's approval or for a TOTP period.
-	Reveal(ctx context.Context, alias, field string, show bool) (Revealed, error)
+	// A previous that is not zero is of the previous password replaced then.
+	Reveal(ctx context.Context, alias, field string, previous time.Time, show bool) (Revealed, error)
+	// UseAgain makes a previous password of the account, as it was saved at
+	// savedAt, its password. It may ask the person a question.
+	UseAgain(ctx context.Context, alias string, savedAt, replaced time.Time, ask Ask) error
 	// Writable reports why no account can be saved.
 	Writable(ctx context.Context) error
 	// Site is what a typed site is saved as. It is ErrSiteHTTP for one that takes
@@ -405,6 +409,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.asked(msg)
 	case savedMsg:
 		cmd = m.saved(msg)
+	case usedMsg:
+		cmd = m.used(msg)
 	case removedMsg:
 		cmd = m.removed(msg)
 	case fileOpenedMsg:

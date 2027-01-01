@@ -576,6 +576,7 @@ var helpColumns = [2][]helpSection{{
 		{"u p", "copy user, pass"},
 		{"t", "copy TOTP code"},
 		{"v", "show, hide"},
+		{"U", "use previous"},
 	}},
 }, {
 	{"Accounts", []helpEntry{
@@ -787,6 +788,9 @@ func (m *model) statusRow(left []span) string {
 	case m.screen == accountScreen:
 		help = []span{{"enter", t.key}, {" copy  ", t.muted}, {"v", t.key}, {" show  ", t.muted},
 			{"esc", t.key}, {" back", t.muted}}
+		if v, ok := m.account.selected(); ok && !v.Previous.IsZero() {
+			help = append([]span{{"U", t.key}, {" use again  ", t.muted}}, help...)
+		}
 	case m.filling != nil:
 		help = nil
 		if m.screen == listScreen {

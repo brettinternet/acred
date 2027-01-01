@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/vault"
 )
 
 // opens opens the popup on an account's view.
@@ -203,4 +204,52 @@ func TestRevealOutlivesItsPopup(t *testing.T) {
 	if got := pasted(t); got != password {
 		t.Fatalf("copied %q", got)
 	}
+}
+
+// TestPersonUsesAPreviousPassword opens the previous passwords, shows and copies
+// one, and puts it back.
+func TestPersonUsesAPreviousPassword(t *testing.T) {
+	p := newPerson(t)
+	const next = "made-up-next-password" // gitleaks:allow (made up)
+	p.save(t, vault.Account{Alias: alias, Origins: []string{p.approved}, Username: username, Password: next})
+	login := p.approved + "/login"
+	p.x.OpenTab(t, login)
+	popup := p.opens(t, login, alias)
+	if p.x.Eval(t, popup, `function () {
+		const closed = document.querySelector("#values details");
+		return closed && !closed.open && !document.querySelector("#values details button").checkVisibility()
+	}`) != "true" {
+		t.Fatal("the previous passwords are not closed under one line")
+	}
+	p.x.Eval(t, popup, `function () { document.querySelector("#values summary").click() }`)
+	pushes := func(does, operation string) {
+		t.Helper()
+		eventually(t, does, func() bool {
+			return p.x.Eval(t, popup, fmt.Sprintf(`function () {
+				const button = document.querySelector('#values details [aria-label^="%s "]:enabled');
+				button?.click();
+				return !!button;
+			}`, does)) == "true"
+		})
+		if got := question(t); got.Operation != operation {
+			t.Fatalf("asked %+v", got)
+		}
+		answer(t, true)
+	}
+	pushes("Show", confirm.Show)
+	p.has(t, popup, password)
+	pushes("Copy", confirm.Copy)
+	eventually(t, "the copy", func() bool { return pasted(t) == password })
+	pushes("Use again", confirm.Edit)
+	eventually(t, "the account as it is then", func() bool {
+		summary, err := p.store.Lookup(t.Context(), alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		account, err := p.store.Reveal(t.Context(), summary)
+		return err == nil && account.Password == password && len(account.Previous) == 1 && account.Previous[0].Password == next
+	})
+	eventually(t, "the view again, closed", func() bool {
+		return p.x.Eval(t, popup, `function () { return document.querySelector("#values details")?.open === false }`) == "true"
+	})
 }

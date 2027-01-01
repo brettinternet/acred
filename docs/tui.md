@@ -115,10 +115,12 @@ There is no passphrase, and no SSH server in acred.
 | `u` `p` `t`     | Copy the username, password, or TOTP code at once |
 | `v`             | Show the value, or hide it                        |
 | `e` `d`         | [Edit, remove](#changing-accounts)                |
+| `U`             | Use the selected previous password again          |
 | `esc`           | Cancel what runs, else go back                    |
 
 - The username and the further fields that are not secret are in view. A secret is eight bullets whatever its length, and a TOTP code six.
 - Passwords and secret further fields are shown and copied as [`tui.reveal`](#passwords-and-secret-fields) says. The rest always can be.
+- "Previous", under the password, opens and closes the [previous passwords](design.md#previous-passwords), each by when it was replaced. They are shown and copied as the password is.
 - What is shown or copied is what a fill would enter. A value that comes from a [command](design.md#other-credential-managers) runs it, and opening the account does not.
 - A TOTP code is the current one, and the TOTP secret is never shown or copied. It takes a period from the [TOTP queue](design.md#totp-queue), so that an agent signing in at the same moment gets another code, and so may wait for the next one. It has at least 10 seconds left when it is first given. Showing or copying again while it is valid gives the same code.
 - A shown value hides after 45 seconds, when its code ends, when the person leaves the account, and when the TUI quits.

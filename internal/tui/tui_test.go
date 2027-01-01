@@ -59,7 +59,9 @@ func (c *fakeClient) View(context.Context, string) ([]Value, []string, error) {
 	return c.values, c.tokens, nil
 }
 
-func (c *fakeClient) Reveal(_ context.Context, _, field string, _ bool) (Revealed, error) {
+func (c *fakeClient) UseAgain(context.Context, string, time.Time, time.Time, Ask) error { return nil }
+
+func (c *fakeClient) Reveal(_ context.Context, _, field string, _ time.Time, _ bool) (Revealed, error) {
 	return c.secrets[field], nil
 }
 
@@ -600,5 +602,39 @@ func TestCtrlCQuitsAfterAPasteThatLeavesASequenceOpen(t *testing.T) {
 		}
 		cancel()
 		_ = keys.Close()
+	}
+}
+
+// The previous passwords are under the password, closed until opened, and one is
+// shown as the password is.
+func TestPreviousPasswordsAreClosedUntilOpened(t *testing.T) {
+	replaced := time.Date(2026, 1, 2, 15, 4, 0, 0, time.Local)
+	m := start(t, &fakeClient{
+		accounts: accounts(t, "github"),
+		values: []Value{
+			{Name: "password", Secret: true},
+			{Name: "password", Secret: true, Previous: replaced},
+		},
+		secrets: map[string]Revealed{"password": {Value: "made-up-old", Secret: true}},
+	})
+	press(t, m, "o")
+	if got := screenText(m); !strings.Contains(got, "Previous") || strings.Contains(got, "Jan 2 15:04") {
+		t.Fatalf("closed = %s", got)
+	}
+	press(t, m, "j", "enter", "j", "v")
+	if got := screenText(m); !strings.Contains(got, "Jan 2 15:04") || !strings.Contains(got, "made-up-old") ||
+		strings.Count(got, "made-up-old") != 1 || !strings.Contains(got, "use again") {
+		t.Fatalf("opened = %s", got)
+	}
+	press(t, m, "k", "enter")
+	if got := screenText(m); strings.Contains(got, "made-up-old") {
+		t.Fatalf("closed again = %s", got)
+	}
+	// While one is put back nothing else asks, since its question would take
+	// the place of that one, and its yes would be given to the wrong question.
+	m.account.using = true
+	press(t, m, "d")
+	if m.ask != nil {
+		t.Fatalf("asked %q while putting back", m.ask.text)
 	}
 }

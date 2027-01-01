@@ -22,6 +22,9 @@ import (
 	"github.com/brettinternet/acred/internal/vault"
 )
 
+// opUse is the extension's request to make a previous password the password.
+const opUse = "use"
+
 // The values of extension.save.
 const (
 	saveConfirm = "confirm"
@@ -164,7 +167,7 @@ func (d Dependencies) answer(
 		asks, _ := fillSetting(file)
 		opts := fill.Options{Alias: request.Alias, TargetID: request.Tab, AskPerson: asks == fillConfirm}
 		return ops.fill(ctx, open, opts)
-	case confirm.Save, confirm.Remove, confirm.Import:
+	case confirm.Save, confirm.Remove, confirm.Import, opUse:
 		if setting == saveDeny {
 			return nil, deniedBySetting()
 		}
@@ -173,6 +176,9 @@ func (d Dependencies) answer(
 		}
 		if request.Op == confirm.Remove {
 			return removeFromExtension(ctx, ops, request.Args)
+		}
+		if request.Op == opUse {
+			return useFromExtension(ctx, ops, request.Args)
 		}
 		return saveFromExtension(ctx, ops, request.Args)
 	}
@@ -374,6 +380,8 @@ func cannotAsk(change confirm.Change) error {
 			"acred cannot ask you here, so nothing was imported; run acred import <file> in a terminal", nil)
 	case setting != saveAllow:
 		return notPermitted("acred cannot ask you to confirm here, so nothing changed; extension.save is confirm", nil)
+	case len(change.Added) > 0 && change.Restored:
+		return notPermitted(nothing+"put it back with acred tui in a terminal", nil)
 	case len(change.Added) > 0 && change.Fixed:
 		return notPermitted(nothing+"a passkey or command stays, so add the site with acred tui in a terminal", nil)
 	case len(change.Added) > 0:
@@ -574,7 +582,8 @@ func decodeArgs(args json.RawMessage, v any) error {
 	if err != io.EOF || !uniqueKeys(args) {
 		return &usageError{msg: "the extension saves alias, origins, username, password, totp, fields, " +
 			"secret_fields, agents, match, replaces, keep, and anyway, views and removes by alias, " +
-			"shows and copies by alias, field, and saved_at, and imports data; it takes nothing else"}
+			"shows and copies by alias, field, saved_at, and replaced_at, uses a previous password " +
+			"again by alias, saved_at, and replaced_at, and imports data; it takes nothing else"}
 	}
 	return nil
 }
@@ -589,6 +598,8 @@ type viewedAccount struct {
 	// Match is the choice of each site that is not website, by site.
 	Match  map[string]string `json:"match,omitempty"`
 	Fields []viewedValue     `json:"fields"`
+	// Previous are when the previous passwords were replaced, newest first.
+	Previous []time.Time `json:"previous,omitempty"`
 	// May are those of show and copy that are possible for a secret, and Asks
 	// says that the person is asked first.
 	May  []string `json:"may"`
@@ -620,6 +631,7 @@ func viewForExtension(ctx context.Context, ops operations, args json.RawMessage)
 	viewed := viewedAccount{
 		Alias: detail.Alias, Origins: detail.Origins, SavedAt: detail.SavedAt, Agents: detail.Agents,
 		Match: detail.Match, Fields: make([]viewedValue, len(detail.Values)), May: []string{},
+		Previous: detail.Previous,
 	}
 	if ops.withheld() == nil {
 		viewed.May = append(viewed.May, confirm.Show)
@@ -786,6 +798,27 @@ func httpSite(n int, site origin.Rule, only bool) string {
 		return message
 	}
 	return fmt.Sprintf("site %d is http; run %s in a terminal", n, command)
+}
+
+// useFromExtension makes a previous password of the account that was viewed its
+// password again.
+func useFromExtension(ctx context.Context, ops recorded, args json.RawMessage) (any, error) {
+	var in struct {
+		Alias      string    `json:"alias"`
+		SavedAt    time.Time `json:"saved_at"`
+		ReplacedAt time.Time `json:"replaced_at"`
+	}
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	if in.SavedAt.IsZero() || in.ReplacedAt.IsZero() {
+		return nil, &usageError{msg: "a previous password is used again by the saved_at and replaced_at that were viewed"}
+	}
+	saved, err := ops.useAgain(ctx, in.Alias, in.SavedAt, in.ReplacedAt)
+	if err != nil {
+		return nil, err
+	}
+	return savedAccount{saved.Alias, saved.Origins}, nil
 }
 
 func removeFromExtension(ctx context.Context, ops recorded, args json.RawMessage) (any, error) {
