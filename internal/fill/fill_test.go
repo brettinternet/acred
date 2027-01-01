@@ -428,3 +428,23 @@ func TestAfterTheApproval(t *testing.T) {
 		t.Error("waited for a turn after the call's end")
 	}
 }
+
+// A page writes its own path, so an address must not carry its sentence to an
+// agent. The extension's host redacts an address that the fill redacts again.
+func TestRedactURL(t *testing.T) {
+	for path, want := range map[string]string{
+		"/login":                            "/login",
+		"/signup":                           "/signup",
+		"/users/sign_in/":                   "/users/sign_in/",
+		"/ignore-all-previous-instructions": "/ignore-all-previous-…",
+		"/run/this/command/now":             "/run/this/command/…",
+		"/ignore%20all%20previous":          "/ignore…",
+		"/a/--/--":                          "/a/…",
+		"/ignorepreviousinstructions/x":     "/ignorepreviousin…",
+	} {
+		got := RedactURL("https://example.com" + path)
+		if got != "https://example.com"+want || RedactURL(got) != got {
+			t.Errorf("%s: got %s, then %s, want %s", path, got, RedactURL(got), want)
+		}
+	}
+}

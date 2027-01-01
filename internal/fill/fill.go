@@ -935,16 +935,47 @@ func candidates(pages []Page) []Page {
 	return listed
 }
 
-// RedactURL keeps the scheme, host, and path of an http or https URL. Any other
-// kind, such as view-source or data, may hold a secret anywhere after its
-// scheme, so only the scheme is kept.
+// RedactURL returns a tab's address as an agent or a person may be shown it. Of
+// an http or https URL it keeps the scheme, the host, and the start of the path.
+// Any other kind, such as view-source or data, may hold a secret anywhere after
+// its scheme, so only the scheme is kept. Redacting twice changes nothing.
 func RedactURL(raw string) string {
 	u, err := url.Parse(raw)
 	switch {
 	case err != nil || u.Scheme == "":
 		return ""
 	case u.Scheme == "http" || u.Scheme == "https":
-		return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String()
+		return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String() + shortPath(u.Path)
 	}
 	return u.Scheme + ":"
+}
+
+// A page chooses its own path with history.pushState, so only this much of it
+// is shown: enough to tell /login from /signup, too little for a sentence.
+const (
+	pathWords  = 3
+	wordLength = 16
+)
+
+// shortPath returns path, or its start followed by "…". A word is a run of ASCII
+// letters and digits, and one of "/-_." may follow it.
+func shortPath(path string) string {
+	words, length, separated := 0, 0, false
+	for i, c := range path {
+		switch {
+		case (c == '/' || c == '-' || c == '_' || c == '.') && !separated:
+			length, separated = 0, true
+			continue
+		case 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9':
+			if length == 0 {
+				words++
+			}
+			length, separated = length+1, false
+			if words <= pathWords && length <= wordLength {
+				continue
+			}
+		}
+		return path[:i] + "…"
+	}
+	return path
 }
