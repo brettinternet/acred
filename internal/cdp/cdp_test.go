@@ -489,7 +489,8 @@ func TestCallException(t *testing.T) {
 	if _, ok := errors.AsType[*ScriptError](err); !ok {
 		t.Fatalf("Call = %v, want *ScriptError", err)
 	}
-	if strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "x is not a function") {
+	// Nothing of what was thrown, which a page may choose, and the step.
+	if err.Error() != "the page script failed at fill" {
 		t.Errorf("Call error = %q", err)
 	}
 }

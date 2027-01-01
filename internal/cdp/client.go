@@ -408,7 +408,7 @@ func (c *Client) isolatedGlobal(ctx context.Context, session string) (string, er
 	if err != nil {
 		return "", err
 	}
-	if err := eval.exception(); err != nil {
+	if err := eval.failed(pageScript, "start"); err != nil {
 		return "", err
 	}
 	if eval.Result.ObjectID == "" {
@@ -454,39 +454,37 @@ type remoteObject struct {
 	ObjectID            string          `json:"objectId"`
 	Value               json.RawMessage `json:"value"`
 	UnserializableValue string          `json:"unserializableValue"`
-	Description         string          `json:"description"`
 }
 
 type evalResult struct {
-	Result           remoteObject `json:"result"`
-	ExceptionDetails *struct {
-		Text      string        `json:"text"`
-		Exception *remoteObject `json:"exception"`
-	} `json:"exceptionDetails"`
+	Result remoteObject `json:"result"`
+	// ExceptionDetails is set when a script threw or rejected. What it holds is
+	// not decoded: a page can choose its text, class, and name.
+	ExceptionDetails *struct{} `json:"exceptionDetails"`
 }
 
-// exception reports a thrown script error by its message line only, so a
-// stack or source excerpt holding an argument cannot leak.
-func (e evalResult) exception() error {
-	d := e.ExceptionDetails
-	if d == nil {
+// failed reports whether the script threw, or returned what is not JSON. This
+// is the one way out for both, and repeats nothing of the reply.
+func (e evalResult) failed(script, step string) error {
+	if e.ExceptionDetails == nil && e.Result.UnserializableValue == "" {
 		return nil
 	}
-	msg := d.Text
-	if d.Exception != nil && d.Exception.Description != "" {
-		if desc, _, _ := strings.Cut(d.Exception.Description, "\n"); !strings.Contains(msg, desc) {
-			msg += " " + desc
-		}
-	}
-	return &ScriptError{Message: msg}
+	return &ScriptError{Script: script, Step: step}
 }
 
-// ScriptError is an exception thrown by a function run in a realm.
+// ScriptError is a failure of one of acred's scripts in a page, in acred's
+// words alone.
 type ScriptError struct {
-	Message string
+	Script string // "page script" or "passkey script"
+	Step   string // the operation that failed, or "start"
 }
 
-func (e *ScriptError) Error() string { return "page script: " + e.Message }
+func (e *ScriptError) Error() string { return "the " + e.Script + " failed at " + e.Step }
+
+const (
+	pageScript    = "page script"
+	passkeyScript = "passkey script"
+)
 
 // realm is an isolated world in one document, addressed by its global object handle.
 type realm struct {
@@ -502,7 +500,7 @@ type callArgument struct {
 
 // Call runs an operation of the page script.
 func (r *realm) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
-	return r.Run(ctx, fill.Script, op, arg)
+	return r.call(ctx, pageScript, op, fill.Script, op, arg)
 }
 
 // Main returns a realm for the passkey script in the page's own world: the
@@ -515,7 +513,7 @@ func (r *realm) Main(ctx context.Context) (fill.Realm, error) {
 	if err != nil {
 		return nil, r.c.realmErr(err)
 	}
-	if err := eval.exception(); err != nil {
+	if err := eval.failed(passkeyScript, "start"); err != nil {
 		return nil, err
 	}
 	if eval.Result.ObjectID == "" {
@@ -528,7 +526,7 @@ func (r *realm) Main(ctx context.Context) (fill.Realm, error) {
 type mainRealm struct{ world realm }
 
 func (m *mainRealm) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
-	return m.world.Run(ctx, fill.PasskeyScript, op, arg)
+	return m.world.call(ctx, passkeyScript, op, fill.PasskeyScript, op, arg)
 }
 
 func (m *mainRealm) Close() error { return nil }
@@ -536,6 +534,11 @@ func (m *mainRealm) Close() error { return nil }
 // Run runs function with this bound to the realm's global object and returns
 // its JSON result, awaiting a returned promise. Tests use it to read a page.
 func (r *realm) Run(ctx context.Context, function string, args ...any) (json.RawMessage, error) {
+	return r.call(ctx, "script", "run", function, args...)
+}
+
+// call is Run, with what to call a failure of the function.
+func (r *realm) call(ctx context.Context, script, step, function string, args ...any) (json.RawMessage, error) {
 	arguments := make([]callArgument, len(args))
 	for i, a := range args {
 		arguments[i] = callArgument{Value: a}
@@ -549,13 +552,16 @@ func (r *realm) Run(ctx context.Context, function string, args ...any) (json.Raw
 		"awaitPromise":        true,
 	}, &res)
 	if err != nil {
-		return nil, r.c.realmErr(err)
-	}
-	if err := res.exception(); err != nil {
+		err = r.c.realmErr(err)
+		// A page can have a reply that Chrome cannot return, as a cyclic one,
+		// which Chrome refuses in words of its own.
+		if _, ok := errors.AsType[*commandError](err); ok {
+			err = fmt.Errorf("%w: %w", &ScriptError{Script: script, Step: step}, err)
+		}
 		return nil, err
 	}
-	if res.Result.UnserializableValue != "" {
-		return nil, fmt.Errorf("page script returned %s, which JSON cannot represent", res.Result.UnserializableValue)
+	if err := res.failed(script, step); err != nil {
+		return nil, err
 	}
 	if len(res.Result.Value) == 0 {
 		return json.RawMessage("null"), nil
