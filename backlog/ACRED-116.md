@@ -5,7 +5,7 @@ status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T03:32:45Z
-updated: 2027-01-01T04:56:53Z
+updated: 2027-01-01T05:00:42Z
 ---
 
 Three cases on Linux in which an error does not say, or says wrongly, what the keyring holds afterward.
@@ -31,8 +31,8 @@ Three cases on Linux in which an error does not say, or says wrongly, what the k
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 90b81c0db1d2: mise exec -- task ci
+  Evidence: ran 70c4b722c6e9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 90b81c0db1d2: sh -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $base HEAD -- "*_test.go")" && test "$(git diff $base HEAD -- "*_test.go" | grep -c "^-[^-]")" = 2 && ! git diff $base HEAD -- "*_test.go" | grep "^+.*t\.Skip"'
+  Evidence: ran 70c4b722c6e9: sh -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $base HEAD -- "*_test.go")" && test "$(git diff $base HEAD -- "*_test.go" | grep -c "^-[^-]")" = 2 && ! git diff $base HEAD -- "*_test.go" | grep "^+.*t\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed 90b81c0db1d2: Read at 90b81c0: the Linux store paragraph of design.md follows the refused and unanswered removal; README, docs, and help say nothing else about it

@@ -1,11 +1,11 @@
 ---
 id: ACRED-117
 title: Hold the names of tokens to the rule for accounts
-status: todo
+status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T03:38:39Z
-updated: 2027-01-01T04:21:49Z
+updated: 2027-01-01T05:03:11Z
 ---
 
 Small things about names, found by the worker of ACRED-113 and the verifier of ACRED-95, and left out of both.
@@ -21,12 +21,18 @@ Small things about names, found by the worker of ACRED-113 and the verifier of A
 
 ## Acceptance criteria
 
-- [ ] token add refuses a name that starts with a hyphen and says what a name can be; a token stored under one can be removed by the command that acred prints
-- [ ] The remedy for a field named passkey reaches the store of the account
-- [ ] For an account or token stored under a name that acred refuses, no command is printed that acred then refuses
+- [x] token add refuses a name that starts with a hyphen and says what a name can be; a token stored under one can be removed by the command that acred prints
+  Evidence: ran 253ab724901c: sh -c 'mise exec -- go test -count=1 -v ./internal/cli -run "^TestCommandsPrintedForRefusedNames$" | grep -e "--- PASS: TestCommandsPrintedForRefusedNames"'
+- [x] The remedy for a field named passkey reaches the store of the account
+  Evidence: ran 253ab724901c: sh -c 'mise exec -- go test -count=1 -v ./internal/cli -run "^TestCommandsPrintedForRefusedNames$" | grep -e "--- PASS: TestCommandsPrintedForRefusedNames"'
+- [x] For an account or token stored under a name that acred refuses, no command is printed that acred then refuses
+  Evidence: ran 253ab724901c: sh -c 'mise exec -- go test -count=1 -v ./internal/cli -run "^TestCommandsPrintedForRefusedNames$" | grep -e "--- PASS: TestCommandsPrintedForRefusedNames"'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 253ab724901c: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 253ab724901c: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^[+].*t[.]Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 253ab724901c: Read the diff against docs/design.md (Names, Tokens, item fields updated), README, and token add/rm help; describes implemented behavior only; task check:format passes
