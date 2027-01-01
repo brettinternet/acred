@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"net"
 	"os"
 	"slices"
 	"strings"
@@ -57,6 +59,7 @@ var (
 type secretClient interface {
 	unlock(ctx context.Context) error
 	search(ctx context.Context, attrs map[string]string) ([]dbus.ObjectPath, error)
+	locked(ctx context.Context) (bool, error)
 	attributes(ctx context.Context, item dbus.ObjectPath) (map[string]string, error)
 	secret(ctx context.Context, item dbus.ObjectPath) ([]byte, error)
 	// create replaces only an item whose attributes are identical.
@@ -199,14 +202,21 @@ func (s *secretServiceStore) Put(ctx context.Context, alias string, metadata, se
 }
 
 // unanswered is the failure err of a save in which the keyring did not answer a
-// create, or the removal of an older item, in time. Either may have been carried
+// create, or the removal of an older item (see noAnswer). Either may have been carried
 // out, or may yet be, so it says which item is in use as far as a look at the
 // keyring tells. removingLater says that the removal was of items saved later
 // than this one.
 func unanswered(ctx context.Context, c secretClient, alias, metadata string, removingLater bool, err error) error {
-	const late = "the Secret Service did not answer in time"
+	const late = "the Secret Service did not answer"
 	const restart = "restart the keyring service (GNOME Keyring or KWallet)"
 	items, lookErr := findItems(ctx, c, aliasAttributes(alias))
+	// A service started anew for one that died is locked, and shows no items.
+	if lookErr == nil {
+		var locked bool
+		if locked, lookErr = c.locked(ctx); locked {
+			lookErr = ErrNotUnlocked
+		}
+	}
 	var message string
 	cause := ErrUnsettled
 	// Where the item is among them, newest first.
@@ -397,6 +407,16 @@ func isGone(err error) bool {
 	return false
 }
 
+// noAnswer reports that a call got no answer from the service itself, so that
+// it may have been carried out: the time limit ran out, the service left the bus
+// before it replied, or the connection closed.
+func noAnswer(err error) bool {
+	_, broken := errors.AsType[*net.OpError](err)
+	return broken || dbusErrorName(err) == "org.freedesktop.DBus.Error.NoReply" ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, dbus.ErrClosed) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
 func storeError(ctx context.Context, err error) error {
 	switch {
 	case err == nil, errors.Is(err, ErrNotFound), acrederr.CodeOf(err) != "":
@@ -409,9 +429,9 @@ func storeError(ctx context.Context, err error) error {
 	message := "the Secret Service failed; try again, or restart GNOME Keyring or KWallet"
 	cause := err
 	switch name := dbusErrorName(err); {
-	case errors.Is(err, context.DeadlineExceeded): // callTimeout; ctx is still live
+	case noAnswer(err):
 		cause = fmt.Errorf("%w: %w", ErrNoAnswer, err)
-		message = "the Secret Service did not answer in time; restart the keyring service (GNOME Keyring or KWallet)"
+		message = "the Secret Service did not answer; restart the keyring service (GNOME Keyring or KWallet)"
 	case errors.Is(err, errNoCollection):
 		cause = fmt.Errorf("%w: %w", ErrNoCollection, err)
 		message = "the keyring has no default collection; create one with your keyring manager"
@@ -568,7 +588,7 @@ func (c *dbusClient) prompt(ctx context.Context, path dbus.ObjectPath) (dbus.Var
 			return result, errPromptDismissed
 		case signal, ok := <-signals:
 			if !ok {
-				return result, errors.New("vault: D-Bus connection closed during a prompt")
+				return result, fmt.Errorf("vault: %w during a prompt", dbus.ErrClosed)
 			}
 			if signal.Path != path || signal.Name != ssPrompt+".Completed" {
 				continue
@@ -589,6 +609,16 @@ func (c *dbusClient) search(ctx context.Context, attrs map[string]string) ([]dbu
 	var items []dbus.ObjectPath
 	err := c.call(ctx, c.collection, ssCollection+".SearchItems", attrs).Store(&items)
 	return items, err
+}
+
+func (c *dbusClient) locked(ctx context.Context) (bool, error) {
+	var value dbus.Variant
+	if err := c.call(ctx, c.collection, "org.freedesktop.DBus.Properties.Get", ssCollection, "Locked").Store(&value); err != nil {
+		return false, err
+	}
+	var locked bool
+	err := value.Store(&locked)
+	return locked, err
 }
 
 func (c *dbusClient) attributes(ctx context.Context, item dbus.ObjectPath) (map[string]string, error) {

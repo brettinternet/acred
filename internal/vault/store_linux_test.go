@@ -3,9 +3,11 @@
 package vault
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"os"
@@ -37,11 +39,16 @@ type fakeSecretService struct {
 	afterSearch                     func() // runs once, as another process would
 	whileCreating                   func()
 	whileDeleting                   func()
-	// unanswered makes create time out, having saved if savesUnanswered.
-	unanswered, savesUnanswered bool
+	// unanswered, if set, is how create fails, having saved if savesUnanswered.
+	unanswered      error
+	savesUnanswered bool
+	// isLocked makes the collection locked, which then lists nothing.
+	isLocked bool
 	// removesUnanswered makes a delete that fails with deleteErr remove the item.
 	removesUnanswered bool
 }
+
+var errNoReply = dbus.Error{Name: "org.freedesktop.DBus.Error.NoReply"}
 
 // gnome-keyring's answer for a deleted item's path.
 var errGone = dbus.Error{Name: "org.freedesktop.DBus.Error.UnknownMethod"}
@@ -63,6 +70,9 @@ func (f *fakeSecretService) close() {
 
 func (f *fakeSecretService) search(_ context.Context, attrs map[string]string) ([]dbus.ObjectPath, error) {
 	var found []dbus.ObjectPath
+	if f.isLocked {
+		return found, f.searchErr
+	}
 next:
 	for path, it := range f.items {
 		for k, v := range attrs {
@@ -78,6 +88,8 @@ next:
 	}
 	return found, f.searchErr
 }
+
+func (f *fakeSecretService) locked(context.Context) (bool, error) { return f.isLocked, f.searchErr }
 
 func (f *fakeSecretService) attributes(_ context.Context, path dbus.ObjectPath) (map[string]string, error) {
 	if f.attributesErr != nil {
@@ -106,8 +118,8 @@ func (f *fakeSecretService) create(ctx context.Context, label string, attrs map[
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if f.unanswered && !f.savesUnanswered {
-		return "", context.DeadlineExceeded
+	if f.unanswered != nil && !f.savesUnanswered {
+		return "", f.unanswered
 	}
 	if f.items == nil {
 		f.items = make(map[dbus.ObjectPath]fakeItem)
@@ -121,8 +133,8 @@ func (f *fakeSecretService) create(ctx context.Context, label string, attrs map[
 	f.next++
 	path := dbus.ObjectPath(fmt.Sprintf("/item/%d", f.next))
 	f.items[path] = fakeItem{label, attrs, secret}
-	if f.unanswered {
-		return "", context.DeadlineExceeded
+	if f.unanswered != nil {
+		return "", f.unanswered
 	}
 	return path, nil
 }
@@ -289,17 +301,24 @@ func TestSecretServiceCancelledDelete(t *testing.T) {
 	}
 }
 
-// The error of a save that the keyring did not answer in time says which item
+// The error of a save that the keyring did not answer says which item
 // is in use, or how to find out.
 func TestSecretServiceUnansweredPut(t *testing.T) {
 	for name, tc := range map[string]struct {
 		saves, answers bool
 		cause          error
 		says           string
+		fails          error // nil is the time limit
 	}{
-		"saved":     {true, true, ErrSaved, "what was saved, which is in use"},
-		"not saved": {false, true, ErrUnsettled, "what it held before is in use, though it may still save it"},
-		"no answer": {false, false, ErrUnsettled, "not known; restart"},
+		"saved":     {true, true, ErrSaved, "what was saved, which is in use", nil},
+		"not saved": {false, true, ErrUnsettled, "what it held before is in use, though it may still save it", nil},
+		"no answer": {false, false, ErrUnsettled, "not known; restart", nil},
+		// The bus's answer for a service that died, and a lost connection.
+		"died, saved":  {true, true, ErrSaved, "what was saved, which is in use", errNoReply},
+		"died, unseen": {true, false, ErrUnsettled, "not known; restart", errNoReply},
+		"closed":       {true, true, ErrSaved, "what was saved, which is in use", io.EOF},
+		// Started anew by the bus, it is locked and lists nothing.
+		"died, locked": {true, true, ErrUnsettled, "not known; restart", errNoReply},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakeSecretService{}
@@ -307,9 +326,12 @@ func TestSecretServiceUnansweredPut(t *testing.T) {
 			if err := s.Put(t.Context(), "github", meta(1), []byte("v1")); err != nil {
 				t.Fatal(err)
 			}
-			f.unanswered, f.savesUnanswered = true, tc.saves
+			f.unanswered, f.savesUnanswered = cmp.Or(tc.fails, error(context.DeadlineExceeded)), tc.saves
 			if !tc.answers {
 				f.whileCreating = func() { f.searchErr = context.DeadlineExceeded }
+			}
+			if name == "died, locked" {
+				f.whileCreating = func() { f.isLocked = true }
 			}
 			err := s.Put(t.Context(), "github", meta(2), []byte("v2"))
 			if !acrederr.IsCode(err, acrederr.StoreUnavailable) || !errors.Is(err, tc.cause) ||
@@ -330,13 +352,16 @@ func TestSecretServiceEarlierPut(t *testing.T) {
 	}{
 		"not removed": {func(f *fakeSecretService) { f.deleteErr = errors.New("connection lost") }, nil,
 			"saved later is still in use"},
-		"unanswered create": {func(f *fakeSecretService) { f.unanswered, f.savesUnanswered = true, true }, nil,
+		"unanswered create": {func(f *fakeSecretService) { f.unanswered, f.savesUnanswered = context.DeadlineExceeded, true }, nil,
 			"saved later is in use; restart"},
 		"unanswered removal, carried out": {func(f *fakeSecretService) {
 			f.deleteErr, f.removesUnanswered = context.DeadlineExceeded, true
-		}, ErrSaved, "did not answer in time, but it holds what was saved, which is in use"},
+		}, ErrSaved, "did not answer, but it holds what was saved, which is in use"},
 		"unanswered removal, not carried out": {func(f *fakeSecretService) { f.deleteErr = context.DeadlineExceeded },
 			ErrUnsettled, "saved later is in use now and may still be removed"},
+		"removal carried out by a service that died": {func(f *fakeSecretService) {
+			f.deleteErr, f.removesUnanswered = errNoReply, true
+		}, ErrSaved, "did not answer, but it holds what was saved, which is in use"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakeSecretService{}
