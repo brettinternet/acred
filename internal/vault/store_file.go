@@ -302,7 +302,7 @@ func (s *fileStore) listOf(ctx context.Context, keep func(alias string) bool) ([
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, &UnreadableError{err}
 		}
 		records = append(records, Record{Alias: e.alias, Metadata: e.metadata})
 	}

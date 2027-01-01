@@ -130,6 +130,27 @@ func (o operations) summaries(ctx context.Context, pageURL string) ([]vault.Acco
 	return vault.Fitting(summaries, page, o.grant.person), nil
 }
 
+// unnamed is err as an agent that named no account is told it. An account that
+// cannot be read may be one it is not to be told of, so of the failure only the
+// code is kept, with the command that shows a person which account it is.
+func (o operations) unnamed(err error) error {
+	if _, ok := errors.AsType[*vault.UnreadableError](err); !ok {
+		return err
+	}
+	refusal := &acrederr.Error{Code: "error"}
+	if coded, ok := errors.AsType[*acrederr.Error](err); ok {
+		refusal.Code = coded.Code
+	}
+	list := "acred account list"
+	if name := o.deps.store.Name; name != "" {
+		// The person's shell may select another store.
+		list += " --store " + name
+	}
+	refusal.Message = "an account or token cannot be read; the person can see which one with " + list +
+		", run with the same store settings"
+	return refusal
+}
+
 // fill opens the store and, through connect, the browser for one fill, and
 // closes the browser after.
 func (o operations) fill(
@@ -211,6 +232,9 @@ func (o operations) fill(
 	filler := &fill.Filler{Browser: browser, Accounts: accounts, Queue: o.deps.Queue}
 	opts.Person = o.grant.person
 	result, err := filler.Fill(ctx, opts)
+	if !o.grant.person && opts.Alias == "" {
+		err = o.unnamed(err)
+	}
 	if again, ok := retryFor(opts, err); ok && o.grant.person {
 		return filler.Fill(ctx, again)
 	}
