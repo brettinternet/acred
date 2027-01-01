@@ -7,7 +7,7 @@ priority: low
 labels: [cli, security]
 parent: ACRED-51
 created: 2026-12-31T23:10:52Z
-updated: 2027-01-01T03:46:27Z
+updated: 2027-01-01T04:13:36Z
 ---
 
 A name of an account from an earlier build may hold an invisible direction mark. `acred account list` prints it raw, so it can read as another name.
@@ -20,7 +20,7 @@ A name of an account from an earlier build may hold an invisible direction mark.
 ## Acceptance criteria
 
 - [x] A name that holds U+202E is quoted wherever a command prints it as text, and an ordinary name is not; --json is unchanged
-  Evidence: ran 15287b416d60: mise exec -- go test -count=1 ./internal/cli ./internal/vault -run 'HiddenName|ShellQuoteOfHidden|BackupKeepsWhatASave|AccountCheck|ReportAcredError' -v # Tests: a stored name with U+202E is quoted by account list and check, in failure details and in advised commands; --json gives it as it is; restore and list quote a zero width space; ShellQuote reads back in bash.
+  Evidence: ran e3410b0bebec: sh /tmp/verify95-sx/criterion1.sh # Independent: every command over a file store with U+202E, U+200B, U+2066, U+00AD, tab, DEL names: none raw; ordinary names and --json byte-identical to merge-base (probes in /tmp/verify95-sx, temporary)
 
 ## Definition of done
 

@@ -1,11 +1,11 @@
 ---
 id: ACRED-116
 title: Say what the Linux keyring holds after an interrupted write
-status: todo
+status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T03:32:45Z
-updated: 2027-01-01T03:49:56Z
+updated: 2027-01-01T04:09:36Z
 ---
 
 Three cases on Linux in which an error does not say, or says wrongly, what the keyring holds afterward.

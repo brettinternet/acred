@@ -7,7 +7,7 @@ priority: low
 labels: [security]
 blocked_by: [ACRED-83]
 created: 2026-12-31T19:42:41Z
-updated: 2027-01-01T04:08:24Z
+updated: 2027-01-01T04:09:23Z
 ---
 
 Add and use an account's passkey in a browser reached through the extension.
