@@ -1,11 +1,11 @@
 ---
 id: ACRED-121
 title: Say what happened in the page when an account is withheld
-status: in-progress
+status: done
 type: bug
 priority: low
 created: 2027-01-01T04:05:18Z
-updated: 2027-01-01T05:48:19Z
+updated: 2027-01-01T05:55:01Z
 ---
 
 When an account is withheld from an agent because it changed during the call, the message that takes the place of the error says less than acred knows, or something that did not happen.
@@ -24,13 +24,13 @@ By the verifier of ACRED-103, by trying it, with `withheld` in `internal/fill/fi
 ## Acceptance criteria
 
 - [x] The message for a withheld account says that the form was submitted or that values may be in the page only where that may be so
-  Evidence: ran 3dfe76af94be: sh -c 'mise exec -- go test ./internal/fill/ -count=1 -v -run "Withheld|AccountGone|DeniedAccount|PasskeyNotUndone|PasskeyAccountDenied|PasskeyPutBack|AfterDetection"'
+  Evidence: ran 3b0345940ce8: sh -c 'mise exec -- go test ./internal/fill/ -count=1 -v -run "Withheld|AccountGone|DeniedAccount|PasskeyNotUndone|PasskeyAccountDenied|PasskeyPutBack|AfterDetection"'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran c228faa1bf6f: mise exec -- task ci
+  Evidence: ran 3b0345940ce8: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran c228faa1bf6f: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(Now|f)?\("'
+  Evidence: ran 3b0345940ce8: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(Now|f)?\("'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed c228faa1bf6f: c228faa: docs/design.md states the withheld messages, the unreadable store, details.submitted left out after an unanswered submit, and a passkey whose account is gone; no code reads a missing details.submitted as false (CLI prints what is there, extension reads only result.submitted); no command or flag added
+  Evidence: claimed 3b0345940ce8: Read by the supervisor at c228faa: the failure contract, Fill and submit, and Registering in docs/design.md against fill.go and passkey.go. a18af0a changes two expected messages of ACRED-122.
