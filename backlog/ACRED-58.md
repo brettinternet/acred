@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-53, ACRED-41, ACRED-46]
 files: [internal/activity/, internal/cli/, internal/tui/, extension/, docs/]
 created: 2026-12-31T18:05:39Z
-updated: 2027-01-01T06:33:47Z
+updated: 2027-01-01T06:33:54Z
 ---
 
 Keep a short record of sign-ins, refusals, and changes, and show it to the person.
@@ -61,6 +61,9 @@ Notifications of the operating system, sending the record anywhere, and a settin
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 408f9a6ec14f: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 408f9a6ec14f: sh -c 'b="$(git merge-base main HEAD)"; ! git diff "$b" -- "*_test.go" | grep -qE "^-func Test|^\+.*t\.Skip" && test -z "$(git diff --diff-filter=D --name-only "$b" -- "*_test.go")"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 408f9a6ec14f: read README, docs/, examples, and acred activity help against the code; one review pass, its five findings fixed

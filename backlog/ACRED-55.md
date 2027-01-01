@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2027-01-01T06:16:52Z
+updated: 2027-01-01T06:38:49Z
 ---
 
 One click, key press, or call signs in all the way, when a site asks for the username, the password, and the code on pages of their own.
@@ -67,17 +67,17 @@ Pressing anything else, such as "Stay signed in?" or a choice of second factor, 
 ## Acceptance criteria
 
 - [x] A sign-in that asks for the username, password, and code on separate pages takes one click in the popup, one acred fill, and one call over MCP
-  Evidence: ran 25d2e6a4579c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -v -tags browser ./internal/e2e -run 'TestFollowSignIn|TestTwoStepLogin|TestPersonFillsFromThePopup'
+  Evidence: ran 4301835734b1: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -v -tags browser ./internal/e2e -run 'TestFollowSignIn|TestTwoStepLogin|TestPersonFillsFromThePopup'
 - [x] A password or a code is submitted at most once, and a site that asks again ends the sign-in with asked_again
-  Evidence: ran 25d2e6a4579c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -v -tags browser ./internal/fill ./internal/e2e -run 'TestFollowsASignIn|TestFollowSignIn|TestLaterPages'
+  Evidence: ran 4301835734b1: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -v -tags browser ./internal/fill ./internal/e2e -run 'TestFollowsASignIn|TestFollowSignIn|TestLaterPages'
 - [x] Each step checks the page's origin again before the secret is read, and a page of another site gets nothing
-  Evidence: ran 25d2e6a4579c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -v -tags browser ./internal/fill ./internal/e2e -run 'TestFollowsASignIn|TestFollowSignIn'
+  Evidence: ran 4301835734b1: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -v -tags browser ./internal/fill ./internal/e2e -run 'TestFollowsASignIn|TestFollowSignIn'
 - [x] The result says which fields were filled and why the sign-in ended, and a page that comes after a submitted step never makes it a failure
-  Evidence: ran 25d2e6a4579c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -v -tags browser ./internal/fill ./internal/e2e -run 'TestFollowsASignIn|TestLaterPages|TestNoCodeAfterTheDeadline|TestFollowSignIn'
+  Evidence: ran 4301835734b1: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -v -tags browser ./internal/fill ./internal/e2e -run 'TestFollowsASignIn|TestLaterPages|TestNoCodeAfterTheDeadline|TestFollowSignIn'
 - [x] An account without TOTP takes no longer to sign in than before once its password was submitted
-  Evidence: ran 25d2e6a4579c: mise exec go -- go test -count=1 -v ./internal/fill -run TestStopsWithNothingLeft
+  Evidence: ran 4301835734b1: mise exec go -- go test -count=1 -v ./internal/fill -run TestStopsWithNothingLeft
 - [x] A call over MCP ends within 60 seconds
-  Evidence: ran 25d2e6a4579c: mise exec go -- go test -count=1 -v ./internal/fill -run TestNoCodeAfterTheDeadline # no later step writes after 55s; 3s to finish and 2s to clear; a code turn past it is not reserved
+  Evidence: ran 4301835734b1: mise exec go -- go test -count=1 -v ./internal/fill -run TestNoCodeAfterTheDeadline # no later step writes after 55s; 3s to finish and 2s to clear; a code turn past it is not reserved
 
 ## Definition of done
 
