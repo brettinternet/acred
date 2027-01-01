@@ -1,11 +1,11 @@
 ---
 id: ACRED-123
 title: Act on a save that failed after it was written
-status: in-progress
+status: done
 type: bug
 priority: medium
 created: 2027-01-01T04:32:31Z
-updated: 2027-01-01T06:25:37Z
+updated: 2027-01-01T06:32:41Z
 ---
 
 What calls a store does not yet use what ACRED-116 lets it say: `vault.ErrSaved`, a save that failed after the item was written and is in use, and `vault.ErrUnsettled`, one of which that is not known. Both come from the Linux keyring. The second case below can cost a passkey that works.
@@ -25,17 +25,17 @@ By the worker of ACRED-116, from reading, not run:
 ## Acceptance criteria
 
 - [x] A passkey whose first save was written although the store failed is given to the page, and one of which that is not known leaves the old passkey in use or says that it may be lost
-  Evidence: ran 749ad2e523a2: mise exec go -- go test -count=1 -v ./internal/fill -run 'TestPasskeyFirstSaveStoreFailure|TestPasskeyPutBackStoreFailure|TestPasskeyNotUndone'
+  Evidence: ran 69dbe80463d1: mise exec go -- go test -count=1 -v ./internal/fill -run 'TestPasskeyFirstSaveStoreFailure|TestPasskeyPutBackStoreFailure|TestPasskeyNotUndone'
 - [x] A registration, restore, or rename whose save was written or may have been does not say that nothing was saved
-  Evidence: ran 749ad2e523a2: mise exec go -- go test -count=1 -v ./internal/fill ./internal/cli ./internal/vault -run 'TestPasskeyFirstSaveStoreFailure|TestRestoreStoppedAtAWrittenSave|TestRenameFailingHalfway|TestFileStoreChangeThatCannotBeSynced'
+  Evidence: ran 69dbe80463d1: mise exec go -- go test -count=1 -v ./internal/fill ./internal/cli ./internal/vault -run 'TestPasskeyFirstSaveStoreFailure|TestRestoreStoppedAtAWrittenSave|TestRenameFailingHalfway|TestFileStoreChangeThatCannotBeSynced'
 - [x] On Linux, a removal that was not answered says whether the account is still there, or how to find out
-  Evidence: ran 749ad2e523a2: sh -c './scripts/test-linux-keyring.sh vault 2>&1 | grep -e "--- PASS: TestSecretServiceUnansweredDelete " -e "--- PASS: TestSecretServiceUnansweredBeforeDelete " -e "^ok " | wc -l | grep -qw 3'
+  Evidence: ran 69dbe80463d1: sh -c './scripts/test-linux-keyring.sh vault 2>&1 | grep -e "--- PASS: TestSecretServiceUnansweredDelete " -e "--- PASS: TestSecretServiceUnansweredBeforeDelete " -e "^ok " | wc -l | grep -qw 3'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 749ad2e523a2: task ci
+  Evidence: ran 69dbe80463d1: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 749ad2e523a2: sh -c 'git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -e "^-func Test" -e "^-.*t\.Skip" -e "^-.*t\.Error" -e "^-.*t\.Fatal" | wc -l | grep -qw 0'
+  Evidence: ran 69dbe80463d1: sh -c 'git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -e "^-func Test" -e "^-.*t\.Skip" -e "^-.*t\.Error" -e "^-.*t\.Fatal" | wc -l | grep -qw 0'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 749ad2e523a2: mise exec -- task check:format # Read README, docs and help against the diff: docs/design.md states the failed-save behavior of registration (also with a removed or renamed account), rename, restore, Linux removal and the file store directory sync; no README or help text names it; task check:format passes
+  Evidence: ran 69dbe80463d1: mise exec -- task check:format # Read README, docs and help against the diff: docs/design.md states the failed-save behavior of registration (also with a removed or renamed account), rename, restore, Linux removal and the file store directory sync; no README or help text names it; task check:format passes
