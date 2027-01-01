@@ -253,7 +253,7 @@ A fill on another host by a person changes nothing about the account and does no
 
 A [passkey](#passkeys) is bound to its relying party, and the wider rule changes nothing of that: it only chooses the account, and a sign-in still requires the page's relying party ID to be the one the passkey was registered for.
 
-**No second copy.** A save of a new account whose username, ignoring case, an account of the same website has already says so, and offers that one instead: in the popup's form, whose button then saves a second one anyway, and at the prompt of `account add`, right after the username. Replacing that account there keeps its sites and adds the new ones.
+**No second copy.** A save of a new account whose username, ignoring case, an account of the same website has already says so, and offers that one instead: in the popup's form, whose button then saves a second one anyway, and at the prompt of `account add`, right after the username. Replacing that account there keeps its sites and adds the new ones, and [names what else is not kept](#adding-an-account).
 
 ### Adding an account
 
@@ -263,7 +263,7 @@ A site, typed at the prompt or given with `--site`, need not be an exact origin.
 
 `account rm` asks before it removes. `--yes` skips the question and is required without a terminal or with `--json`, where leaving it out is a usage error. An unknown name is reported first.
 
-`account add` with an existing name replaces the account, after confirmation, and keeps its [setting for agents](#what-agents-may-do-with-an-account) unless `--agents` is given; declining exits with status 1 and changes nothing. It needs a terminal, where secrets are entered at a prompt without echo, and is a usage error (status 2) without one, even when every field is a command and nothing is left to prompt for. TOTP accepts an `otpauth://` URI or a bare base32 secret.
+`account add` with an existing name replaces the account, after confirmation. The question, like that of [a second copy](#one-account-across-a-website), names what the new save does not keep unless it is given again: the TOTP secret, each further field by name, the commands, and a passkey, which cannot be given again. It keeps its [setting for agents](#what-agents-may-do-with-an-account) unless `--agents` is given; declining exits with status 1 and changes nothing. It needs a terminal, where secrets are entered at a prompt without echo, and is a usage error (status 2) without one, even when every field is a command and nothing is left to prompt for. TOTP accepts an `otpauth://` URI or a bare base32 secret.
 
 `account add --generate-password` replaces the password prompt with a random password; with `--password-command` it is a usage error. [`save_account`](#account-changes-over-mcp) takes `generate_password` for the same. The password is 24 characters from the system's random source, without modulo bias, with at least one lowercase letter, uppercase letter, digit, and symbol from `-_.!@#%*`. Its length and alphabet cannot be set. No command prints it and no agent is given it; a person can show or copy it in the [terminal UI](#terminal-ui).
 

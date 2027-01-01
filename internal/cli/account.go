@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -520,11 +521,8 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		if !ok {
 			return nil
 		}
-		question := fmt.Sprintf("Account %q has this username on this website. Replace it instead? [y/N] ", same.Alias)
-		if same.Passkey != nil {
-			question = fmt.Sprintf("Account %q has this username on this website, and a passkey for %s, which is lost "+
-				"if you replace it. Replace it instead? [y/N] ", same.Alias, same.Passkey.RPID)
-		}
+		question := replaceQuestion(ctx, accounts, same,
+			fmt.Sprintf("Account %q has this username on this website.", same.Alias), "Replace it instead?")
 		yes, err := askYesNo(ctx, deps.Prompter, question)
 		if err != nil || !yes {
 			return err
@@ -642,16 +640,48 @@ func confirmReplace(
 	case err != nil:
 		return nil, err
 	}
-	question := fmt.Sprintf("Account %q exists. Replace it? [y/N] ", alias)
-	if old.Passkey != nil {
-		question = fmt.Sprintf("Account %q exists and has a passkey for %s, which is lost. Replace it? [y/N] ",
-			alias, old.Passkey.RPID)
-	}
+	question := replaceQuestion(ctx, accounts, old, fmt.Sprintf("Account %q exists.", alias), "Replace it?")
 	yes, err := askYesNo(ctx, prompter, question)
 	if err == nil && !yes {
 		err = fmt.Errorf("account %q was not changed", alias)
 	}
 	return &old, err
+}
+
+// replaceQuestion asks about replacing old, after what lead says of it, and
+// names what the new save does not keep unless it is given again, never a value.
+func replaceQuestion(
+	ctx context.Context, accounts *vault.Service, old vault.AccountSummary, lead, ask string,
+) string {
+	// Only the secret says which values commands print. One that cannot be read,
+	// as of a damaged item, still has its names in the metadata.
+	account, err := accounts.Reveal(ctx, old)
+	if err != nil {
+		account = vault.Account{}
+	}
+	var lost []string
+	if old.TOTPDigits > 0 && account.TOTPCommand == "" {
+		lost = append(lost, "the TOTP secret")
+	}
+	for _, name := range slices.Sorted(slices.Values(slices.Concat(slices.Collect(maps.Keys(old.Values)), old.SecretFields))) {
+		lost = append(lost, fmt.Sprintf("the field %q", name))
+	}
+	if old.UsernameFromCommand {
+		lost = append(lost, "the username command")
+	}
+	if account.PasswordCommand != "" {
+		lost = append(lost, "the password command")
+	}
+	if account.TOTPCommand != "" {
+		lost = append(lost, "the TOTP command")
+	}
+	if len(lost) > 0 {
+		lead += " Not kept unless you give it again: " + strings.Join(lost, ", ") + "."
+	}
+	if old.Passkey != nil {
+		lead += fmt.Sprintf(" Its passkey for %s is lost.", old.Passkey.RPID)
+	}
+	return lead + " " + ask + " [y/N] "
 }
 
 // askYesNo asks a question whose default answer is no.

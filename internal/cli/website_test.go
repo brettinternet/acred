@@ -2,6 +2,7 @@ package cli
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -204,10 +205,25 @@ func TestPersonFillsTheExactAccountFirst(t *testing.T) {
 // The account that has the username is offered, and keeps its sites.
 func TestAddOffersTheSameUsername(t *testing.T) {
 	h := newHarness(t)
-	h.add(t, "work", saved, "")
-	h.prompt.replaceSame = "y"
-	h.prompt.answers = []string{"ann", testPassword + "2", ""}
+	h.prompt.answers = []string{"ann", testSeed, "1234"}
+	restore := h.approveSaves()
+	h.run(t, ExitOK, "account", "add", "work", "--site", saved, "--field", "tenant=acme", "--secret-field", "pin",
+		"--password-command", "echo from-command")
+	restore()
+	// Asked either way, it names what is not kept unless given again, and no value.
+	const lost = `Not kept unless you give it again: the TOTP secret, the field "pin", the field "tenant", the password command.`
+	asks := func(want string) {
+		t.Helper()
+		if !slices.Contains(h.prompt.prompts, want) {
+			t.Errorf("asked %q, want %q", h.prompt.prompts, want)
+		}
+	}
+	h.prompt.prompts, h.prompt.answers = nil, []string{"n"}
+	h.run(t, ExitError, "account", "add", "work", "--site", saved)
+	asks(`Account "work" exists. ` + lost + " Replace it? [y/N] ")
+	h.prompt.prompts, h.prompt.answers, h.prompt.replaceSame = nil, []string{"ann", testPassword + "2", ""}, "y"
 	h.run(t, ExitOK, "account", "add", "second", "--site", elsewhere)
+	asks(`Account "work" has this username on this website. ` + lost + " Replace it instead? [y/N] ")
 	got := h.account(t, "work")
 	if got.Password != testPassword+"2" || !reflect.DeepEqual(got.Origins, []string{saved, elsewhere}) {
 		t.Fatalf("account = %+v %v", got, got.Origins)
