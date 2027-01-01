@@ -1,11 +1,11 @@
 ---
 id: ACRED-125
 title: Do not tell an agent the name of a damaged account
-status: in-progress
+status: done
 type: bug
 priority: low
 created: 2027-01-01T04:37:28Z
-updated: 2027-01-01T04:58:38Z
+updated: 2027-01-01T05:10:05Z
 ---
 
 With the file store, an agent is told the name of an account whose file is damaged, whatever its setting for agents, since the setting is in the part that cannot be read.
@@ -22,15 +22,15 @@ With the file store, an agent is told the name of an account whose file is damag
 ## Acceptance criteria
 
 - [x] With the file store, list_accounts and a fill that names no account do not give an agent the name or the file of an account that cannot be read
-  Evidence: ran dc87d6b0e57e: mise exec -- go test ./internal/cli -run '^TestUnreadableAccountIsNotNamedToAgent$' -count=1 -v
+  Evidence: ran e4e1820f5cf9: mise exec -- go test ./internal/cli -run '^TestUnreadableAccountIsNotNamedToAgent$' -count=1 -v
 - [x] A person is still told which account it is and how to remove it
-  Evidence: ran dc87d6b0e57e: mise exec -- go test ./internal/cli -run '^(TestUnreadableAccountIsNotNamedToAgent|TestDoctorUnreadableAccount)$' -count=1 -v
+  Evidence: ran e4e1820f5cf9: mise exec -- go test ./internal/cli -run '^(TestUnreadableAccountIsNotNamedToAgent|TestDoctorUnreadableAccount)$' -count=1 -v
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran dc87d6b0e57e: mise exec -- task ci
+  Evidence: ran e4e1820f5cf9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran dc87d6b0e57e: sh -c 'test -z "$(git diff --diff-filter=DMR --name-only "$(git merge-base main HEAD)" HEAD -- "*_test.go")"'
+  Evidence: ran e4e1820f5cf9: sh -c 'test -z "$(git diff --diff-filter=DMR --name-only "$(git merge-base main HEAD)" HEAD -- "*_test.go")"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed dc87d6b0e57e: Read README, docs/ and help for statements about damaged or unreadable accounts: docs/design.md states what an agent and a person are told (new paragraph under What agents may do), and the two sentences about the file store and --account are corrected; README and help made no claim the change affects. task check:format passes in task ci.
+  Evidence: claimed e4e1820f5cf9: Read by the supervisor at dc87d6b: the new paragraph and the corrected sentences of docs/design.md against the code and its test.
