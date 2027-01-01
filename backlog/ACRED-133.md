@@ -8,7 +8,7 @@ labels: [extension, security]
 parent: ACRED-51
 blocked_by: [ACRED-59]
 created: 2027-01-01T12:41:33Z
-updated: 2027-01-01T18:10:13Z
+updated: 2027-01-01T19:49:56Z
 ---
 
 "Change password" in the popup refuses many real forms that a person finds plain, because the site marks no input with `autocomplete`.
@@ -37,20 +37,20 @@ These saved the account and filled nothing: a reset page that shows the new pass
 ## Acceptance criteria
 
 - [x] A change form whose inputs say in words which is the current, the new, and the confirmation is filled without marks
-  Evidence: ran 11b1461aec94: bash -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser ./internal/fill -run "TestSetPassword$" -v | grep -E "PASS: TestSetPassword/(microsoft-change|amazon-change|laravel-change-unmarked|laravel-current-last|de-change|fr-change|es-change) " | tee /dev/stderr | wc -l | grep -qw 7'
+  Evidence: ran 9cf9b708f363: bash -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser ./internal/fill -run "TestSetPassword$" -v | grep -E "PASS: TestSetPassword/(microsoft-change|amazon-change|laravel-change-unmarked|laravel-current-last|de-change|fr-change|es-change|framework-prefixes|marked-pair-unknown-words|marked-pair-pick|framework-id-current|spaced-label) " | tee /dev/stderr | wc -l | grep -qw 12'
 - [x] An input whose words do not say what it is gets no password, and the form is refused before anything is saved
-  Evidence: ran 23f406c00d74: bash -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser ./internal/fill -run "TestSetPassword$" -v | grep -E "PASS: TestSetPassword/(three-unmarked|current-last-unmarked|pin-before-new|security-answer-before|name-disagrees|title-disagrees|new-beside-verify|confirm-first-no-current) " | tee /dev/stderr | wc -l | grep -qw 8'
+  Evidence: ran 9cf9b708f363: bash -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser ./internal/fill -run "TestSetPassword$" -v | grep -E "PASS: TestSetPassword/(three-unmarked|current-last-unmarked|pin-before-new|security-answer-before|name-disagrees|title-disagrees|new-beside-verify|confirm-first-no-current|name-of-another-password|alta|icon-class-around|verification-slot|bracket-of-another|marked-current-says-new|hostile-name|new-main-password|current-su-password|title-says-new) " | tee /dev/stderr | wc -l | grep -qw 18'
 - [x] docs/design.md says which words and languages count
-  Evidence: ran 11b1461aec94: bash -c 'grep -F "in English, German, French, or Spanish" docs/design.md | grep -F "The words are" | grep -cF "for a confirmation"'
+  Evidence: ran 9cf9b708f363: bash -c 'grep -F "in English, German, French, or Spanish" docs/design.md | grep -F "The words are" | grep -cF "for a confirmation"'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 11b1461aec94: mise exec -- task ci
+  Evidence: ran 9cf9b708f363: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 11b1461aec94: bash -c 'base=$(git merge-base main HEAD) && git diff --quiet --diff-filter=D "$base" HEAD -- "*_test.go" && ! git diff -U0 "$base" HEAD -- "*_test.go" | grep -E "^\+.*(\.Skip|t\.SkipNow)" && git diff --stat "$base" HEAD -- "*_test.go"'
+  Evidence: ran 9cf9b708f363: bash -c 'base=$(git merge-base main HEAD) && git diff --quiet --diff-filter=D "$base" HEAD -- "*_test.go" && ! git diff -U0 "$base" HEAD -- "*_test.go" | grep -E "^\+.*(\.Skip|t\.SkipNow)" && git diff --stat "$base" HEAD -- "*_test.go"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 23f406c00d74: Read the change against README, docs/, and comments: docs/design.md 'Signing up and changing a password' states the rule, words, languages, and when an unfilled password is forgotten; README, extension-ui.md, and command help name no behavior that changed (rg for 'current password', 'unmarked', 'Fill again').
+  Evidence: claimed 9cf9b708f363: Verifier read the changed design.md sentences against page.js and ran forms for them at this head: shows-and-cannot-be-filled (table keycloak-update), aria-labelledby, create/choose labels, title as a whole phrase; README and command help are unchanged by the branch.
 
 ## Notes
 
