@@ -472,6 +472,20 @@ func TestPersonFillsAgainAfterAChange(t *testing.T) {
 	approve(t)
 	p.shows(t, "The new password is saved, but", "Restore old password")
 	unset := p.stored(t, alias).Password
+	// The site refuses it and shows its form again, so it is kept.
+	p.visit(t, id, "/login", "")
+	p.choose(t, alias)
+	p.closes(t)
+	p.visit(t, id, "/change", takesAway)
+	p.changePassword(t, alias)
+	approve(t)
+	p.shows(t, "The new password is saved, but", "Restore old password")
+	if p.stored(t, alias).Password != unset {
+		t.Fatal("forgot a password the site refused")
+	}
+
+	// One it took is the site's, so another is made next.
+	p.app.Password = unset
 	p.visit(t, id, "/login", "")
 	p.choose(t, alias)
 	p.closes(t)
