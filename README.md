@@ -190,6 +190,10 @@ The popup and the terminal UI are not affected. Approving a fill needs macOS; el
 one that debugs the browser. See
 [what agents may do with an account](docs/design.md#what-agents-may-do-with-an-account).
 
+To give one project's agent that project's accounts alone, add `"--account", "shop-*"` to the `args` of
+its acred server. That agent is told of no other account. An agent with a shell
+[is not stopped](docs/design.md#which-accounts-a-server-uses).
+
 For Playwright MCP, use this server in place of `chrome-devtools`:
 
 ```json

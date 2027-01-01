@@ -51,6 +51,9 @@ type Options struct {
 	// asks for more than is filled is not submitted, and after a fill that was
 	// not submitted the cursor goes on what is left.
 	Person bool
+	// Reaches reports whether the client reaches the account of this name. An
+	// account it does not reach is as one turned off for agents. Nil reaches all.
+	Reaches func(alias string) bool
 
 	// Approve asks the person before an agent's fill of an account set to
 	// confirm, naming the page's origin. Nil is a client that cannot ask, which
@@ -71,16 +74,24 @@ type Options struct {
 	Replace func(context.Context, vault.AccountSummary) error
 }
 
+func (o Options) reaches(alias string) bool { return o.Reaches == nil || o.Reaches(alias) }
+
 // refuseDenied refuses an agent's fill of an account that is turned off for
 // agents.
 func refuseDenied(account vault.AccountSummary, person bool) error {
 	if person || account.Agents != vault.AgentsDeny {
 		return nil
 	}
+	return turnedOff(account.Alias)
+}
+
+// turnedOff is the refusal of an account that is turned off for agents, and of
+// any name the client does not reach, whether or not an account has it.
+func turnedOff(alias string) error {
 	return &acrederr.Error{
 		Code:    acrederr.NotPermitted,
-		Message: fmt.Sprintf("the person has turned off account %q for agents", account.Alias),
-		Details: map[string]any{"alias": account.Alias},
+		Message: fmt.Sprintf("the person has turned off account %q for agents", alias),
+		Details: map[string]any{"alias": alias},
 	}
 }
 
@@ -386,6 +397,9 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	targetID := opts.TargetID
 	switch {
 	case opts.Alias != "":
+		if !opts.reaches(opts.Alias) {
+			return Result{}, turnedOff(opts.Alias)
+		}
 		if account, err = f.Accounts.Lookup(ctx, opts.Alias); err != nil {
 			return Result{}, err
 		}
@@ -400,7 +414,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		if err != nil {
 			return Result{}, err
 		}
-		found, err := f.pairs(ctx, pages, opts.Person)
+		found, err := f.pairs(ctx, pages, opts)
 		if err != nil {
 			return Result{}, err
 		}
@@ -422,7 +436,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	// With a target and no alias, only the page can say which accounts fit: a
 	// tab target is not among the pages.
 	if account.Alias == "" {
-		found, err := f.pairs(ctx, []Page{{ID: targetID, URL: reply.Origin}}, opts.Person)
+		found, err := f.pairs(ctx, []Page{{ID: targetID, URL: reply.Origin}}, opts)
 		if err != nil {
 			return Result{}, err
 		}
@@ -719,8 +733,8 @@ type pair struct {
 
 // pairs matches every tab with every saved account that the client may fill,
 // reading metadata alone.
-func (f *Filler) pairs(ctx context.Context, tabs []Page, person bool) ([]pair, error) {
-	accounts, err := f.Accounts.List(ctx, "")
+func (f *Filler) pairs(ctx context.Context, tabs []Page, opts Options) ([]pair, error) {
+	accounts, err := f.Accounts.ListOf(ctx, "", opts.reaches)
 	if err != nil {
 		return nil, err
 	}
@@ -731,7 +745,7 @@ func (f *Filler) pairs(ctx context.Context, tabs []Page, person bool) ([]pair, e
 			continue
 		}
 		for _, account := range accounts {
-			if account.Matches(o) && refuseDenied(account, person) == nil {
+			if account.Matches(o) && refuseDenied(account, opts.Person) == nil {
 				pairs = append(pairs, pair{Alias: account.Alias, ID: p.ID, URL: RedactURL(p.URL), account: account})
 			}
 		}

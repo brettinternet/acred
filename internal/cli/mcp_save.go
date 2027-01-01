@@ -20,19 +20,38 @@ import (
 // origin pattern there is no save_account tool.
 type savePolicy struct {
 	origins      []origin.Pattern
-	aliases      []string // path.Match globs; empty allows any alias
-	overwrite    bool     // may replace accounts that were not saved over MCP
-	unrestricted bool     // any alias, origin, and replacement
+	aliases      globs
+	overwrite    bool // may replace accounts that were not saved over MCP
+	unrestricted bool // any alias, origin, and replacement
+}
+
+// globs match the names of accounts, with the syntax of path.Match. None at all
+// matches every name.
+type globs []string
+
+func (g globs) match(alias string) bool {
+	return len(g) == 0 || slices.ContainsFunc(g, func(glob string) bool {
+		ok, _ := path.Match(glob, alias) // the syntax was checked at startup
+		return ok
+	})
+}
+
+// parseGlobs reads the globs of a flag.
+func parseGlobs(cmd *urfave.Command, flag string) (globs, error) {
+	values := cmd.StringSlice(flag)
+	for _, glob := range values {
+		if _, err := path.Match(glob, ""); err != nil || glob == "" {
+			return nil, &usageError{msg: fmt.Sprintf("--%s: invalid glob %q", flag, glob)}
+		}
+	}
+	return values, nil
 }
 
 // permitted reports whether the policy lets anything be saved.
 func (p savePolicy) permitted() bool { return p.unrestricted || len(p.origins) > 0 }
 
 func (p savePolicy) mayUseAlias(alias string) error {
-	if len(p.aliases) > 0 && !slices.ContainsFunc(p.aliases, func(glob string) bool {
-		ok, _ := path.Match(glob, alias) // the syntax was checked at startup
-		return ok
-	}) {
+	if !p.aliases.match(alias) {
 		return notPermitted("the alias matches no --allow-save-alias glob", map[string]any{"alias": alias, "allow_save_alias": p.aliases})
 	}
 	return nil
@@ -100,7 +119,7 @@ func savePolicyFlags() []urfave.Flag {
 }
 
 func parseSavePolicy(cmd *urfave.Command) (savePolicy, error) {
-	p := savePolicy{aliases: cmd.StringSlice("allow-save-alias"), overwrite: cmd.Bool("allow-overwrite")}
+	p := savePolicy{overwrite: cmd.Bool("allow-overwrite")}
 	for _, raw := range cmd.StringSlice("allow-save") {
 		// The parse error quotes its input, which may carry a password.
 		if strings.Contains(raw, "@") {
@@ -112,12 +131,9 @@ func parseSavePolicy(cmd *urfave.Command) (savePolicy, error) {
 		}
 		p.origins = append(p.origins, pattern)
 	}
-	for _, glob := range p.aliases {
-		if _, err := path.Match(glob, ""); err != nil || glob == "" {
-			return savePolicy{}, &usageError{msg: fmt.Sprintf("--allow-save-alias: invalid glob %q", glob)}
-		}
-	}
-	return p, nil
+	var err error
+	p.aliases, err = parseGlobs(cmd, "allow-save-alias")
+	return p, err
 }
 
 type saveInput struct {
@@ -134,7 +150,7 @@ type saveInput struct {
 }
 
 // addSaveTool registers save_account.
-func addSaveTool(server *mcp.Server, deps Dependencies, policy savePolicy) {
+func addSaveTool(server *mcp.Server, ops operations) {
 	input := schemaFor[saveInput]()
 	origins := input.Properties["origins"]
 	origins.Type, origins.Types, origins.MinItems = "array", nil, jsonschema.Ptr(1)
@@ -152,19 +168,23 @@ func addSaveTool(server *mcp.Server, deps Dependencies, policy savePolicy) {
 	}, "alias, origins (at least one), and optionally allow_http, username, password, generate_password, totp, "+
 		"fields, and secret_fields",
 		func(ctx context.Context, in saveInput) (accountView, error) {
-			return saveAccount(ctx, deps, policy, in)
+			return saveAccount(ctx, ops, in)
 		})
 }
 
 // saveAccount writes the account if the policy allows all of it. No error holds
 // the username, password, or seed; a refusal names the alias or origin refused.
-func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in saveInput) (accountView, error) {
+func saveAccount(ctx context.Context, ops operations, in saveInput) (accountView, error) {
 	var none accountView
+	policy := ops.grant.save
 	if err := checkNewAlias(in.Alias); err != nil {
 		return none, err
 	}
 	// The operation checks the grant again; here a refusal comes before those of
 	// what the grant would not let be saved anyway.
+	if err := ops.grant.mayName(in.Alias); err != nil {
+		return none, err
+	}
 	if err := policy.mayUseAlias(in.Alias); err != nil {
 		return none, err
 	}
@@ -195,7 +215,7 @@ func saveAccount(ctx context.Context, deps Dependencies, policy savePolicy, in s
 			return none, err
 		}
 	}
-	return operations{deps, mcpGrant(policy)}.save(ctx, account, in.AllowHTTP)
+	return ops.save(ctx, account, in.AllowHTTP)
 }
 
 // addFields gives an account that a client sent its further fields, their names

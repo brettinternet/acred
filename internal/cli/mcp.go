@@ -27,18 +27,28 @@ tool's MCP configuration (its browser and store can also be set in
    {"mcpServers": {"acred": {"command": "acred", "args": ["mcp"]}}}
 
 The agent can list accounts and fill them, and acred returns no password to it.
-acred account edit --agents limits which accounts it may use.
+acred account edit --agents limits which accounts any agent may use, and
+--account those of this server:
+
+   acred mcp --account 'dev-*'
+
 It cannot save accounts unless --allow-save names the sites it may save. For
 example, to allow only apps on this machine:
 
    acred mcp --allow-save 'http://localhost:*'`,
-		Flags: append(append(savePolicyFlags(), bindingFlags()...), storeFlag()),
-		// Each --allow-save and --allow-save-alias is one value: splitting
+		Flags: append(append(append([]urfave.Flag{
+			&urfave.StringSliceFlag{Name: "account", Usage: "list, fill, and save only accounts whose name matches a glob (repeatable)"},
+		}, savePolicyFlags()...), bindingFlags()...), storeFlag()),
+		// Each --account, --allow-save, and --allow-save-alias is one value: splitting
 		// 'dev-*,*' on the comma would allow every alias.
 		DisableSliceFlagSeparator: true,
 		Action: func(ctx context.Context, cmd *urfave.Command) error {
 			if cmd.Args().Present() {
 				return &usageError{msg: "mcp takes no arguments"}
+			}
+			accounts, err := parseGlobs(cmd, "account")
+			if err != nil {
+				return err
 			}
 			policy, err := parseSavePolicy(cmd)
 			if err != nil {
@@ -57,7 +67,9 @@ example, to allow only apps on this machine:
 			if err := binding.Profile.EnsureGitignore(); err != nil {
 				fmt.Fprintf(errOut, "acred: %v\n", err)
 			}
-			err = newMCPServer(ctx, build, deps, binding, policy).Run(ctx, deps.MCPTransport)
+			granted := mcpGrant(policy)
+			granted.accounts = accounts
+			err = newMCPServer(ctx, build, deps, binding, granted).Run(ctx, deps.MCPTransport)
 			if ctx.Err() != nil {
 				return nil // a signal is how the server is stopped
 			}
@@ -87,11 +99,11 @@ type fillInput struct {
 
 // newMCPServer builds the server. Its tool calls are cancelled with ctx, so a
 // fill that is waiting when the server is stopped cleans up and returns.
-func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, binding Binding, policy savePolicy) *mcp.Server {
+func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, binding Binding, granted grant) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "acred", Version: build.Version}, nil)
 	server.AddReceivingMiddleware(cancelWith(ctx), structuredToolErrors)
 
-	ops := operations{deps, mcpGrant(policy)}
+	ops := operations{deps, granted}
 	addTool(server, &mcp.Tool{
 		Name: "list_accounts",
 		Description: "List saved accounts, the origins each may be filled on, and the fields each can fill; " +
@@ -129,8 +141,8 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 		return ops.fill(ctx, deps.bound(binding),
 			fill.Options{Alias: in.Alias, Only: only, TargetID: in.Target, Submit: in.Submit})
 	})
-	if len(policy.origins) > 0 {
-		addSaveTool(server, deps, policy)
+	if len(granted.save.origins) > 0 {
+		addSaveTool(server, ops)
 	}
 	return server
 }

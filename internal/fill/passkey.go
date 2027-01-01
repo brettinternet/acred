@@ -123,7 +123,7 @@ func passkeyKept(err error, format string, args ...any) error {
 // registered. Without one the new key is kept, since the site may have it,
 // unless the page stopped waiting before it was answered.
 func (f *Filler) unconfirmed(
-	ctx context.Context, saved vault.AccountSummary, previous *vault.Passkey, stopped bool, cause error,
+	ctx context.Context, saved vault.AccountSummary, previous *vault.Passkey, stopped bool, cause error, opts Options,
 ) error {
 	if previous == nil && !stopped {
 		return passkeyKept(cause, "the passkey was saved in account %q, but the page may not have received it, "+
@@ -132,25 +132,33 @@ func (f *Filler) unconfirmed(
 	// A cancelled call puts it back too.
 	ctx = context.WithoutCancel(ctx)
 	// A rename or a setting for agents changed since the key was saved must not
-	// cost the old one.
+	// cost the old one. A new name the client does not reach is not told to it.
+	name := saved.Alias
 	if now, ok := f.holder(ctx, saved); ok {
 		saved = now
+		if opts.reaches(now.Alias) {
+			name = now.Alias
+		}
 	}
 	if _, _, err := f.Accounts.SetPasskey(ctx, saved, previous); err != nil {
+		// Its error may name the account as it is now.
+		if !opts.reaches(saved.Alias) {
+			err = errors.New("it could not be written")
+		}
 		if previous == nil {
 			return passkeyKept(err, "the page stopped waiting, and the passkey saved in account %q, which the site "+
-				"does not have, could not be taken out", saved.Alias)
+				"does not have, could not be taken out", name)
 		}
 		return passkeyKept(err, "the old passkey of account %q is lost: the page did not confirm the new one, and the old "+
 			"one could not be put back; sign in to the site by other means, run the command again to add a passkey, "+
-			"and remove the others there", saved.Alias)
+			"and remove the others there", name)
 	}
 	if previous == nil {
 		return passkeyRefused("the page stopped waiting for the passkey, so none was saved; " +
 			"run the command again and press the site's button")
 	}
 	return passkeyKept(cause, "the old passkey of account %q was kept, since the new one was not confirmed; "+
-		"the site may now list a second passkey, which can be removed there", saved.Alias)
+		"the site may now list a second passkey, which can be removed there", name)
 }
 
 // holder is the account that has the passkey of saved now, under its name or,
@@ -500,7 +508,7 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 		err = passkeyRefused("the page's reply does not say that it took the passkey")
 	}
 	if err != nil {
-		return none, f.unconfirmed(ctx, saved, previous, stopped, err)
+		return none, f.unconfirmed(ctx, saved, previous, stopped, err, opts)
 	}
 	status := PasskeyAdded
 	if old != nil {
