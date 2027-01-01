@@ -112,6 +112,7 @@ const (
 	rowAddField
 	rowAgents
 	rowPasskey // which is kept, and cannot be typed
+	rowTokens  // drawn where the save removes them, and cannot be typed
 )
 
 // formRow is one line of the form.
@@ -206,6 +207,7 @@ type form struct {
 	name, addSite, allow, username, password, totp, addField, agents *formRow
 
 	passkey *formRow // nil without one, and else its relying party
+	tokens  *formRow // nil without any, and else their names
 
 	sites, fields []*formRow
 	managers      []string // installed, for a new account
@@ -237,6 +239,7 @@ type (
 	openedMsg struct {
 		run      int
 		values   []Value
+		tokens   []string
 		managers []string
 		err      error
 	}
@@ -277,15 +280,15 @@ func (m *model) openForm(a *vault.AccountSummary) tea.Cmd {
 		// Before anything is typed for a save that would fail.
 		err := client.Writable(ctx)
 		var values []Value
-		var installed []string
+		var tokens, installed []string
 		switch {
 		case err != nil:
 		case alias != "":
-			values, err = client.View(ctx, alias)
+			values, tokens, err = client.View(ctx, alias)
 		default:
 			installed = client.Managers()
 		}
-		return openedMsg{run, values, installed, err}
+		return openedMsg{run, values, tokens, installed, err}
 	}
 }
 
@@ -335,6 +338,9 @@ func (m *model) opened(msg openedMsg) tea.Cmd {
 	f.agents.savedChoice, f.agents.choice = s.Agents, s.Agents
 	if s.Passkey != nil {
 		f.passkey = &formRow{kind: rowPasskey, input: lineInput{text: s.Passkey.RPID}}
+	}
+	if len(msg.tokens) > 0 {
+		f.tokens = &formRow{kind: rowTokens, input: lineInput{text: strings.Join(msg.tokens, ", ")}}
 	}
 	for _, v := range msg.values {
 		var r *formRow
@@ -538,6 +544,17 @@ func (f *form) changed() bool {
 	return !reflect.DeepEqual(f.build(), f.initial)
 }
 
+// runsCommand reports whether the account that a save makes has a command,
+// without which it has no tokens.
+func (f *form) runsCommand() bool {
+	return slices.ContainsFunc([]*formRow{f.username, f.password, f.totp}, func(r *formRow) bool {
+		if r.kept() {
+			return r.savedSource == Command
+		}
+		return r.source == Command && r.input.text != ""
+	})
+}
+
 // stop is a place the focus can be.
 type stop struct {
 	row    *formRow
@@ -568,6 +585,9 @@ func (m *model) rows() []*formRow {
 	if f.passkey != nil {
 		rows = append(rows, f.passkey)
 	}
+	if f.tokens != nil && !f.runsCommand() {
+		rows = append(rows, f.tokens)
+	}
 	rows = append(rows, f.fields...)
 	return append(rows, f.addField, f.agents)
 }
@@ -575,7 +595,7 @@ func (m *model) rows() []*formRow {
 func (m *model) stops() []stop {
 	var stops []stop
 	for _, r := range m.rows() {
-		if r.kind == rowPasskey {
+		if r.kind == rowPasskey || r.kind == rowTokens {
 			continue
 		}
 		if r.kind == rowField && !r.saved {
@@ -1061,6 +1081,8 @@ func (m *model) label(r *formRow) string {
 		return "Agents"
 	case rowPasskey:
 		return "Passkey"
+	case rowTokens:
+		return "Tokens"
 	}
 	return displayText(r.name.text)
 }
@@ -1081,6 +1103,8 @@ func (m *model) noteOf(r *formRow) string {
 		return ""
 	case rowPasskey:
 		return "kept"
+	case rowTokens:
+		return "removed when saved"
 	case rowAddSite:
 		switch f.refused {
 		case 0:
@@ -1174,7 +1198,7 @@ func (m *model) valueOf(r *formRow, focused bool) []span {
 		return plain("[ ]")
 	case rowAgents:
 		return plain(r.choice)
-	case rowPasskey:
+	case rowPasskey, rowTokens:
 		return plain(r.input.text)
 	}
 	switch {

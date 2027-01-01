@@ -37,13 +37,16 @@ type fakeClient struct {
 	refusals   []error // of the next fills and saves
 	saves      []Form
 	values     []Value // of any account
+	tokens     []string
 	secrets    map[string]Revealed
 	managers   []string
 	items      []managers.Item // listed one at a time, with picks
 	picks      []Picked
 }
 
-func (c *fakeClient) View(context.Context, string) ([]Value, error) { return c.values, nil }
+func (c *fakeClient) View(context.Context, string) ([]Value, []string, error) {
+	return c.values, c.tokens, nil
+}
 
 func (c *fakeClient) Reveal(_ context.Context, _, field string, _ bool) (Revealed, error) {
 	return c.secrets[field], nil

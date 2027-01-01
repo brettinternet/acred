@@ -132,6 +132,40 @@ func TestFormClearsAndRestores(t *testing.T) {
 	}
 }
 
+// The tokens of an account are said to go only where the save leaves it no
+// command.
+func TestFormSaysRemovedTokens(t *testing.T) {
+	client := formAccount(t)
+	client.values[1].Command, client.values[2].Command = true, true
+	client.tokens = []string{"op-home", "op-work"}
+	m := start(t, client)
+	press(t, m, "e")
+	row := func(want bool) {
+		t.Helper()
+		view := screenText(m)
+		_, rest, found := strings.Cut(view, "op-home, op-work")
+		line, _, _ := strings.Cut(rest, "\n")
+		if found != want || want && !strings.Contains(line, "removed when saved") {
+			t.Fatalf("tokens row, want %v:\n%s", want, view)
+		}
+	}
+	row(false)
+	// A generated password, with the code still from a command.
+	press(t, m, "tab", "tab", "tab", "tab", "ctrl+t")
+	row(false)
+	// The last command cleared.
+	press(t, m, "tab", "backspace")
+	row(true)
+	press(t, m, "ctrl+r")
+	row(false)
+	// A typed code in its place.
+	press(t, m, "ctrl+t", "z")
+	row(true)
+	// And a new command.
+	press(t, m, "ctrl+t", "z")
+	row(false)
+}
+
 // The account that has the username is offered in place of a second one. Taking
 // it keeps what it has, adds what was typed, and draws no typed secret, a field
 // it holds unmasked included; no saves a second one, and esc saves nothing.

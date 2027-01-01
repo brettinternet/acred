@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -29,6 +30,11 @@ func TestTokenReachesOnlyItsAccountsCommand(t *testing.T) {
 	}
 	add("named", "--token", variable+"=op-work")
 	add("other")
+	// The terminal UI's form is given the names, to say which a save removes.
+	if _, tokens, err := (tuiClient{deps: h.deps}).View(t.Context(), "named"); err != nil ||
+		!slices.Equal(tokens, []string{"op-work"}) {
+		t.Errorf("view names %q, %v", tokens, err)
+	}
 
 	filled := func(alias string) string {
 		t.Helper()

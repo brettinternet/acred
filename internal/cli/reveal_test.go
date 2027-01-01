@@ -138,7 +138,7 @@ func TestRevealTakesAnApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("SSH_TTY", "/dev/ttys999")
-	values, err := tuiClient{deps: deps, reveals: revealConfirm}.View(t.Context(), "site")
+	values, _, err := tuiClient{deps: deps, reveals: revealConfirm}.View(t.Context(), "site")
 	untouched()
 	if err != nil {
 		t.Fatal(err)
@@ -284,7 +284,7 @@ func TestRevealIgnoresTheSettingForAgents(t *testing.T) {
 		if got, err := client.Reveal(t.Context(), agents, "password", false); err != nil || got.Value != "made-up" {
 			t.Errorf("%s: password = %+v, %v", agents, got, err)
 		}
-		values, err := client.View(t.Context(), agents)
+		values, _, err := client.View(t.Context(), agents)
 		if err != nil {
 			t.Fatal(err)
 		}

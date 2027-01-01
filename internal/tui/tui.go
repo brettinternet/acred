@@ -35,8 +35,9 @@ type Client interface {
 	// Fill fills as a person. When ctx is cancelled, a fill that has not ended
 	// returns only once it has tried to clear the secrets it wrote.
 	Fill(ctx context.Context, options fill.Options) (fill.Result, error)
-	// View says what an account holds, without any secret.
-	View(ctx context.Context, alias string) ([]Value, error)
+	// View says what an account holds, without any secret, and names the tokens
+	// that its commands get.
+	View(ctx context.Context, alias string) (values []Value, tokens []string, err error)
 	// Reveal returns one value of an account, to be shown or else copied. It may
 	// wait for the person's approval or for a TOTP period.
 	Reveal(ctx context.Context, alias, field string, show bool) (Revealed, error)
