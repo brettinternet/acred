@@ -881,8 +881,9 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}
 	if err := f.awaitSubmit(ctx, s); err != nil {
 		// Without a secret only a blocked submit matters: a page that cannot
-		// answer, as with a dialog open, was still submitted.
-		if !hasSecret && !acrederr.IsCode(err, acrederr.SubmitBlocked) {
+		// answer, as with a dialog open, was still submitted. A lost connection
+		// says nothing of the page, so it is not that.
+		if !hasSecret && !acrederr.IsCode(err, acrederr.SubmitBlocked) && !errors.Is(err, ErrLost) {
 			return result, nil
 		}
 		return submittedOr(result, err)

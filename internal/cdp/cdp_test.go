@@ -23,6 +23,7 @@ import (
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/vault"
 )
 
 const browserGUID = "/devtools/browser/0f6e2d1c-1111-4c2b-9d7e-abcdefabcdef"
@@ -447,21 +448,33 @@ func TestCallReleasedByDetach(t *testing.T) {
 	}
 }
 
+// A socket that closes is a lost connection, and the document is as it was,
+// unless Chrome first says that it closes with the one tab it is a connection to.
 func TestCallReleasedBySocketClose(t *testing.T) {
-	f := newFakeBrowser(t)
-	f.handle("Runtime.callFunctionOn", func(p *peer, req cdpRequest) {
-		p.conn.Close(websocket.StatusGoingAway, "")
-	})
-	c := f.connect(t)
-	r, err := c.Open(testContext(t), "PAGE1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Call(testContext(t), "origin", nil); !errors.Is(err, fill.ErrGone) {
-		t.Fatalf("Call = %v, want ErrGone", err)
-	}
-	if _, err := c.Pages(testContext(t)); !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
-		t.Fatalf("Pages after close = %v, want %s", err, acrederr.BrowserUnavailable)
+	for _, closesTab := range []bool{false, true} {
+		f := newFakeBrowser(t)
+		f.handle("Runtime.callFunctionOn", func(p *peer, req cdpRequest) {
+			if closesTab {
+				p.event("", "Inspector.detached", map[string]any{"reason": "target_closed"})
+			}
+			p.conn.Close(websocket.StatusGoingAway, "")
+		})
+		c := f.connect(t)
+		r, err := c.Open(testContext(t), "PAGE1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The call in flight, and one made after.
+		for range 2 {
+			_, err := r.Call(testContext(t), "origin", nil)
+			lost := errors.Is(err, fill.ErrLost) && acrederr.IsCode(err, acrederr.BrowserUnavailable)
+			if errors.Is(err, fill.ErrGone) != closesTab || lost == closesTab {
+				t.Fatalf("closes tab %t: Call = %v", closesTab, err)
+			}
+		}
+		if _, err := c.Pages(testContext(t)); !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
+			t.Fatalf("Pages after close = %v, want %s", err, acrederr.BrowserUnavailable)
+		}
 	}
 }
 
@@ -662,5 +675,40 @@ func TestConnectEndpointUnavailable(t *testing.T) {
 				t.Errorf("message repeats the path: %q", err)
 			}
 		})
+	}
+}
+
+// The connection is cut once the values are written and before they are sent.
+func TestFillConnectionLost(t *testing.T) {
+	f := newFakeBrowser(t)
+	f.handle("Runtime.callFunctionOn", func(p *peer, req cdpRequest) {
+		var params struct {
+			Arguments []struct {
+				Value any `json:"value"`
+			} `json:"arguments"`
+		}
+		_ = json.Unmarshal(req.Params, &params)
+		value := map[string]any{"filled": []string{"username", "password"}}
+		switch params.Arguments[0].Value {
+		case "origin":
+			value = map[string]any{"origin": "https://example.com"}
+		case "submit":
+			p.conn.Close(websocket.StatusGoingAway, "")
+			return
+		}
+		p.reply(req, map[string]any{"result": map[string]any{"type": "object", "value": value}})
+	})
+	accounts := &vault.Service{Store: &vault.MemoryStore{}}
+	err := accounts.Save(t.Context(), vault.Account{
+		Alias: "site", Origins: []string{"https://example.com"}, Username: "ann", Password: "hunter2", CreatedVia: vault.CreatedViaCLI, // gitleaks:allow (test fixture)
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filler := &fill.Filler{Browser: f.connect(t), Accounts: accounts}
+	_, err = filler.Fill(testContext(t), fill.Options{Alias: "site", TargetID: "PAGE1"})
+	const want = "the browser connection closed; the values may still be in the page"
+	if !acrederr.IsCode(err, acrederr.BrowserUnavailable) || err.Error() != want {
+		t.Fatalf("Fill = %v, want %s: %s", err, acrederr.BrowserUnavailable, want)
 	}
 }

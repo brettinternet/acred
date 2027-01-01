@@ -289,6 +289,20 @@ func TestAfterDetection(t *testing.T) {
 			code: acrederr.BrowserUnavailable, lastOp: "clear", says: "; the values may still be in the page",
 		},
 		{
+			name: "connection lost at submit", steps: map[string]step{"submit": lost, "clear": lost},
+			code: acrederr.BrowserUnavailable, lastOp: "clear", says: "; the values may still be in the page",
+		},
+		{
+			name: "connection lost while waiting", steps: map[string]step{"left": lost, "clear": lost},
+			code: acrederr.BrowserUnavailable, lastOp: "clear", says: "; the values may still be in the page",
+		},
+		{
+			// Without a secret only a blocked submit fails a fill, and a lost connection.
+			name:  "connection lost after a username was submitted",
+			steps: map[string]step{"detect": {reply: scriptReply{Filled: []string{"username"}}}, "left": lost},
+			code:  acrederr.BrowserUnavailable, lastOp: "left", says: "; nothing secret was put in the page",
+		},
+		{
 			name: "connection lost before anything was written", steps: map[string]step{"detect": lost},
 			code: acrederr.BrowserUnavailable, lastOp: "detect", says: "; nothing secret was put in the page",
 		},
