@@ -217,14 +217,21 @@ type Retry struct {
 
 // Result reports what a fill did. It never holds a secret.
 type Result struct {
-	Alias     string   `json:"alias"`
+	// Alias is left out, and AliasWithheld says why, for an agent that named
+	// none, once a list would no longer tell it of the account.
+	Alias     string   `json:"alias,omitempty"`
 	Target    string   `json:"target"`
 	Origin    string   `json:"origin"`
 	Filled    []string `json:"filled"` // field names
 	Submitted bool     `json:"submitted"`
 	// Passkey is set by a fill of vault.FieldPasskey or FieldNewPasskey alone.
-	Passkey *PasskeyResult `json:"passkey,omitempty"`
+	Passkey       *PasskeyResult `json:"passkey,omitempty"`
+	AliasWithheld string         `json:"alias_withheld,omitempty"`
 }
+
+// unlisted is why an agent that named no account is not told which one it was.
+const unlisted = "the account was turned off for agents, removed, or renamed during this call, " +
+	"or can no longer be read"
 
 // checkScript refuses a browser that runs another page script than the one
 // acred was built with.
@@ -449,14 +456,23 @@ func ofAccount(alias string, err error) error {
 	return &refusal
 }
 
+// usable refuses an account that an agent may no longer use: one that is turned
+// off for agents, is not there, or cannot be read.
+func (f *Filler) usable(ctx context.Context, alias string) error {
+	account, err := f.Accounts.Lookup(ctx, alias)
+	if err != nil {
+		return err
+	}
+	return refuseDenied(account, false)
+}
+
 // listed reports whether a list would still tell an agent of the account that was
-// picked: it is there, and is not turned off for agents.
+// picked.
 func (f *Filler) listed(ctx context.Context, alias string, timeout time.Duration) bool {
 	// The failure may be that the call ran out.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
-	account, err := f.Accounts.Lookup(ctx, alias)
-	return err == nil && account.Agents != vault.AgentsDeny
+	return f.usable(ctx, alias) == nil
 }
 
 // withheld is all an agent is told of a failure once it may not be told the name
@@ -487,8 +503,7 @@ func (s *session) withheld(err error) error {
 	if s.inPage {
 		became += "; the values may still be in the page"
 	}
-	refusal.Message = "the account was turned off for agents, removed, or renamed during this call, " +
-		"or can no longer be read; " + became
+	refusal.Message = unlisted + "; " + became
 	return refusal
 }
 
@@ -520,14 +535,20 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	var account vault.AccountSummary
 	// The shortcut and the menu name no account, so a refusal says which. An
 	// agent that named none is not told of one that was turned off for agents, or
-	// removed or renamed, since it was picked: no list would tell it.
+	// removed or renamed, since it was picked: no list would tell it. That holds
+	// for the result of a fill too.
 	defer func() {
-		if err == nil || opts.Alias != "" || account.Alias == "" {
+		if opts.Alias != "" || account.Alias == "" {
 			return
 		}
-		if !opts.Person && !f.listed(ctx, account.Alias, s.timeout) {
+		withhold := !opts.Person && !f.listed(ctx, account.Alias, s.timeout)
+		_, coded := errors.AsType[*acrederr.Error](err)
+		switch {
+		case withhold && err == nil:
+			result.Alias, result.AliasWithheld = "", unlisted
+		case withhold:
 			err = s.withheld(err)
-		} else if _, coded := errors.AsType[*acrederr.Error](err); coded {
+		case coded:
 			err = ofAccount(account.Alias, err)
 		}
 	}()
@@ -746,6 +767,14 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		}
 	default:
 		args.Code = secret.TOTP.CodeAt(reservation.Step)
+	}
+	// The last point at which an agent's fill is refused for an account it may no
+	// longer use: commands may have run since the account was read. A change from
+	// here on does not stop the fill.
+	if !opts.Person {
+		if err := f.usable(ctx, alias); err != nil {
+			return Result{}, err
+		}
 	}
 	// Nothing is sent to the page once the time is up or the caller is gone, so
 	// this comes before the defer that clears it. What began in time may finish,

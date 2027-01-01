@@ -403,3 +403,40 @@ func TestAccountDeniedDuringTheQuestionIsNotNamed(t *testing.T) {
 		t.Errorf("declined = %+v", e)
 	}
 }
+
+// A fill that succeeds does not tell an agent the name of an account that was
+// turned off for agents after the page was written, over MCP, as text, or as
+// JSON.
+func TestAccountDeniedAfterTheWriteIsNotNamed(t *testing.T) {
+	const alias = "payroll"
+	h := newHarness(t)
+	h.add(t, alias, "https://example.com", "")
+	set := func(agents string) {
+		t.Helper()
+		accounts := &vault.Service{Store: h.store}
+		summary, err := accounts.Lookup(t.Context(), alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := accounts.SetAgents(t.Context(), summary, agents); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.browser.filling = func() { set(vault.AgentsDeny) }
+	s := serveMCP(t, h.deps)
+	outputs := []string{s.call(t, false, "fill", nil)}
+	for _, args := range [][]string{{"fill"}, {"--json", "fill"}} {
+		set(vault.AgentsAllow)
+		out, errOut := h.run(t, ExitOK, args...)
+		outputs = append(outputs, out+errOut)
+	}
+	for _, out := range outputs {
+		if strings.Contains(out, alias) || !strings.Contains(out, "turned off for agents") {
+			t.Errorf("output = %s", out)
+		}
+	}
+	set(vault.AgentsAllow)
+	if out := s.call(t, false, "fill", map[string]any{"alias": alias}); !strings.Contains(out, alias) {
+		t.Errorf("named = %s", out)
+	}
+}

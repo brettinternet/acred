@@ -26,12 +26,18 @@ type secretReads struct {
 	vault.MemoryStore
 	n     int
 	delay time.Duration // holds up each read, whatever its context says
+	after func()        // runs once, after the next read
 }
 
 func (s *secretReads) Get(ctx context.Context, alias string) ([]byte, []byte, error) {
 	s.n++
 	time.Sleep(s.delay)
-	return s.MemoryStore.Get(context.WithoutCancel(ctx), alias)
+	meta, secret, err := s.MemoryStore.Get(context.WithoutCancel(ctx), alias)
+	if after := s.after; after != nil {
+		s.after = nil
+		after()
+	}
+	return meta, secret, err
 }
 
 // step is the fake realm's answer to one operation.
@@ -48,6 +54,7 @@ type fakeBrowser struct {
 	code    string // the last code sent to the page
 	filled  scriptArgs
 	openErr error
+	during  map[string]func() // runs while an operation is on its way
 }
 
 func (b *fakeBrowser) Pages(context.Context) ([]Page, error) { return b.pages, nil }
@@ -60,6 +67,10 @@ func (b *fakeBrowser) ScriptDigest() string { return ScriptDigest() }
 
 func (b *fakeBrowser) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
 	b.ops = append(b.ops, op)
+	if during := b.during[op]; during != nil {
+		delete(b.during, op)
+		during()
+	}
 	if code := arg.(scriptArgs).Code; code != "" {
 		b.code = code
 	}
