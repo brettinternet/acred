@@ -7,7 +7,7 @@
 
 import { connect, rename, serve, unavailable, wake } from "./host";
 import { PROGRESS, REVEAL, type Replies, type Request } from "./messages";
-import { change, fill, list, reveal, seen, shortcut, status, view, watch } from "./person";
+import { change, fill, list, outcome, reveal, seen, shortcut, status, view, watch } from "./person";
 import { bind, operations } from "./realms";
 
 // Whether a message is from the extension's own pages, and no web page or
@@ -46,6 +46,8 @@ async function answer(request: Request): Promise<Replies[Request["op"]]> {
       request.file = undefined; // nothing of it is kept once it is sent
       return answered;
     }
+    case "outcome":
+      return outcome();
     case "rename":
       await rename(request.name);
       return status();
@@ -64,7 +66,7 @@ function failed(request: Request): Replies[Request["op"]] {
 
 chrome.runtime.onMessage.addListener((request: Request, sender, respond) => {
   if (!own(sender)) return;
-  if (request?.op === "import" && !fromSettings(sender)) {
+  if ((request?.op === "import" || request?.op === "outcome") && !fromSettings(sender)) {
     respond(unavailable("only the settings page imports"));
     return;
   }

@@ -26,6 +26,9 @@ export let filling: Fill | undefined; // while a fill the person started runs
 // While a save, removal, or import does, which may wait for the person.
 let changing: { op: "save" | "remove" | "import"; alias: string } | undefined;
 let failure: Failure | undefined; // how the last of these, or a show or copy, failed
+// How the last import ended, until the settings page has shown it. It is lost
+// with the worker.
+let kept: { answered: Replies["import"]; failure?: Failure } | undefined;
 
 // What the browser says when no manifest names the host, as before acred is
 // installed.
@@ -110,6 +113,15 @@ async function ended(
   await badge(error ? "!" : done ? "✓" : "").catch(() => {});
 }
 
+// Gives the settings page how the last import ended, once. A failure it shows is
+// off the toolbar button too.
+export async function outcome(): Promise<Replies["outcome"]> {
+  const shown = kept;
+  kept = undefined;
+  if (shown?.failure && shown.failure === failure) await seen();
+  return { result: { last: shown?.answered } };
+}
+
 // Saves or removes an account, or imports a file. It goes on if the page that
 // asked closes, as a popup may when the host asks the person.
 export async function change<Op extends "save" | "remove" | "import">(
@@ -125,6 +137,7 @@ export async function change<Op extends "save" | "remove" | "import">(
   const alias = String(sent?.replaces?.alias ?? sent?.alias ?? "");
   changing = { op, alias };
   failure = undefined;
+  if (op === "import") kept = undefined;
   let answered: Replies[Op];
   try {
     changed();
@@ -138,7 +151,10 @@ export async function change<Op extends "save" | "remove" | "import">(
   }
   changing = undefined;
   const imported = op === "import" ? (answered.result as Imported | undefined) : undefined;
-  await ended(alias, answered.error, true, imported);
+  const done = ended(alias, answered.error, true, imported);
+  // Before a page that was told of the end asks for it.
+  if (op === "import") kept = { answered: answered as Replies["import"], failure };
+  await done;
   return answered;
 }
 

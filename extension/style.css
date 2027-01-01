@@ -180,15 +180,18 @@ main > p:not([hidden]) + form {
 }
 
 /* What an import did not take, which may be much. */
-[role="status"] ul {
+#left {
+  margin-top: 8px;
+}
+
+#left-list {
   display: grid;
   gap: 4px;
   max-height: 12lh;
-  margin-top: 8px;
   overflow-y: auto;
 }
 
-[role="status"] li {
+#left-list li {
   display: block;
 }
 

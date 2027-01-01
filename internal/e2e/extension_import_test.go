@@ -47,6 +47,16 @@ func (s settings) says(t *testing.T, part string) (said string) {
 	return said
 }
 
+// text is what the part of the page at selector shows.
+func (s settings) text(t *testing.T, selector string) (shown string) {
+	t.Helper()
+	raw := s.x.Eval(t, s.page, `function () { return document.querySelector("`+selector+`").innerText }`)
+	if err := json.Unmarshal([]byte(raw), &shown); err != nil {
+		t.Fatal(err)
+	}
+	return shown
+}
+
 // choose picks the file at path, as the system's file dialog does.
 func (s settings) choose(t *testing.T, path string) {
 	t.Helper()
@@ -104,7 +114,8 @@ func TestPersonImportsFromTheSettings(t *testing.T) {
 		t.Fatalf("asked %+v", change)
 	}
 	s.until(t, "the wait", `document.getElementById("import").disabled &&
-		document.getElementById("import").textContent === "Waiting for approval…" &&
+		document.getElementById("import").textContent === "Importing…" &&
+		document.querySelector("[role=status]").textContent === "Importing…" &&
 		document.getElementById("name").disabled && document.getElementById("file").value === ""`)
 	if p.stored(t, "imported") != nil {
 		t.Fatal("stored before the answer")
@@ -126,7 +137,9 @@ func TestPersonImportsFromTheSettings(t *testing.T) {
 	answer(t, true)
 	p.badge(t, "✓")
 	for _, page := range []settings{s, reopened} {
-		said := page.says(t, "Added 1, already here 1, skipped 1.")
+		page.says(t, "Added 1, already here 1, skipped 1.")
+		page.until(t, "the heading", `!document.getElementById("left").hidden`)
+		said := page.text(t, "main")
 		for _, want := range []string{"still holds every password", "need nothing more from it", "plain: ", "acred import --allow-http", "imported: left out: "} {
 			if !strings.Contains(said, want) {
 				t.Fatalf("said %q", said)
@@ -181,7 +194,8 @@ func TestSettingsImportRefusals(t *testing.T) {
 	s.until(t, "the button", `!document.getElementById("import").disabled`)
 
 	// A worker that is restarted ends the host, which withdraws the question.
-	small := exported(t, row+"n\n")
+	long := strings.Repeat("W", 64)
+	small := exported(t, strings.Replace(row, "big,", long+",", 1)+"n\n")
 	s.choose(t, small)
 	question(t)
 	p.x.StopWorker(t)
@@ -190,7 +204,7 @@ func TestSettingsImportRefusals(t *testing.T) {
 		_, err := os.Stat(filepath.Join(os.Getenv("HOME"), "confirm", "withdrawn"))
 		return err == nil
 	})
-	if p.stored(t, "big") != nil {
+	if p.stored(t, long) != nil {
 		t.Fatal("imported without an approval")
 	}
 
@@ -201,7 +215,19 @@ func TestSettingsImportRefusals(t *testing.T) {
 	p.x.EvalMain(t, s.page, `window.close()`)
 	answer(t, true)
 	p.badge(t, "✓")
-	if p.stored(t, "big") == nil {
+	if p.stored(t, long) == nil {
 		t.Fatal("not imported")
+	}
+
+	// What it left out is shown by the settings opened next, and by no later ones.
+	s = p.settings(t)
+	s.says(t, "Added 1")
+	s.until(t, "what was left out", `document.getElementById("left-list").innerText.includes("notes") &&
+		document.documentElement.scrollWidth <= document.documentElement.clientWidth`)
+	p.x.EvalMain(t, s.page, `window.close()`)
+	later := p.settings(t)
+	later.until(t, "the button", `!document.getElementById("import").disabled`)
+	if said := later.text(t, "main"); strings.Contains(said, "Added") {
+		t.Fatalf("shown again: %q", said)
 	}
 }

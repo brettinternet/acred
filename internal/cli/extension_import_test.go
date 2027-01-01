@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/confirm"
@@ -269,8 +268,42 @@ func TestExtensionImportNamesWhatIsLeft(t *testing.T) {
 	}
 }
 
+// The same file again adds nothing, though its logins share sites.
+func TestExtensionImportAgainAddsNothing(t *testing.T) {
+	h := startBrowserHost(t, "allow", true)
+	login := func(name, password string, sites ...string) string {
+		uris := make([]string, len(sites))
+		for i, site := range sites {
+			uris[i] = `{"uri": "https://` + site + `.example"}`
+		}
+		return `{"type": 1, "name": "` + name + `", "login": {"uris": [` + strings.Join(uris, ",") +
+			`], "username": "u", "password": "` + password + `"}}` // gitleaks:allow (made up)
+	}
+	file := `{"encrypted": false, "items": [` +
+		login("zz", "one", "a", "b") + "," + login("aa", "two", "a", "t") + "," + login("bb", "three", "t") + `]}`
+	if got := h.imported(h.imports(file)); got.Added != 3 {
+		t.Fatalf("result = %+v", got)
+	}
+	if got := h.imported(h.imports(file)); got.Added != 0 || got.Here != 3 {
+		t.Fatalf("again = %+v", got)
+	}
+}
+
+// A skipped login is named, however many added ones before it lack something.
+func TestExtensionImportNamesSkippedFirst(t *testing.T) {
+	h := startBrowserHost(t, "allow", true)
+	file := "name,url,username,password,note\n"
+	for i := range 150 {
+		file += fmt.Sprintf("n%d,https://%d.example,u,p,words\n", i, i)
+	}
+	got := h.imported(h.imports(file + "plain,http://plain.example,u,p,\n"))
+	if got.Added != 150 || got.Skipped != 1 || len(got.Left) != 151 || got.More != 0 || got.Left[0].Name != "plain" {
+		t.Fatalf("added %d, skipped %d, named %d, more %d", got.Added, got.Skipped, len(got.Left), got.More)
+	}
+}
+
 // The worst names, reasons, and counts of a file stay within a message the
-// browser takes.
+// browser takes, and no entry is cut to fit.
 func TestExtensionImportAnswerFits(t *testing.T) {
 	h := startBrowserHost(t, "allow", true)
 	// Escape codes and right-to-left text, of which JSON takes the most room.
@@ -280,9 +313,10 @@ func TestExtensionImportAnswerFits(t *testing.T) {
 	for i := range 20 {
 		fields = append(fields, map[string]any{"type": 2, "name": fmt.Sprint(i, hostile), "value": "true"})
 	}
+	const logins = 100 // whose reasons alone are more than an answer holds
 	for i := range 20000 {
 		item := map[string]any{"type": 2, "name": fmt.Sprint(i)}
-		if i < maxNamed {
+		if i < logins {
 			item = map[string]any{"type": 1, "name": hostile, "fields": fields, "login": map[string]any{
 				"uris": []map[string]any{{"uri": fmt.Sprintf("https://%d.example", i)}}, "password": "p",
 			}}
@@ -298,12 +332,12 @@ func TestExtensionImportAnswerFits(t *testing.T) {
 	if err := json.Unmarshal(r.Result, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Added != maxNamed || len(got.Left) != maxNamed || got.More != 20000-maxNamed || len(r.raw) >= 1<<20 {
+	if got.Added != logins || len(got.Left) == 0 || len(got.Left)+got.More != 20000 || len(r.raw) > maxAnswer {
 		t.Fatalf("added %d, named %d, more %d, %d bytes", got.Added, len(got.Left), got.More, len(r.raw))
 	}
 	for _, left := range got.Left {
-		if utf8.RuneCountInString(left.Why) > maxWhy+3 {
-			t.Fatalf("a reason of %d characters", utf8.RuneCountInString(left.Why))
+		if strings.HasPrefix(left.Why, "left out: ") && strings.Count(left.Why, "the field ") != len(fields) {
+			t.Fatalf("an entry was cut: %q, %q", left.Name, left.Why)
 		}
 	}
 }

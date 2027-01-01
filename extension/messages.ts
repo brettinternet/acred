@@ -110,6 +110,7 @@ export type Request =
   | { op: "remove"; account: { alias: string } }
   // From the settings page alone. The file is in base64, and dropped once sent.
   | { op: "import"; file?: { data: string } }
+  | { op: "outcome" } // how the last import ended, which is then forgotten
   | { op: "rename"; name: string };
 
 // An account or token that cannot be read, which the list leaves out.
@@ -159,6 +160,7 @@ export interface Replies {
   show: Answer<PersonResults["show"]>; // over a REVEAL port, as copy is
   copy: Answer<PersonResults["copy"]>;
   import: Answer<Imported>;
+  outcome: Answer<{ last?: Answer<Imported> }>;
   rename: Status;
 }
 

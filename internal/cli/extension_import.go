@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/brettinternet/acred/internal/confirm"
@@ -15,13 +16,9 @@ import (
 	"github.com/brettinternet/acred/internal/vault"
 )
 
-const (
-	// An answer names at most maxNamed of what was not imported, each with at most
-	// maxWhy characters of why: with names and reasons as long as they get, far
-	// under what the browser takes of one message.
-	maxNamed = 100
-	maxWhy   = 300
-)
+// maxAnswer is how large the answer to an import gets, as JSON: half of what the
+// browser takes of one message.
+const maxAnswer = 512 << 10
 
 // notImported is a login or other entry of the file, of which not all was taken.
 type notImported struct {
@@ -42,12 +39,28 @@ type importResult struct {
 	Columns string        `json:"columns,omitempty"` // those that are not read
 }
 
-func (r *importResult) name(name, why string) {
-	if len(r.Left) < maxNamed {
-		r.Left = append(r.Left, notImported{name, cutTo(why, maxWhy)})
-	} else {
-		r.More++
+// name names what it can of left, in that order, within maxAnswer, and counts
+// the rest. None is cut.
+func (r *importResult) name(left []notImported) error {
+	base, err := json.Marshal(r)
+	if err != nil {
+		return err
 	}
+	// With room for what is not in it yet: the counts and what goes around it.
+	size := len(base) + 1024
+	for _, one := range left {
+		data, err := json.Marshal(one)
+		if err != nil {
+			return err
+		}
+		if size+len(data)+1 > maxAnswer {
+			r.More++
+			continue
+		}
+		size += len(data) + 1
+		r.Left = append(r.Left, one)
+	}
+	return nil
 }
 
 // importFromExtension adds the new logins of the file that the extension sends,
@@ -112,6 +125,9 @@ func importFromExtension(ctx context.Context, ops operations, args json.RawMessa
 
 	result := importResult{Columns: plan.columnsNotRead()}
 	var chosen []vault.Imported
+	// Of what is not imported, the logins that are skipped are named first, then
+	// what the added ones lack, then what is no login.
+	var skipped, lacking []notImported
 	for i, first := range plan.rows {
 		// Either look may skip a login, and neither writes it then.
 		row, second := first, now.rows[i]
@@ -143,10 +159,19 @@ func importFromExtension(ctx context.Context, ops operations, args json.RawMessa
 		if len(row.sites) > 0 {
 			site = row.sites[0]
 		}
-		result.name(cmp.Or(row.name, site, row.username, "a login"), outsideCommand(strings.Join(why, "; ")))
+		one := notImported{cmp.Or(row.name, site, row.username, "a login"), outsideCommand(strings.Join(why, "; "))}
+		if row.skip != "" {
+			skipped = append(skipped, one)
+		} else {
+			lacking = append(lacking, one)
+		}
 	}
-	for _, other := range plan.other {
-		result.name(cmp.Or(cut(other.Title), "an entry"), notLogin(other))
+	others := make([]notImported, len(plan.other))
+	for i, other := range plan.other {
+		others[i] = notImported{cmp.Or(cut(other.Title), "an entry"), notLogin(other)}
+	}
+	if err := result.name(slices.Concat(skipped, lacking, others)); err != nil {
+		return nil, err
 	}
 
 	added, _, failed := ops.importLogins(ctx, chosen, false)
