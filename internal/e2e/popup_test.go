@@ -602,3 +602,36 @@ func TestContentScriptAsksNothing(t *testing.T) {
 		t.Fatalf("values = %s, posts = %v", got, p.app.Posts())
 	}
 }
+
+// TestPopupTextSize holds the popup, the form in a window, and the settings to
+// the text size of docs/extension-ui.md, which Chrome's stylesheet for an
+// extension's pages would shrink to 75%.
+func TestPopupTextSize(t *testing.T) {
+	p := newPerson(t)
+	login := p.approved + "/login"
+	p.x.OpenTab(t, login)
+	sized := func(view, page string) {
+		t.Helper()
+		var got string
+		eventually(t, view+" at 15px on 20px", func() bool {
+			got = p.x.Eval(t, page, `function () {
+				const style = getComputedStyle(document.body);
+				return style.fontSize + "/" + style.lineHeight;
+			}`)
+			return got == `"15px/20px"`
+		})
+	}
+	p.x.Click(t, login)
+	p.shows(t, alias)
+	popup := p.x.Popup(t)
+	sized("the popup", popup)
+	p.x.Eval(t, popup, `function () {
+		document.getElementById("add").click();
+		document.getElementById("window").click();
+	}`)
+	eventually(t, "the form in a window", func() bool {
+		return p.x.Eval(t, p.x.Popup(t), `function () { return location.hash !== "" }`) == "true"
+	})
+	sized("the form in a window", p.x.Popup(t))
+	sized("the settings", p.x.OpenTab(t, extension.Origin+"options.html"))
+}

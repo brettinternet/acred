@@ -11,10 +11,12 @@
   --focus: light-dark(#1a73e8, #8ab4f8);
   background: var(--paper);
   color: var(--ink);
+  /* 15px on a 20px line at the browser's medium font size, and in step with the
+     one the person chooses instead. */
   font:
-    15px/20px system-ui,
+    93.75%/calc(4 / 3) system-ui,
     sans-serif;
-  scroll-padding: 56px 0 112px;
+  scroll-padding: 56px 0 calc(2lh + 72px);
 }
 
 * {
@@ -29,6 +31,8 @@
 /* The popup is as large as its content, up to what the browser allows. A longer
    one scrolls between the heading and the footer. */
 body {
+  /* Chrome's own stylesheet for an extension's pages shrinks it to 75%. */
+  font: inherit;
   width: 380px;
   overflow-wrap: anywhere;
 }
@@ -37,7 +41,7 @@ body {
 #list {
   display: flex;
   flex-direction: column;
-  min-height: 288px;
+  min-height: 19.2rem;
 }
 
 /* A window or a tab is not. */
@@ -123,7 +127,7 @@ main > p:not([hidden]) + form {
   position: sticky;
   z-index: 1;
   bottom: 0;
-  min-height: 56px;
+  min-height: calc(2lh + 16px);
   padding: 8px 16px;
   background: var(--paper);
 }
@@ -226,7 +230,7 @@ textarea {
 }
 
 textarea {
-  max-height: 112px;
+  max-height: calc(5lh + 12px);
   field-sizing: content;
   resize: none;
 }
@@ -347,12 +351,12 @@ li span {
   display: grid;
   flex: none;
   max-width: 50%;
-  line-height: 18px;
+  line-height: 1.2;
   text-align: end;
 }
 
 #accounts .side small {
-  min-width: 56px;
+  min-width: 3.75em;
 }
 
 #accounts .side small:empty {
@@ -413,7 +417,7 @@ li span {
 #accounts button:first-child > span {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  line-height: 18px;
+  line-height: 1.2;
 }
 
 #accounts button .quiet {
@@ -438,7 +442,7 @@ b {
 }
 
 #back {
-  font-size: 18px;
+  font-size: 1.2em;
 }
 
 code {
@@ -446,7 +450,7 @@ code {
   border-radius: 6px;
   background: var(--wash);
   font:
-    14px/20px ui-monospace,
+    calc(14em / 15) / calc(10 / 7) ui-monospace,
     monospace;
   user-select: all;
 }
