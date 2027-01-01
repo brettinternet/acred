@@ -2,13 +2,13 @@
 
 How a person looks at, edits, and uses a stored account in the popup. Opening an account, showing and copying its values, editing it, and [the accounts of other sites](extension-ui.md#the-other-accounts) are built. What exists is in [extension-ui.md](extension-ui.md) and [design.md](design.md#changing-accounts), where each part of this moves as it is built.
 
-![An account, its secrets shown and copied, the edit form, and adding fields, in light and dark](extension-accounts.png)
+![An account opened, with its secrets shown and copied and while an approval is waited for; the edit form before and after changes and scrolled to its end; and adding an account with two fields; in light and dark](extension-accounts.png)
 
 ## Principle
 
 **It works like the password manager people already have.** Open an account to see it, "Edit" to change it, and type only what changes. Where acred is stricter, the person is asked for a fingerprint, not for more typing.
 
-| Today                                                          | Here                                                      |
+| Before                                                         | Here                                                      |
 | -------------------------------------------------------------- | --------------------------------------------------------- |
 | `⋯` opens "Replace", with everything but the sites empty       | `⋯` opens the account, and "Edit" opens it filled in      |
 | Changing the password means entering the TOTP secret again too | What is not touched stays                                 |
@@ -38,7 +38,7 @@ One form for both, with a "Save" button.
 - **A saved secret looks filled in**, as eight bullets that are not its value. Leaving it alone keeps it. The first key replaces the whole of it. Clearing it removes it, and the empty input then says "Removed when saved", with "Restore" beside its label. Without that, a mistyped password that was cleared again would be removed without a word.
 - A saved value has no "Show" in the form, because it is shown in the account's view. ["Show" and "Add field"](extension-ui.md#view-add-edit-and-remove) are built.
 - `✕` removes a field. An existing one keeps its name and whether it is secret; to change either, remove it and add another.
-- **Name** can be changed, which renames the account. **Agents** is whether agents may use it: "Can use it", "Ask me", or "Never", which are stored as `allow`, `confirm`, and `deny`. Each site has a choice: "Only this host", "Whole website", or "Whole website, agents too". The picture was drawn before these.
+- **Name** can be changed, which renames the account. **Agents** is whether agents may use it: "Can use it", "Ask me", or "Never", which are stored as `allow`, `confirm`, and `deny`. Each site has a choice: "Only this host", "Whole website", or "Whole website, agents too".
 - A value from a command is a disabled input that says "From a command". It stays, and is changed at the terminal.
 - **Remove account** is at the end of the edit form, pressed twice as today.
 - **Open in window** takes only the account's name, or for a new one its name and sites. The window asks acred for the rest.
@@ -145,7 +145,7 @@ Seeing or copying a TOTP secret; setting a command; and keeping drafts, which ho
 
 ## Checked
 
-- The picture of an account is drawn with [`extension/style.css`](../extension/style.css) and a few rules more, in Chromium. The edit form with two named fields is 643px tall, so it scrolls a little in a popup, which is at most 600px. "Save" is in view without scrolling.
+- The picture is recorded from the extension by `task docs:popup`. The edit form of that account is taller than a popup, which is at most 600px, so it scrolls, and "Save" is below the fold.
 - By hand in Chrome on macOS, on 2026-12-31: the popup stays open behind the Touch ID dialog of a save.
 - A saved secret as described, in Chromium: focus, arrows, and select-all keep it; typing at the start, middle, or end, and inserting text at once, replace the whole of it; Backspace and Delete clear it. Undo does not bring it back, hence "Restore".
 
