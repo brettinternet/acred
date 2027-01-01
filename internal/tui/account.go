@@ -321,7 +321,7 @@ func (m *model) used(msg usedMsg) tea.Cmd {
 			return nil
 		}
 	default:
-		m.done = "Password put back"
+		m.done = "Old password restored"
 	}
 	return m.readAgain()
 }

@@ -984,7 +984,7 @@ In a [window](#the-popup-in-a-window) that the popup opened, "Generate" and "Cha
 
 One approval covers the save and the fill; where the save took none, [`extension.fill: confirm`](#asking-before-a-fill) asks before the fill. The click's access to the tab lasts while the tab stays on the site, so one fill runs at a time and the save shares it. After the fill the popup closes, the focus goes where it does after any [fill that is not submitted](#filling-as-a-person), and the toolbar button shows no `✓`. Choosing a saved account on such a form does what it did: it fills what is stored and changes nothing.
 
-Where the fill fails after the save, the message says that the new password is saved, and the popup offers "Fill again" and, after a change, "Put old one back", which is ["Use again"](#previous-passwords). The offer is shown with the failure; the account's view has "Use again" after that.
+Where the fill fails after the save, the message says that the new password is saved, and the popup offers "Fill again" and, after a change, "Restore old password", which is ["Use again"](#previous-passwords). The offer is shown with the failure; the account's view has "Use again" after that.
 
 Agents cannot do this. No MCP tool or command makes a password and fills it together with the old one, and an agent's fill never gets a [previous password](#previous-passwords). A `save_account` that `--allow-overwrite` lets replace an account, followed by a fill of `new-password`, sets a new one without the old one in the form. As with the rest of the popup, this is no lock against an agent that debugs the browser, which can press these buttons and submit the form itself, and so replace the password of a site the person is signed in to:
 

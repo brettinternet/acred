@@ -265,7 +265,7 @@ async function use(viewed: Viewed, replaced_at: string, ways: Ways): Promise<voi
   waiting = false;
   mark();
   say("");
-  if (!error) return openAccount(alias, ways, "Password put back");
+  if (!error) return openAccount(alias, ways, "Old password restored");
   fail(error.message);
   reveal();
   await send({ op: "seen" });

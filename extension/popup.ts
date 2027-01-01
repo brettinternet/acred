@@ -323,11 +323,11 @@ function offers({ alias, saved_at, replaced_at }: Unfilled): void {
     await ended(error, () => window.close());
   });
   if (!replaced_at) return;
-  offer("Put old one back", async () => {
+  offer("Restore old password", async () => {
     during("Waiting for approval…");
     const { error } = await send({ op: "use", account: { alias, saved_at, replaced_at } });
     disable(false);
-    await ended(error, () => say("Password put back"));
+    await ended(error, () => say("Old password restored"));
   });
 }
 

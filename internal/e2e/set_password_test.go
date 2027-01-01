@@ -328,13 +328,13 @@ func TestPersonChangesPassword(t *testing.T) {
 		t.Fatalf("asked %+v", asked)
 	}
 	answer(t, false)
-	p.shows(t, "The new password is saved, but the fill was not approved", "Fill again", "Put old one back")
+	p.shows(t, "The new password is saved, but the fill was not approved", "Fill again", "Restore old password")
 	next := p.generated(t, alias, vault.GeneratedLength)
 	if got := p.x.Eval(t, id, chrometest.Values); strings.Trim(got, `[]",`) != "" {
 		t.Fatalf("values = %s", got)
 	}
-	p.pressButton(t, "Put old one back")
-	p.shows(t, "Password put back")
+	p.pressButton(t, "Restore old password")
+	p.shows(t, "Old password restored")
 	if p.stored(t, alias).Password != made {
 		t.Fatal("the old password was not put back")
 	}
@@ -360,7 +360,7 @@ func TestPersonFillsAgainAfterAChange(t *testing.T) {
 	p.visit(t, id, "/change", takesAway)
 	p.changePassword(t, alias)
 	approve(t)
-	p.shows(t, "The new password is saved, but", "Fill again", "Put old one back")
+	p.shows(t, "The new password is saved, but", "Fill again", "Restore old password")
 	made := p.generated(t, alias, vault.GeneratedLength)
 	p.formBack(t, id)
 	p.pressButton(t, "Fill again")

@@ -265,7 +265,7 @@ func TestPersonUsesAPreviousPassword(t *testing.T) {
 		account, err := p.store.Reveal(t.Context(), summary)
 		return err == nil && account.Password == password && len(account.Previous) == 1 && account.Previous[0].Password == next
 	})
-	p.shows(t, "Password put back")
+	p.shows(t, "Old password restored")
 	eventually(t, "the view again, closed", func() bool {
 		return p.x.Eval(t, popup, `function () { return document.querySelector("#values details")?.open === false }`) == "true"
 	})
