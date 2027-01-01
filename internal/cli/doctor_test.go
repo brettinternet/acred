@@ -278,5 +278,5 @@ func TestDoctorUnreadableAccount(t *testing.T) {
 	}
 	h.bound = nil
 	store, _ := h.doctor(t, ExitError)
-	checkFailed(t, store, acrederr.StoreDenied, "delete "+entries[0])
+	checkFailed(t, store, acrederr.StoreDenied, "acred account rm --store file site")
 }
