@@ -1,7 +1,7 @@
 ---
 id: ACRED-76
 title: Import accounts from other password managers
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [cli, security]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-53, ACRED-46]
 related: [ACRED-63]
 files: [internal/importer/, internal/cli/, internal/vault/, docs/, README.md]
 created: 2026-12-31T18:42:34Z
-updated: 2027-01-01T06:37:43Z
+updated: 2027-01-01T06:40:13Z
 ---
 
 Read the file that another password manager exports, show what is in it, and add its logins to acred.
@@ -83,23 +83,23 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 ## Acceptance criteria
 
 - [x] acred import adds the logins of a CSV export of Chrome, Firefox, Apple Passwords, LastPass, and KeePassXC, a Bitwarden JSON export, and a 1Password 1PUX export, without being told which it is
-  Evidence: ran 43283bc20373: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 ./internal/cli -run '^TestImportOfEachFormat$'
+  Evidence: ran 8d45d8dfab2c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 ./internal/cli -run '^TestImportOfEachFormat$'
 - [x] What will be added, is already here, differs, or is skipped is shown before anything is written, and everything of the file that is left out is listed with the reason
-  Evidence: ran 43283bc20373: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 ./internal/cli ./internal/importer -run '^(TestImportOfEachFormat|TestImportListsWhatIsNotTaken|TestImportRefusals|TestSpoiledFilesAreRefusedWithoutTheirValues|TestLineOfAnotherLengthIsSkippedByNumber)$'
+  Evidence: ran 8d45d8dfab2c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 ./internal/cli ./internal/importer -run '^(TestImportOfEachFormat|TestImportListsWhatIsNotTaken|TestImportRefusals|TestSpoiledFilesAreRefusedWithoutTheirValues|TestLineOfAnotherLengthIsSkippedByNumber)$'
 - [x] No account that is here is changed without a yes for that account, and one that is changed keeps its name, sites, named fields, and setting for agents
-  Evidence: ran 43283bc20373: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 ./internal/cli -run '^(TestImportChangesAnAccountOnlyOnItsYes|TestImportResumes)$'
+  Evidence: ran 8d45d8dfab2c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 ./internal/cli -run '^(TestImportChangesAnAccountOnlyOnItsYes|TestImportResumes)$'
 - [x] Imported accounts are set to deny for agents unless --agents says otherwise, and the MCP server neither lists nor fills them
-  Evidence: ran 43283bc20373: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 ./internal/cli -run '^TestImportedAccountsAreDeniedToAgents$'
+  Evidence: ran 8d45d8dfab2c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 ./internal/cli -run '^TestImportedAccountsAreDeniedToAgents$'
 - [x] Importing the same file again adds nothing
-  Evidence: ran 43283bc20373: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 ./internal/cli -run '^(TestImportOfEachFormat|TestImportResumes|TestImportChangesAnAccountOnlyOnItsYes)$'
+  Evidence: ran 8d45d8dfab2c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 ./internal/cli -run '^(TestImportOfEachFormat|TestImportResumes|TestImportChangesAnAccountOnlyOnItsYes)$'
 - [x] No password, TOTP secret, or other value of the file is in any output or error, and the end says that the file still holds them
-  Evidence: ran 43283bc20373: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 ./internal/cli ./internal/importer -run 'TestImport|TestSpoiled|TestLineOfAnotherLength'
+  Evidence: ran 8d45d8dfab2c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium go test -count=1 ./internal/cli ./internal/importer -run 'TestImport|TestSpoiled|TestLineOfAnotherLength'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 43283bc20373: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium task ci
+  Evidence: ran 8d45d8dfab2c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 43283bc20373: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-[^-]|^\+.*t\.Skip"'
+  Evidence: ran 8d45d8dfab2c: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-[^-]|^\+.*t\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 6edca2867879: task check:format # Read the diff of docs/design.md against the code after the check fixes: CR, unread column names, duplicate columns, merged sites, 1Password values, unknown field type, recycle bin, unreadable account; README and help unchanged
+  Evidence: ran 8d45d8dfab2c: task check:format # Read the diff of docs/design.md against the code after the check fixes: CR, unread column names, duplicate columns, merged sites, 1Password values, unknown field type, recycle bin, unreadable account; README and help unchanged
