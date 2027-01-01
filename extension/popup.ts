@@ -37,7 +37,8 @@ function open(alias: string, changed = false): void {
     back: () => back(changed),
     edit: (viewed) =>
       openForm({ viewed }, (saved) => {
-        if (saved === "") back(true); // removed, or saved as a new one
+        if (saved === "")
+          back(true); // removed, or saved as a new one
         else open(saved ?? alias, changed || saved !== undefined);
       }),
   });

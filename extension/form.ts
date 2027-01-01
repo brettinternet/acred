@@ -228,7 +228,8 @@ function addSite(site: string, match: Match = "website"): HTMLElement {
 }
 another.onclick = () => siteOf(addSite("")).focus();
 
-const sites = () => siteRows().flatMap((row) => siteOf(row).value.split(/\s+/).filter(Boolean).map(exact));
+const sites = () =>
+  siteRows().flatMap((row) => siteOf(row).value.split(/\s+/).filter(Boolean).map(exact));
 
 // A site is shown as it will be saved, and several pasted at once get a row each.
 sitesList.addEventListener("change", ({ target }) => {
@@ -244,7 +245,9 @@ sitesList.addEventListener("input", () => drawSites());
 // What the host takes for the further fields and what stays, or nothing once the
 // person was told what is wrong with a row. The host judges names and values. An
 // object holds a name once, so a second is refused here and not lost.
-function values(): Pick<Account, "username" | "password" | "totp" | "fields" | "secret_fields" | "keep"> | undefined {
+function values():
+  | Pick<Account, "username" | "password" | "totp" | "fields" | "secret_fields" | "keep">
+  | undefined {
   const plain: [string, string][] = [];
   const secret: [string, string][] = [];
   const keep: string[] = [];
@@ -327,7 +330,8 @@ function show(given: Given): void {
   remove.hidden = !viewed;
   offer();
   alias.value = given.viewed ? given.viewed.alias : given.name;
-  for (const site of given.viewed ? given.viewed.origins : given.sites) addSite(site, given.viewed?.match?.[site]);
+  for (const site of given.viewed ? given.viewed.origins : given.sites)
+    addSite(site, given.viewed?.match?.[site]);
   if (!sitesList.children.length) addSite("");
   if (!given.viewed) return;
   agents.value = given.viewed.agents;
@@ -452,7 +456,8 @@ other.onclick = async () => {
 
 form.onsubmit = (event) => {
   event.preventDefault();
-  for (const row of siteRows()) siteOf(row).value = siteOf(row).value.split(/\s+/).filter(Boolean).map(exact).join(" ");
+  for (const row of siteRows())
+    siteOf(row).value = siteOf(row).value.split(/\s+/).filter(Boolean).map(exact).join(" ");
   const typed = values();
   if (!typed) return;
   const match: [string, Match][] = siteRows()
