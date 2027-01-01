@@ -1,0 +1,517 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+	"text/tabwriter"
+
+	urfave "github.com/urfave/cli/v3"
+
+	"github.com/brettinternet/acred/internal/importer"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+func importCommand(deps Dependencies, out io.Writer) *urfave.Command {
+	return &urfave.Command{
+		Name:      "import",
+		Usage:     "Add the logins that another password manager exported",
+		ArgsUsage: "<file>",
+		Description: `The file is a CSV export (Chrome, Edge, Brave, Firefox, Apple Passwords,
+LastPass, KeePassXC), a Bitwarden JSON export that is not encrypted
+(Bitwarden, Vaultwarden), or a 1Password 1PUX file. acred finds which from
+what the file holds. Only logins are taken.
+
+Run it in a terminal. It lists each login as new, already here, different, or
+skipped, and what it leaves out of the file. It asks once before adding the
+new ones, and for each different one before taking the password and TOTP
+secret of the file; the default keeps what is here. Imported accounts are deny
+for agents unless --agents says otherwise.
+
+The file holds every password in the clear. acred only reads it; delete it
+when you are done.
+
+   acred import passwords.csv
+   acred import <(bw export --format json --raw)`,
+		Flags: []urfave.Flag{
+			storeFlag(),
+			&urfave.StringFlag{Name: "agents", Usage: "what agents may do with the added accounts: deny (default), confirm, or allow"},
+			&urfave.BoolFlag{Name: "allow-http", Usage: "permit an http site that is not on this machine"},
+		},
+		Action: func(ctx context.Context, cmd *urfave.Command) error {
+			return importFile(ctx, cmd, deps, out)
+		},
+	}
+}
+
+func importFile(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
+	if cmd.Args().Len() != 1 || cmd.Args().First() == "" {
+		return &usageError{msg: "expected exactly one <file> argument"}
+	}
+	if cmd.Bool("json") {
+		return &usageError{msg: "import does not take --json"}
+	}
+	// It lists usernames, which are for a person.
+	if !deps.atTerminal(out) {
+		return &usageError{msg: "import needs a terminal, and stdin or stdout is not one"}
+	}
+	agents, err := agentsValue(cmd)
+	if err != nil {
+		return err
+	}
+	if agents == "" {
+		agents = vault.AgentsDeny
+	}
+	if deps, err = deps.selectStore(ctx, cmd); err != nil {
+		return err
+	}
+	accounts, err := deps.accounts()
+	if err != nil {
+		return err
+	}
+	// Before anything is typed for an import that would fail.
+	if err := accounts.CheckKey(); err != nil {
+		return err
+	}
+	path := cmd.Args().First()
+	file, err := importer.ReadFile(ctx, path)
+	if err != nil {
+		return err
+	}
+	// A file of which nothing was read may still hold passwords.
+	if len(file.Logins)+len(file.Other) == 0 {
+		return errors.New("no login was found in the file; nothing was imported")
+	}
+	ops := operations{deps, terminalGrant}
+	allowHTTP := cmd.Bool("allow-http")
+	plan, err := ops.compareImport(ctx, file, agents, allowHTTP)
+	if err != nil {
+		return vault.Explain("nothing was imported", err)
+	}
+	if err := listImport(out, plan); err != nil {
+		return err
+	}
+	defer deps.Prompter.Close()
+	chosen, declined, err := chooseImport(ctx, deps.Prompter, plan)
+	if err != nil {
+		return err
+	}
+	// Output needs the terminal restored.
+	if err := deps.Prompter.Close(); err != nil {
+		return fmt.Errorf("restore terminal: %w", err)
+	}
+	added, changed, failed := ops.importLogins(ctx, chosen, allowHTTP)
+
+	var here, skipped int
+	for _, row := range plan.rows {
+		switch {
+		case row.skip != "":
+			skipped++
+		case row.isHere():
+			here++
+		}
+	}
+	end := fmt.Sprintf("Added %d, changed %d, already here %d, skipped %d", added, changed, here, skipped)
+	if declined > 0 {
+		end += fmt.Sprintf(", left as you said %d", declined)
+	}
+	if file.OnDisk {
+		end += fmt.Sprintf("\n%s still holds every password in the clear; delete it", shown(path))
+	}
+	_, err = fmt.Fprintln(out, end)
+	if failed != nil {
+		return vault.Explain("the import stopped; import the file again for the rest", failed)
+	}
+	return err
+}
+
+// Limits on what is taken of one login.
+const (
+	maxImportSites  = 100
+	maxImportSite   = 300  // bytes, above what a host name can be
+	maxImportSecret = 4096 // bytes, of a password or TOTP secret
+	// maxShown is how much of a title, username, or field name of a file is
+	// printed.
+	maxShown = 80
+)
+
+// importRow is a login of a file as it is listed.
+type importRow struct {
+	vault.Imported
+	// skip says why the login is not imported, if it is not.
+	skip string
+	// name, username, and sites are what is listed of it.
+	name, username string
+	sites          []string
+	left           []string // what of it no account here gets
+}
+
+func (r importRow) isHere() bool { return r.Here != nil && len(r.Differs) == 0 }
+
+// importPlan is what importing a file would do.
+type importPlan struct {
+	rows    []importRow // one for each login, in the order of the file
+	other   []importer.Other
+	columns []string
+	// otherColumns counts the columns not read whose names are not printed.
+	otherColumns int
+}
+
+// compareImport is what importing file would do. It writes nothing.
+func (o operations) compareImport(
+	ctx context.Context, file importer.File, agents string, allowHTTP bool,
+) (importPlan, error) {
+	var none importPlan
+	if !o.grant.imports {
+		return none, refuse("import")
+	}
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return none, err
+	}
+	plan := importPlan{rows: make([]importRow, len(file.Logins)), other: file.Other,
+		columns: file.Columns, otherColumns: file.OtherColumns}
+	var made []vault.Account
+	var at []int // the row of each of made
+	for i, login := range file.Logins {
+		account, left, skip := importedAccount(login, agents, allowHTTP)
+		row := &plan.rows[i]
+		row.skip, row.left = skip, left
+		row.name, row.username, row.sites = cut(login.Title), cut(login.Username), account.Origins
+		if len(row.sites) == 0 {
+			for _, site := range login.Sites[:min(len(login.Sites), maxImportSites)] {
+				if shownSite := siteShown(site.URL); shownSite != "" {
+					row.sites = append(row.sites, shownSite)
+				}
+			}
+		}
+		if skip == "" {
+			made, at = append(made, account), append(at, i)
+		}
+	}
+	imported, err := accounts.CompareImport(ctx, made)
+	if err != nil {
+		return none, err
+	}
+	for n, in := range imported {
+		row := &plan.rows[at[n]]
+		row.Imported = in
+		row.name, row.sites = in.Account.Alias, in.Account.Origins
+		over := fmt.Sprintf("the sites after the first %d", maxImportSites)
+		if in.SitesOver && !slices.Contains(row.left, over) {
+			row.left = append(row.left, over)
+		}
+		switch {
+		case in.Twice:
+			row.skip = "the file has it twice"
+		case in.Here != nil:
+			row.name = in.Here.Alias
+			for _, what := range in.NotGiven {
+				row.left = append(row.left, what+", which the account here is not given")
+			}
+		}
+	}
+	return plan, nil
+}
+
+// importedAccount is the account that a login of a file makes, before the store
+// is looked at, and what of the login it leaves out, or else why there is none.
+// The sites of the account are set even then, as far as they were read. No error
+// of it holds a value.
+func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault.Account, []string, string) {
+	account := vault.Account{Username: login.Username, Password: login.Password, Agents: agents, CreatedVia: vault.CreatedViaCLI}
+	var left []string
+	// needsHTTP says that a site would be taken with --allow-http.
+	needsHTTP := false
+	for _, site := range login.Sites[:min(len(login.Sites), maxImportSites)] {
+		reason := site.Refuse
+		var o string
+		if reason == "" {
+			var err error
+			switch o, err = siteOrigin(site.URL, allowHTTP); {
+			case err != nil:
+				reason = "not a site that acred can use"
+				if errors.Is(err, errSiteHTTP) {
+					reason, needsHTTP = err.Error(), true
+				}
+			case strings.Contains(o, "*"):
+				reason = "a pattern"
+			case len(o) > maxImportSite:
+				reason = "too long for a site"
+			case splitsPassword(site.URL):
+				reason = `not a site that acred can use, with an "@" after its first "/", "?", or "#"`
+			}
+		}
+		if reason != "" {
+			name := "a site"
+			if s := siteShown(site.URL); s != "" {
+				name = "the site " + s
+			}
+			left = append(left, name+": "+reason)
+		} else if !slices.Contains(account.Origins, o) {
+			account.Origins = append(account.Origins, o)
+		}
+	}
+	if len(login.Sites) > maxImportSites {
+		left = append(left, fmt.Sprintf("the sites after the first %d", maxImportSites))
+	}
+	switch {
+	case login.Skip != "":
+		return account, nil, login.Skip
+	case len(login.Sites) == 0:
+		return account, nil, "it has no site"
+	case len(account.Origins) == 0 && needsHTTP:
+		return account, nil, errSiteHTTP.Error()
+	case len(account.Origins) == 0:
+		return account, nil, "it has no site that acred can use"
+	case len(account.Password) > maxImportSecret:
+		return account, nil, fmt.Sprintf("its password is over %d bytes", maxImportSecret)
+	}
+	if len(login.TOTP) > maxImportSecret {
+		left = append(left, "the TOTP secret, which is too long")
+	} else if seed, err := parseSeed(login.TOTP); err != nil {
+		left = append(left, "the TOTP secret: "+err.Error())
+	} else {
+		account.TOTP = seed
+	}
+	for _, f := range login.Fields {
+		if account.SecretValues == nil {
+			account.SecretValues = map[string]string{}
+		}
+		_, taken := account.SecretValues[f.Name]
+		if !taken {
+			account.SecretValues[f.Name] = f.Value
+			// Its error quotes neither.
+			if err := vault.CheckFields(nil, account.SecretValues); err != nil {
+				delete(account.SecretValues, f.Name)
+				left = append(left, fmt.Sprintf("the field %q: %v", cut(f.Name), err))
+			}
+		} else {
+			left = append(left, fmt.Sprintf("another field %q", cut(f.Name)))
+		}
+	}
+	for _, what := range login.Left {
+		left = append(left, cut(what))
+	}
+
+	// A title that Apple Passwords writes ends with the username.
+	title := strings.TrimSuffix(login.Title, " ("+login.Username+")")
+	if !strings.Contains(title, "://") {
+		account.Alias = vault.NameFromTitle(title)
+	}
+	if account.Alias == "" {
+		account.Alias = suggestedAlias(account.Origins[0])
+	}
+	valid, err := account.Validate(allowHTTP)
+	if err != nil {
+		return account, nil, err.Error()
+	}
+	return valid, left, ""
+}
+
+// authority splits the address of a file into its scheme, what is before the
+// first "/", "?", or "#", and the rest.
+func authority(url string) (scheme, before, after string) {
+	before = strings.TrimSpace(url)
+	if s, rest, ok := strings.Cut(before, "://"); ok && !strings.ContainsAny(s, "/?#") {
+		scheme, before = s+"://", rest
+	}
+	if i := strings.IndexAny(before, "/?#"); i >= 0 {
+		before, after = before[:i], before[i:]
+	}
+	return scheme, before, after
+}
+
+// splitsPassword reports whether what reads as a host and port may be a user and
+// part of a password that holds a "/", "?", or "#".
+func splitsPassword(url string) bool {
+	_, before, after := authority(url)
+	return strings.Contains(before, ":") && strings.Contains(after, "@")
+}
+
+// A scheme, and a host with a port if any, of which an address of a file may be
+// printed.
+var (
+	shownScheme = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)?$`)
+	shownHost   = regexp.MustCompile(`^(\[[0-9A-Fa-f:.]+\]|[\p{L}\p{M}\p{N}._*-]+)(:[0-9]{1,5})?$`)
+)
+
+// siteShown is what may be printed of a site of a file: its scheme and host, and
+// not what can hold a secret, as user info, a path, and a query can. It is "" if
+// that is not clear: where an "@" follows the host, which then may be part of a
+// password, and where what stands for the host is not one.
+func siteShown(url string) string {
+	scheme, host, after := authority(url)
+	if strings.Contains(after, "@") {
+		return ""
+	}
+	host = host[strings.LastIndexByte(host, '@')+1:]
+	if !shownScheme.MatchString(scheme) || !shownHost.MatchString(host) || len(scheme)+len(host) > maxShown {
+		return ""
+	}
+	return scheme + host
+}
+
+// cut is the start of a text of a file, short enough to print.
+func cut(text string) string {
+	n := 0
+	for i := range text {
+		if n++; n > maxShown {
+			return text[:i] + "..."
+		}
+	}
+	return text
+}
+
+// listImport prints what an import would do. It holds no password, TOTP secret,
+// or field value.
+func listImport(out io.Writer, plan importPlan) error {
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "NAME\tUSERNAME\tSITES\tIMPORT")
+	// Each thing left out, with the logins that have it, in the order first met.
+	var what []string
+	of := map[string][]string{}
+	leave := func(thing, name string) {
+		if _, ok := of[thing]; !ok {
+			what = append(what, thing)
+		}
+		of[thing] = append(of[thing], shown(name))
+	}
+	for _, row := range plan.rows {
+		status := "new"
+		switch {
+		case row.skip != "":
+			status = "skipped: " + row.skip
+		case row.isHere():
+			status = "already here"
+		case row.Here != nil:
+			status = "different: " + differing(row.Differs)
+		}
+		// A line for each site, so that many of one login do not widen every line.
+		sites := row.sites
+		if len(sites) == 0 {
+			sites = []string{""}
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", shown(row.name), shown(row.username), sites[0], status)
+		for _, site := range sites[1:] {
+			fmt.Fprintf(w, "\t\t%s\t\n", site)
+		}
+		for _, thing := range row.left {
+			leave(thing, row.name)
+		}
+	}
+	for _, other := range plan.other {
+		leave(other.Kind+", which is not a login", cut(other.Title))
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	if len(what) == 0 && len(plan.columns) == 0 && plan.otherColumns == 0 {
+		return nil
+	}
+	fmt.Fprintln(out, "Left out of the file:")
+	for _, thing := range what {
+		fmt.Fprintf(out, "  %s (%d): %s\n", shown(thing), len(of[thing]), strings.Join(of[thing], ", "))
+	}
+	switch named, n := strings.Join(plan.columns, ", "), plan.otherColumns; {
+	case named != "" && n > 0:
+		fmt.Fprintf(out, "  columns that acred does not read: %s and %s\n", named, counted(n, "other"))
+	case named != "":
+		fmt.Fprintf(out, "  columns that acred does not read: %s\n", named)
+	case n > 0:
+		fmt.Fprintf(out, "  %s that acred does not read\n", counted(n, "column"))
+	}
+	return nil
+}
+
+// differing names the values that differ.
+func differing(values []string) string {
+	words := make([]string, len(values))
+	for i, v := range values {
+		words[i] = v
+		if v == vault.FieldTOTP {
+			words[i] = "TOTP secret"
+		}
+	}
+	return andList(words)
+}
+
+// chooseImport asks which logins to import: one question for the new ones, and
+// one for each that differs. All of it comes before anything is written. declined
+// is how many logins the answers left.
+func chooseImport(ctx context.Context, prompter Prompter, plan importPlan) (chosen []vault.Imported, declined int, err error) {
+	var added []vault.Imported
+	for _, row := range plan.rows {
+		if row.skip == "" && row.Here == nil {
+			added = append(added, row.Imported)
+		}
+	}
+	if len(added) > 0 {
+		yes, err := askYesNo(ctx, prompter, "Add "+accountCount(len(added))+" marked new? [y/N] ")
+		if err != nil {
+			return nil, 0, err
+		}
+		if yes {
+			chosen = added
+		} else {
+			declined = len(added)
+		}
+	}
+	for _, row := range plan.rows {
+		if row.skip != "" || row.Here == nil || row.isHere() {
+			continue
+		}
+		yes, err := askYesNo(ctx, prompter, fmt.Sprintf("Take the %s of the file into account %q? [y/N] ",
+			differing(row.Differs), row.name))
+		if err != nil {
+			return nil, 0, err
+		}
+		if yes {
+			chosen = append(chosen, row.Imported)
+		} else {
+			declined++
+		}
+	}
+	return chosen, declined, nil
+}
+
+// importLogins writes the chosen logins, one account at a time, until one fails
+// or ctx ends. It returns how many it added and changed.
+func (o operations) importLogins(
+	ctx context.Context, chosen []vault.Imported, allowHTTP bool,
+) (added, changed int, err error) {
+	if !o.grant.imports {
+		return 0, 0, refuse("import")
+	}
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, in := range chosen {
+		if err := ctx.Err(); err != nil {
+			return added, changed, err
+		}
+		// What is begun is finished, whoever stops waiting.
+		if err := accounts.Import(context.WithoutCancel(ctx), in, allowHTTP); err != nil {
+			return added, changed, vault.OfAccount(in.Account.Alias, err)
+		}
+		if in.Here == nil {
+			added++
+		} else {
+			changed++
+		}
+	}
+	return added, changed, nil
+}
+
+// counted is n of a word.
+func counted(n int, word string) string {
+	if n != 1 {
+		word += "s"
+	}
+	return fmt.Sprintf("%d %s", n, word)
+}

@@ -246,6 +246,7 @@ What reads the accounts does as follows:
 | a fill without a name                                                           | is refused for an account, which might have fitted, since its sites cannot be read; a token is not one                               |
 | the popup and the terminal UI                                                   | give the others, and a line naming it; in the terminal UI, Status says why                                                           |
 | [`backup`](#backup)                                                             | is refused for an account                                                                                                            |
+| [`import`](#import)                                                             | is refused for an account, which could be a login of the file                                                                        |
 | [`restore`](#restoring)                                                         | reads accounts by name, and is refused where one it would replace cannot be read                                                     |
 | `account add`, a rename, and the [terminal UI's form](tui.md#changing-accounts) | are refused where the file or metadata is that of the name to be taken; a name that is only suggested may instead be the next number |
 | the form's offer of an open tab's site                                          | is made from the accounts that can be read                                                                                           |
@@ -275,7 +276,7 @@ With `--json`, `account list`, `account check`, and `token list` give what they 
 
 ### Names
 
-A name is 1 to 64 ASCII letters, digits, `.`, `_`, `-`, `@`, or `+`, and starts with a letter or digit. It is the one rule for every way to give a name, to an account or a [token](#tokens): `account add` and its prompt, `token add`, a [rename](#renaming-an-account), the [popup](#changing-accounts), [`save_account`](#account-changes-over-mcp), a [backup](#backup), a restore, and the [terminal UI](#terminal-ui)'s form. A refusal of a name being given says the rule without repeating the name. A message about an account that is stored or in a backup does name it, as the refusal of a backup or a restore does, and the command to rename it; and `account add -work` repeats `-work`, as an option that is not defined.
+A name is 1 to 64 ASCII letters, digits, `.`, `_`, `-`, `@`, or `+`, and starts with a letter or digit. It is the one rule for every way to give a name, to an account or a [token](#tokens): `account add` and its prompt, `token add`, a [rename](#renaming-an-account), the [popup](#changing-accounts), [`save_account`](#account-changes-over-mcp), a [backup](#backup), a restore, an [import](#import), which makes one of a title, and the [terminal UI](#terminal-ui)'s form. A refusal of a name being given says the rule without repeating the name. A message about an account that is stored or in a backup does name it, as the refusal of a backup or a restore does, and the command to rename it; and `account add -work` repeats `-work`, as an option that is not defined.
 
 The rule holds for every account, not only one that a question names today, since any account can come to be asked about: the popup asks before it saves or removes, `confirm` before each fill, and a command or a whole website before a save and a restore. [A question](#the-confirmation) is printable ASCII, so any other character takes six or more of its 64, and `café` reads as `caf\u00e9`: a name taken by `account add` would later be refused by a fill, a rename, or a backup, or not be known by the person asked. A name is also a command argument, where a leading `-` is read as an option and spaces and quotes need quoting, and it is matched by [`--account`](#which-accounts-a-server-uses) globs, where `*`, `?`, and `[` are not themselves. A question can still be too long for an account's sites and tokens; that is refused where it arises.
 
@@ -456,11 +457,11 @@ acred account add github --site github.com \
 
 Each account has a setting for agents, with the words of [`extension.save`](#changing-accounts):
 
-| Setting   | An agent's fill                                                   |
-| --------- | ----------------------------------------------------------------- |
-| `allow`   | goes ahead without asking. This is the default                    |
-| `confirm` | waits until the person approves it, outside the browser and agent |
-| `deny`    | is refused, and `list_accounts` leaves the account out            |
+| Setting   | An agent's fill                                                         |
+| --------- | ----------------------------------------------------------------------- |
+| `allow`   | goes ahead without asking. The default, except for an [import](#import) |
+| `confirm` | waits until the person approves it, outside the browser and agent       |
+| `deny`    | is refused, and `list_accounts` leaves the account out                  |
 
 `acred account add --agents confirm` sets it, and `acred account edit <name> --agents deny` changes it later without asking for a secret or dropping one. `account list` shows every account with its setting, since it manages accounts. It is an agent's fill that is governed, meaning the MCP server and `acred fill`; the popup, the shortcut, the right-click menu, and the [terminal UI](#terminal-ui) are a person, and are never asked or refused by it: an account set to `confirm` or `deny` is opened, shown, and copied in the terminal UI as [`tui.reveal`](#showing-and-copying) says.
 
@@ -507,13 +508,14 @@ acred token list|ls
 acred token rm|remove <name> [--yes]
 acred backup <file>
 acred restore <file>
+acred import <file> [--agents allow|confirm|deny] [--allow-http]
 acred example-site [--port <n>] [--lookalike-port <n>]
 acred extension install|uninstall [--browser <name>]
 acred fill [<name>] [--only <field>[,<field>...]] [--target <id>] [--submit | --no-submit] [--yes]
 acred mcp [--account <glob>]... [--allow-save <pattern>]... [--allow-save-alias <glob>]... [--allow-overwrite]
 ```
 
-`fill`, `mcp`, `doctor`, and `tui` accept `--cdp-endpoint`, `--user-data-dir`, and `--extension`. These, the `account` and `token` commands, and [`backup` and `restore`](#backup) accept `--store <name>`, which selects the [store](#stores).
+`fill`, `mcp`, `doctor`, and `tui` accept `--cdp-endpoint`, `--user-data-dir`, and `--extension`. These, the `account` and `token` commands, [`backup` and `restore`](#backup), and [`import`](#import) accept `--store <name>`, which selects the [store](#stores).
 
 | Scenario                       | Command                                        |
 | ------------------------------ | ---------------------------------------------- |
@@ -646,7 +648,7 @@ The repository publishes the file's definition as a JSON Schema, [`schema/config
 - The file is read strictly. An unknown key, a key given twice, a value of the wrong type, alias, merge key, or second document is refused, and so is a file that cannot be read, is not a regular file, is larger than 64 KiB, or that its group or others may write to, since whoever writes it chooses the browser that receives passwords. Each is a usage error naming the file and, where there is one, the key and line, but no value, which may be a secret put in the wrong place. A value is never converted: `user-data-dir: 9222` is refused. Words such as `yes` and `on` are strings, as in YAML 1.2.
 - An empty file, or one with only comments, sets nothing. So does a missing file, including one that `ACRED_CONFIG` names, which `doctor` warns about. A link to a missing file is an error.
 - An empty `ACRED_CONFIG` counts as unset. A relative `XDG_CONFIG_HOME` is ignored, as the XDG specification says, and so is a relative `HOME`, so the default never depends on the working directory.
-- `account add`, `list`, `check`, and `rm`, `backup`, `restore`, `fill`, `mcp`, `doctor`, `tui`, `acred` when it opens the terminal UI, and `extension install` and `uninstall` load it first, `mcp` at startup only, and the extension's [native host](#browser-extension) reads it for each request of its pages. `--help`, `--version`, `version`, and shell completion do not read it, so they work while it is being repaired.
+- `account add`, `list`, `check`, and `rm`, `backup`, `restore`, `import`, `fill`, `mcp`, `doctor`, `tui`, `acred` when it opens the terminal UI, and `extension install` and `uninstall` load it first, `mcp` at startup only, and the extension's [native host](#browser-extension) reads it for each request of its pages. `--help`, `--version`, `version`, and shell completion do not read it, so they work while it is being repaired.
 - Accounts are not in it. Nothing in the file adds an origin or names a secret, so the store remains the only place an account's policy lives.
 - There is no file per workspace. A repository chooses its browser through the arguments of the MCP server it configures, or the environment, and so cannot change a user's file.
 
@@ -683,7 +685,7 @@ Containment would take acred becoming the agent's only browser tool, with no scr
 
 ## Clients
 
-The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, `remove`, `rename`, `edit`, `view`, `reveal`, `backup`, and `restore`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
+The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, `remove`, `rename`, `edit`, `view`, `reveal`, `backup`, `restore`, and `import`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
 
 | Operation | Terminal                | Terminal UI             | MCP server                             | Extension                            |
 | --------- | ----------------------- | ----------------------- | -------------------------------------- | ------------------------------------ |
@@ -697,6 +699,7 @@ The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the 
 | `reveal`  | no                      | yes                     | no                                     | no                                   |
 | `backup`  | yes                     | no                      | no                                     | no                                   |
 | `restore` | yes                     | no                      | no                                     | no                                   |
+| `import`  | yes                     | no                      | no                                     | no                                   |
 
 [`backup` and `restore`](#backup) are the terminal's alone. A backup writes every stored secret, sealed.
 
@@ -1141,6 +1144,72 @@ Before it takes any memory for the key, a restore requires a regular file of at 
 
 The two documents of an account are copied byte for byte. A build that does not know something one holds refuses to restore the account, or to back it up, except a choice for a site, which it [reads as `host` and writes back as it is](#restoring).
 
+## Import
+
+`acred import <file>` adds the logins that another password manager exported to the selected store. It is for someone who moves to acred, or whose manager has no command; a value that stays in the other manager is a [command](#other-credential-managers). The file is only read, and may be a pipe, as in `acred import <(bw export --format json --raw)`, so that nothing need be on disk; a 1PUX file with more than 32 MiB of attachments has to be a file. acred does not delete it: it is the person's, and deleting does not erase. The end says that it still holds every password in the clear.
+
+It needs a terminal for stdin and stdout, since it lists usernames and asks, and refuses `--json`. The MCP server, the extension, and the terminal UI have no import.
+
+### Formats
+
+The format is found from what the file holds, not from its name or a flag.
+
+| Format                                | From                                                               |
+| ------------------------------------- | ------------------------------------------------------------------ |
+| CSV, read by the names of its columns | Chrome, Edge, Brave, Firefox, Apple Passwords, LastPass, KeePassXC |
+| Bitwarden JSON, not encrypted         | Bitwarden, Vaultwarden                                             |
+| 1PUX, a ZIP file with `export.data`   | 1Password                                                          |
+
+One reader takes every CSV file that names a `url` and a `password` column, in UTF-8 with commas. A column is known by its name, without regard to case: `name` or `title`, `url`, `username`, `password`, `totp` or `otpauth`, `note`, `notes`, or `extra`, and `group`, which only tells a recycle bin. There is no list of products and no guess from the order of the columns. Where two columns say one thing, as two of passwords, or `totp` and `otpauth`, the first of them in this order that holds a value is taken, and another value is listed as left out. The other columns that hold something are listed as not read: by name where a known export has the name, and otherwise only counted, since a first line may hold values. A CR outside quotes that anything but an LF follows refuses the file, and is read neither as the end of a line nor as part of a value. A line with another number of columns than the first is skipped by its number, and none of it is taken; a quote out of place refuses the file, since the lines after it are in doubt.
+
+An encrypted export, a KeePass database, and a file in no known format are refused with what to export instead, and a [backup](#backup) of acred's with the hint to [restore](#restoring) it.
+
+The file may come from anyone. At most 32 MiB is decoded, counted while a ZIP file is unpacked, from which only `export.data` is read; a 1PUX file is at most 256 MiB. A CSV or Bitwarden file holds at most 20000 entries, as a 1PUX file does, and a JSON document is at most 32 deep and of 2 million values, which is also the most commas a CSV file holds. A password or TOTP secret is at most 4096 bytes, and the first 100 sites of a login are taken, and those after them are listed as left out. A file in which no entry is found ends with that, and imports nothing. No error repeats anything of the file: one about a line that cannot be read gives the line.
+
+### What is taken
+
+Logins only. Every other entry, such as a note, card, or identity, and what a login has that an account does not, as notes, passkeys, attachments, previous passwords, a second TOTP secret or 1Password username or password, a username or TOTP secret of 1Password that is not text, and other fields, is listed by the login's name with the reason. A login that the other manager has in its trash, its recycle bin, or its archive is skipped, as is a 1Password login whose password is not text. The recycle bin of KeePassXC is known by its English name alone, since the export has no other mark of it: one that KeePassXC named in another language is imported.
+
+- **Name.** From the title: accents are dropped and what else [a name](#names) cannot hold becomes `-`. A title that is an address, or of which nothing is left, gives way to the site. A name that is taken gets a number.
+- **Sites.** As `account add` takes them: a page address gives its origin, and `http` on another host needs `--allow-http`. One that acred refuses, such as that of a mobile application, is left out and listed, with its scheme and host alone, or as `a site` where that is not a host with a numeric port if any, or where an `@` follows the host, which may then be part of a password; so is a pattern, and a Bitwarden site whose match is a regular expression or never. A login with no site left is skipped.
+- **TOTP secret.** A bare secret or an `otpauth://totp/` URI. One that acred cannot use, such as Steam's, is left out and listed, and the rest of the login is added.
+- **Further fields.** Bitwarden's text and hidden fields, all of them secret, since agents can list the others; one of another type is listed. One whose name or value a [further field](#what-a-further-field-may-take) cannot take is listed. The custom fields of 1Password are listed, not taken.
+- **Agents.** An imported account is `deny`, unlike one that a person adds, since an import can bring hundreds of personal logins at once. `--agents allow` or `--agents confirm` says otherwise for the whole file.
+- **Commands.** None: a file cannot set one, whatever it holds. `created_via` is `cli`.
+
+An account is held to what saving a new one requires, so [a backup takes](#what-a-backup-takes) it. A login that it refuses, as for a password with a line break, is skipped with that reason.
+
+### Beside what is here
+
+Before anything is written, every login is listed with its name, username, and sites, as one of:
+
+| Listed as      | Meaning                                                                   | Then                                  |
+| -------------- | ------------------------------------------------------------------------- | ------------------------------------- |
+| `new`          | no account with its username has one of its sites                         | added after one question for them all |
+| `already here` | such an account has the file's password and TOTP secret                   | left alone                            |
+| `different`    | such an account does not; the list says which of the two, never the value | asked about, each; the default is no  |
+| `skipped`      | with the reason                                                           |                                       |
+
+The username is compared without regard to case, and a site is the account's if it is one of its sites or matches one of its patterns; [another host of its website](#one-account-across-a-website) is not, so that two logins of `dev.example.com` and `staging.example.com` stay two. Only a value that the file has is compared. An account is `different` from one login of the file at most, and from none if another login of the file is `already here` in it; a further such login is `new`, as both would be in an empty store, so that an import that stopped adds the rest rather than offering to overwrite. What else the file has that the account does not, as another site or another value of a field, is listed as not given. An account whose password a [command](#other-credential-managers) prints is already here, and a TOTP command stands for the file's secret. An account whose username a command prints is not compared, since no command runs. A login that is twice in the file, with the same username, values, and a site, is added once, with the sites of both.
+
+Taking a different one changes the password and the TOTP secret, and of those only what the file has, as an [edit](#editing-an-account) that keeps everything else: the name, sites, further fields, username command, passkey, and setting for agents stay. `created_via` becomes `cli`. It takes no approval, as replacing a password with `account add` takes none, and fails if the account was saved since it was compared.
+
+Every question comes before the first write. Accounts are then written one at a time, each whole, so an import that is stopped, or fails, leaves complete accounts, says how many, and importing the same file again adds only the rest. The end gives how many were added, changed, already here, and skipped.
+
+### What was checked
+
+The formats were read in each manager's source or documentation in January 2027. No real export was read; that check is by hand.
+
+| From            | Version             | Found                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chrome          | Chromium main       | [`name,url,username,password,note`](https://github.com/chromium/chromium/blob/main/components/password_manager/core/browser/export/password_csv_writer.cc), a row for each affiliated site, `android://` addresses for applications. Edge and Brave are built on it                                                                                                                                                                                                                                                              |
+| Firefox         | source, main at 162 | [`url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged`](https://github.com/mozilla-firefox/firefox/blob/main/toolkit/components/passwordmgr/LoginExport.sys.mjs), no name                                                                                                                                                                                                                                                                                                         |
+| Apple Passwords | macOS 27 guide      | Apple [documents the export](https://support.apple.com/guide/passwords/export-passwords-mchl35b12625/mac), not its columns. `Title,URL,Username,Password,Notes,OTPAuth` is what [Bitwarden's importer](https://github.com/bitwarden/clients/blob/main/libs/importer/src/importers/safari-csv-importer.ts) reads                                                                                                                                                                                                                  |
+| LastPass        | help of 2026        | [`url,username,password,extra,name,grouping,fav,totp`](https://community.lastpass.com/kb/articles/56-import-data-into-lastpass-using-a-generic-csv-file%EF%BB%BF); a secure note has the address [`http://sn`](https://github.com/bitwarden/clients/blob/main/libs/importer/src/importers/lastpass/lastpass-csv-importer.ts). Its [export page](https://community.lastpass.com/kb/articles/40-export-vault-data-from-lastpass-as-a-generic-csv-file%EF%BB%BF) says that TOTP codes made in the vault are not exported            |
+| KeePassXC       | 2.8.0               | [`Group,Title,Username,Password,URL,Notes,TOTP,Icon,Last Modified,Created`](https://github.com/keepassxreboot/keepassxc/blob/2.8.0/src/format/CsvExporter.cpp), with the recycle bin; `TOTP` is always an [`otpauth://` URI](https://github.com/keepassxreboot/keepassxc/blob/2.8.0/src/core/Entry.cpp), with `encoder=steam` for Steam                                                                                                                                                                                          |
+| Bitwarden       | web 2026.11.6       | [`encrypted`, `items[]`](https://github.com/bitwarden/clients/blob/main/libs/tools/export-vault-core/src/services/individual-vault-export.service.ts) with [`type` 1 for a login](https://github.com/bitwarden/clients/blob/main/libs/common/src/models/export/cipher.export.ts), `login.uris[].uri` and `match` (4 a regular expression, 5 never), `login.totp`, and [`fields[]`](https://github.com/bitwarden/clients/blob/main/libs/common/src/models/export/field.export.ts) of `type` 0 text, 1 hidden, 2 boolean, 3 linked |
+| 1Password       | 1PUX version 3      | [`accounts[].vaults[].items[]`](https://support.1password.com/1pux-format/), `categoryUuid` `001` for a login, `details.loginFields` by `designation`, `overview.urls`; a section field's value is an object keyed by its kind, [`totp`](https://github.com/bitwarden/clients/blob/main/libs/importer/src/importers/onepassword/types/onepassword-1pux-importer-types.ts) among them                                                                                                                                             |
+
 ## Platforms
 
 Any Chromium-based browser that honors the two flags fits, on any operating system. Tested: Google Chrome 159 on macOS and Linux, ungoogled Chromium 159 on macOS, and Debian's Chromium 156 on Linux; CI is set up to run the browser tests on Linux against Chrome and a Chromium 159 snapshot. Firefox and Safari do not speak CDP, and the Firefox and WebKit builds Playwright drives use a private protocol that a second client cannot join, so they are out of scope.
@@ -1217,6 +1286,7 @@ internal/tui       the terminal UI, over an interface that internal/cli implemen
 internal/confirm   asking the person in a dialog of the system's
 internal/clipboard the clipboard of the computer the person sits at
 internal/backup    the encrypted file of every account, and its passphrases
+internal/importer  reading the exports of other password managers
 internal/acrederr  stable failure codes shared by every package
 internal/origin    account origin parsing and matching
 internal/vault     accounts and the stores that keep them; secret commands

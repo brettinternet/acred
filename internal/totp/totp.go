@@ -174,6 +174,15 @@ func parseURI(raw string) (Config, error) {
 
 	c := Config{algorithm: SHA1, digits: DefaultDigits, period: DefaultPeriod}
 
+	// Codes of another alphabet, such as Steam's, would come out wrong.
+	encoder, err := param("encoder")
+	if err != nil {
+		return Config{}, err
+	}
+	if encoder != "" {
+		return Config{}, errors.New("an otpauth URI with an encoder, such as Steam's, is not supported")
+	}
+
 	s, err := param("secret")
 	if err != nil {
 		return Config{}, err
