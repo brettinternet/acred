@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"unicode"
 
 	urfave "github.com/urfave/cli/v3"
 
@@ -531,14 +532,25 @@ func askValues(ctx context.Context, prompter Prompter, account *vault.Account, s
 			prompter.Say(err.Error())
 		}
 		if askPassword {
-			if account.Password, err = prompter.Secret(ctx, "Password (empty to skip): "); err != nil {
-				return err
+			for {
+				if account.Password, err = prompter.Secret(ctx, "Password (empty to skip): "); err != nil {
+					return err
+				}
+				if !strings.ContainsFunc(account.Password, unicode.IsControl) {
+					break
+				}
+				prompter.Say("a password has no control characters, such as a tab or a line break")
 			}
 		}
 		for account.TOTPCommand == "" {
 			seed, err := prompter.Secret(ctx, "TOTP secret or otpauth URI (empty to skip): ")
 			if err != nil {
 				return err
+			}
+			// Before parseSeed, which would skip a line break.
+			if strings.ContainsFunc(seed, unicode.IsControl) {
+				prompter.Say("a TOTP secret has no control characters, such as a tab or a line break")
+				continue
 			}
 			// parseSeed's errors never hold the seed.
 			if account.TOTP, err = parseSeed(seed); err == nil {

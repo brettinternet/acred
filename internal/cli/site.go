@@ -41,6 +41,9 @@ func siteOrigin(input string, allowHTTP bool) (string, error) {
 		return "", errSiteSeveral
 	case strings.Contains(host, "@"):
 		return "", errSiteUserInfo
+	// All of it, since what follows the host is not kept.
+	case strings.ContainsFunc(rest, unicode.IsControl):
+		return "", errSite
 	case strings.ContainsFunc(host, func(c rune) bool { return c > unicode.MaxASCII }):
 		return "", errSiteASCII
 	}

@@ -127,6 +127,34 @@ func (s *Service) Tokens(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
+// TokenMayBeNamed reports whether an account names the token, saved or not, or
+// one cannot be read, so that acred cannot tell. Only an account's secret says
+// so, so it reads them.
+func (s *Service) TokenMayBeNamed(ctx context.Context, name string) bool {
+	account := func(alias string) bool { return !strings.HasPrefix(alias, tokenPrefix) }
+	records, err := s.records(ctx, account)
+	if err != nil {
+		return true
+	}
+	for _, r := range records {
+		if !account(r.Alias) {
+			continue
+		}
+		meta, sec, err := s.Store.Get(ctx, r.Alias)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return true
+		}
+		a, _, err := decodeAccount(r.Alias, meta, sec)
+		if err != nil || slices.Contains(slices.Collect(maps.Values(a.Tokens)), name) {
+			return true
+		}
+	}
+	return false
+}
+
 // DeleteToken removes a token. It returns ErrNotFound without one.
 func (s *Service) DeleteToken(ctx context.Context, name string) error {
 	if !ValidTokenName(name) {

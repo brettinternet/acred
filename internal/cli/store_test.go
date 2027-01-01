@@ -171,6 +171,15 @@ func TestFileStoreCommands(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &failure); err != nil || failure.Error.Code != acrederr.StoreDenied {
 		t.Fatalf("fill of a damaged account = %q", out)
 	}
+	// Whether it names a token cannot be told, so the token is saved, and the
+	// question is that of a replacement.
+	asked := &answers{yes: true}
+	h.deps.Confirmer = asked
+	h.prompt.answers = []string{"token"}
+	h.run(t, ExitOK, "token", "add", "op-work")
+	if len(asked.asked) != 1 || !asked.asked[0].Replaces {
+		t.Errorf("token add beside a damaged account asked %+v", asked.asked)
+	}
 	h.run(t, ExitOK, "account", "rm", "site", "--yes")
 	h.run(t, ExitOK, "account", "list")
 }

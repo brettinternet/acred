@@ -116,6 +116,8 @@ func addToken(ctx context.Context, cmd *urfave.Command, deps Dependencies, out i
 	if err := accounts.CheckKey(); err != nil {
 		return err
 	}
+	// One that accounts name is a replacement to them, even if it was removed.
+	named := accounts.TokenMayBeNamed(ctx, name)
 	defer deps.Prompter.Close()
 	var value string
 	for {
@@ -135,7 +137,7 @@ func addToken(ctx context.Context, cmd *urfave.Command, deps Dependencies, out i
 	if err != nil {
 		return err
 	}
-	change := confirm.Change{Operation: confirm.SaveToken, Alias: name, Replaces: asked != nil}
+	change := confirm.Change{Operation: confirm.SaveToken, Alias: name, Replaces: asked != nil || named}
 	if err := deps.approveMore(cmd)(ctx, change); err != nil {
 		return err
 	}

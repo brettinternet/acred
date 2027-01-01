@@ -198,6 +198,28 @@ func TestFileStoreTampering(t *testing.T) {
 	}
 }
 
+// A token's file is called that whatever is left of it, since nothing in a
+// damaged one may say what it was.
+func TestFileStoreDamagedTokenIsCalledAToken(t *testing.T) {
+	ctx := context.Background()
+	s := newTestFileStore(t)
+	const name = tokenPrefix + "op-work"
+	if err := s.Put(ctx, name, meta(1), []byte(testPassword)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.dir, entryName(name)), []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, listErr := s.List(ctx)
+	_, metaErr := s.Metadata(ctx, name)
+	_, _, getErr := s.Get(ctx, name)
+	for _, err := range []error{listErr, metaErr, getErr} {
+		if err == nil || !strings.Contains(err.Error(), "token file") || strings.Contains(err.Error(), "account") {
+			t.Errorf("a garbage token file: %v", err)
+		}
+	}
+}
+
 func TestFileStoreKeyFile(t *testing.T) {
 	ctx := context.Background()
 	s := newTestFileStore(t)

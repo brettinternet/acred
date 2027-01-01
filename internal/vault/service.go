@@ -225,13 +225,7 @@ func (s *Service) ListOf(ctx context.Context, pageURL string, keep func(alias st
 			return nil, err
 		}
 	}
-	list := s.Store.List
-	if store, ok := s.Store.(interface {
-		listOf(context.Context, func(string) bool) ([]Record, error)
-	}); ok {
-		list = func(ctx context.Context) ([]Record, error) { return store.listOf(ctx, keep) }
-	}
-	records, err := list(ctx)
+	records, err := s.records(ctx, keep)
 	if err != nil {
 		return nil, err
 	}
@@ -253,6 +247,17 @@ func (s *Service) ListOf(ctx context.Context, pageURL string, keep func(alias st
 	}
 	slices.SortFunc(summaries, func(a, b AccountSummary) int { return strings.Compare(a.Alias, b.Alias) })
 	return summaries, nil
+}
+
+// records lists the items whose name keep accepts, and may list others. A store
+// that reads them one by one passes over one it cannot read that keep refuses.
+func (s *Service) records(ctx context.Context, keep func(alias string) bool) ([]Record, error) {
+	if store, ok := s.Store.(interface {
+		listOf(context.Context, func(string) bool) ([]Record, error)
+	}); ok {
+		return store.listOf(ctx, keep)
+	}
+	return s.Store.List(ctx)
 }
 
 func mapNotFound(alias string, err error) error {

@@ -47,17 +47,24 @@ func parseNamedFields(cmd *urfave.Command) (values map[string]string, secretName
 	return values, secretNames, nil
 }
 
-// promptSecretFields asks for each secret field's value. An empty answer leaves
-// the field out, as for a password.
+// promptSecretFields asks for each secret field's value, until it is one that
+// can be saved. An empty answer leaves the field out, as for a password.
 func promptSecretFields(ctx context.Context, prompter Prompter, names []string) (map[string]string, error) {
 	values := map[string]string{}
 	for _, name := range names {
-		value, err := prompter.Secret(ctx, name+" (empty to skip): ")
-		if err != nil {
-			return nil, err
-		}
-		if value != "" {
-			values[name] = value
+		for {
+			value, err := prompter.Secret(ctx, name+" (empty to skip): ")
+			if err != nil {
+				return nil, err
+			}
+			if value == "" {
+				break
+			}
+			if err = vault.CheckFields(nil, map[string]string{name: value}); err == nil {
+				values[name] = value
+				break
+			}
+			prompter.Say(err.Error())
 		}
 	}
 	return values, nil
