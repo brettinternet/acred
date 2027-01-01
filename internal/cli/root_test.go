@@ -37,6 +37,30 @@ func TestVersionCommands(t *testing.T) {
 	}
 }
 
+func TestHyphenNameHint(t *testing.T) {
+	t.Parallel()
+
+	const hint = "a name that starts with a hyphen goes after --"
+	for args, want := range map[string]bool{
+		"account rm -x":                 true,
+		"account edit -x --agents=deny": true,
+		"account check -x":              true,
+		"token remove -x":               true,
+		"fill -x":                       true,
+		"account list -x":               false,
+		// A save takes no such name, so these say the rule instead.
+		"account add -x": false,
+		"token add -x":   false,
+	} {
+		var out, errOut bytes.Buffer
+		argv := append([]string{"acred"}, strings.Fields(args)...)
+		code := Run(context.Background(), argv, BuildInfo{}, nil, &out, &errOut)
+		if code != ExitUsage || strings.Contains(errOut.String(), hint) != want {
+			t.Errorf("%s: exit=%d stderr=%q, want hint %t", args, code, errOut.String(), want)
+		}
+	}
+}
+
 func TestVersionJSON(t *testing.T) {
 	t.Parallel()
 

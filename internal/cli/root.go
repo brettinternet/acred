@@ -153,7 +153,13 @@ $ACRED_STORE_KEY_FILE; $ACRED_STORE_PATH moves its directory.`,
 func handleUsage(cmd *urfave.Command) {
 	if cmd.OnUsageError == nil {
 		cmd.OnUsageError = func(_ context.Context, _ *urfave.Command, err error, _ bool) error {
-			return &usageError{msg: err.Error()}
+			message := err.Error()
+			// A stored name that starts with a hyphen is read as an option.
+			takesName := cmd.ArgsUsage == "<name>" || cmd.ArgsUsage == "[name]"
+			if takesName && strings.HasPrefix(message, "flag provided but not defined: ") {
+				message += "; a name that starts with a hyphen goes after --"
+			}
+			return &usageError{msg: message}
 		}
 	}
 	// urfave's help subcommand would swallow an argument named "help" or "h",
