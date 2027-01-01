@@ -43,6 +43,9 @@ type Incoming struct {
 	// store here has none of.
 	Commands              bool
 	Tokens, MissingTokens []string
+	// Websites are the domains that restoring it newly lets agents use it
+	// anywhere on.
+	Websites []string
 	// LosesPasskey is the passkey here that replacing the account loses, or nil.
 	LosesPasskey *PasskeyInfo
 
@@ -216,6 +219,9 @@ func (s *Service) Compare(ctx context.Context, reach string, items []Item) ([]In
 				in.LosesPasskey = in.Here.Passkey
 			}
 		}
+		// A restore takes the choices of the file, so a site with none here is
+		// website, not what the account here has.
+		in.Websites = account.NewlyForAgents(in.Here)
 		incoming = append(incoming, in)
 	}
 	return incoming, nil

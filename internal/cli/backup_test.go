@@ -506,6 +506,79 @@ func TestRestoreTakesDocumentsAsDocumented(t *testing.T) {
 	}
 }
 
+// A restore asks before it lets agents use a whole website, and writes the
+// choice of the file, not a wider one of the account it replaces.
+func TestRestoreAsksBeforeAgentsGetAWholeWebsite(t *testing.T) {
+	h, confirmer := backupHarness(t)
+	const site = "https://example.com"
+	accounts := &vault.Service{Store: h.store}
+	for name, match := range map[string]string{"wide": vault.MatchWebsiteAgents, "narrow": vault.MatchHost} {
+		if err := accounts.Save(t.Context(), vault.Account{
+			Alias: name, Origins: []string{site}, Password: testPassword,
+			Match: map[string]string{site: match}, CreatedVia: vault.CreatedViaCLI,
+		}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := h.backUp(t)
+	set := func(name, match string) {
+		t.Helper()
+		summary, err := accounts.Lookup(t.Context(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := accounts.SetMatch(t.Context(), summary, site, match); err != nil {
+			t.Fatal(err)
+		}
+	}
+	choice := func(name string) string {
+		t.Helper()
+		summary, err := accounts.Lookup(t.Context(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return summary.Choice(site)
+	}
+	asked := []confirm.Change{{Operation: confirm.SetWebsite, Alias: "wide", Origins: []string{"example.com"}}}
+
+	// An account that is here.
+	set("wide", vault.MatchHost)
+	set("narrow", vault.MatchWebsiteAgents)
+	confirmer.asked, confirmer.yes = nil, false
+	h.prompt.answers = []string{testPassphrase, "y", "y"}
+	h.run(t, ExitError, "restore", path)
+	if !reflect.DeepEqual(confirmer.asked, asked) || choice("wide") != vault.MatchHost {
+		t.Fatalf("asked %+v, wide is %s", confirmer.asked, choice("wide"))
+	}
+	confirmer.asked, confirmer.yes = nil, true
+	h.prompt.answers = []string{testPassphrase, "y", "y"}
+	h.run(t, ExitOK, "restore", path)
+	if !reflect.DeepEqual(confirmer.asked, asked) ||
+		choice("wide") != vault.MatchWebsiteAgents || choice("narrow") != vault.MatchHost {
+		t.Fatalf("asked %+v, wide is %s, narrow %s", confirmer.asked, choice("wide"), choice("narrow"))
+	}
+
+	// No backup holds one whose question a restore into an empty store could
+	// not show, and would leave out.
+	long := strings.Repeat("仕事", 20)
+	h.run(t, ExitOK, "account", "edit", "wide", "--name", long)
+	_, errOut := h.run(t, ExitError, "backup", filepath.Join(t.TempDir(), "accounts.acred"))
+	if !strings.Contains(errOut, "--match website") {
+		t.Fatalf("stderr = %q", errOut)
+	}
+	h.run(t, ExitOK, "account", "edit", long, "--name", "wide")
+
+	// A new account.
+	other := &vault.MemoryStore{}
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return other, nil }
+	confirmer.asked, confirmer.yes = nil, false
+	h.prompt.answers = []string{testPassphrase, "y"}
+	h.run(t, ExitError, "restore", path)
+	if !reflect.DeepEqual(confirmer.asked, asked) || len(snapshot(t, other)) != 0 {
+		t.Fatalf("asked %+v", confirmer.asked)
+	}
+}
+
 // An account's command is saved on the person's approval at a restore too, and
 // a backup holds none of the tokens those commands get.
 func TestBackupHoldsNoTokenAndRestoreAsksForCommands(t *testing.T) {

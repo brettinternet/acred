@@ -56,8 +56,9 @@ the file, each new, the same, or different here. It asks once before adding
 the new ones, and for each different one before replacing it; the default
 keeps the one that is here. Accounts that are not in the file are left alone.
 A restored account keeps its commands, which then run on this computer, so
-each one takes your approval, as account add does. The list says which of the
-tokens they name are not saved here.
+each one takes your approval, as account add does, and so does one that lets
+agents use a whole website. The list says which of the tokens they name are not
+saved here.
 
    acred restore accounts.acred
    acred restore accounts.acred --store file`,
@@ -191,10 +192,15 @@ func (o operations) exportAccounts(ctx context.Context) ([]vault.Item, error) {
 	}
 	reach := o.deps.reach
 	return accounts.Export(ctx, reach, func(a vault.Account) error {
+		name := vault.ShellQuote(a.Alias) + reach
+		if !websiteAskable(a.Alias, a.Origins, a.Match) {
+			return errors.New("agents' use of this account's websites could not be approved at a restore; " +
+				"rename it: acred account edit " + name + " --name <shorter name>, or set fewer of its sites " +
+				"to website-agents: acred account edit " + name + " --site <site> --match website")
+		}
 		if !a.HasCommand() || commandAskable(a.Alias, a.Origins, tokenNames(a)) {
 			return nil
 		}
-		name := vault.ShellQuote(a.Alias) + reach
 		remedy := "rename it: acred account edit " + name + " --name <shorter name>"
 		// Where no name is short enough, it is the rest of the question.
 		if !commandAskable("a", a.Origins, tokenNames(a)) {
@@ -371,15 +377,15 @@ func listIncoming(out io.Writer, incoming []vault.Incoming) error {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "NAME\tSITES\tHERE\tNOTES")
 	for _, in := range incoming {
-		here := "new"
+		here, sites := "new", listedSites(viewOf(in.Account))
 		var notes []string
 		if in.Here != nil {
 			here = "different"
 			if in.Same {
 				here = "same"
 			}
-			if !slices.Equal(in.Here.Origins, in.Account.Origins) {
-				notes = append(notes, "sites here: "+strings.Join(in.Here.Origins, ","))
+			if was := listedSites(viewOf(*in.Here)); was != sites {
+				notes = append(notes, "sites here: "+was)
 			}
 		}
 		if in.Commands {
@@ -394,6 +400,9 @@ func listIncoming(out io.Writer, incoming []vault.Incoming) error {
 		if in.LoosensAgents() {
 			notes = append(notes, fmt.Sprintf("lets agents do more: %s, here %s", in.Account.Agents, in.Here.Agents))
 		}
+		if len(in.Websites) > 0 {
+			notes = append(notes, "lets agents do more: anywhere on "+strings.Join(in.Websites, ", "))
+		}
 		if in.LosesPasskey != nil {
 			notes = append(notes, "loses the passkey here")
 		}
@@ -401,7 +410,7 @@ func listIncoming(out io.Writer, incoming []vault.Incoming) error {
 			notes = append(notes, "left out")
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
-			shown(in.Account.Alias), strings.Join(in.Account.Origins, ","), here, strings.Join(notes, "; "))
+			shown(in.Account.Alias), sites, here, strings.Join(notes, "; "))
 	}
 	return w.Flush()
 }
@@ -422,7 +431,12 @@ func approvals(in vault.Incoming) []confirm.Change {
 	if in.LoosensAgents() {
 		changes = append(changes, confirm.Change{
 			Operation: confirm.SetAgents, Alias: in.Account.Alias,
-			Origins: in.Account.Origins, Agents: in.Account.Agents,
+			Origins: in.Account.AgentSites(), Agents: in.Account.Agents,
+		})
+	}
+	if len(in.Websites) > 0 {
+		changes = append(changes, confirm.Change{
+			Operation: confirm.SetWebsite, Alias: in.Account.Alias, Origins: in.Websites,
 		})
 	}
 	if in.Commands {
@@ -448,11 +462,27 @@ func leftOut(in vault.Incoming, reach string) string {
 	}
 	for _, change := range approvals(in) {
 		if _, err := change.Text(); err != nil {
+			// Once removed here it is new, and has to be asked about as one.
+			if !websiteAskable(in.Account.Alias, in.Account.Origins, in.Account.Match) {
+				return "which has too long a name, or too many websites for agents, to ask your approval of; " +
+					"change that where it was backed up, and back up again"
+			}
 			return "which is too long to ask whether agents may do more with it; remove it here with acred account rm " +
 				vault.ShellQuote(in.Account.Alias) + reach + ", then restore again"
 		}
 	}
 	return ""
+}
+
+// websiteAskable reports whether the question to let agents use a new account
+// on every website it is set to, if any, can be shown whole.
+func websiteAskable(alias string, origins []string, match map[string]string) bool {
+	domains := vault.Account{Origins: origins, Match: match}.NewlyForAgents(nil)
+	if len(domains) == 0 {
+		return true
+	}
+	_, err := confirm.Change{Operation: confirm.SetWebsite, Alias: alias, Origins: domains}.Text()
+	return err == nil
 }
 
 // chooseIncoming asks which accounts to write: one question for the new ones,
