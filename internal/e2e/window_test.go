@@ -72,3 +72,28 @@ func TestOpenInWindow(t *testing.T) {
 	click(window, "#close")
 	p.shows(t, "Settings", alias, username)
 }
+
+// A window that outlives the browser window it was opened from says so, rather
+// than what the browser would.
+func TestWindowOutlivesItsBrowserWindow(t *testing.T) {
+	p := newScanner(t, "const CODES = {};\n"+readerStandIn)
+	login := p.approved + "/login"
+	p.x.OpenTab(t, login)
+	p.x.Click(t, login)
+	p.shows(t, alias)
+	popup := p.x.Popup(t)
+	p.x.Eval(t, popup, `function () { document.getElementById("list-window").click() }`)
+	eventually(t, "the window", func() bool { return p.x.Popup(t) != popup })
+	f := form{p, p.x.Popup(t)}
+	p.shows(t, alias, username)
+	p.x.Worker(t, `chrome.windows.getAll({ windowTypes: ["normal"] })
+		.then((all) => Promise.all(all.map((one) => chrome.windows.remove(one.id))))`)
+
+	p.choose(t, alias)
+	p.says(t, "The window acred was opened from is closed; open acred on the page to fill.")
+	p.x.Eval(t, f.page, `function () { document.querySelector("#accounts button + button").click() }`)
+	p.shows(t, "Username", "Sites")
+	p.x.Eval(t, f.page, `function () { document.getElementById("edit").click() }`)
+	f.scan(t)
+	p.says(t, "acred cannot see the page; open acred on it again.")
+}

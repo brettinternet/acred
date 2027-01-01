@@ -33,9 +33,9 @@ The popup is one page, whose list gives way to an account and to the form. It do
 A popup closes when it loses the focus, as when the person leaves to copy something, and what was typed goes with it. The header of every view, the list, an account, and the form, ends in one icon button, named "Open in window", which opens the same view in a small window, about as wide as the popup, that stays open. A view added later has it too.
 
 - The window is given the account's name, or for a new one its name and sites, and which browser window the popup was on. A new account's name and sites go as the form has them, and no value, search, or other input does. So press it before typing.
-- The list and an account work as in the popup, on the active tab of that browser window: a row fills it, and "Back", "Add", and "Edit" go where they go in the popup. Where the tab has since gone to another site, a row fills nothing and says so, and the list is headed by the new site once it is read again. The window has no "Open in window" of its own.
+- The list and an account work as in the popup, on the active tab of that browser window: a row fills it, and "Back", "Add", and "Edit" go where they go in the popup. Where the tab has since gone to another site, a row fills nothing and says so, and the list is headed by the new site once it is read again. Where that browser window has been closed, a row fills nothing and says to open acred on the page, and "Scan" that acred cannot see it. The window has no "Open in window" of its own.
 - A window opened on the form has no "Back", and closes once it has saved or removed.
-- With the browser fullscreen on macOS, the window opens as a fullscreen window of its own and not as a small one. The browser puts it there, and an extension has no way to ask for a small one.
+- With the browser fullscreen on macOS, the window opens as a fullscreen window of its own and not as a small one.
 
 ### Accounts
 

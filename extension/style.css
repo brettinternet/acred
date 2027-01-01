@@ -92,14 +92,15 @@ button.window {
   display: grid;
   flex: none;
   place-content: center;
-  width: 32px;
+  min-width: 32px;
   padding: 0;
   color: var(--quiet);
 }
 
+/* 16px at the browser's medium font size, and in step with the text. */
 .window svg {
-  width: 16px;
-  height: 16px;
+  width: 1.0667em;
+  height: 1.0667em;
   fill: none;
   stroke: currentcolor;
   stroke-width: 1.5;

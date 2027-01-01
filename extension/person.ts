@@ -218,7 +218,10 @@ export async function fill(
   try {
     changed();
     const tab = await activeTab(windowId);
-    if (!pattern(tab?.url) || (page !== undefined && webURL(tab!.url)?.origin !== page)) {
+    if (windowId && !tab) {
+      const message = "the window acred was opened from is closed; open acred on the page to fill";
+      error = { code: "navigated", message };
+    } else if (!pattern(tab?.url) || (page !== undefined && webURL(tab!.url)?.origin !== page)) {
       choose = atOnce;
       // Chosen from a list of a page the tab has since left: the click's access
       // ended with it.
