@@ -123,7 +123,7 @@ One stylesheet, [`extension/style.css`](../extension/style.css), shared by both 
 | `bad`   | `#b3261e` | `#f2a29b` | failures, and removing                           |
 | `focus` | `#1a73e8` | `#8ab4f8` | the 2px focus ring, the only hue in ordinary use |
 
-- **Type:** `system-ui` at 15px on a 20px line in the popup, the form in a window, and the settings, which Chrome would otherwise shrink to three quarters of that. Text follows the font size chosen in Chrome's settings, where 15px is the size at "Medium", while the popup stays 380px wide and grows taller. Page zoom scales all of it. Two weights: 400, and 600 for the heading, account names, and the main button. Color, not size, sets the hierarchy. The command alone is `ui-monospace`.
+- **Type:** `system-ui` at 15px on a 20px line in the popup, the form in a window, and the settings, which Chrome would otherwise shrink to three quarters of that. Text follows the font size chosen in Chrome's settings, where 15px is the size at "Medium", while the popup stays 380px wide and grows taller. Chrome's "Page zoom" setting scales all of it. Two weights: 400, and 600 for the heading, account names, and the main button. Color, not size, sets the hierarchy. The command alone is `ui-monospace`.
 - **Space:** multiples of 4px, with 16px at the sides. A list too long for the browser scrolls between the heading and the footer.
 - **Shape:** 6px corners, 1px borders.
 - **Targets:** rows 40px high, the main button 36px, everything else 32px.
