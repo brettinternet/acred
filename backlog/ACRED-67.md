@@ -1,7 +1,7 @@
 ---
 id: ACRED-67
 title: Optionally approve each sign-in from the browser
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [extension, security, config]
@@ -15,7 +15,7 @@ files:
   - schema/config.schema.json
   - docs/
 created: 2026-12-31T18:15:21Z
-updated: 2026-12-31T18:42:44Z
+updated: 2027-01-01T03:06:48Z
 ---
 
 Let a person have each sign-in from the browser approved with Touch ID or the login password. It is off unless they turn it on.

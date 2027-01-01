@@ -1,7 +1,7 @@
 ---
 id: ACRED-46
 title: Add, edit, and remove accounts in the terminal UI
-status: todo
+status: in-progress
 type: feature
 priority: high
 labels: [cli, security]
@@ -16,7 +16,7 @@ files:
   - internal/cli/operations.go
   - internal/vault/
 created: 2026-12-31T16:47:20Z
-updated: 2026-12-31T18:57:09Z
+updated: 2027-01-01T02:58:25Z
 ---
 
 Add, edit, and remove accounts in the terminal UI.

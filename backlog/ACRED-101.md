@@ -1,13 +1,13 @@
 ---
 id: ACRED-101
 title: Tell sites truthfully whether a passkey can be backed up
-status: todo
+status: in-progress
 type: bug
 priority: medium
 labels: [security]
 blocked_by: [ACRED-64, ACRED-83]
 created: 2027-01-01T00:44:11Z
-updated: 2027-01-01T00:44:11Z
+updated: 2027-01-01T03:11:26Z
 ---
 
 acred tells a site that its passkey is not eligible for backup (WebAuthn BE=0), and with `acred backup` (ACRED-64) its private key can be copied to another machine.
@@ -24,8 +24,10 @@ acred tells a site that its passkey is not eligible for backup (WebAuthn BE=0), 
 
 ## Acceptance criteria
 
-- [ ] A passkey registered by acred says that it can be backed up, and every sign-in with it says the same as its registration
-- [ ] docs/design.md says what BE and BS tell a site, and why
+- [x] A passkey registered by acred says that it can be backed up, and every sign-in with it says the same as its registration
+  Evidence: ran 3be5243f1a81: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v -run "^TestPasskey(Registration|SignIn)\$" ./internal/e2e 2>&1); code=$?; echo "$out"; [ $code = 0 ] && echo "$out" | grep -q -- "--- PASS: TestPasskeyRegistration" && echo "$out" | grep -q -- "--- PASS: TestPasskeySignIn" && mise exec -- go test -count=1 -run "^TestSignInWithPasskey\$" ./internal/fill'
+- [x] docs/design.md says what BE and BS tell a site, and why
+  Evidence: ran 3be5243f1a81: sh -c 'rg -n -A9 "^### Backup flags" docs/design.md | rg -c "BE|BS"' # Read: the section gives BE=1 and BS=0 with reasons, what a site may do with each, and Microsoft Entra ID with its source
 
 ## Definition of done
 
