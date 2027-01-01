@@ -119,10 +119,9 @@ func (f *Filler) unconfirmed(
 	}
 	// A cancelled call puts it back too.
 	ctx = context.WithoutCancel(ctx)
-	// A setting for agents changed since the key was saved must not cost the old
-	// one.
-	if now, err := f.Accounts.Lookup(ctx, saved.Alias); err == nil && now.Passkey != nil &&
-		saved.Passkey != nil && bytes.Equal(now.Passkey.CredentialID, saved.Passkey.CredentialID) {
+	// A rename or a setting for agents changed since the key was saved must not
+	// cost the old one.
+	if now, ok := f.holder(ctx, saved); ok {
 		saved = now
 	}
 	if _, _, err := f.Accounts.SetPasskey(ctx, saved, previous); err != nil {
@@ -140,6 +139,25 @@ func (f *Filler) unconfirmed(
 	}
 	return passkeyKept(cause, "the old passkey of account %q was kept, since the new one was not confirmed; "+
 		"the site may now list a second passkey, which can be removed there", saved.Alias)
+}
+
+// holder is the account that has the passkey of saved now, under its name or,
+// once renamed, another.
+func (f *Filler) holder(ctx context.Context, saved vault.AccountSummary) (vault.AccountSummary, bool) {
+	if saved.Passkey == nil {
+		return saved, false
+	}
+	has := func(a vault.AccountSummary) bool {
+		return a.Passkey != nil && bytes.Equal(a.Passkey.CredentialID, saved.Passkey.CredentialID)
+	}
+	if now, err := f.Accounts.Lookup(ctx, saved.Alias); err == nil && has(now) {
+		return now, true
+	}
+	accounts, err := f.Accounts.List(ctx, "")
+	if i := slices.IndexFunc(accounts, has); err == nil && i >= 0 {
+		return accounts[i], true
+	}
+	return saved, false
 }
 
 // register adds a passkey to the account, whose origins allow result.Origin. A

@@ -15,6 +15,7 @@ import (
 const (
 	Save   = "save"
 	Remove = "remove"
+	Rename = "rename"
 	// SignIn and AddPasskey are an agent's use of an account set to confirm, on
 	// the one page of Origins.
 	SignIn     = "sign-in"
@@ -31,8 +32,9 @@ const (
 type Change struct {
 	Operation string   `json:"operation"` // one of the operations above
 	Alias     string   `json:"alias"`
-	Origins   []string `json:"origins"`  // none of a Show or Copy
-	Replaces  bool     `json:"replaces"` // a save of an alias that has an account
+	NewAlias  string   `json:"new_alias,omitempty"` // the name that Rename gives
+	Origins   []string `json:"origins"`             // none of a Show or Copy
+	Replaces  bool     `json:"replaces"`            // a save of an alias that has an account
 	// Agents is the new setting of SetAgents: allow or confirm.
 	Agents string `json:"agents,omitempty"`
 	Field  string `json:"field,omitempty"` // of a Show or Copy
@@ -58,13 +60,13 @@ const (
 )
 
 // Text is the change as a phrase that completes "acred is trying to". It is one
-// line of printable ASCII, with everything else in the alias escaped, so that no
+// line of printable ASCII, with everything else in a name escaped, so that no
 // part of it can pose as another, or reorder or hide what follows. A change that
 // does not fit is refused rather than cut.
 func (c Change) Text() (string, error) {
 	// Quotes, and escapes invisible, lookalike, and right-to-left characters.
-	alias := strconv.QuoteToASCII(c.Alias)
-	if len(alias) > aliasLimit+2 {
+	alias, newAlias := strconv.QuoteToASCII(c.Alias), strconv.QuoteToASCII(c.NewAlias)
+	if max(len(alias), len(newAlias)) > aliasLimit+2 {
 		return "", ErrTooLong
 	}
 	unshowable := func(r rune) bool { return r <= ' ' || r > '~' || r == ',' || r == '"' }
@@ -86,6 +88,8 @@ func (c Change) Text() (string, error) {
 			what = strconv.QuoteToASCII(c.Field)
 		}
 		text = c.Operation + " " + what + " of the account " + alias
+	case c.Operation == Rename:
+		text = "rename the account " + alias + " to " + newAlias
 	case c.Operation == Remove:
 		text = "remove the account " + alias + " of " + origins
 	case c.Operation == Save && c.Replaces:

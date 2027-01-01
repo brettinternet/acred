@@ -542,6 +542,13 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		if err := check(); err != nil {
 			return Result{}, err
 		}
+		// A secret read before the turn was taken may be of an account renamed
+		// since, whose new name would be given the same turn.
+		if secret != nil {
+			if _, err := f.Accounts.Reveal(ctx, account); err != nil {
+				return Result{}, err
+			}
+		}
 	}
 	if secret == nil {
 		if err := reveal(); err != nil {

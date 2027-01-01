@@ -127,13 +127,13 @@ func (d Dependencies) answer(
 }
 
 // extensionGrant is that of a person at the browser, who lists and fills, and
-// saves and removes as extension.save says.
+// saves, removes, and renames as extension.save says.
 func (d Dependencies) extensionGrant(setting string) grant {
 	g := grant{list: true, fill: true, person: true}
 	if setting == saveDeny {
 		return g
 	}
-	g.remove, g.save = true, savePolicy{unrestricted: true}
+	g.remove, g.rename, g.save = true, true, savePolicy{unrestricted: true}
 	if setting != saveAllow {
 		g.approve = d.approve
 	}

@@ -15,7 +15,7 @@ import (
 // grant is what one client may ask of the operations. The zero grant allows
 // nothing.
 type grant struct {
-	list, fill, remove bool
+	list, fill, remove, rename bool
 	// edit permits changing an account's setting for agents.
 	edit bool
 	// person says that the client is a person, who sees the page, and not an
@@ -32,8 +32,11 @@ type grant struct {
 	// password or secret field: revealConfirm or revealAllow, and anything
 	// else, as the zero value, denies it.
 	secrets, secretsSetting string
-	// approve, if set, is asked before an account is saved or removed, and the
-	// change is made only if the account is then as approve was told. Under
+	// shown, if set, refuses a save over an account that is not the one the
+	// client was shown, or nil where it was shown that there is none.
+	shown *shownAccount
+	// approve, if set, is asked before an account is saved, removed, or renamed,
+	// and the change is made only if the account is then as approve was told. Under
 	// revealConfirm it is also asked before reveal reads a secret.
 	approve func(context.Context, confirm.Change) error
 	// loosen is asked before agents are let do more with an account that exists.
@@ -41,14 +44,17 @@ type grant struct {
 	loosen func(context.Context, confirm.Change) error
 }
 
+// shownAccount is what a client was shown of the account it then saves.
+type shownAccount struct{ account *vault.AccountSummary }
+
 // The terminal is the person at their own shell.
-var terminalGrant = grant{list: true, fill: true, remove: true, edit: true, save: savePolicy{unrestricted: true}}
+var terminalGrant = grant{list: true, fill: true, remove: true, rename: true, edit: true, save: savePolicy{unrestricted: true}}
 
 // mcpGrant is the MCP server's: what --allow-save permits, and no removal.
 func mcpGrant(policy savePolicy) grant { return grant{list: true, fill: true, save: policy} }
 
 // operations is what every client of acred calls: list, fill, save, remove,
-// edit, view, and reveal, each refused with not_permitted outside the client's
+// rename, edit, view, and reveal, each refused with not_permitted outside the client's
 // grant.
 type operations struct {
 	deps  Dependencies
@@ -191,6 +197,11 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 	// The account that the person approved letting agents do more with.
 	var loosened *vault.AccountSummary
 	check := func(old *vault.AccountSummary) error {
+		if o.grant.shown != nil {
+			if err := unchanged(o.grant.shown.account, old); err != nil {
+				return err
+			}
+		}
 		// Whatever --allow-overwrite says.
 		if !policy.unrestricted && old != nil && old.Agents != vault.AgentsAllow {
 			return notPermitted("the person has limited what agents do with this account, so no agent may replace it",
@@ -325,6 +336,48 @@ func (o operations) remove(ctx context.Context, alias string) error {
 		return err
 	}
 	return accounts.DeleteIf(ctx, alias, func(now vault.AccountSummary) error { return unchanged(&asked, &now) })
+}
+
+// rename gives an account another name and keeps the rest of it. savedAt is
+// that of the account the client was shown.
+func (o operations) rename(ctx context.Context, alias, newAlias string, savedAt time.Time) (accountView, error) {
+	var none accountView
+	if !o.grant.rename {
+		return none, refuse("rename")
+	}
+	if vault.ValidateNewAlias(newAlias) != nil {
+		return none, &usageError{msg: aliasRules}
+	}
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return none, err
+	}
+	account, err := accounts.Lookup(ctx, alias)
+	if err != nil {
+		return none, err
+	}
+	if !account.SavedAt.Equal(savedAt) {
+		return none, notPermitted("the account changed since it was shown; nothing was renamed", nil)
+	}
+	if newAlias == account.Alias {
+		return viewOf(account), nil
+	}
+	if o.grant.approve != nil {
+		// Refused before the person is asked about it.
+		if err := accounts.Free(ctx, newAlias); err != nil {
+			return none, err
+		}
+		change := confirm.Change{Operation: confirm.Rename, Alias: account.Alias, NewAlias: newAlias, Origins: account.Origins}
+		if err := o.grant.approve(ctx, change); err != nil {
+			return none, err
+		}
+	}
+	// It fails if the account was replaced, or the name taken, meanwhile.
+	renamed, err := accounts.Rename(ctx, account, newAlias, o.deps.Queue)
+	if err != nil {
+		return none, err
+	}
+	return viewOf(renamed), nil
 }
 
 // unchanged refuses a change of an account that is no longer as the person was

@@ -21,8 +21,8 @@ type Service struct {
 
 // Save validates a whole account and creates or replaces its item in one write.
 // allowHTTP permits http origins on hosts that are not loopback; it is checked
-// only here. Apart from SetPasskey and SetAgents, there is deliberately no way
-// to change part of an account.
+// only here. Apart from SetPasskey, SetAgents, and Rename, there is
+// deliberately no way to change part of an account.
 func (s *Service) Save(ctx context.Context, a Account, allowHTTP bool) error {
 	_, err := s.SaveIf(ctx, a, allowHTTP, nil)
 	return err

@@ -1,0 +1,102 @@
+package vault
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/totp"
+)
+
+// ErrNameTaken is a rename to a name that another account has.
+var ErrNameTaken = errors.New("another account has the new name; nothing was renamed")
+
+// Free returns ErrNameTaken if an account has the alias, readable or not, and
+// the store's error if it cannot tell.
+func (s *Service) Free(ctx context.Context, alias string) error {
+	switch _, err := s.Store.Metadata(ctx, alias); {
+	case errors.Is(err, ErrNotFound):
+		return nil
+	case err != nil:
+		return err
+	}
+	return ErrNameTaken
+}
+
+// Rename gives the account that summary describes the name alias and keeps the
+// rest of it, under the save lock. It fails if the account was replaced since
+// summary was read, or if the name is taken. The account is saved under the new
+// name before it is removed under the old one, so that a failure in between
+// leaves two and loses none. The TOTP steps given out under the old name are
+// taken under the new one in queue.
+func (s *Service) Rename(ctx context.Context, summary AccountSummary, alias string, queue *totp.Queue) (AccountSummary, error) {
+	var none AccountSummary
+	if err := ValidateNewAlias(alias); err != nil {
+		return none, err
+	}
+	unlock, err := s.Store.Lock(ctx)
+	if err != nil {
+		return none, err
+	}
+	defer unlock()
+	account, err := s.Reveal(ctx, summary)
+	if err != nil {
+		return none, err
+	}
+	if err := s.Free(ctx, alias); err != nil {
+		return none, err
+	}
+	old := account.Alias
+	account.Alias, account.SavedAt = alias, s.now()
+	// Encoded again, not copied: a store may seal the name into the item.
+	meta, sec, err := account.encode()
+	if err != nil {
+		return none, err
+	}
+	if account.TOTP != nil || account.TOTPCommand != "" {
+		release, err := queue.Handover(old, alias, summary.TOTPPeriod)
+		if err != nil {
+			return none, err
+		}
+		defer release()
+	}
+	// What has been written is finished, whoever stops waiting.
+	finish := context.WithoutCancel(ctx)
+	if err := s.Store.Put(ctx, alias, meta, sec); err != nil {
+		// A store can fail after it has written.
+		switch _, read := s.Store.Metadata(finish, alias); {
+		case read == nil:
+			return none, bothNames(err, old, alias)
+		case !errors.Is(read, ErrNotFound):
+			// Nothing is to be removed on a guess.
+			return none, renameFailed(err, fmt.Sprintf("the rename did not finish, and %q may exist beside %q; "+
+				"see which the same store has before removing either", alias, old))
+		}
+		return none, err
+	}
+	if err := s.Store.Delete(finish, old); err != nil && !errors.Is(err, ErrNotFound) {
+		// Or after it has removed.
+		if _, read := s.Store.Metadata(finish, old); !errors.Is(read, ErrNotFound) {
+			return none, bothNames(err, old, alias)
+		}
+	}
+	return decodeSummary(alias, meta)
+}
+
+// bothNames is the failure err of a rename that left the account under both
+// names.
+func bothNames(err error, old, alias string) error {
+	return renameFailed(err, fmt.Sprintf(
+		"the account is now saved as both %q and %q; %q has all of it, so remove %q from the same store",
+		old, alias, alias, old))
+}
+
+// renameFailed says what a rename left before err, whose code it keeps.
+func renameFailed(err error, message string) error {
+	coded, ok := errors.AsType[*acrederr.Error](err)
+	if !ok {
+		return fmt.Errorf("%s: %w", message, err)
+	}
+	return &acrederr.Error{Code: coded.Code, Message: message + ": " + coded.Error(), Details: coded.Details, Err: err}
+}

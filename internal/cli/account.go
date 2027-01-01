@@ -61,6 +61,7 @@ the sites it may be filled on.
    acred account add        save an account; acred asks for each detail
    acred account list       show the accounts, without their secrets
    acred account check      try the accounts' commands
+   acred account edit github --name work     rename one
    acred account edit github --agents deny   keep agents from using one
    acred account rm github  remove one`,
 		Commands: []*urfave.Command{
@@ -125,10 +126,16 @@ account edit.`,
 			},
 			{
 				Name:      "edit",
-				Usage:     "Change whether agents may use an account",
+				Usage:     "Rename an account, or change whether agents may use it",
 				ArgsUsage: "<name>",
-				Description: `It asks for no secret. --agents says what agents, meaning acred fill and
-acred mcp, may do with the account:
+				Description: `It asks for no secret. Give --name or --agents, one at a time.
+
+--name renames the account and keeps everything else. A name that another account
+has is refused. Agents have to use the new name, which is also what
+acred mcp --allow-save-alias is matched against.
+
+--agents says what agents, meaning acred fill and acred mcp, may do with the
+account:
 
    allow    fill it without asking, the default
    confirm  ask you before each fill, with Touch ID or your login password;
@@ -139,8 +146,9 @@ The popup and the terminal UI are not affected. Letting agents do more takes you
 approval, or where acred cannot ask for it, as on Linux and over SSH, your yes at
 the terminal. None of this stops an agent with a shell.
 
+   acred account edit github --name work
    acred account edit github --agents confirm`,
-				Flags: []urfave.Flag{storeFlag(), agentsFlag()},
+				Flags: []urfave.Flag{storeFlag(), agentsFlag(), &urfave.StringFlag{Name: "name", Usage: "the account's new name"}},
 				Action: func(ctx context.Context, cmd *urfave.Command) error {
 					return editAccount(ctx, cmd, deps, out)
 				},
@@ -222,11 +230,14 @@ func editAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 	if err != nil {
 		return err
 	}
-	if agents == "" {
-		return &usageError{msg: "account edit needs --agents allow, confirm, or deny"}
+	if cmd.IsSet("name") == (agents != "") {
+		return &usageError{msg: "account edit needs --name, or --agents allow, confirm, or deny, and takes one at a time"}
 	}
 	if deps, err = deps.selectStore(ctx, cmd); err != nil {
 		return err
+	}
+	if cmd.IsSet("name") {
+		return renameAccount(ctx, cmd, deps, out)
 	}
 	granted := terminalGrant
 	granted.loosen = deps.approveMore(cmd)
@@ -241,6 +252,36 @@ func editAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 		return writeJSON(out, saved)
 	}
 	_, err = fmt.Fprintf(out, "Account %q is now %s for agents\n", saved.Alias, agents)
+	return err
+}
+
+// renameAccount is account edit --name.
+func renameAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io.Writer) error {
+	alias, name := cmd.Args().First(), cmd.String("name")
+	accounts, err := deps.accounts()
+	if err != nil {
+		return err
+	}
+	// The terminal was shown no account, so it names the one that is there now.
+	old, err := accounts.Lookup(ctx, alias)
+	if acrederr.IsCode(err, acrederr.UnknownAccount) {
+		return unknownAlias()
+	}
+	if err != nil {
+		return err
+	}
+	renamed, err := operations{deps, terminalGrant}.rename(ctx, alias, name, old.SavedAt)
+	if err != nil {
+		return err
+	}
+	if cmd.Bool("json") {
+		return writeJSON(out, renamed)
+	}
+	if renamed.Alias == alias {
+		_, err = fmt.Fprintf(out, "Account %q has that name already\n", alias)
+		return err
+	}
+	_, err = fmt.Fprintf(out, "Renamed account %q to %q\n", alias, renamed.Alias)
 	return err
 }
 
@@ -313,10 +354,10 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	}
 	defer deps.Prompter.Close()
 
-	// Whether the person agreed to lose a passkey.
-	var dropPasskey bool
+	// The account that the person agreed to replace, or nil if there was none.
+	var replaced *vault.AccountSummary
 	if hasAlias {
-		if dropPasskey, err = confirmReplace(ctx, deps.Prompter, accounts, alias); err != nil {
+		if replaced, err = confirmReplace(ctx, deps.Prompter, accounts, alias); err != nil {
 			return err
 		}
 	}
@@ -331,7 +372,7 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		if alias, err = askAlias(ctx, deps.Prompter, accounts, origins[0]); err != nil {
 			return err
 		}
-		if dropPasskey, err = confirmReplace(ctx, deps.Prompter, accounts, alias); err != nil {
+		if replaced, err = confirmReplace(ctx, deps.Prompter, accounts, alias); err != nil {
 			return err
 		}
 	}
@@ -351,7 +392,9 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	}
 	// The view has the canonical origins.
 	granted := terminalGrant
-	granted.dropPasskey = dropPasskey
+	granted.dropPasskey = replaced != nil && replaced.Passkey != nil
+	// A rename or save during the questions must not be lost under this one.
+	granted.shown = &shownAccount{replaced}
 	granted.loosen = deps.approveMore(cmd)
 	saved, err := operations{deps, granted}.save(ctx, account, allowHTTP)
 	if err != nil {
@@ -418,15 +461,17 @@ func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, s
 	}
 }
 
-// confirmReplace asks before an existing account is replaced, and says whether
-// the person agreed to lose its passkey.
-func confirmReplace(ctx context.Context, prompter Prompter, accounts *vault.Service, alias string) (bool, error) {
+// confirmReplace asks before an existing account is replaced, and returns the
+// one the person agreed to replace, or nil if there is none.
+func confirmReplace(
+	ctx context.Context, prompter Prompter, accounts *vault.Service, alias string,
+) (*vault.AccountSummary, error) {
 	old, err := accounts.Lookup(ctx, alias)
 	switch {
 	case acrederr.IsCode(err, acrederr.UnknownAccount):
-		return false, nil
+		return nil, nil
 	case err != nil:
-		return false, err
+		return nil, err
 	}
 	question := fmt.Sprintf("Account %q exists. Replace it? [y/N] ", alias)
 	if old.Passkey != nil {
@@ -437,7 +482,7 @@ func confirmReplace(ctx context.Context, prompter Prompter, accounts *vault.Serv
 	if err == nil && !yes {
 		err = fmt.Errorf("account %q was not changed", alias)
 	}
-	return yes && old.Passkey != nil, err
+	return &old, err
 }
 
 // askYesNo asks a question whose default answer is no.

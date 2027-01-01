@@ -95,6 +95,7 @@ acred fill github --only password --submit    # confirm the password
 acred doctor                                  # what is wrong with the store or browser, and the fix
 acred                                         # terminal UI: enter signs in, o shows and copies values
 acred account list                            # saved accounts and usernames, without their secrets
+acred account edit github --name work         # rename it, without entering its secrets again
 acred account edit github --agents confirm    # ask you before an agent signs in with it
 acred account rm github                       # remove one, after asking
 ```
