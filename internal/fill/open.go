@@ -185,12 +185,21 @@ func (f *Filler) awaitForm(
 				}
 				if s.fitsOpened(account, site) {
 					reply, err = s.call(ctx, "detect", args)
+					// A form may stand in a frame, found as the fill finds it.
+					if err != nil && reply.Empty && account.Fit(site, false) == vault.FitExact {
+						var held Realm
+						reply, err = f.inFrames(ctx, s, targetID, account, nil, args, &held, reply, err)
+					}
 					// Anything but a page with no such field is for the fill to say.
 					if err == nil || reply.Code != "" && reply.Code != acrederr.NoField && !reply.NewPassword {
 						return true, nil
 					}
 					if reply.Code != "" {
 						err = nil
+					}
+					// The next look starts at the page again.
+					if s.top != nil {
+						s.drop()
 					}
 				}
 			}

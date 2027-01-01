@@ -9,11 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/activity"
 	"github.com/brettinternet/acred/internal/chrometest"
 	"github.com/brettinternet/acred/internal/cli"
 	"github.com/brettinternet/acred/internal/vault"
@@ -89,6 +92,30 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 			if posts := e.app.Posts(); len(posts) != 0 {
 				t.Errorf("the application received %d posts", len(posts))
 			}
+		})
+		// A form in a frame of the account's other site is a form of the page.
+		t.Run(transport.Name+" frame", func(t *testing.T) {
+			var f *framed
+			var around string
+			record := &activity.Log{Path: filepath.Join(t.TempDir(), "activity.jsonl")}
+			_, _, press := start(t, func(e *env) (string, []string) {
+				f = newFramed(t)
+				site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/html")
+					_, _ = io.WriteString(w, `<!doctype html><iframe src="`+f.cross+`/signin"></iframe>`)
+				}))
+				t.Cleanup(site.Close)
+				around, e.deps.Activity = site.URL, record
+				return around + "/login", []string{around, f.cross}
+			})
+			press("\r")
+			eventually(t, "both steps", func() bool {
+				return slices.Equal(f.received(), []string{"/code", "/done"})
+			})
+			eventually(t, "the frame in the record", func() bool {
+				entries, err := record.Entries()
+				return err == nil && len(entries) == 1 && entries[0].Origin == around && entries[0].Frame == f.cross
+			})
 		})
 		// An error page is not one that something was sent to.
 		if transport.Name == "extension" {

@@ -98,6 +98,9 @@ func startTUI(t *testing.T, e *env) (drawn *drawing, press func(...string), stop
 	deps := cli.DefaultDependencies(input, io.Discard)
 	deps.OpenStore, deps.Queue = e.deps.OpenStore, e.deps.Queue
 	deps.Prompter = unasked{}
+	if e.deps.Activity != nil {
+		deps.Activity = e.deps.Activity
+	}
 	deps.IsTerminal = func(io.Writer) bool { return true }
 	drawn = &drawing{}
 	ctx, cancel := context.WithCancel(t.Context())
