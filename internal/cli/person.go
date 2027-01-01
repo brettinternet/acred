@@ -120,6 +120,8 @@ func (d Dependencies) answer(
 	setting, _ := saveSetting(file)
 	ops := operations{d, d.extensionGrant(setting)}
 	switch request.Op {
+	case "view":
+		return viewForExtension(ctx, ops, request.Args)
 	case "list":
 		// No page means no accounts, never all of them.
 		if request.URL == "" {
@@ -168,14 +170,16 @@ func (d Dependencies) answer(
 	return nil, errors.New("the extension asked for an operation acred does not have")
 }
 
-// extensionGrant is that of a person at the browser, who lists and fills, and
-// saves, removes, and renames as extension.save says.
+// extensionGrant is that of a person at the browser, who lists, fills, and views,
+// and saves, edits, removes, and renames as extension.save says.
 func (d Dependencies) extensionGrant(setting string) grant {
-	g := grant{list: true, fill: true, person: true}
+	g := grant{list: true, fill: true, view: true, person: true}
 	if setting == saveDeny {
 		return g
 	}
-	g.remove, g.rename, g.save = true, true, savePolicy{unrestricted: true}
+	g.edit, g.remove, g.rename, g.save = true, true, true, savePolicy{unrestricted: true}
+	// What lets more happen is asked about under allow too.
+	g.oneQuestion, g.loosen = true, d.approve
 	if setting != saveAllow {
 		g.approve = d.approve
 	}
@@ -247,15 +251,34 @@ func (d Dependencies) ask(ctx context.Context, change confirm.Change, wait time.
 	return nil
 }
 
+// cannotAsk is the refusal of a change where nobody can be asked about it,
+// which says what to do instead.
+func cannotAsk(change confirm.Change) error {
+	const nothing = "acred cannot ask you here, so nothing changed; "
+	// The setting is confirm, or the change lets more happen, which is asked
+	// about whatever it says.
+	setting, _ := saveSetting(loadConfig())
+	switch {
+	case setting != saveAllow:
+		return notPermitted("acred cannot ask you to confirm here, so nothing changed; extension.save is confirm", nil)
+	case len(change.Added) > 0:
+		return notPermitted(nothing+"type every secret again, or add the site with acred in a terminal", nil)
+	}
+	return notPermitted(nothing+"let agents do more with acred account edit in a terminal", nil)
+}
+
 // approve asks the person about one change from the extension.
 func (d Dependencies) approve(ctx context.Context, change confirm.Change) error {
-	unavailable := notPermitted("acred cannot ask you to confirm here, so nothing changed; "+
-		"extension.save is confirm", nil)
+	unavailable := cannotAsk(change)
 	if d.Confirmer == nil {
 		return unavailable
 	}
 	if _, err := change.Text(); err != nil {
-		return notPermitted(err.Error()+"; use a shorter name or fewer sites, or acred at the terminal", nil)
+		instead := "use a shorter name or fewer sites"
+		if change.Operation == confirm.Edit {
+			instead = "change less at once"
+		}
+		return notPermitted(err.Error()+"; "+instead+", or use acred at the terminal", nil)
 	}
 	switch err := d.ask(ctx, change, confirmTimeout); {
 	case errors.Is(err, confirm.ErrUnavailable):
@@ -432,11 +455,64 @@ func decodeArgs(args json.RawMessage, v any) error {
 	// The end is the only thing that may follow the arguments.
 	if err != io.EOF || !uniqueKeys(args) {
 		return &usageError{msg: "the extension saves alias, origins, username, password, totp, fields, " +
-			"secret_fields, and anyway, and removes by alias; it takes nothing else"}
+			"secret_fields, agents, match, replaces, keep, and anyway, and views and removes by alias; " +
+			"it takes nothing else"}
 	}
 	return nil
 }
 
+// viewedAccount is what the host answers a view with: nothing of it is a stored
+// secret.
+type viewedAccount struct {
+	Alias   string    `json:"alias"`
+	Origins []string  `json:"origins"`
+	SavedAt time.Time `json:"saved_at"`
+	Agents  string    `json:"agents"`
+	// Match is the choice of each site that is not website, by site.
+	Match  map[string]string `json:"match,omitempty"`
+	Fields []viewedValue     `json:"fields"`
+}
+
+type viewedValue struct {
+	Name string `json:"name"`
+	// Value is the username, or a further field that is not secret.
+	Value   string `json:"value,omitempty"`
+	Secret  bool   `json:"secret,omitempty"`
+	Command bool   `json:"command,omitempty"`
+}
+
+// aliasArgs is the arguments of a view and of a removal.
+type aliasArgs struct {
+	Alias string `json:"alias"`
+}
+
+func viewForExtension(ctx context.Context, ops operations, args json.RawMessage) (any, error) {
+	var in aliasArgs
+	if err := decodeArgs(args, &in); err != nil {
+		return nil, err
+	}
+	detail, err := ops.view(ctx, in.Alias)
+	if err != nil {
+		return nil, err
+	}
+	viewed := viewedAccount{
+		Alias: detail.Alias, Origins: detail.Origins, SavedAt: detail.SavedAt, Agents: detail.Agents,
+		Match: detail.Match, Fields: make([]viewedValue, len(detail.Values)),
+	}
+	for i, v := range detail.Values {
+		viewed.Fields[i] = viewedValue{v.Name, v.Value, v.Secret, v.Command}
+	}
+	return viewed, nil
+}
+
+// savedAs is the account that an edit saves over: the one that was viewed.
+type savedAs struct {
+	Alias   string    `json:"alias"`
+	SavedAt time.Time `json:"saved_at"`
+}
+
+// saveFromExtension creates an account, or with replaces edits the one that was
+// viewed.
 func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage) (any, error) {
 	var in struct {
 		Alias    string   `json:"alias"`
@@ -447,18 +523,45 @@ func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage
 
 		Fields       map[string]string `json:"fields"`
 		SecretFields map[string]string `json:"secret_fields"`
+		Agents       string            `json:"agents"`
+		Match        map[string]string `json:"match"`
+		// Replaces and Keep are an edit's: see vault.Edit.
+		Replaces *savedAs `json:"replaces"`
+		Keep     []string `json:"keep"`
 		// Anyway saves a second account for a username of the same website.
 		Anyway bool `json:"anyway"`
 	}
 	if err := decodeArgs(args, &in); err != nil {
 		return nil, err
 	}
-	if err := checkSites(in.Alias, in.Origins); err != nil {
-		return nil, ops.renameFirst(ctx, in.Alias, err)
+	var old vault.AccountSummary
+	var from savedAs
+	if in.Replaces != nil {
+		from = *in.Replaces
+		accounts, err := ops.deps.accounts()
+		if err != nil {
+			return nil, err
+		}
+		old, err = accounts.Lookup(ctx, from.Alias)
+		if acrederr.IsCode(err, acrederr.UnknownAccount) {
+			return nil, vault.ErrChanged
+		}
+		if err != nil {
+			return nil, err
+		}
+	} else if len(in.Keep) > 0 {
+		return nil, &usageError{msg: "a new account has nothing to keep"}
+	}
+	if err := checkSites(in.Alias, in.Origins, old); err != nil {
+		return nil, err
 	}
 	account := vault.Account{
 		Alias: in.Alias, Origins: in.Origins, Username: in.Username, Password: in.Password,
-		CreatedVia: vault.CreatedViaExtension,
+		Agents: in.Agents, Match: in.Match, CreatedVia: vault.CreatedViaExtension,
+	}
+	// Only an account made at the terminal may hold commands, so it stays one.
+	if old.CreatedVia == vault.CreatedViaCLI {
+		account.CreatedVia = vault.CreatedViaCLI
 	}
 	if err := addFields(&account, in.Fields, in.SecretFields); err != nil {
 		return nil, &usageError{msg: err.Error()}
@@ -467,33 +570,20 @@ func saveFromExtension(ctx context.Context, ops operations, args json.RawMessage
 	if account.TOTP, err = parseSeed(in.TOTP); err != nil {
 		return nil, err
 	}
-	if !in.Anyway {
+	if in.Replaces == nil && !in.Anyway {
 		if err := ops.secondCopy(ctx, account); err != nil {
 			return nil, err
 		}
 	}
-	saved, err := ops.save(ctx, account, false)
+	saved, err := ops.edit(ctx, from.Alias, from.SavedAt, vault.Edit{Account: account, Keep: in.Keep})
+	// Its own words are about a rename.
+	if in.Replaces == nil && errors.Is(err, vault.ErrNameTaken) {
+		return nil, errors.New("another account has this name; nothing was saved")
+	}
 	if err != nil {
 		return nil, err
 	}
 	return savedAccount{saved.Alias, saved.Origins}, nil
-}
-
-// renameFirst is refusal, or, for a replacement of an account whose name a save
-// no longer takes, how to rename it: the form of a replacement shows no name.
-func (o operations) renameFirst(ctx context.Context, name string, refusal error) error {
-	if vault.ValidateNewAlias(name) == nil {
-		return refusal
-	}
-	accounts, err := o.deps.accounts()
-	if err != nil {
-		return refusal
-	}
-	if old, err := accounts.Current(ctx, name); err != nil || old == nil {
-		return refusal
-	}
-	return &usageError{msg: vault.NameRule + "; rename the account first: " +
-		vault.AccountCommand("acred account edit", name, " --name <new name>"+o.deps.reach)}
 }
 
 // secondCopy refuses a new account whose username an account of the same website
@@ -524,24 +614,28 @@ func (o operations) secondCopy(ctx context.Context, account vault.Account) error
 
 // checkSites refuses a name or sites that may not be saved, in the words of the
 // popup, which shows the refusal. It repeats no name, and no more of a site than
-// its origin.
-func checkSites(name string, sites []string) error {
-	if vault.ValidateNewAlias(name) != nil {
+// its origin. The name and sites that old has already are not checked: they stay
+// as they are.
+func checkSites(name string, sites []string, old vault.AccountSummary) error {
+	if name != old.Alias && vault.ValidateNewAlias(name) != nil {
 		return &usageError{msg: vault.NameRule}
 	}
 	if len(sites) == 0 {
 		return &usageError{msg: "an account needs at least one site"}
 	}
-	rules, bad, err := parseAccountOrigins(sites, false)
-	if err != nil {
-		if site, err := origin.ParseAccountOrigin(sites[bad], true); err == nil {
-			return &usageError{msg: httpSite(bad+1, site, len(sites) == 1)}
+	for i, site := range sites {
+		if slices.Contains(old.Origins, site) {
+			continue
 		}
-		return &usageError{msg: fmt.Sprintf("site %d: want https://host; "+
-			"for http, run acred account add --allow-http in a terminal", bad+1)}
-	}
-	for i, r := range rules {
-		if r.ValidateNew() != nil {
+		rules, _, err := parseAccountOrigins([]string{site}, false)
+		if err != nil {
+			if site, err := origin.ParseAccountOrigin(site, true); err == nil {
+				return &usageError{msg: httpSite(i+1, site, len(sites) == 1)}
+			}
+			return &usageError{msg: fmt.Sprintf("site %d: want https://host; "+
+				"for http, run acred account add --allow-http in a terminal", i+1)}
+		}
+		if rules[0].ValidateNew() != nil {
 			return &usageError{msg: fmt.Sprintf("site %d: %s", i+1, errSiteSuffix)}
 		}
 	}
@@ -566,9 +660,7 @@ func httpSite(n int, site origin.Rule, only bool) string {
 }
 
 func removeFromExtension(ctx context.Context, ops operations, args json.RawMessage) (any, error) {
-	var in struct {
-		Alias string `json:"alias"`
-	}
+	var in aliasArgs
 	if err := decodeArgs(args, &in); err != nil {
 		return nil, err
 	}

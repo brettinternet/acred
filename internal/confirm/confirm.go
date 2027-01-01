@@ -7,6 +7,7 @@ package confirm
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -16,6 +17,8 @@ import (
 const (
 	Save   = "save"
 	Remove = "remove"
+	// Edit is a save over an account by a client that asks once about all of it.
+	Edit   = "edit"
 	Rename = "rename"
 	// SignIn and AddPasskey are an agent's use of an account set to confirm, on
 	// the one page of Origins.
@@ -51,13 +54,28 @@ type Change struct {
 	Alias     string   `json:"alias"`
 	NewAlias  string   `json:"new_alias,omitempty"` // the name that a Rename, or a Save, gives
 	Origins   []string `json:"origins"`             // none of a Show, Copy, Backup, or Export
-	// Added are those of Origins that a Save adds to an account while it keeps a
-	// stored secret.
+	// Added are those of Origins that a Save or Edit adds to an account while it
+	// keeps a stored secret.
 	Added []string `json:"added,omitempty"`
+	// Changed, Given, and Removed name the values that an Edit changes, adds, and
+	// removes: username, password, totp, and further fields.
+	Changed []string `json:"changed,omitempty"`
+	Given   []string `json:"given,omitempty"`
+	Removed []string `json:"removed,omitempty"`
+	// Sites are those an Edit adds while it keeps no secret, and Dropped those it
+	// removes.
+	Sites   []string `json:"sites,omitempty"`
+	Dropped []string `json:"dropped,omitempty"`
+	// Websites are the domains that a Save or Edit newly lets agents use the
+	// account anywhere on, and Covers says that an Edit changes the choice of a
+	// site otherwise.
+	Websites []string `json:"websites,omitempty"`
+	Covers   bool     `json:"covers,omitempty"`
 	// Replaces says that a save is of an alias that has an account, or of a token
 	// that is saved or that accounts name.
 	Replaces bool `json:"replaces"`
-	// Agents is the new setting of SetAgents: allow or confirm.
+	// Agents is the new setting of SetAgents, allow or confirm, and of an Edit
+	// that changes it, which may also be deny.
 	Agents string `json:"agents,omitempty"`
 	Field  string `json:"field,omitempty"` // of a Show or Copy
 	// Passkey says that an AddSite adds a passkey.
@@ -103,7 +121,7 @@ func (c Change) Text() (string, error) {
 		c.Operation != Export && len(c.Origins) == 0 {
 		return "", errors.New("a change names no site")
 	}
-	for _, o := range c.Origins {
+	for _, o := range slices.Concat(c.Origins, c.Added, c.Sites, c.Dropped, c.Websites) {
 		if o == "" || strings.ContainsFunc(o, unshowable) {
 			return "", errors.New("a site cannot be shown")
 		}
@@ -140,6 +158,11 @@ func (c Change) Text() (string, error) {
 		text = "replace the account " + alias + " with one for " + origins
 	case c.Operation == Save:
 		text = "save a new account " + alias + " for " + origins
+		if len(c.Websites) > 0 {
+			text += ", and let agents use it anywhere on " + strings.Join(c.Websites, ", ")
+		}
+	case c.Operation == Edit:
+		text = c.edit(alias, newAlias, origins)
 	case c.Operation == Fill:
 		text = "fill the account " + alias + " on " + origins
 	case c.Operation == SignIn:
@@ -178,4 +201,102 @@ func (c Change) Text() (string, error) {
 		return "", ErrTooLong
 	}
 	return text, nil
+}
+
+// edit is the text of an Edit: one clause for each thing it does, the first of
+// which names the account.
+func (c Change) edit(alias, newAlias, origins string) string {
+	account := "the account " + alias
+	// values says what happens to the values, where the, before the built-in
+	// ones, is "the" or "its". A further field's name is quoted and escaped, so
+	// that it cannot pose as another clause.
+	values := func(the string) []string {
+		var clauses []string
+		for _, v := range []struct {
+			verb  string
+			names []string
+		}{{"change ", c.Changed}, {"add ", c.Given}, {"remove ", c.Removed}} {
+			if len(v.names) == 0 {
+				continue
+			}
+			named := make([]string, len(v.names))
+			for i, name := range v.names {
+				switch name {
+				case "username", "password":
+					named[i] = the + " " + name
+				case "totp":
+					named[i] = the + " TOTP secret"
+				default:
+					named[i] = strconv.QuoteToASCII(name)
+				}
+			}
+			clauses = append(clauses, v.verb+phrase(named))
+		}
+		return clauses
+	}
+	var clauses []string
+	switch {
+	case len(c.Added) > 0:
+		clauses = append([]string{"let " + account + " also be filled on " + strings.Join(c.Added, ", ")},
+			values("its")...)
+	case len(c.Changed)+len(c.Given)+len(c.Removed) > 0:
+		clauses = []string{strings.Join(values("the"), " and ") + " of " + account + " for " + origins}
+	}
+	// add appends a clause about the account, which the first one names.
+	add := func(before, after string) {
+		object := "it"
+		if len(clauses) == 0 {
+			object = account + " of " + origins
+		}
+		clauses = append(clauses, before+object+after)
+	}
+	sites := func(s []string) string {
+		if len(s) == 1 {
+			return "the site " + s[0]
+		}
+		return "the sites " + strings.Join(s, ", ")
+	}
+	if len(c.Sites) > 0 {
+		add("add "+sites(c.Sites)+" to ", "")
+	}
+	if len(c.Dropped) > 0 {
+		add("remove "+sites(c.Dropped)+" from ", "")
+	}
+	if c.NewAlias != "" {
+		add("rename ", " to "+newAlias)
+	}
+	switch c.Agents {
+	case "allow":
+		add("let agents use ", " without asking you")
+	case "confirm":
+		add("let agents use ", ", asking you each time")
+	case "deny":
+		add("stop agents using ", "")
+	}
+	if len(c.Websites) > 0 {
+		add("let agents use ", " anywhere on "+strings.Join(c.Websites, ", "))
+	}
+	if c.Covers {
+		add("change how much of a website ", " covers")
+	}
+	switch len(clauses) {
+	case 0:
+		return "save " + account + " for " + origins + " as it is"
+	case 1:
+		return clauses[0]
+	}
+	last := len(clauses) - 1
+	return strings.Join(clauses[:last], ", ") + ", and " + clauses[last]
+}
+
+// phrase is the items in a sentence.
+func phrase(items []string) string {
+	last := len(items) - 1
+	switch last {
+	case 0:
+		return items[0]
+	case 1:
+		return items[0] + " and " + items[1]
+	}
+	return strings.Join(items[:last], ", ") + ", and " + items[last]
 }

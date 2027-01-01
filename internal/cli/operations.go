@@ -55,6 +55,10 @@ type grant struct {
 	// shown, if set, refuses a save over an account that is not the one the
 	// client was shown, or nil where it was shown that there is none.
 	shown *shownAccount
+	// oneQuestion says that an edit asks once for all it does: with loosen where
+	// it lets more happen, which covers adding a site while keeping a secret, and
+	// else with approve. A new account's websites for agents join approve's.
+	oneQuestion bool
 	// approve, if set, is asked before an account is saved, removed, or renamed,
 	// and the change is made only if the account is then as approve was told. Under
 	// revealConfirm it is also asked before reveal reads a secret. An edit that
@@ -373,6 +377,8 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 	// The one they were asked about before a site was set to the website for
 	// agents, if they were.
 	var widened *shownAccount
+	// Its websites for agents, where approve's question says them too.
+	var websites []string
 	check := func(old *vault.AccountSummary) error {
 		if len(account.NewlyForAgents(old)) > 0 {
 			if widened == nil {
@@ -433,7 +439,9 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 			return none, err
 		}
 		if domains := account.NewlyForAgents(old); len(domains) > 0 {
-			if err := o.askForWebsites(ctx, account.Alias, domains); err != nil {
+			if o.grant.oneQuestion && o.grant.approve != nil {
+				websites = domains
+			} else if err := o.askForWebsites(ctx, account.Alias, domains); err != nil {
 				return none, err
 			}
 			widened = &shownAccount{old}
@@ -481,7 +489,10 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 		if err := check(asked); err != nil {
 			return none, err
 		}
-		change := confirm.Change{Operation: confirm.Save, Alias: account.Alias, Origins: account.Origins, Replaces: asked != nil}
+		change := confirm.Change{
+			Operation: confirm.Save, Alias: account.Alias, Origins: account.Origins, Replaces: asked != nil,
+			Websites: websites,
+		}
 		if err := o.grant.approve(ctx, change); err != nil {
 			return none, err
 		}

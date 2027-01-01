@@ -1,0 +1,227 @@
+package cli
+
+import (
+	"encoding/json"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+// typedPassword is made up.
+const typedPassword = "typed-password" // gitleaks:allow
+
+// hold saves the account that the edit tests change, made at the terminal with
+// one of everything an edit may keep.
+func (h *browserHost) hold() {
+	h.t.Helper()
+	seed, err := parseSeed(fakeSeed)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	err = (&vault.Service{Store: h.store}).Save(h.t.Context(), vault.Account{
+		Alias: "work", Origins: []string{"https://bank.example", "http://intranet.example"}, TOTP: seed,
+		UsernameCommand: "echo ann", Password: "kept-password", CreatedVia: vault.CreatedViaCLI, // gitleaks:allow (made up)
+		Values: map[string]string{"company": "initech"}, SecretValues: map[string]string{"pin": fakePassword},
+	}, true)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// edit is an edit of "work" as the popup sends it when nothing was touched.
+func (h *browserHost) edit(change map[string]any) map[string]any {
+	h.t.Helper()
+	viewed := h.viewed("work")
+	args := map[string]any{
+		"alias": "work", "origins": viewed.Origins, "agents": viewed.Agents,
+		"replaces": map[string]any{"alias": "work", "saved_at": viewed.SavedAt},
+		"keep":     []string{"username", "password", "totp", "pin"},
+		"fields":   map[string]string{"company": "initech"},
+	}
+	for k, v := range change {
+		args[k] = v
+	}
+	return args
+}
+
+func (h *browserHost) viewed(alias string) viewedAccount {
+	h.t.Helper()
+	r := h.wants(h.send("view", map[string]any{"alias": alias}), "")
+	var viewed viewedAccount
+	if err := json.Unmarshal(r.Result, &viewed); err != nil {
+		h.t.Fatal(err)
+	}
+	return viewed
+}
+
+// reply fails the test on any answer that holds a secret of the account.
+func TestExtensionViewSendsNoSecret(t *testing.T) {
+	// Seeing an account changes nothing, so deny leaves it.
+	h := startBrowserHost(t, "deny", false)
+	h.hold()
+	viewed := h.viewed("work")
+	want := []viewedValue{
+		{Name: "username", Command: true},
+		{Name: "password", Secret: true},
+		{Name: "totp", Secret: true},
+		{Name: "company", Value: "initech"},
+		{Name: "pin", Secret: true},
+	}
+	if !reflect.DeepEqual(viewed.Fields, want) || viewed.Agents != vault.AgentsAllow {
+		t.Fatalf("view = %+v", viewed)
+	}
+}
+
+func TestExtensionEditKeepsWhatItKeeps(t *testing.T) {
+	h := startBrowserHost(t, "", true)
+	h.hold()
+	before := h.account("work")
+	id := h.send("save", h.edit(map[string]any{"password": typedPassword, "keep": []string{"username", "totp", "pin"}}))
+	q := h.question()
+	want := confirm.Change{
+		Operation: confirm.Edit, Alias: "work", Origins: before.Origins, Changed: []string{"password"},
+	}
+	if !reflect.DeepEqual(q.change, want) {
+		t.Fatalf("asked %+v, want %+v", q.change, want)
+	}
+	q.answer <- true
+	h.wants(id, "")
+	after := h.account("work")
+	expected := *before
+	expected.Password, expected.SavedAt = typedPassword, after.SavedAt
+	if !reflect.DeepEqual(*after, expected) {
+		t.Fatalf("after = %+v %v, want %+v %v", after, after.SecretValues, expected, expected.SecretValues)
+	}
+}
+
+// One question says all that the edit does, and names no value.
+func TestExtensionEditAsksOnce(t *testing.T) {
+	h := startBrowserHost(t, "", true)
+	h.hold()
+	id := h.send("save", h.edit(map[string]any{
+		"alias":    "job",
+		"origins":  []string{"https://bank.example", "https://other.example"},
+		"password": typedPassword, "keep": []string{"username", "pin"},
+		"fields": map[string]string{"office": "north"},
+		"agents": "confirm", "match": map[string]string{"https://bank.example": "website-agents"},
+	}))
+	q := h.question()
+	text, err := q.change.Text()
+	const want = `let the account "work" also be filled on https://other.example, change its password, ` +
+		`add "office", remove its TOTP secret and "company", remove the site http://intranet.example from it, ` +
+		`rename it to "job", let agents use it, asking you each time, and let agents use it anywhere on bank.example`
+	if err != nil || text != want {
+		t.Fatalf("asked %q, %v; want %q", text, err, want)
+	}
+	q.answer <- false
+	h.wants(id, acrederr.NotPermitted)
+	if a := h.account("work"); a.Password != "kept-password" || h.account("job") != nil {
+		t.Fatal("a declined edit changed the account")
+	}
+}
+
+// A kept secret reaches a new site, and agents get more, only by asking, under
+// allow too.
+func TestExtensionEditAsksUnderAllow(t *testing.T) {
+	sites := []string{"https://bank.example", "http://intranet.example", "https://other.example"}
+	adding := map[string]any{"origins": sites}
+	t.Run("asks", func(t *testing.T) {
+		h := startBrowserHost(t, "allow", true)
+		h.hold()
+		for change, asked := range map[string]map[string]any{
+			"site":  adding,
+			"agent": {"match": map[string]string{"https://bank.example": "website-agents"}},
+		} {
+			id := h.send("save", h.edit(asked))
+			q := h.question()
+			q.answer <- false
+			h.wants(id, acrederr.NotPermitted)
+			if a := h.account("work"); len(a.Origins) != 2 || len(a.Match) != 0 {
+				t.Fatalf("%s: a declined edit changed the account", change)
+			}
+		}
+		// Nothing more happens, so nothing is asked.
+		h.wants(h.send("save", h.edit(map[string]any{"agents": "deny"})), "")
+		id := h.send("save", h.edit(map[string]any{"agents": "allow"}))
+		h.question().answer <- true
+		h.wants(id, "")
+	})
+	t.Run("nobody to ask", func(t *testing.T) {
+		h := startBrowserHost(t, "allow", false)
+		h.hold()
+		h.wants(h.send("save", h.edit(adding)), acrederr.NotPermitted)
+		if len(h.account("work").Origins) != 2 {
+			t.Fatal("added with no way to ask")
+		}
+	})
+	t.Run("every secret again", func(t *testing.T) {
+		h := startBrowserHost(t, "allow", true)
+		h.keep("work", "kept-password")
+		args := extensionArgs("work")
+		args["origins"] = []string{"https://bank.example", "https://other.example"}
+		args["replaces"] = map[string]any{"alias": "work", "saved_at": h.viewed("work").SavedAt}
+		h.wants(h.send("save", args), "")
+		if a := h.account("work"); len(a.Origins) != 2 || a.Password != fakePassword {
+			t.Fatalf("saved %+v", a)
+		}
+	})
+}
+
+// An edit lands only over the account that was viewed, and an added account
+// over none.
+func TestExtensionEditRefusesAChangedAccount(t *testing.T) {
+	h := startBrowserHost(t, "", true)
+	h.hold()
+	stale := h.edit(nil)
+	h.hold() // saved again
+	r := h.wants(h.send("save", stale), "error")
+	if len(h.asks) != 0 {
+		t.Fatalf("asked about a stale edit: %s", r.raw)
+	}
+	id := h.send("save", h.edit(map[string]any{"password": typedPassword, "keep": []string{"username"}}))
+	q := h.question()
+	h.hold()
+	q.answer <- true
+	h.wants(id, "error")
+	// Without replaces, a name that is taken is refused.
+	h.wants(h.send("save", extensionArgs("work")), "error")
+	kept := extensionArgs("new")
+	kept["keep"] = []string{"password"}
+	h.wants(h.send("save", kept), "usage")
+	h.wants(h.send("save", h.edit(map[string]any{"keep": []string{"nothing"}})), "error")
+	if a := h.account("work"); a.Password != "kept-password" || !slices.Equal(a.Origins,
+		[]string{"https://bank.example", "http://intranet.example"}) {
+		t.Fatalf("changed: %+v", a)
+	}
+}
+
+// An account saved over MCP that a person edits is no longer MCP's to replace,
+// and MCP cannot keep a value.
+func TestExtensionEditFromMCP(t *testing.T) {
+	h := startBrowserHost(t, "allow", false)
+	deps := Dependencies{OpenStore: func(vault.Options) (vault.Store, error) { return h.store, nil }}
+	s := serveMCP(t, deps, "--allow-save", "*")
+	s.call(t, false, "save_account", saveArgs("work", "https://bank.example"))
+	viewed := h.viewed("work")
+	h.wants(h.send("save", map[string]any{
+		"alias": "work", "origins": viewed.Origins, "keep": []string{"username", "password"},
+		"replaces": map[string]any{"alias": "work", "saved_at": viewed.SavedAt},
+	}), "")
+	if a := h.account("work"); a.CreatedVia != vault.CreatedViaExtension {
+		t.Fatalf("created via %s", a.CreatedVia)
+	}
+	if e := s.fail(t, "save_account", saveArgs("work", "https://bank.example")); e.Code != acrederr.NotPermitted {
+		t.Fatalf("save_account = %+v", e)
+	}
+	for _, name := range []string{"keep", "replaces"} {
+		args := saveArgs("new", "https://bank.example")
+		args[name] = []string{"password"}
+		if e := s.fail(t, "save_account", args); e.Code != "usage" {
+			t.Fatalf("save_account with %s = %+v", name, e)
+		}
+	}
+}
