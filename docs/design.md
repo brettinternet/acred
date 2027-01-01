@@ -962,22 +962,35 @@ Nothing a page does can list, fill, show, copy, or change an account. The conten
 
 The popup makes passwords, saves them, and fills them into the form that sets one. The account is **saved first, then filled**: where the site refuses, the account is there to try again with, and the [previous password](#previous-passwords) is kept. acred fills and the person submits, since such forms have terms, choices, and captchas.
 
-- **New account:** "Generate", beside the password of a new account's form, has the input say "Generated when saved"; typing replaces that. Saving fills the username and the new password into the form of the tab that sets one, if the tab is a site of the account. The username goes only into [the input the site marks for it](#registration). With no such form the account is saved and nothing is filled. A form with a single unmarked password input is one of these, since it cannot be told from a sign-in.
+- **New account:** "Generate", beside the password of a new account's form, has the input say "Generated when saved"; typing replaces that. Saving fills the username and the new password into the form of the tab that sets one, if the tab is a site of the account. The username goes only into [the input the site marks for it](#registration). With no such form the account is saved and nothing is filled. A form with a single unmarked password input is one of these, since it cannot be told from a sign-in. A tab that acred cannot read is another: an error page, a PDF, a web store, or a site the extension has no access to. On the browser's own pages the popup has no site, and so no new account to add.
 - **Change:** an account's view has "Change password" where the account may be filled on the tab and has a stored password, which no command prints. It fills the old password into the input for the current one, if there is one, and the new one into the others. Everything else of the account stays, as in an [edit](#editing-an-account).
 
 The page is read before anything is saved, so that a form acred cannot be sure of changes nothing:
 
 - The new password's inputs are found by the rules of [registration](#registration). Without a mark on any of them, they also have to say which they are: two of which the second repeats the first, or each saying "new". One whose name or ID says "current" or "old", or whose label or placeholder starts so, is refused however it is marked. A form with three unmarked inputs is refused.
 - The current one is the other password input of the form: one marked `current-password`, or else the only other one, before inputs marked `new-password`. Any other input beside them is a refusal, as is one marked `current-password` that cannot be filled, such as a read-only one.
-- Where an input's `maxlength` is from 12 to 23, the password has that length. Under 12 is refused, with the limit.
+- Where an input's `maxlength` is from 12 to 23, the password has that length. Under 12 is refused, with the limit, and so is a `minlength` above the length.
+- A `pattern` or `passwordrules` is not read. A password that does not meet one is saved and filled, and the site refuses it at the submit: its previous password is still kept, and "Use again" in the account's view puts it back.
+
+A password of 24 characters is about 147 bits, and one of 12 about 73.
+
+Once the save is approved, acred checks the page once more before it saves, and where nothing is asked it checks right before the save. A page whose form left meanwhile gets nothing saved. A form that sets a password is never taken to have sent itself only because it is gone: where it leaves during the fill, the message says that the password is saved and not filled.
 
 **The generated password does not go through the popup.** The host makes it, saves it, and sends it to the page as it sends any password: in the call that fills, which passes through the worker. No other message to the popup or the worker holds it.
+
+A password is one fill: it is never [followed to a next page](#following-a-sign-in), so the result has no `ended` or `steps`, and its [record of activity](#record-of-activity) has no `submitted`.
+
+In a [window](#the-popup-in-a-window) that the popup opened, "Generate" and "Change password" act on the tab it was opened from, and are refused, saving nothing, once that tab has left the page. A window that holds only the form turns into one of the list where something was saved and not filled, which has the offers.
 
 One approval covers the save and the fill; where the save took none, [`extension.fill: confirm`](#asking-before-a-fill) asks before the fill. The click's access to the tab lasts while the tab stays on the site, so one fill runs at a time and the save shares it. After the fill the popup closes, the focus goes where it does after any [fill that is not submitted](#filling-as-a-person), and the toolbar button shows no `✓`. Choosing a saved account on such a form does what it did: it fills what is stored and changes nothing.
 
 Where the fill fails after the save, the message says that the new password is saved, and the popup offers "Fill again" and, after a change, "Put old one back", which is ["Use again"](#previous-passwords). The offer is shown with the failure; the account's view has "Use again" after that.
 
-Agents cannot do this. No MCP tool or command makes a password and fills it together with the old one, and an agent's fill never gets a [previous password](#previous-passwords). A `save_account` that `--allow-overwrite` lets replace an account, followed by a fill of `new-password`, sets a new one without the old one in the form. As with the rest of the popup, this guards against mistakes, not against an agent that debugs the browser, which can press these buttons.
+Agents cannot do this. No MCP tool or command makes a password and fills it together with the old one, and an agent's fill never gets a [previous password](#previous-passwords). A `save_account` that `--allow-overwrite` lets replace an account, followed by a fill of `new-password`, sets a new one without the old one in the form. As with the rest of the popup, this is no lock against an agent that debugs the browser, which can press these buttons and submit the form itself, and so replace the password of a site the person is signed in to:
+
+- Under `extension.save: confirm`, the default, nothing is saved or filled without the person's yes to a question that says what changes, as `change the password of the account "work" for https://example.com`. A yes gives such an agent the old and the new password, which it can read in the filled inputs.
+- `extension.save: allow` gives up that question: the agent can do all of it with nothing asked. `extension.fill: confirm` then still asks before the fill, which is after acred has stored the new password, with the old one kept.
+- `extension.save: deny` refuses both.
 
 ### Changing accounts
 
