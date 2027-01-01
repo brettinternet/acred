@@ -88,10 +88,10 @@ func TestPersonImportsFromTheSettings(t *testing.T) {
 	p := newEditor(t)
 	saving(t, "confirm")
 	login := p.approved + "/login"
-	file := exported(t, "name,url,username,password\n"+
-		"imported,"+p.approved+","+username+","+password+"\n"+
-		alias+","+p.approved+",seeded,another-password\n"+
-		"plain,http://plain.example,u,another-password\n")
+	file := exported(t, "name,url,username,password,note\n"+
+		"imported,"+p.approved+","+username+","+password+",words\n"+
+		alias+","+p.approved+",seeded,another-password,words\n"+
+		"plain,http://plain.example,u,another-password,\n")
 	s := p.settings(t)
 
 	// The button opens the system's file dialog.
@@ -127,7 +127,7 @@ func TestPersonImportsFromTheSettings(t *testing.T) {
 	p.badge(t, "✓")
 	for _, page := range []settings{s, reopened} {
 		said := page.says(t, "Added 1, already here 1, skipped 1.")
-		for _, want := range []string{"still holds every password", "plain: ", "acred import --allow-http"} {
+		for _, want := range []string{"still holds every password", "need nothing more from it", "plain: ", "acred import --allow-http", "imported: left out: "} {
 			if !strings.Contains(said, want) {
 				t.Fatalf("said %q", said)
 			}

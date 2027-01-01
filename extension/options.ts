@@ -29,23 +29,27 @@ async function finished(imported?: Imported, failure?: Pick<Failure, "message">)
   if (failure) await send({ op: "seen" });
 }
 
-function show({ added, here, skipped, skips = [], more }: Imported): void {
+function show({ added, here, skipped, left = [], more, columns }: Imported): void {
   say("");
   const status = document.querySelector("[role=status]")!;
   status.append(
     element("p", `Added ${added}, already here ${here}, skipped ${skipped}.`),
-    element("p", "The file still holds every password in the clear; delete it."),
+    element(
+      "p",
+      "The file still holds every password in the clear. Delete it once you need nothing more from it.",
+    ),
   );
-  if (!skips.length) return;
-  const list = element("ul", "", { ariaLabel: "Skipped", tabIndex: 0 });
+  if (!left.length && !columns) return;
+  const list = element("ul", "", { ariaLabel: "Not imported", tabIndex: 0 });
   list.append(
-    ...skips.map(({ name, reason }) => {
+    ...left.map(({ name, why }) => {
       const item = element("li", "");
-      item.append(isolated(name), `: ${reason}`);
+      item.append(isolated(name), ": ", isolated(why));
       return item;
     }),
   );
   if (more) list.append(element("li", `and ${more} more`));
+  if (columns) list.append(element("li", columns));
   status.append(list);
 }
 

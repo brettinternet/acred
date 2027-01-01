@@ -405,10 +405,13 @@ func siteShown(url string) string {
 }
 
 // cut is the start of a text of a file, short enough to print.
-func cut(text string) string {
+func cut(text string) string { return cutTo(text, maxShown) }
+
+// cutTo is the first max characters of text, marked if there were more.
+func cutTo(text string, max int) string {
 	n := 0
 	for i := range text {
-		if n++; n > maxShown {
+		if n++; n > max {
 			return text[:i] + "..."
 		}
 	}

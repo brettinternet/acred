@@ -179,7 +179,7 @@ main > p:not([hidden]) + form {
   margin-top: 8px;
 }
 
-/* The logins that an import skipped, which may be many. */
+/* What an import did not take, which may be much. */
 [role="status"] ul {
   display: grid;
   gap: 4px;

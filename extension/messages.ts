@@ -62,14 +62,15 @@ export interface Listed {
   site?: string; // the host it was saved for, if the page is another
 }
 
-// What an import did: how many logins of the file, and of those skipped the
-// first, with why.
+// What an import did: how many logins of the file, and the first of what was
+// not imported of it, with why.
 export interface Imported {
   added: number;
   here: number;
   skipped: number;
-  skips?: { name: string; reason: string }[];
-  more?: number; // skipped ones that skips leaves out
+  left?: { name: string; why: string }[];
+  more?: number; // those that left does not name
+  columns?: string; // the columns that are not read
 }
 
 export interface Running {

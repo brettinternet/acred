@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/confirm"
@@ -72,8 +73,8 @@ func TestExtensionImportIsApproved(t *testing.T) {
 				q.answer <- true
 			}
 			got := h.imported(id)
-			if got.Added != 2 || got.Here != 0 || got.Skipped != 1 || len(got.Skips) != 1 || got.Skips[0].Name != "plain" ||
-				!strings.Contains(got.Skips[0].Reason, "acred import --allow-http") {
+			if got.Added != 2 || got.Here != 0 || got.Skipped != 1 || len(got.Left) != 1 || got.Left[0].Name != "plain" ||
+				!strings.Contains(got.Left[0].Why, "acred import --allow-http") {
 				t.Fatalf("result = %+v", got)
 			}
 			account := h.account("bank")
@@ -164,7 +165,9 @@ func TestExtensionImportTellsNothingOfAccounts(t *testing.T) {
 		"other password":  login("guess", fakeSeed, "2468"),
 		"other TOTP":      login(fakePassword, "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "2468"),
 		"other field":     login(fakePassword, fakeSeed, "0000"),
-		"nothing of them": login("", "", ""),
+		"nothing of them": login("", "", "1111"),
+		// What an account would not get is not listed for one that is here.
+		"a Steam secret": login(fakePassword, "steam://JBSWY3DPEHPK3PXP", "2468"),
 	}
 	answer := func(file string) string {
 		t.Helper()
@@ -173,7 +176,7 @@ func TestExtensionImportTellsNothingOfAccounts(t *testing.T) {
 		return string(got.Result)
 	}
 	want := answer(same)
-	if want != `{"added":0,"here":1,"skipped":0}` {
+	if want != `{"added":0,"here":1,"skipped":0,"columns":"1 column that acred does not read"}` {
 		t.Fatalf("result = %s", want)
 	}
 	for name, file := range files {
@@ -242,29 +245,65 @@ func TestExtensionImportOnlyAdds(t *testing.T) {
 	}
 }
 
-// The worst names and counts of a file stay within a message the browser takes.
-func TestExtensionImportAnswerFits(t *testing.T) {
-	h := startBrowserHost(t, "", true)
-	hostile := strings.Repeat("\x1b\u202e<&", 2000) // escape codes and right-to-left text
-	var file strings.Builder
-	file.WriteString(importHeader)
-	for i := range 20000 {
-		name := fmt.Sprint(i)
-		if i < maxSkips {
-			name = hostile[:600] // 20000 of 10 kB would be over what a file may be
-		}
-		file.WriteString(name + ",,,,,\n")
+// The page says to delete the file once nothing more is needed from it, so the
+// answer names what of it no account got.
+func TestExtensionImportNamesWhatIsLeft(t *testing.T) {
+	h := startBrowserHost(t, "allow", true)
+	h.keep("here", "kept-password")
+	file := `{"encrypted": false, "items": [
+		{"type": 1, "name": "game", "notes": "words", "login": {"uris": [{"uri": "https://game.example"}],
+			"username": "u", "password": "p", "totp": "steam://JBSWY3DPEHPK3PXP"}},
+		{"type": 1, "name": "here", "notes": "words", "login": {"uris": [{"uri": "https://bank.example"}],
+			"password": "p", "totp": "steam://JBSWY3DPEHPK3PXP"}},
+		{"type": 2, "name": "recovery codes", "notes": "words"}]}`
+	got := h.imported(h.imports(file))
+	if got.Added != 1 || got.Here != 1 || got.Skipped != 0 || len(got.Left) != 2 {
+		t.Fatalf("result = %+v", got)
 	}
-	r := h.wants(h.imports(file.String()), "")
+	if game := got.Left[0]; game.Name != "game" || !strings.Contains(game.Why, "left out: ") ||
+		!strings.Contains(game.Why, "TOTP secret") || !strings.Contains(game.Why, "notes") {
+		t.Fatalf("game = %+v", game)
+	}
+	if note := got.Left[1]; note.Name != "recovery codes" || !strings.Contains(note.Why, "not a login") {
+		t.Fatalf("note = %+v", note)
+	}
+}
+
+// The worst names, reasons, and counts of a file stay within a message the
+// browser takes.
+func TestExtensionImportAnswerFits(t *testing.T) {
+	h := startBrowserHost(t, "allow", true)
+	// Escape codes and right-to-left text, of which JSON takes the most room.
+	hostile := strings.Repeat("\x1b\u202e<&", 100)
+	var items []map[string]any
+	var fields []map[string]any
+	for i := range 20 {
+		fields = append(fields, map[string]any{"type": 2, "name": fmt.Sprint(i, hostile), "value": "true"})
+	}
+	for i := range 20000 {
+		item := map[string]any{"type": 2, "name": fmt.Sprint(i)}
+		if i < maxNamed {
+			item = map[string]any{"type": 1, "name": hostile, "fields": fields, "login": map[string]any{
+				"uris": []map[string]any{{"uri": fmt.Sprintf("https://%d.example", i)}}, "password": "p",
+			}}
+		}
+		items = append(items, item)
+	}
+	file, err := json.Marshal(map[string]any{"encrypted": false, "items": items})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := h.wants(h.imports(string(file)), "")
 	var got importResult
 	if err := json.Unmarshal(r.Result, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Skipped != 20000 || len(got.Skips) != maxSkips || got.More != 20000-maxSkips || len(r.raw) >= 1<<20 {
-		t.Fatalf("skipped %d, named %d, more %d, %d bytes", got.Skipped, len(got.Skips), got.More, len(r.raw))
+	if got.Added != maxNamed || len(got.Left) != maxNamed || got.More != 20000-maxNamed || len(r.raw) >= 1<<20 {
+		t.Fatalf("added %d, named %d, more %d, %d bytes", got.Added, len(got.Left), got.More, len(r.raw))
 	}
-	one := h.wants(h.imports(importHeader+strings.Repeat("\x1b\u202e", 5000)+",,,,,\n"), "")
-	if len(one.raw) > 2000 {
-		t.Fatalf("a 10 kB name makes %d bytes", len(one.raw))
+	for _, left := range got.Left {
+		if utf8.RuneCountInString(left.Why) > maxWhy+3 {
+			t.Fatalf("a reason of %d characters", utf8.RuneCountInString(left.Why))
+		}
 	}
 }

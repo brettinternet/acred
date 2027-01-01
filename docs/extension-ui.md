@@ -104,7 +104,7 @@ What the browser also opens from its own menu: the browser name that `--extensio
 
 "Import accounts…" opens the system's file dialog, which would close a popup, and [imports](design.md#importing-in-the-extension) the file that is chosen. The button reads "Waiting for approval…" until the import ends, and it and the browser name are disabled, since a rename ends the connection. A settings page opened meanwhile waits in the same way. A worker carries the import on if the page closes, and marks how it ended as for a save.
 
-The result takes the place of the message, under the button, which stays where it is: how many were added, were already here, and were skipped, that the file still holds every password in the clear, and each skipped login with why, in a list that scrolls, followed by "and _n_ more" where not all are named. A name is drawn as in the popup, with hidden characters as their codes. A file too large to send is refused in the page, before it is read, with `acred import`.
+The result takes the place of the message, under the button, which stays where it is: how many were added, were already here, and were skipped, that the file still holds every password in the clear, and, in a list that scrolls, what was not imported: each skipped login with why, each added one that lacks something with what, and what is no login, followed by "and _n_ more" where not all are named, and by the columns that are not read. A name and a reason are drawn as in the popup, with hidden characters as their codes. A file too large to send is refused in the page, before it is read, with `acred import`.
 
 ## Failures
 
