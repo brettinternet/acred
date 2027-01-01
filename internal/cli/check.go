@@ -59,12 +59,37 @@ func checkAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 		summaries, unreadable = listing.Accounts, listing.Unreadable
 	}
 
-	checks, failed := []commandCheck{}, false
+	// A key that is missing or no key at all is no one account's fault.
+	if len(summaries) > 0 {
+		if err := accounts.CheckKey(); err != nil {
+			return err
+		}
+	}
+
+	checks, failed, sealed := []commandCheck{}, false, 0
+	// goOn reports an account that does not open beside those that cannot be
+	// read, and returns any other failure, which ends the check. A check of one
+	// named account has no other to go on to.
+	goOn := func(alias string, err error) error {
+		if !cmd.Args().Present() && ctx.Err() == nil {
+			if u, ok := accounts.Unopened(alias, err); ok {
+				unreadable = append(unreadable, u)
+				return nil
+			}
+		}
+		return vault.OfAccount(alias, err)
+	}
 	for _, summary := range summaries {
 		// The commands are in the secret.
 		account, err := accounts.Reveal(ctx, summary)
 		if err != nil {
-			return vault.OfAccount(summary.Alias, err)
+			if errors.Is(err, vault.ErrDamaged) {
+				sealed++
+			}
+			if err := goOn(summary.Alias, err); err != nil {
+				return err
+			}
+			continue
 		}
 		for _, c := range []struct{ field, command string }{
 			{vault.FieldUsername, account.UsernameCommand},
@@ -83,12 +108,23 @@ func checkAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 			if err != nil {
 				failure, ok := errors.AsType[*acrederr.Error](err)
 				if !ok || failure.Code != acrederr.SourceFailed {
-					// Such as a token that cannot be read.
-					return vault.OfAccount(summary.Alias, err)
+					// Such as a token that cannot be read, which each of the
+					// account's commands gets.
+					if err := goOn(summary.Alias, err); err != nil {
+						return err
+					}
+					break
 				}
 				status, failed = fmt.Sprint(failure.Details["status"]), true
 			}
 			checks = append(checks, commandCheck{account.Alias, c.field, status})
+		}
+	}
+
+	// With more than one, that none opens is the key's doing, and is said once.
+	if sealed > 1 && sealed == len(summaries) {
+		if err := accounts.NoneOpen(); err != nil {
+			return err
 		}
 	}
 

@@ -183,6 +183,7 @@ func (s *Service) environment(ctx context.Context, a Account, field string) ([]s
 			return nil, &acrederr.Error{
 				Code:    acrederr.StoreDenied,
 				Message: "a token of this account cannot be read; " + s.saveToken(name, variable, true),
+				Err:     ErrDamaged,
 			}
 		}
 		env = append(env, variable+"="+token.Token)

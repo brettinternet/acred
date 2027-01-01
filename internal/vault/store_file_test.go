@@ -425,3 +425,29 @@ func TestFileStoreChangeThatCannotBeSynced(t *testing.T) {
 		t.Fatalf("Metadata after Delete = %v", err)
 	}
 }
+
+// A directory that cannot be searched would else have every file in it reported
+// as an account that cannot be read.
+func TestFileStoreDirectoryNotSearchable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root searches any directory")
+	}
+	ctx := context.Background()
+	s := newTestFileStore(t)
+	if err := s.Put(ctx, "github", meta(1), []byte(testPassword)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(s.dir, 0o700) })
+	for _, mode := range []os.FileMode{0o600, 0o400} {
+		if err := os.Chmod(s.dir, mode); err != nil {
+			t.Fatal(err)
+		}
+		_, listErr := s.List(ctx)
+		_, _, getErr := s.Get(ctx, "github")
+		for _, err := range []error{listErr, getErr, s.Put(ctx, "github", meta(2), nil), s.Delete(ctx, "github")} {
+			if !acrederr.IsCode(err, acrederr.StoreDenied) || !strings.Contains(err.Error(), "the store directory "+s.dir+" cannot be searched by its owner; run chmod 700") {
+				t.Errorf("mode %o: %v", mode, err)
+			}
+		}
+	}
+}

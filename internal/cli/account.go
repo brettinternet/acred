@@ -262,6 +262,10 @@ Run it in a terminal. It shows "ok" or why a fill would fail, never a value or
 a command's stdout or stderr, and exits with status 1 if a command failed. A
 command that opens /dev/tty itself can still write to the terminal.
 
+Without a name, an account whose secret or token does not open is reported after
+the others, which are still checked, and the exit status is 1. With --json it is
+in "unreadable".
+
    acred account check
    acred account check github`,
 				Flags: []urfave.Flag{storeFlag()},

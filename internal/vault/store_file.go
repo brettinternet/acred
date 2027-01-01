@@ -120,11 +120,12 @@ func damaged(path, alias string) error {
 		}
 	}
 	return fileError(acrederr.StoreDenied, "cannot open the "+kind+" file "+path+of+": it is damaged, was changed, or was sealed with another key",
-		"use the key it was saved with, or "+remove+" and add the "+kind+" again", ErrDamaged)
+		"use the key it was saved with, or "+remove+" and add the "+kind+" again",
+		&fs.PathError{Op: "open", Path: path, Err: ErrDamaged})
 }
 
 // checkDir reports whether the directory exists, and refuses one that others
-// can reach.
+// can reach or its owner cannot search.
 func (s *fileStore) checkDir() (bool, error) {
 	info, err := os.Lstat(s.dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -146,6 +147,9 @@ func (s *fileStore) checkDir() (bool, error) {
 		return refuse("belongs to another user", elsewhere)
 	case info.Mode().Perm()&0o077 != 0:
 		return refuse("is open to group or others", "run chmod 700 "+ShellQuote(s.dir))
+	case info.Mode().Perm()&0o100 == 0:
+		// Each file in it would be reported as one that cannot be read.
+		return refuse("cannot be searched by its owner", "run chmod 700 "+ShellQuote(s.dir))
 	}
 	return true, nil
 }
@@ -352,6 +356,11 @@ func (s *fileStore) Get(ctx context.Context, alias string) ([]byte, []byte, erro
 		return nil, nil, damaged(filepath.Join(s.dir, entryName(alias)), named)
 	}
 	return e.metadata, secret, nil
+}
+
+func (s *fileStore) noneOpen() error {
+	return fileError(acrederr.StoreDenied, "no account opens with the key file "+s.keyFile+": it is not the key they were saved with, or every account file is damaged",
+		"set store.key-file or ACRED_STORE_KEY_FILE to the key they were saved with", ErrDamaged)
 }
 
 // CheckKey reports why the key file cannot be used, if it cannot.
