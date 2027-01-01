@@ -857,7 +857,7 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 			username = strconv.Quote(username)
 		}
 		agents := cmp.Or(v.Agents, vault.AgentsAllow)
-		row(v.Alias, username, listedSites(v), listedFields(v), agents, v.CreatedVia)
+		row(shown(v.Alias), username, listedSites(v), listedFields(v), agents, v.CreatedVia)
 	}
 	return w.Flush()
 }

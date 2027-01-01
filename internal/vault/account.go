@@ -298,6 +298,43 @@ func parseOrigins(raw []string, allowHTTP bool) ([]string, []origin.Rule, error)
 	return origins, rules, nil
 }
 
+// checkValues is what a save requires of the values and commands of an account.
+// None of it changes with the date, so a backup and a restore require it too.
+func (a Account) checkValues() error {
+	for _, f := range []struct{ name, value, command string }{
+		{"username", a.Username, a.UsernameCommand},
+		{"password", a.Password, a.PasswordCommand},
+	} {
+		if f.value != "" && f.command != "" {
+			return fmt.Errorf("%s has both a value and a command", f.name)
+		}
+	}
+	if err := CheckUsername(a.Username); err != nil {
+		return err
+	}
+	if len(a.fields()) == 0 {
+		return errors.New("an account needs a username, password, TOTP secret, or further field, or a command for one")
+	}
+	if err := CheckFields(a.Values, a.SecretValues); err != nil {
+		return err
+	}
+	if a.TOTP != nil && a.TOTPCommand != "" {
+		return errors.New("TOTP has both a secret and a command")
+	}
+	if a.CreatedVia != CreatedViaCLI && a.HasCommand() {
+		return errors.New("commands are registered only at the terminal")
+	}
+	if len(a.Tokens) > 0 && !a.HasCommand() {
+		return errors.New("a token is for a command, and the account has none")
+	}
+	for variable, name := range a.Tokens {
+		if !ValidVariable(variable) || !ValidTokenName(name) {
+			return errors.New("a token is given as a variable and a token name")
+		}
+	}
+	return nil
+}
+
 // Validate checks a whole account and returns it with canonical origins.
 func (a Account) Validate(allowHTTP bool) (Account, error) {
 	if err := ValidateNewAlias(a.Alias); err != nil {
@@ -327,36 +364,8 @@ func (a Account) Validate(allowHTTP bool) (Account, error) {
 		}
 		a.Match = match
 	}
-	for _, f := range []struct{ name, value, command string }{
-		{"username", a.Username, a.UsernameCommand},
-		{"password", a.Password, a.PasswordCommand},
-	} {
-		if f.value != "" && f.command != "" {
-			return Account{}, fmt.Errorf("%s has both a value and a command", f.name)
-		}
-	}
-	if err := CheckUsername(a.Username); err != nil {
+	if err := a.checkValues(); err != nil {
 		return Account{}, err
-	}
-	if len(a.fields()) == 0 {
-		return Account{}, errors.New("an account needs a username, password, TOTP secret, or further field, or a command for one")
-	}
-	if err := CheckFields(a.Values, a.SecretValues); err != nil {
-		return Account{}, err
-	}
-	if a.TOTP != nil && a.TOTPCommand != "" {
-		return Account{}, errors.New("TOTP has both a secret and a command")
-	}
-	if a.CreatedVia != CreatedViaCLI && a.HasCommand() {
-		return Account{}, errors.New("commands are registered only at the terminal")
-	}
-	if len(a.Tokens) > 0 && !a.HasCommand() {
-		return Account{}, errors.New("a token is for a command, and the account has none")
-	}
-	for variable, name := range a.Tokens {
-		if !ValidVariable(variable) || !ValidTokenName(name) {
-			return Account{}, errors.New("a token is given as a variable and a token name")
-		}
 	}
 	if a.TOTP != nil {
 		// Rebuilding through New rejects a zero or hand-made Config.

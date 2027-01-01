@@ -827,6 +827,56 @@ A store is selected by `--store`, else `ACRED_STORE`, else `store.type` in the [
 
 `store.path` (`ACRED_STORE_PATH`) and `store.key-file` (`ACRED_STORE_KEY_FILE`) are separate settings, each from its variable or else the file, so one may come from each. They have no flags. They are the file store's alone and are ignored, not refused, when another store is selected, so that a flag or variable can choose another store without editing the file. Setting them does not select the file store. An empty variable counts as unset. A key given in either, where its path belongs, is a usage error that does not repeat it, unless it starts like a path, in something other than `/` that exists.
 
+### Items
+
+Both values are JSON objects, in UTF-8. acred reads them strictly: a key that is not given here, or anything after the object, makes the account unreadable, since a newer acred may have written it. A writer gives each key once, spelled as here, and leaves out what an account does not have. Binary values are standard base64 with padding.
+
+Metadata:
+
+| Key                     | Value                                                                                                                                             | Left out                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `origins`               | array of at least one [site](#accounts-and-secrets), a string                                                                                     | never                                 |
+| `fields`                | which of `username`, `password`, `totp`, and `passkey` the account has, as a value or a command, in that order                                    | when none                             |
+| `username`              | string                                                                                                                                            | without one, or with a command for it |
+| `username_from_command` | `true`, and then the secret has `username_command`                                                                                                | otherwise                             |
+| `values`                | object of [further fields](#further-fields) that are not secret, name to string                                                                   | when none                             |
+| `secret_fields`         | array of the names of the secret further fields, sorted by their bytes                                                                            | when none                             |
+| `totp`                  | `{"digits": 6 to 8, "period_seconds": 1 to 2147483647}`; `6` and `30` with `totp_command`                                                         | without TOTP                          |
+| `passkey`               | `{"rp_id": string, "credential_id": base64, "algorithm": COSE number}`: `-48`, `-49`, `-50`, `-8`, `-7`, or `-257`, see [algorithms](#algorithms) | without a passkey                     |
+| `created_via`           | `"cli"`, `"mcp"`, or `"extension"`                                                                                                                | never                                 |
+| `saved_at`              | RFC 3339 time, such as `"2026-12-31T12:00:00.5Z"`; acred writes UTC, with a fraction as needed                                                    | never                                 |
+| `agents`                | `"confirm"` or `"deny"`; `"allow"` is accepted too. Another value reads as `deny`                                                                 | for `allow`                           |
+
+Secret:
+
+| Key                | Value                                                                                                                      | Left out                               |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `password`         | string; acred writes `""` without one                                                                                      | may be, without one                    |
+| `totp`             | `{"seed": base64 of the secret's bytes, not base32, "algorithm": "SHA1", "SHA256", or "SHA512"}`; no `algorithm` is `SHA1` | without a TOTP secret                  |
+| `username_command` | string                                                                                                                     | without one                            |
+| `password_command` | string                                                                                                                     | without one                            |
+| `totp_command`     | string                                                                                                                     | without one                            |
+| `passkey`          | `{"user_handle": base64, "private_key": base64 of PKCS #8}`                                                                | without a passkey                      |
+| `secret_values`    | object, name to string, with the names in `secret_fields`                                                                  | when none                              |
+| `username`         | string, of an account saved when the secret held it                                                                        | always, if the metadata has `username` |
+
+The two have to agree: `fields`, `values`, and `secret_fields` with what is there, `username_from_command` with `username_command`, and `totp` and `passkey` in both or, for `totp_command`, in the metadata alone. A further field's value, a `seed`, an `rp_id`, and a `credential_id` are not empty. With made-up values:
+
+```json
+{
+    "origins": ["https://example.com"],
+    "fields": ["username", "password", "totp"],
+    "username": "ann",
+    "totp": { "digits": 6, "period_seconds": 30 },
+    "created_via": "cli",
+    "saved_at": "2026-12-31T12:00:00Z"
+}
+```
+
+```json
+{ "password": "<password>", "totp": { "seed": "SGVsbG8h3q2+7w==", "algorithm": "SHA1" } }
+```
+
 A credential manager with its own data model does not become a store. It is reached per field through [commands](#other-credential-managers), which keeps the origins in acred, and what opens it can be a [token](#tokens) in the store.
 
 ### File store
@@ -869,9 +919,9 @@ Both commands need a terminal and take no `--json`: a passphrase is only ever re
 
 A backup hands out every secret at once, TOTP secrets and private keys too, which nothing else does. So it takes what [showing a password](#showing-and-copying) takes, `tui.reveal`, as `ACRED_TUI_REVEAL` or the [configuration file](#configuration) says, once for the whole file: under `confirm`, the default, the [system's dialog](#the-confirmation) asks `write all 12 accounts to a backup`; under `deny`, and under `confirm` where acred cannot ask, as off macOS and over SSH, it is `not_permitted` and names the setting.
 
-In this order: acred refuses a file that exists, refuses where the setting does, asks for the approval, and asks for the passphrase. A passphrase has at least 12 characters and is typed twice. If none is typed, acred makes one of 6 words, drawn at random from the 7776 of the [EFF's large wordlist](https://www.eff.org/dice) (about 77 bits), separated by spaces, and shows it once. Then it reads the accounts under the save lock, and stops if they are not the ones the approval was for.
+In this order: acred refuses a file that exists or a directory it cannot make one in, refuses where the setting does, asks for the approval, and asks for the passphrase. A passphrase has at least 12 characters and is typed twice. If none is typed, acred makes one of 6 words, drawn at random from the 7776 of the [EFF's large wordlist](https://www.eff.org/dice) (about 77 bits), separated by spaces, and shows it once. Then it reads the accounts under the save lock, and stops if they are not the ones the approval was for.
 
-It writes nothing, and says so, if there is no account, or if any account cannot be read by this build, naming it: a file that left one out would look complete. The new file has mode 0600 and appears only when it is complete, and an existing file, or a link, is never replaced. acred writes the sealed bytes to a temporary file in the same directory and gives it the name with a hard link, which fails if something has it. A file system without hard links, as FAT drives have, is refused; write to a local disk and copy the file. A process that is killed can leave the temporary file, `.acred-backup-*`, which holds sealed bytes only.
+It writes nothing, and says so, if there is no account, or if any account cannot be [taken](#what-a-backup-takes), naming it: a file that left one out would look complete. The new file has mode 0600 and appears only when it is complete, and an existing file, or a link, is never replaced. acred writes the sealed bytes to a temporary file in the same directory and gives it the name with a hard link, which fails if something has it. A file system without hard links, as FAT drives have, is refused; write to a local disk and copy the file. A process that is killed can leave the temporary file, `.acred-backup-*`, which holds sealed bytes only.
 
 A passphrase mistyped the same way twice cannot be noticed, and nothing opens the file after. Try the file with `acred restore`: in the store it came from, every account is the same, and nothing changes.
 
@@ -879,9 +929,9 @@ A passphrase mistyped the same way twice cannot be noticed, and nothing opens th
 
 acred reads the file, refuses one that does not start as a backup of its format, and asks for the passphrase. A wrong passphrase and a damaged file give one error, `the passphrase is wrong, or the file is damaged`, which does not say which. Damage to the first 15 bytes is told as a file that is not a backup of acred's, or one of a newer format, since those bytes are read before any passphrase. A file of a newer format is refused with a hint to update. The export of another manager is not a backup of acred's, and is refused.
 
-Every account in the file has to pass the checks of a save, `http` sites being allowed as when it was saved, and every account here with the name of one has to be readable; otherwise the restore stops before it writes anything, naming the account.
+Every account in the file has to be one that a backup [takes](#what-a-backup-takes), and every account here with the name of one has to be readable; otherwise the restore stops before it writes anything, naming the account.
 
-It then lists the accounts of the file: the name, the sites, and whether it is `new`, the `same`, or `different` here, where the same means that nothing but the time it was saved differs. The list marks an account with commands, since they will run on this machine, and one whose setting lets agents do more than the account here does.
+It then lists the accounts of the file: the name, quoted if it has characters that would not show, the sites, and whether it is `new`, the `same`, or `different` here, where the same means that nothing but the time it was saved differs. The list marks an account with commands, since they will run on this machine, and one whose setting lets agents do more than the account here does.
 
 - The new accounts are added after one question.
 - For each that differs, acred asks, and keeps the one that is here unless the answer is yes. The question says when a passkey here would be lost.
@@ -889,6 +939,12 @@ It then lists the accounts of the file: the name, the sites, and whether it is `
 - An account that is here and not in the file is left alone.
 
 All questions come before any write. Under the save lock, acred then requires every account it is about to write to be as it was when listed, and otherwise writes none. A restored account is the one that was backed up, byte for byte as the store takes it, so also the time it was saved; the file store seals its secret again with its own key. A store can fail partway. The error then says which accounts were restored, and running the restore again asks only about the rest.
+
+### What a backup takes
+
+One rule serves both commands, so acred writes no file that it then refuses. An account is held to what [reading it](#items) requires, not to what saving a new one does. A wildcard whose host has since joined the public suffix list, or a name with an invisible format character, is backed up and restored as it is: it lists and matches as before, and does not stop the others.
+
+A file may come from anyone, so what does not depend on the day is required too. Both documents are strict and agree. A name holds no whitespace, control characters, or path separators, and is not `.` or `..`, so a file can write to nothing in a store but accounts. A username and further field names and values are as a save requires, in their sizes and in holding no control characters. No field has both a value and a command, and only `created_via` `cli` has commands, which are otherwise not checked. A setting for agents that this build does not know is refused. No save writes an account that breaks these; one changed by hand stops the backup until it is removed or saved again.
 
 ### Format
 
@@ -916,15 +972,15 @@ The plaintext is:
 | 4     | number of accounts                                                     |
 |       | then for each account, in the order of the names' bytes, no name twice |
 | 4 + n | length, then the name in UTF-8                                         |
-| 4 + n | length, then the item's metadata, as [the store](#stores) has it       |
-| 4 + n | length, then the item's secret, as the store has it                    |
+| 4 + n | length, then the account's [metadata](#items), a JSON document         |
+| 4 + n | length, then the account's [secret](#items), a JSON document           |
 |       | zeros up to the next multiple of 65536 bytes, fewer than 65536 of them |
 
 The number of accounts is thus sealed and authenticated, and not visible. The file's length is 84 bytes and a multiple of 64 KiB. It tells the size of all names, metadata, and secrets together to within 64 KiB, and nothing more: a file of 65620 bytes, which most are, holds under 64 KiB of accounts, be that one or some hundred.
 
 Before it takes any memory for the key, a restore requires a regular file of at most 64 MiB, which is also the largest a backup writes, whose length fits the format, and parameters inside the bounds above, so that a file cannot ask for more than 1 GiB or 16 passes. The parameters are not authenticated until the key is derived, so a file that someone else made or changed can cost that much before it is refused.
 
-The two opaque values of an account are copied as they are, so a backup holds whatever a later build adds to them. A build that does not know what an account holds refuses to restore it, or to back it up.
+The two documents of an account are copied byte for byte. A build that does not know something one holds refuses to restore the account, or to back it up.
 
 ## Platforms
 
@@ -960,6 +1016,7 @@ acred.app/Contents/
   Info.plist                   bundle identifier cloud.brett.acred
   MacOS/acred                  the Go binary
   Resources/AppIcon.icns
+  Resources/NOTICE             credits that licences ask for
   embedded.provisionprofile    Developer ID profile for that identifier
   _CodeSignature/
   CodeResources                stapled notarization ticket

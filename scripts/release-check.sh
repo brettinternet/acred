@@ -34,7 +34,8 @@ cleanup() {
   for root in "$stage/linux-x64" "$stage/linux-arm64" "$stage/macos-x64" "$stage/macos-arm64"; do
     for file in bin/acred acred.app/Contents/Info.plist acred.app/Contents/embedded.provisionprofile \
       acred.app/Contents/MacOS/acred acred.app/Contents/_CodeSignature/CodeResources \
-      acred.app/Contents/CodeResources acred.app/Contents/Resources/AppIcon.icns; do
+      acred.app/Contents/CodeResources acred.app/Contents/Resources/AppIcon.icns \
+      acred.app/Contents/Resources/NOTICE bin/NOTICE; do
       unlink "$root/$file" 2>/dev/null || :
     done
     for directory in bin acred.app/Contents/_CodeSignature acred.app/Contents/Resources \
@@ -70,7 +71,7 @@ macos_members() {
     printf '%s\n' acred.app/Contents/CodeResources
   fi
   printf '%s\n' acred.app/Contents/Info.plist acred.app/Contents/MacOS/ acred.app/Contents/MacOS/acred \
-    acred.app/Contents/Resources/ acred.app/Contents/Resources/AppIcon.icns
+    acred.app/Contents/Resources/ acred.app/Contents/Resources/AppIcon.icns acred.app/Contents/Resources/NOTICE
   if [ -n "$identity" ]; then
     printf '%s\n' acred.app/Contents/_CodeSignature/ acred.app/Contents/_CodeSignature/CodeResources
   fi
@@ -114,9 +115,12 @@ $members"
       fail "$archive: bin/acred must be a relative link to the bundle executable"
   else
     mv "$stage/built" "$root/bin/acred"
-    write_archive -C "$root" -czf "$output/$archive" bin/acred
-    members=$(tar -tzf "$output/$archive")
-    [ "$members" = 'bin/acred' ] || fail "$archive must contain exactly bin/acred; found: $members"
+    # Beside the binary: the Homebrew formula takes bin for the archive's one directory.
+    cp NOTICE "$root/bin/NOTICE"
+    write_archive -C "$root" -czf "$output/$archive" bin/NOTICE bin/acred
+    members=$(tar -tzf "$output/$archive" | LC_ALL=C sort)
+    [ "$members" = "$(printf '%s\n' bin/NOTICE bin/acred)" ] ||
+      fail "$archive must contain exactly bin/NOTICE and bin/acred; found: $members"
   fi
 }
 

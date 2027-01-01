@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/brettinternet/acred/internal/totp"
 )
 
 // Item is an account as a store holds it. It never prints its values.
@@ -48,7 +50,7 @@ func (i Incoming) LoosensAgents() bool {
 
 // Export returns every item of the store, sorted by alias, or none if any of
 // them is one that a restore would refuse: what is returned is everything. No
-// save lands while it reads.
+// save lands while it reads. See Item.read for what is refused.
 func (s *Service) Export(ctx context.Context) ([]Item, error) {
 	unlock, err := s.Store.Lock(ctx)
 	if err != nil {
@@ -65,7 +67,7 @@ func (s *Service) Export(ctx context.Context) ([]Item, error) {
 		if item.Metadata, item.Secret, err = s.Store.Get(ctx, r.Alias); err != nil {
 			return nil, ofItem(r.Alias, mapNotFound(r.Alias, err))
 		}
-		if _, err := item.check(); err != nil {
+		if _, _, err := item.read(); err != nil {
 			return nil, ofItem(r.Alias, err)
 		}
 		items = append(items, item)
@@ -74,27 +76,42 @@ func (s *Service) Export(ctx context.Context) ([]Item, error) {
 	return items, nil
 }
 
-// check reads an item as a restore takes it: it must decode in this build and
-// pass the checks of a save. Origins were checked against --allow-http when
-// saved, so http is allowed.
-func (i Item) check() (Account, error) {
-	account, _, err := decodeAccount(i.Alias, i.Metadata, i.Secret)
+// read is the one rule for what a backup holds and a restore takes, so that
+// acred writes no file that it then refuses: the item must read as one of a
+// store does, under a name that no other kind of item has, with values that a
+// save could have written. What a save refuses of a new account and a later
+// build may judge otherwise, a wildcard at a public suffix or an invisible
+// character in a name, is not asked of one that is there already.
+func (i Item) read() (Account, AccountSummary, error) {
+	// A name holds no "/", so a file can write to no other item of the store.
+	if err := ValidateAlias(i.Alias); err != nil {
+		return Account{}, AccountSummary{}, err
+	}
+	account, summary, err := decodeAccount(i.Alias, i.Metadata, i.Secret)
 	if err == nil {
-		_, err = account.Validate(true)
+		err = account.checkValues()
 	}
 	if err != nil {
-		return account, err
+		return account, summary, err
+	}
+	// A fill takes the digits and period of a code from the metadata, and reads
+	// the command for a username only where the metadata says there is one.
+	hasTOTP := account.TOTP != nil || account.TOTPCommand != ""
+	if (summary.TOTPDigits != 0) != hasTOTP || summary.UsernameFromCommand != (account.UsernameCommand != "") ||
+		account.TOTPCommand != "" &&
+			(summary.TOTPDigits != totp.DefaultDigits || summary.TOTPPeriod != totp.DefaultPeriod) {
+		return account, summary, errors.New("metadata and secret disagree")
 	}
 	// Decoding reads a setting for agents that it does not know as deny, which a
 	// restore would write back as it was.
 	var m metadata
 	if err := decodeStrict(i.Metadata, &m); err != nil {
-		return account, err
+		return account, summary, err
 	}
 	if m.Agents != "" && !ValidAgents(m.Agents) {
-		return account, errors.New("this acred does not know its setting for agents")
+		return account, summary, errors.New("this acred does not know its setting for agents")
 	}
-	return account, nil
+	return account, summary, nil
 }
 
 // ofItem says which account err is about.
@@ -103,18 +120,14 @@ func ofItem(alias string, err error) error {
 }
 
 // Compare says what restoring each of items would change, and writes nothing.
-// It refuses them all if one fails the checks of a save, or if the account here
-// of one of their names cannot be read.
+// It refuses them all if one of them, or the account here of one of their names,
+// cannot be read.
 func (s *Service) Compare(ctx context.Context, items []Item) ([]Incoming, error) {
 	incoming := make([]Incoming, 0, len(items))
 	for _, item := range items {
-		account, err := item.check()
+		account, summary, err := item.read()
 		if err != nil {
 			return nil, Explain("the backup holds an account this acred cannot restore", ofItem(item.Alias, err))
-		}
-		summary, err := decodeSummary(item.Alias, item.Metadata)
-		if err != nil {
-			return nil, ofItem(item.Alias, err)
 		}
 		in := Incoming{
 			Account: summary, item: item,

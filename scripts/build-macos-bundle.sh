@@ -30,7 +30,7 @@ fail() {
 remove_previous() {
   for file in "$root/bin/acred" "$contents/Info.plist" "$contents/embedded.provisionprofile" \
     "$contents/MacOS/acred" "$contents/MacOS/acred.cstemp" "$contents/_CodeSignature/CodeResources" \
-    "$contents/Resources/AppIcon.icns"; do
+    "$contents/Resources/AppIcon.icns" "$contents/Resources/NOTICE"; do
     if [ -e "$file" ] || [ -L "$file" ]; then
       unlink "$file"
     fi
@@ -96,6 +96,7 @@ mv "$binary" "$contents/MacOS/acred"
 cp packaging/macos/Info.plist "$contents/Info.plist"
 cp "$profile" "$contents/embedded.provisionprofile"
 cp packaging/macos/AppIcon.icns "$contents/Resources/AppIcon.icns"
+cp NOTICE "$contents/Resources/NOTICE"
 
 # Bundle versions are numbers only, so a prerelease or build suffix is dropped.
 version=${VERSION:-}

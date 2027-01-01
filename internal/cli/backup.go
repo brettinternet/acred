@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -99,7 +100,7 @@ func backUp(ctx context.Context, cmd *urfave.Command, deps Dependencies, out, er
 	if deps, err = deps.selectStore(ctx, cmd); err != nil {
 		return err
 	}
-	if err := backup.Free(path); err != nil {
+	if err := backup.CanWrite(path); err != nil {
 		return err
 	}
 	granted := terminalGrant
@@ -337,9 +338,18 @@ func listIncoming(out io.Writer, incoming []vault.Incoming) error {
 			notes = append(notes, "loses the passkey here")
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
-			in.Account.Alias, strings.Join(in.Account.Origins, ","), here, strings.Join(notes, "; "))
+			shown(in.Account.Alias), strings.Join(in.Account.Origins, ","), here, strings.Join(notes, "; "))
 	}
 	return w.Flush()
+}
+
+// shown is a name or site from a file, quoted if drawn as it is it would not
+// show all of itself. A site holds only printable ASCII.
+func shown(text string) string {
+	if hidesCharacters(text) {
+		return strconv.Quote(text)
+	}
+	return text
 }
 
 // chooseIncoming asks which accounts to write: one question for the new ones,
@@ -369,7 +379,7 @@ func chooseIncoming(
 		}
 		lost := ""
 		if k := in.LosesPasskey; k != nil {
-			lost = fmt.Sprintf(" Its passkey for %s here is lost.", k.RPID)
+			lost = fmt.Sprintf(" Its passkey for %s here is lost.", shown(k.RPID))
 		}
 		yes, err := askYesNo(ctx, deps.Prompter,
 			fmt.Sprintf("Replace account %q with the one in the backup?%s [y/N] ", in.Account.Alias, lost))

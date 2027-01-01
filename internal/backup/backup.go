@@ -216,19 +216,42 @@ func Read(path string) (data []byte, err error) {
 	return data, err
 }
 
-// Free reports why no backup can be given the name path: ErrExists if anything,
-// a link to nothing included, has it, or there is no directory to write in.
-func Free(path string) error {
+// CanWrite reports why no backup can be given the name path, before anything is
+// asked: ErrExists if anything, a link to nothing included, has it, or why no
+// file can be made and named in its directory.
+func CanWrite(path string) error {
 	switch _, err := os.Lstat(path); {
-	case errors.Is(err, fs.ErrNotExist):
-		if _, err := os.Stat(filepath.Dir(path)); err != nil {
-			return fmt.Errorf("cannot write the backup: %w", err)
-		}
-		return nil
-	case err != nil:
+	case err == nil:
+		return ErrExists
+	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
-	return ErrExists
+	// Only doing what Write does tells whether it can be done.
+	f, err := os.CreateTemp(filepath.Dir(path), tempPattern)
+	if err != nil {
+		return fmt.Errorf("cannot write the backup: %w", err)
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	_ = f.Close()
+	probe := f.Name() + "-link"
+	if err := link(f.Name(), probe); err != nil {
+		return err
+	}
+	_ = os.Remove(probe)
+	return nil
+}
+
+// link gives the file another name, which unlike a rename fails if the name is
+// taken.
+func link(file, name string) error {
+	switch err := os.Link(file, name); {
+	case errors.Is(err, fs.ErrExist):
+		return ErrExists
+	case err != nil:
+		return fmt.Errorf("cannot give the backup its name, as on a drive without hard links; "+
+			"write it to a local disk and copy it: %w", err)
+	}
+	return nil
 }
 
 // Write makes the file at path, with mode 0600, out of sealed bytes. It appears
@@ -245,12 +268,8 @@ func Write(path string, data []byte) (err error) {
 	if err = errors.Join(err, f.Chmod(0o600), f.Sync(), f.Close()); err != nil {
 		return fmt.Errorf("cannot write the backup: %w", err)
 	}
-	// A link, unlike a rename, fails if the name is taken.
-	if err := os.Link(f.Name(), path); errors.Is(err, fs.ErrExist) {
-		return ErrExists
-	} else if err != nil {
-		return fmt.Errorf("cannot give the backup its name, as on a drive without hard links; "+
-			"write it to a local disk and copy it: %w", err)
+	if err := link(f.Name(), path); err != nil {
+		return err
 	}
 	// The file is there and complete; a directory that cannot be synced changes
 	// neither.

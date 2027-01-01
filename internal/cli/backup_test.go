@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/backup"
 	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/vault"
 )
@@ -355,5 +356,100 @@ func TestRestoreSaysWhatItWroteBeforeAFailure(t *testing.T) {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr = %q, want %q", errOut, want)
 		}
+	}
+}
+
+// A backup asks of an account what reading it does, not what saving it does:
+// the public suffix list grows, and must not make a backup unrestorable.
+func TestBackupKeepsWhatASaveWouldNowRefuse(t *testing.T) {
+	h, _ := backupHarness(t)
+	const name = "zero\u200bwidth"
+	meta := `{"origins":["https://*.github.io"],"fields":["password"],"created_via":"cli","saved_at":"2026-01-02T03:04:05Z"}`
+	if err := h.store.Put(t.Context(), name, []byte(meta), []byte(`{"password":"<password>"}`)); err != nil {
+		t.Fatal(err)
+	}
+	path := h.backUp(t)
+	before := snapshot(t, h.store)
+
+	other := &vault.MemoryStore{}
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return other, nil }
+	h.prompt.answers = []string{testPassphrase, "y"}
+	out, _ := h.run(t, ExitOK, "restore", path)
+	if !strings.Contains(out, `"zero\u200bwidth"`) || strings.Contains(out, name) {
+		t.Errorf("stdout = %q, want the name quoted", out)
+	}
+	if after := snapshot(t, other); !reflect.DeepEqual(after, before) {
+		t.Fatalf("restored %d accounts", len(after))
+	}
+	if out, _ := h.run(t, ExitOK, "account", "list"); !strings.Contains(out, `"zero\u200bwidth"`) {
+		t.Errorf("account list = %q, want the name quoted", out)
+	}
+}
+
+// The documents of docs/design.md, Items, written by hand: what another writer
+// has to make. A name with a "/" would be another item of the store.
+func TestRestoreTakesDocumentsAsDocumented(t *testing.T) {
+	h, _ := backupHarness(t)
+	items := []vault.Item{
+		{
+			Alias: "all",
+			Metadata: []byte(`{
+				"origins": ["https://example.com"],
+				"fields": ["username", "password", "totp", "passkey"],
+				"username": "ann",
+				"values": {"company": "initech"},
+				"secret_fields": ["pin"],
+				"totp": {"digits": 8, "period_seconds": 60},
+				"passkey": {"rp_id": "example.com", "credential_id": "AQ==", "algorithm": -48},
+				"created_via": "cli",
+				"saved_at": "2026-12-31T12:00:00.5Z",
+				"agents": "deny"
+			}`),
+			Secret: []byte(`{
+				"password": "<password>",
+				"totp": {"seed": "SGVsbG8h3q2+7w==", "algorithm": "SHA256"},
+				"passkey": {"user_handle": "Ag==", "private_key": "AwQ="},
+				"secret_values": {"pin": "1234"}
+			}`),
+		},
+		{
+			Alias: "commands",
+			Metadata: []byte(`{
+				"origins": ["https://example.com"],
+				"fields": ["username", "password", "totp"],
+				"username_from_command": true,
+				"totp": {"digits": 6, "period_seconds": 30},
+				"created_via": "cli",
+				"saved_at": "2026-12-31T12:00:00Z"
+			}`),
+			Secret: []byte(`{"username_command": "echo a", "password_command": "echo b", "totp_command": "echo 123456"}`),
+		},
+	}
+	restore := func(want int, items []vault.Item) {
+		t.Helper()
+		data, err := backup.Seal(items, testPassphrase)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "by-hand.acred")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.prompt.answers = []string{testPassphrase, "y"}
+		h.run(t, want, "restore", path)
+	}
+	other := items[1]
+	other.Alias = "token/all"
+	restore(ExitError, []vault.Item{items[0], other})
+	// A code command without the digits and period that a fill takes.
+	broken := items[1]
+	broken.Metadata = bytes.Replace(broken.Metadata, []byte(`"totp": {"digits": 6, "period_seconds": 30},`), nil, 1)
+	restore(ExitError, []vault.Item{broken})
+	if len(snapshot(t, h.store)) != 0 {
+		t.Fatal("wrote from a file it refused")
+	}
+	restore(ExitOK, items)
+	if got := snapshot(t, h.store); len(got) != 2 {
+		t.Fatalf("restored %d accounts", len(got))
 	}
 }
