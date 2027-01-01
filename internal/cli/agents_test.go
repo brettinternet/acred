@@ -350,3 +350,56 @@ func TestAfterTheApproval(t *testing.T) {
 		t.Errorf("the command was not ended: %s", took)
 	}
 }
+
+// A fill that named no account does not tell an agent the name of one that was
+// turned off for agents while the person was asked.
+func TestAccountDeniedDuringTheQuestionIsNotNamed(t *testing.T) {
+	const alias = "payroll"
+	h := newHarness(t)
+	h.add(t, alias, "https://example.com", testSeed)
+	set := func(agents string) {
+		t.Helper()
+		accounts := &vault.Service{Store: h.store}
+		summary, err := accounts.Lookup(t.Context(), alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := accounts.SetAgents(t.Context(), summary, agents); err != nil {
+			t.Fatal(err)
+		}
+	}
+	confirmer := &answers{during: func() { set(vault.AgentsDeny) }}
+	h.deps.Confirmer = confirmer
+	s := serveMCP(t, h.deps)
+	// The person approves, which the change makes void, or declines.
+	for _, yes := range []bool{true, false} {
+		confirmer.yes = yes
+		for _, args := range []map[string]any{{}, {"target": "P1"}} {
+			set(vault.AgentsConfirm)
+			e := s.fail(t, "fill", args)
+			data, err := json.Marshal(e)
+			if err != nil || e.Code != acrederr.NotPermitted || strings.Contains(string(data), alias) {
+				t.Errorf("fill %v, approved %t = %s, %v", args, yes, data, err)
+			}
+		}
+		for _, args := range [][]string{{"fill"}, {"--json", "fill"}, {"fill", "--target", "P1"}} {
+			set(vault.AgentsConfirm)
+			out, errOut := h.run(t, ExitError, args...)
+			if !strings.Contains(out+errOut, acrederr.NotPermitted) || strings.Contains(out+errOut, alias) {
+				t.Errorf("%v, approved %t = %s%s", args, yes, out, errOut)
+			}
+		}
+	}
+	// A caller that named the account is still told which it is, as is one whose
+	// account stayed open to agents.
+	set(vault.AgentsConfirm)
+	confirmer.during = func() { set(vault.AgentsDeny) }
+	if e := s.fail(t, "fill", map[string]any{"alias": alias}); !strings.Contains(e.Message, alias) {
+		t.Errorf("named = %+v", e)
+	}
+	confirmer.during, confirmer.yes = nil, false
+	set(vault.AgentsConfirm)
+	if e := s.fail(t, "fill", nil); e.Details["alias"] != alias {
+		t.Errorf("declined = %+v", e)
+	}
+}

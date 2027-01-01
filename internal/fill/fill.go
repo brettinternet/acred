@@ -446,6 +446,36 @@ func ofAccount(alias string, err error) error {
 	return &refusal
 }
 
+// listed reports whether a list would still tell an agent of the account that was
+// picked: it is there, and is not turned off for agents.
+func (f *Filler) listed(ctx context.Context, alias string, timeout time.Duration) bool {
+	// The failure may be that the call ran out.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+	account, err := f.Accounts.Lookup(ctx, alias)
+	return err == nil && account.Agents != vault.AgentsDeny
+}
+
+// withoutName takes the account's name out of err, whose messages name one as
+// account %q.
+func withoutName(alias string, err error) error {
+	quoted := fmt.Sprintf("account %q", alias)
+	refusal := acrederr.Error{Code: "error", Message: err.Error(), Err: err}
+	if coded, ok := errors.AsType[*acrederr.Error](err); ok {
+		refusal = *coded
+	} else if !strings.Contains(refusal.Message, quoted) {
+		return err
+	}
+	refusal.Message = strings.ReplaceAll(refusal.Message, quoted, "the account")
+	refusal.Details = maps.Clone(refusal.Details)
+	delete(refusal.Details, "alias")
+	// That of notOnSite is a command with the name.
+	if refusal.Code == acrederr.OriginNotAllowed {
+		delete(refusal.Details, "advice")
+	}
+	return &refusal
+}
+
 // Fill fills an account's values into one tab and, unless told not to, submits.
 func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err error) {
 	s := &session{timeout: f.CallTimeout}
@@ -472,9 +502,16 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}
 
 	var account vault.AccountSummary
-	// The shortcut and the menu name no account, so a refusal says which.
+	// The shortcut and the menu name no account, so a refusal says which. An
+	// agent that named none is not told of one that was turned off for agents, or
+	// removed or renamed, since it was picked: no list would tell it.
 	defer func() {
-		if _, coded := errors.AsType[*acrederr.Error](err); coded && opts.Alias == "" && account.Alias != "" {
+		if err == nil || opts.Alias != "" || account.Alias == "" {
+			return
+		}
+		if !opts.Person && !f.listed(ctx, account.Alias, s.timeout) {
+			err = withoutName(account.Alias, err)
+		} else if _, coded := errors.AsType[*acrederr.Error](err); coded {
 			err = ofAccount(account.Alias, err)
 		}
 	}()

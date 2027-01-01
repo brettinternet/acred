@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -515,5 +516,77 @@ func TestPasskeyNotUndone(t *testing.T) {
 				t.Errorf("had one = %v: %v, want %q in it", hadOne, err, todo)
 			}
 		}
+	}
+}
+
+// A passkey sign-in or registration that named no account does not say the name
+// of one turned off for agents during the question.
+func TestPasskeyOfADeniedAccountIsNotNamed(t *testing.T) {
+	const alias = "payroll"
+	fx := newFixture(t)
+	page := &pageWorld{fakeBrowser: fx.browser}
+	fx.filler.Browser = page
+	accounts := fx.filler.Accounts
+	for _, other := range []string{"site", "plain"} {
+		if err := accounts.Delete(t.Context(), other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := vault.Account{Alias: alias, Password: testPassword, CreatedVia: vault.CreatedViaCLI}
+	saved.Origins = []string{"https://example.com"}
+	if err := accounts.Save(t.Context(), saved, false); err != nil {
+		t.Fatal(err)
+	}
+	set := func(agents string) {
+		t.Helper()
+		summary, err := accounts.Lookup(t.Context(), alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := accounts.SetAgents(t.Context(), summary, agents); err != nil {
+			t.Fatal(err)
+		}
+	}
+	options := func(only string) Options {
+		return Options{
+			Only:      []string{only},
+			Authorize: func(vault.AccountSummary) error { return nil },
+			Replace:   func(context.Context, vault.AccountSummary) error { return nil },
+		}
+	}
+	if _, err := fx.filler.Fill(t.Context(), options(FieldNewPasskey)); err != nil {
+		t.Fatal(err)
+	}
+	unnamed := func(e *acrederr.Error) {
+		t.Helper()
+		data, err := json.Marshal([]any{e.Message, e.Details})
+		if err != nil || strings.Contains(string(data), alias) {
+			t.Errorf("failure = %s, %v", data, err)
+		}
+	}
+	for _, only := range []string{vault.FieldPasskey, FieldNewPasskey} {
+		set(vault.AgentsConfirm)
+		opts := options(only)
+		// The question's own refusal may name the account.
+		opts.Approve = func(context.Context, vault.AccountSummary, string) error {
+			set(vault.AgentsDeny)
+			return &acrederr.Error{
+				Code: acrederr.NotPermitted, Message: fmt.Sprintf("account %q was not approved", alias),
+				Details: map[string]any{"alias": alias},
+			}
+		}
+		_, err := fx.filler.Fill(t.Context(), opts)
+		unnamed(wantError(t, err, acrederr.NotPermitted))
+	}
+	// A message that says what became of the keys still does, without the name.
+	set(vault.AgentsConfirm)
+	opts := options(FieldNewPasskey)
+	opts.Approve = func(context.Context, vault.AccountSummary, string) error { return nil }
+	page.gone, page.during = true, func() { set(vault.AgentsDeny) }
+	_, err := fx.filler.Fill(t.Context(), opts)
+	e := wantError(t, err, acrederr.PasskeyRefused)
+	unnamed(e)
+	if !strings.Contains(e.Message, "was kept") {
+		t.Errorf("message = %q", e.Message)
 	}
 }
