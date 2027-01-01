@@ -1,13 +1,13 @@
 ---
 id: ACRED-84
 title: Use passkeys through the extension
-status: todo
+status: in-progress
 type: feature
 priority: low
 labels: [security]
 blocked_by: [ACRED-83]
 created: 2026-12-31T19:42:41Z
-updated: 2026-12-31T20:45:31Z
+updated: 2027-01-01T03:19:47Z
 ---
 
 Add and use an account's passkey in a browser reached through the extension.

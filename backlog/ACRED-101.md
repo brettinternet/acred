@@ -7,7 +7,7 @@ priority: medium
 labels: [security]
 blocked_by: [ACRED-64, ACRED-83]
 created: 2027-01-01T00:44:11Z
-updated: 2027-01-01T03:11:26Z
+updated: 2027-01-01T03:18:23Z
 ---
 
 acred tells a site that its passkey is not eligible for backup (WebAuthn BE=0), and with `acred backup` (ACRED-64) its private key can be copied to another machine.
@@ -25,12 +25,15 @@ acred tells a site that its passkey is not eligible for backup (WebAuthn BE=0), 
 ## Acceptance criteria
 
 - [x] A passkey registered by acred says that it can be backed up, and every sign-in with it says the same as its registration
-  Evidence: ran 3be5243f1a81: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v -run "^TestPasskey(Registration|SignIn)\$" ./internal/e2e 2>&1); code=$?; echo "$out"; [ $code = 0 ] && echo "$out" | grep -q -- "--- PASS: TestPasskeyRegistration" && echo "$out" | grep -q -- "--- PASS: TestPasskeySignIn" && mise exec -- go test -count=1 -run "^TestSignInWithPasskey\$" ./internal/fill'
+  Evidence: ran 7f337d89e480: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v -run "^TestPasskey(Registration|SignIn)\$" ./internal/e2e 2>&1); code=$?; echo "$out"; [ $code = 0 ] && echo "$out" | grep -q -- "--- PASS: TestPasskeyRegistration" && echo "$out" | grep -q -- "--- PASS: TestPasskeySignIn" && mise exec -- go test -count=1 -run "^TestSignInWithPasskey\$" ./internal/fill' # Verifier also read the flags with its own relying party in headless Chromium: -48 -49 -50 -8 -7 -257 register 0x49, sign in 0x09 (0x0d with UV)
 - [x] docs/design.md says what BE and BS tell a site, and why
-  Evidence: ran 3be5243f1a81: sh -c 'rg -n -A9 "^### Backup flags" docs/design.md | rg -c "BE|BS"' # Read: the section gives BE=1 and BS=0 with reasons, what a site may do with each, and Microsoft Entra ID with its source
+  Evidence: ran 7f337d89e480: sh -c 'd=docs/design.md; rg -q "^### Backup flags" $d && rg -q -F -- "**BE** (backup eligible) is 1" $d && rg -q -F -- "**BS** (backed up) is always 0" $d && rg -q -F "not to set BS when that is uncertain" $d && rg -q -F "NIST SP 800-63B lets a verifier do" $d && rg -q -F "Microsoft Entra ID lets an organization" $d' # Verifier read the section and the cited WebAuthn, NIST SP 800-63B-4 and Microsoft Entra pages; they say what it says
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 7f337d89e480: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 7f337d89e480: sh -c 'b=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $b HEAD)" && ! git diff $b HEAD -- "*_test.go" internal/e2e/passkey.go | grep -E "^-func |^\+.*\.Skip(Now|f)?\("' # Verifier read the test diff: assertions only tightened or added
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 7f337d89e480: sh -c '! rg -n "not eligible for backup" README.md docs internal && rg -q "backup_eligible" docs/design.md && rg -q -F "can be backed up, not that it is" README.md && mise exec -- task check:format' # Verifier read the README and design.md diff against observed behavior; no command help speaks of backup

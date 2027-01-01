@@ -1,11 +1,11 @@
 ---
 id: ACRED-104
 title: Give the whole command where the popup sends a person to the terminal for an http site
-status: todo
+status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T00:50:10Z
-updated: 2027-01-01T00:50:10Z
+updated: 2027-01-01T03:22:36Z
 ---
 
 For a site over http on another computer, the popup says to use `acred account add`. That command refuses too without `--allow-http`, and says so only then.

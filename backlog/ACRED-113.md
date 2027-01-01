@@ -1,11 +1,11 @@
 ---
 id: ACRED-113
 title: Refuse an account name that later gets in the way
-status: todo
+status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T02:56:40Z
-updated: 2027-01-01T02:56:40Z
+updated: 2027-01-01T03:20:20Z
 ---
 
 Two names are taken that make trouble later. Both found by the last verifier of ACRED-64.

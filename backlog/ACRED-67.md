@@ -15,7 +15,7 @@ files:
   - schema/config.schema.json
   - docs/
 created: 2026-12-31T18:15:21Z
-updated: 2027-01-01T03:06:48Z
+updated: 2027-01-01T03:24:28Z
 ---
 
 Let a person have each sign-in from the browser approved with Touch ID or the login password. It is off unless they turn it on.
@@ -63,14 +63,22 @@ The check that needs a person is a `Human:` entry of ACRED-47, named for this it
 
 ## Acceptance criteria
 
-- [ ] extension.fill is allow by default, which asks for nothing, and confirm asks outside the browser before each sign-in from the popup, the shortcut, or the menu of the page
-- [ ] Under confirm the question names the account and the page, and without the approval no secret is read, no command runs, no code is reserved, and the page is unchanged
-- [ ] One sign-in asks once, on a page without a form or with a button that stays disabled too
-- [ ] It asks about no fill of an agent, and an agent that debugs the browser cannot turn it off from the extension
-- [ ] The published schema, acred doctor, and docs/design.md say what the setting is, that a terminal does not ask, and that confirm refuses where acred cannot ask
+- [x] extension.fill is allow by default, which asks for nothing, and confirm asks outside the browser before each sign-in from the popup, the shortcut, or the menu of the page
+  Evidence: ran a8c4304628f0: sh -c 'export CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium; out=$(go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonApprovesEachSignIn|TestFillRefusesWhereAcredCannotAsk)$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ] && echo "$out" | grep -q -e "--- PASS: TestPersonApprovesEachSignIn" && echo "$out" | grep -q -e "--- PASS: TestFillRefusesWhereAcredCannotAsk" && go test -count=1 ./internal/confirm ./internal/cli -run '\''TestTextShowsTheWholeChange|TestConfig'\'''
+- [x] Under confirm the question names the account and the page, and without the approval no secret is read, no command runs, no code is reserved, and the page is unchanged
+  Evidence: ran a8c4304628f0: sh -c 'export CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium; out=$(go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonApprovesEachSignIn|TestFillRefusesWhereAcredCannotAsk)$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ] && echo "$out" | grep -q -e "--- PASS: TestPersonApprovesEachSignIn" && echo "$out" | grep -q -e "--- PASS: TestFillRefusesWhereAcredCannotAsk" && go test -count=1 ./internal/confirm ./internal/cli -run '\''TestTextShowsTheWholeChange|TestConfig'\'''
+- [x] One sign-in asks once, on a page without a form or with a button that stays disabled too
+  Evidence: ran a8c4304628f0: sh -c 'export CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium; out=$(go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonApprovesEachSignIn|TestFillRefusesWhereAcredCannotAsk)$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ] && echo "$out" | grep -q -e "--- PASS: TestPersonApprovesEachSignIn" && echo "$out" | grep -q -e "--- PASS: TestFillRefusesWhereAcredCannotAsk" && go test -count=1 ./internal/confirm ./internal/cli -run '\''TestTextShowsTheWholeChange|TestConfig'\'''
+- [x] It asks about no fill of an agent, and an agent that debugs the browser cannot turn it off from the extension
+  Evidence: ran a8c4304628f0: sh -c 'export CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium; out=$(go test -count=1 -tags browser ./internal/e2e -run "^(TestPersonApprovesEachSignIn|TestFillRefusesWhereAcredCannotAsk)$" -v 2>&1); code=$?; echo "$out"; [ $code = 0 ] && echo "$out" | grep -q -e "--- PASS: TestPersonApprovesEachSignIn" && echo "$out" | grep -q -e "--- PASS: TestFillRefusesWhereAcredCannotAsk" && ! grep -rnE '\''extension\.fill|AskPerson'\'' extension --include='\''*.ts'\'' --include='\''*.html'\'' --exclude-dir=node_modules'
+- [x] The published schema, acred doctor, and docs/design.md say what the setting is, that a terminal does not ask, and that confirm refuses where acred cannot ask
+  Evidence: ran a8c4304628f0: sh -c 'h=$(mktemp -d) && go build -o "$h/acred" ./cmd/acred && mkdir -p "$h/Library/Application Support/Chromium" "$h/.config/chromium" "$h/.config/acred" && printf "store:\n  type: file\n  path: %s/vault\n  key-file: %s/key\nextension:\n  fill: confirm\n" "$h" "$h" > "$h/.config/acred/config.yaml" && env -i HOME="$h" "$h/acred" extension install && env -i HOME="$h" "$h/acred" doctor | grep "extension.fill confirm (file), which asks before a fill from the browser, not before one at a terminal" && go test -count=1 ./internal/cli -run TestConfig && grep -q '\''wherever acred cannot ask, as on Linux. It is not a lock: acred fill in a terminal'\'' schema/config.schema.json && grep -q '\''It is not a lock. `acred fill`'\'' docs/design.md && grep -q '\''Declined, unanswered, or impossible to ask, as on Linux'\'' docs/design.md'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran ee07a9cae519: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran a8c4304628f0: sh -c 'base=$(git merge-base main HEAD); git diff --quiet "$base" HEAD --diff-filter=D -- "*_test.go" && ! git diff "$base" HEAD -- "*_test.go" | grep -nE "^-func Test|^\+.*\.Skip(f|Now)?\("'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed a8c4304628f0: Read README, docs/design.md, extension-ui.md, extension-accounts.md, schema and doctor text against the code; statements made false by the setting were qualified, including after a reviewer pass; the follow-save and multi-page parts are still marked proposed. No command help names the setting.

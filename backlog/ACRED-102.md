@@ -1,12 +1,12 @@
 ---
 id: ACRED-102
 title: Sign one passkey request once, and read odd options as a browser does
-status: todo
+status: in-progress
 type: bug
 priority: low
 blocked_by: [ACRED-83]
 created: 2027-01-01T00:47:15Z
-updated: 2027-01-01T00:47:15Z
+updated: 2027-01-01T03:20:09Z
 ---
 
 Two small faults in signing in with a passkey, from the first verification of ACRED-83 at cda9709. Neither signs for another origin or relying party.

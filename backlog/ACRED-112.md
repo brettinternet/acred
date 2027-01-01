@@ -1,12 +1,12 @@
 ---
 id: ACRED-112
 title: Limit what a tab address tells an agent
-status: todo
+status: in-progress
 type: bug
 priority: low
 labels: [security]
 created: 2027-01-01T02:34:47Z
-updated: 2027-01-01T02:34:47Z
+updated: 2027-01-01T03:20:17Z
 ---
 
 When no tab matches, or more than one does, `details.candidates` and the message give the redacted URL of each tab. A page chooses its own path with `history.pushState`, so a hostile page can put words in front of an agent there.

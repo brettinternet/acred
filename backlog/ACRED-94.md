@@ -1,12 +1,12 @@
 ---
 id: ACRED-94
 title: Tell the truth about a passkey in rare interruptions
-status: todo
+status: in-progress
 type: bug
 priority: low
 labels: [security, cdp]
 created: 2026-12-31T22:21:42Z
-updated: 2026-12-31T22:21:42Z
+updated: 2027-01-01T03:19:51Z
 ---
 
 Three rare cases that ACRED-82 leaves, in which the error says something untrue or too little about which passkey an account holds.
