@@ -128,7 +128,7 @@ func shell() error {
 
 	bash := exec.Command("bash", "--noprofile", "--norc")
 	bash.Env = append(os.Environ(), "PATH="+commands+":"+os.Getenv("PATH"), "HOME="+root,
-		"XDG_CONFIG_HOME="+root, "XDG_CACHE_HOME="+root, "ACRED_CONFIG=", "ACRED_CDP_ENDPOINT=", "ACRED_USER_DATA_DIR=", "ACRED_STORE=",
+		"XDG_CONFIG_HOME="+root, "XDG_CACHE_HOME="+root, "XDG_STATE_HOME="+root, "ACRED_CONFIG=", "ACRED_CDP_ENDPOINT=", "ACRED_USER_DATA_DIR=", "ACRED_STORE=",
 		"PS1=> ", "BASH_SILENCE_DEPRECATION_WARNING=1")
 	bash.Stdin, bash.Stdout, bash.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return bash.Run()

@@ -103,9 +103,9 @@ type fillInput struct {
 // fill that is waiting when the server is stopped cleans up and returns.
 func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, binding Binding, granted grant) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "acred", Version: build.Version}, nil)
-	server.AddReceivingMiddleware(cancelWith(ctx), structuredToolErrors)
+	server.AddReceivingMiddleware(cancelWith(ctx), structuredToolErrors, named)
 
-	ops := operations{deps, granted}
+	ops := recorded{operations{deps, granted}}
 	addTool(server, &mcp.Tool{
 		Name: "list_accounts",
 		Description: "List saved accounts, the origins each may be filled on, and the fields each can fill; " +
@@ -116,7 +116,7 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 			"Never returns secrets.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, "optionally url", func(ctx context.Context, in listAccountsInput) (listAccountsResult, error) {
-		return mcpListAccounts(ctx, ops, in.URL)
+		return mcpListAccounts(ctx, ops.operations, in.URL)
 	})
 
 	addTool(server, &mcp.Tool{
@@ -176,6 +176,19 @@ func mcpListAccounts(ctx context.Context, ops operations, pageURL string) (listA
 		result.Unreadable = &said
 	}
 	return result, nil
+}
+
+// named puts the name that the client gives itself in the context of its
+// requests, for the record of activity.
+func named(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		if session, ok := req.GetSession().(*mcp.ServerSession); ok {
+			if params := session.InitializeParams(); params != nil && params.ClientInfo != nil {
+				ctx = context.WithValue(ctx, mcpClientKey{}, params.ClientInfo.Name)
+			}
+		}
+		return next(ctx, method, req)
+	}
 }
 
 // cancelWith cancels a request when ctx is done. The SDK does not: closing a

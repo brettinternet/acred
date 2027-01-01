@@ -51,6 +51,11 @@ type Options struct {
 	// asks for more than is filled is not submitted, and after a fill that was
 	// not submitted the cursor goes on what is left.
 	Person bool
+	// Found, if set, is told, as the fill ends, the account it was about and the
+	// origin of its page, each empty if it did not come to that. Where the fill
+	// named no tab and only one was open, that one's is the page. It may name an
+	// account that the result does not, so it is not for the client.
+	Found func(alias, origin string)
 	// Reaches reports whether the client reaches the account of this name. An
 	// account it does not reach is as one turned off for agents. Nil reaches all.
 	Reaches func(alias string) bool
@@ -413,6 +418,9 @@ type session struct {
 	submitted bool // the form was submitted
 	pressed   bool // acred may have pressed the submit button, and does not know the outcome
 	said      bool // the failure already says all it is to say of the page
+	// page is the origin that the page says it is, and only that of the one open
+	// tab, where a list of tabs had one.
+	page, only string
 	// passkey is what became of a passkey request or key, naming no account.
 	passkey string
 }
@@ -645,6 +653,15 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}
 
 	var account vault.AccountSummary
+	if opts.Found != nil {
+		defer func() {
+			page := s.page
+			if page == "" && opts.TargetID == "" {
+				page = s.only
+			}
+			opts.Found(account.Alias, page)
+		}()
+	}
 	// The shortcut and the menu name no account, so a refusal says which. An
 	// agent that named none is not told of one that was turned off for agents, or
 	// removed or renamed, since it was picked: no list would tell it. That holds
@@ -706,6 +723,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	if err != nil {
 		return Result{}, err
 	}
+	s.page = reply.Origin
 	// With a target and no alias, only the page can say which accounts fit: a
 	// tab target is not among the pages.
 	if account.Alias == "" {
@@ -1129,6 +1147,8 @@ func (f *Filler) permitted(ctx context.Context, s *session, origins []string) er
 	callCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	if err := access.Permitted(callCtx, origins); err != nil {
+		// The tab that was listed alone is then of another site than was meant.
+		s.only = ""
 		return s.fail(ctx, err)
 	}
 	return nil
@@ -1146,6 +1166,9 @@ func (f *Filler) pages(ctx context.Context, s *session) ([]Page, error) {
 	shown := make([]Page, len(pages))
 	for i, p := range pages {
 		shown[i] = Page{ID: p.ID, URL: PersonURL(p.URL)}
+	}
+	if len(shown) == 1 {
+		s.only, _ = origin.Normalize(shown[0].URL)
 	}
 	return shown, nil
 }

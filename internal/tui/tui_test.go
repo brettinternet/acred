@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/activity"
 	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/managers"
 	"github.com/brettinternet/acred/internal/vault"
@@ -42,7 +43,10 @@ type fakeClient struct {
 	managers   []string
 	items      []managers.Item // listed one at a time, with picks
 	picks      []Picked
+	log        []activity.Entry
 }
+
+func (c *fakeClient) Activity(context.Context) ([]activity.Entry, error) { return c.log, nil }
 
 func (c *fakeClient) View(context.Context, string) ([]Value, []string, error) {
 	return c.values, c.tokens, nil

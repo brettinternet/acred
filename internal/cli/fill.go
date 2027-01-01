@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	urfave "github.com/urfave/cli/v3"
 
+	"github.com/brettinternet/acred/internal/activity"
 	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/fill"
@@ -49,6 +50,8 @@ type Dependencies struct {
 	// Confirmer asks the person about a change, an agent's use of an account, or
 	// the terminal UI showing a secret. Nil where there is no way to ask.
 	Confirmer confirm.Confirmer
+	// Activity records what clients did, for the person. Nil records nothing.
+	Activity *activity.Log
 	// codes keeps the TOTP codes handed out to a person. Nil keeps none.
 	codes *codes
 }
@@ -173,7 +176,7 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 		opts.CannotReplace = &usageError{msg: "the account has a passkey; replacing it needs --yes without a terminal " +
 			"or with --json. The page is still waiting"}
 	}
-	result, err := operations{deps, terminalGrant}.fill(ctx, deps.bound(binding), opts)
+	result, err := recorded{operations{deps, terminalGrant}}.fill(ctx, deps.bound(binding), opts)
 	if err != nil {
 		return err
 	}

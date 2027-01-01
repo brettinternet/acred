@@ -541,3 +541,25 @@ func TestRedactURL(t *testing.T) {
 		}
 	}
 }
+
+// grantedOnly lists its pages as all that it was granted, and refuses a sign-in
+// elsewhere, as the extension does.
+type grantedOnly struct{ *fakeBrowser }
+
+func (b grantedOnly) Permitted(context.Context, []string) error {
+	return &acrederr.Error{Code: acrederr.NotPermitted, Message: "the site was not granted"}
+}
+
+// The one listed tab is not that of the account's site, so the refusal is of no
+// site that the person could then be offered to add to the account.
+func TestRefusalOfAGrantedListNamesNoSite(t *testing.T) {
+	fx := newFixture(t)
+	fx.browser.pages = []Page{{ID: "P2", URL: "https://other.example/"}}
+	fx.filler.Browser = grantedOnly{fx.browser}
+	page := "unset"
+	_, err := fx.filler.Fill(t.Context(), Options{Alias: "site", Found: func(_, p string) { page = p }})
+	wantError(t, err, acrederr.NotPermitted)
+	if page != "" {
+		t.Errorf("page = %q", page)
+	}
+}

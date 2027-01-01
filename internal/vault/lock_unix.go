@@ -58,11 +58,29 @@ func flock(ctx context.Context, cacheDir, name string, wait time.Duration, busy 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return failOS(err)
 	}
-	f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
+	release, err := LockFile(ctx, filepath.Join(dir, name), wait)
+	switch {
+	case errors.Is(err, errLockHeld):
+		return fail(busy, nil)
+	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
+		return nil, fmt.Errorf("lock accounts: %w", err)
+	case err != nil:
 		return failOS(err)
 	}
+	return release, nil
+}
+
+var errLockHeld = errors.New("another process holds the lock")
+
+// LockFile holds an exclusive lock on the file at path, which it creates if it
+// is missing, until release. It waits at most wait for another holder.
+func LockFile(ctx context.Context, path string, wait time.Duration) (release func(), err error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
 	timeout := time.After(wait)
+	poll := min(max(wait/100, time.Millisecond), 20*time.Millisecond)
 	// Polled, since a blocking flock cannot be cancelled.
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
@@ -71,16 +89,16 @@ func flock(ctx context.Context, cacheDir, name string, wait time.Duration, busy 
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
 			_ = f.Close()
-			return failOS(err)
+			return nil, err
 		}
 		select {
 		case <-ctx.Done():
 			_ = f.Close()
-			return nil, fmt.Errorf("lock accounts: %w", ctx.Err())
+			return nil, ctx.Err()
 		case <-timeout:
 			_ = f.Close()
-			return fail(busy, nil)
-		case <-time.After(20 * time.Millisecond):
+			return nil, errLockHeld
+		case <-time.After(poll):
 		}
 	}
 }

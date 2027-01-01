@@ -64,6 +64,7 @@ There is no passphrase, and no SSH server in acred.
 | `o` `y`                                   | [Open](#an-account), to see and copy its values       |
 | `a` `e` `d`                               | [Add, edit, remove](#changing-accounts)               |
 | `s`                                       | [Status](#status)                                     |
+| `l`                                       | [Activity](#activity)                                 |
 | `/`                                       | Filter by name, username, and site                    |
 | `r`                                       | Read the store and the tabs again                     |
 | `?`                                       | Help                                                  |
@@ -201,6 +202,12 @@ An account saved or edited here has `created_via` `cli`. The rules of an edit, w
 ### From another password manager
 
 When adding an account, `ctrl+t` on Username, Password, or TOTP secret also offers `From 1Password…` and `From Bitwarden…`, each where its command, `op` or `bw`, is installed. `enter` lists the manager's logins, typing filters them by name, username, and site, and `enter` fills the form with one: its name, made into one that no account has, its sites, and a command each for the username, password, and TOTP code it has. Nothing is saved until `ctrl+s`, which asks for the approval that a command takes. The values stay in the manager, so a password changed there is right here too. A site that would be refused if typed is left out, and the form says how many were. A manager that is locked is named with the command that unlocks it; run it, and start acred again. [design.md](design.md#choosing-an-item) says what is read, and when.
+
+## Activity
+
+The [record of activity](design.md#activity), newest first, with the time, client, operation, account name, site, fields, and result. `/` filters by what they say, and `r` reads it again. As the window narrows, columns are left out, and the selected entry is shown whole below the list. A site is shown without its `https://`.
+
+`enter` on a refusal opens what fixes it: the form for a new account with the site filled in, the form of the account with the site added where the account does not fit it, or else the account.
 
 ## Status
 

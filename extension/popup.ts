@@ -2,7 +2,14 @@
 
 import { openAccount } from "./account";
 import { openForm, windowed } from "./form";
-import { PROGRESS, type Failure, type Listed, type Progress, type Running } from "./messages";
+import {
+  PROGRESS,
+  type Failure,
+  type Listed,
+  type Progress,
+  type Refused,
+  type Running,
+} from "./messages";
 import { pattern, webURL } from "./origins";
 import { $, element, fail, isolated, reveal, say, send, spelled } from "./ui";
 
@@ -31,23 +38,46 @@ function add(): void {
 }
 
 // Opens an account, whose form returns to it, and which returns to the list.
-function open(alias: string, changed = false): void {
+// With a site to add, its form is opened at once with that site, unsaved.
+function open(alias: string, changed = false, add?: string): void {
   $("list").hidden = true;
   void openAccount(alias, {
     back: () => back(changed),
-    edit: (viewed) =>
-      openForm({ viewed }, (saved) => {
+    now: add !== undefined,
+    edit: (viewed) => {
+      const given = { viewed, add };
+      add = undefined; // "Edit" again is of the account as it is
+      openForm(given, (saved) => {
         if (saved === "")
           back(true); // removed, or saved as a new one
         else open(saved ?? alias, changed || saved !== undefined);
-      }),
+      });
+    },
   });
+}
+
+// Says that an agent was refused here, and opens what may fix it.
+function refused(found?: Refused): void {
+  $("refused").hidden = !found;
+  if (!found) return;
+  const { reason, alias, unreadable } = found;
+  $("refused").firstElementChild!.textContent = `Agent refused: ${reason}`;
+  const button = $("refused").querySelector("button")!;
+  // The list names what cannot be read.
+  button.hidden = !!unreadable;
+  button.textContent = alias ? "Open" : "Add account";
+  // One that is not listed is not for this site yet.
+  button.onclick = () => {
+    if (!alias) add();
+    else open(alias, false, row(alias) ? undefined : site!.origin);
+  };
 }
 
 // What keeps the accounts from being listed takes their place, until it is gone.
 function stuck(error?: { message: string }): void {
   $("stuck").hidden = !error;
   if (!error) return;
+  refused();
   $("accounts").hidden = $("empty").hidden = $("add").hidden = $("unread").hidden = true;
   fail(error.message, $("reason"));
   retry.focus();
@@ -108,12 +138,19 @@ async function list(): Promise<void> {
   );
   $("none").hidden = unread.length > 0;
   $("add").hidden = none;
+  refused(result.refused);
+  // The line has the button already.
+  if (none && result.refused && !result.refused.alias && !result.refused.unreadable) {
+    $("empty").hidden = true;
+    $("refused").querySelector("button")!.focus();
+    return;
+  }
   (none ? $("first") : rows()[0]!).focus();
 }
 
 const disable = (running: boolean) => {
   for (const button of document.querySelectorAll<HTMLButtonElement>(
-    "#accounts button, #add, #first",
+    "#accounts button, #add, #first, #refused button",
   )) {
     button.disabled = running;
   }
@@ -233,11 +270,12 @@ void (async () => {
     $("list").hidden = true;
     const given = new URLSearchParams(location.hash.slice(1));
     const account = given.get("account");
+    const [added] = given.getAll("site");
     const done = () => window.close();
     if (account === null) {
       openForm({ name: given.get("name") ?? "", sites: given.getAll("site") }, done);
     } else {
-      await openAccount(account, { edit: (viewed) => openForm({ viewed }, done) });
+      await openAccount(account, { edit: (viewed) => openForm({ viewed, add: added }, done) });
     }
     return;
   }

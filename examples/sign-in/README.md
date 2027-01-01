@@ -6,7 +6,7 @@ acred fills a password and then a code, and refuses on a look-alike site. See
 In this directory, point acred at this example's own store:
 
 ```sh
-export ACRED_CONFIG="$PWD/acred.yaml"
+export ACRED_CONFIG="$PWD/acred.yaml" XDG_STATE_HOME="$PWD/.acred/state"
 unset ACRED_STORE ACRED_STORE_PATH ACRED_STORE_KEY_FILE ACRED_CDP_ENDPOINT ACRED_USER_DATA_DIR ACRED_EXTENSION
 (umask 077; mkdir -p .acred; test -f .acred/key || openssl rand -base64 32 > .acred/key)
 chmod go-w acred.yaml

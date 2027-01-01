@@ -132,7 +132,7 @@ func prepareExtension(t *testing.T, host string, hosts []string) (dir string, pr
 	// The host reads its configuration from there, and nothing of the user's.
 	for _, name := range []string{
 		"ACRED_CONFIG", "ACRED_STORE", "ACRED_STORE_PATH", "ACRED_STORE_KEY_FILE",
-		"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
+		"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
 	} {
 		t.Setenv(name, "")
 	}

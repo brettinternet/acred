@@ -335,16 +335,19 @@ function offer(found?: typeof same): void {
 }
 
 // What the form is on: an account to edit, as it was viewed, or a new one with a
-// name and sites to offer.
-export type Given = { viewed: Viewed } | { viewed?: undefined; name: string; sites: string[] };
+// name and sites to offer. add is a site to add to the account, unsaved.
+export type Given =
+  { viewed: Viewed; add?: string } | { viewed?: undefined; name: string; sites: string[] };
 
 let viewed: Viewed | undefined;
+let adding: string | undefined; // the site that was added as the form opened
 // What to do once the person is done: with the name of the account that was
 // edited, "" after another change, and nothing where none was made.
 let left: (saved?: string) => void;
 
 function show(given: Given): void {
   viewed = given.viewed;
+  adding = undefined;
   form.reset();
   rows.replaceChildren();
   saved.replaceChildren();
@@ -360,6 +363,8 @@ function show(given: Given): void {
     addSite(site, given.viewed?.match?.[site]);
   if (!sitesList.children.length) addSite("");
   if (!given.viewed) return;
+  adding = given.add;
+  if (given.add && !given.viewed.origins.includes(given.add)) addSite(given.add);
   agents.value = given.viewed.agents;
   for (const field of given.viewed.fields) {
     // A passkey stays, whatever is kept.
@@ -397,7 +402,7 @@ back.onclick = () => leave();
 apart.onclick = async () => {
   const fields = new URLSearchParams(
     viewed
-      ? [["account", viewed.alias]]
+      ? [["account", viewed.alias], ...(adding ? [["site", adding]] : [])]
       : [["name", alias.value], ...sites().map((site) => ["site", site])],
   );
   await chrome.windows.create({

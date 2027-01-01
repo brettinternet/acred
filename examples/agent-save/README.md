@@ -11,7 +11,7 @@ Chrome, add `--executablePath=/path/to/chromium` to the `chrome-devtools` argume
 In this directory, point acred at this example's own store:
 
 ```sh
-export ACRED_CONFIG="$PWD/acred.yaml" XDG_CACHE_HOME="$PWD/.acred/cache" BUN_INSTALL_CACHE_DIR="$PWD/.acred/bun"
+export ACRED_CONFIG="$PWD/acred.yaml" XDG_CACHE_HOME="$PWD/.acred/cache" XDG_STATE_HOME="$PWD/.acred/state" BUN_INSTALL_CACHE_DIR="$PWD/.acred/bun"
 unset ACRED_STORE ACRED_STORE_PATH ACRED_STORE_KEY_FILE ACRED_CDP_ENDPOINT ACRED_USER_DATA_DIR ACRED_EXTENSION
 (umask 077; mkdir -p .acred; test -f .acred/key || openssl rand -base64 32 > .acred/key)
 chmod go-w acred.yaml

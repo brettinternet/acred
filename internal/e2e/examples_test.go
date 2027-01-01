@@ -570,7 +570,7 @@ func toolText(t *testing.T, session *mcp.ClientSession, tool string, args map[st
 
 // servers starts the two servers of the example's .mcp.json: the browser tool,
 // pinned and headless, and acred, with no more of the shell than its
-// configuration needs.
+// configuration needs, and where the setup puts the record of activity.
 func (r *run) servers() (*browserTool, *mcp.ClientSession) {
 	t := r.t
 	t.Helper()
@@ -625,7 +625,7 @@ func (r *run) servers() (*browserTool, *mcp.ClientSession) {
 		t.Fatalf("servers = %v", configured)
 	}
 	minimal := slices.DeleteFunc(slices.Clone(r.env), func(v string) bool {
-		return !strings.HasPrefix(v, "HOME=") && !strings.HasPrefix(v, "PATH=")
+		return !strings.HasPrefix(v, "HOME=") && !strings.HasPrefix(v, "PATH=") && !strings.HasPrefix(v, "XDG_STATE_HOME=")
 	})
 	return browser, r.acred(configured["acred"], minimal)
 }

@@ -150,7 +150,7 @@ type saveInput struct {
 }
 
 // addSaveTool registers save_account.
-func addSaveTool(server *mcp.Server, ops operations) {
+func addSaveTool(server *mcp.Server, ops recorded) {
 	input := schemaFor[saveInput]()
 	origins := input.Properties["origins"]
 	origins.Type, origins.Types, origins.MinItems = "array", nil, jsonschema.Ptr(1)
@@ -168,7 +168,11 @@ func addSaveTool(server *mcp.Server, ops operations) {
 	}, "alias, origins (at least one), and optionally allow_http, username, password, generate_password, totp, "+
 		"fields, and secret_fields",
 		func(ctx context.Context, in saveInput) (accountView, error) {
-			return saveAccount(ctx, ops, in)
+			watched, opened := ops.watched()
+			view, err := saveAccount(ctx, watched, in)
+			// Around the whole of it: the policy refuses before the operation.
+			ops.recordAccount(ctx, "save", in.Alias, *opened, in.Origins, view.Fields, err)
+			return view, err
 		})
 }
 

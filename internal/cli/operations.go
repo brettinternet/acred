@@ -17,9 +17,19 @@ import (
 	"github.com/brettinternet/acred/internal/vault"
 )
 
+// The clients, by the names that their grants have.
+const (
+	clientCLI       = "cli"
+	clientTUI       = "tui"
+	clientExtension = "extension"
+	clientMCP       = "mcp"
+)
+
 // grant is what one client may ask of the operations. The zero grant allows
 // nothing.
 type grant struct {
+	// name is what the record of activity calls the client.
+	name                       string
 	list, fill, remove, rename bool
 	// accounts are the names of the accounts that listing, filling, and saving
 	// reach: to such a client there are no others. None is all of them.
@@ -84,12 +94,12 @@ type shownAccount struct{ account *vault.AccountSummary }
 
 // The terminal is the person at their own shell.
 var terminalGrant = grant{
-	list: true, fill: true, remove: true, rename: true, edit: true, backup: true, restore: true, imports: true, export: true, save: savePolicy{unrestricted: true},
+	name: clientCLI, list: true, fill: true, remove: true, rename: true, edit: true, backup: true, restore: true, imports: true, export: true, save: savePolicy{unrestricted: true},
 }
 
 // mcpGrant is the MCP server's: what --allow-save permits, and no removal.
 func mcpGrant(policy savePolicy) grant {
-	return grant{list: true, fill: true, save: policy, declined: &sync.Map{}}
+	return grant{name: clientMCP, list: true, fill: true, save: policy, declined: &sync.Map{}}
 }
 
 // operations is what every client of acred calls: list, fill, save, remove,

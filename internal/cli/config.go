@@ -144,15 +144,19 @@ func configPath() (path string, named bool) {
 // xdgPath is acred's file name in the XDG directory that variable names, or else
 // in fallback under HOME. It is empty if no absolute directory is known.
 func xdgPath(variable, fallback, name string) string {
-	dir := os.Getenv(variable)
-	if !filepath.IsAbs(dir) {
-		home := os.Getenv("HOME")
-		if !filepath.IsAbs(home) {
-			return ""
-		}
-		dir = filepath.Join(home, fallback)
+	if dir := os.Getenv(variable); filepath.IsAbs(dir) {
+		return filepath.Join(dir, "acred", name)
 	}
-	return filepath.Join(dir, "acred", name)
+	return xdgDefault(fallback, name)
+}
+
+// xdgDefault is xdgPath where the variable names no directory.
+func xdgDefault(fallback, name string) string {
+	home := os.Getenv("HOME")
+	if !filepath.IsAbs(home) {
+		return ""
+	}
+	return filepath.Join(home, fallback, "acred", name)
 }
 
 // loadConfig reads the configuration file.

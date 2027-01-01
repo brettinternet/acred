@@ -16,6 +16,7 @@ const LABELS: Record<string, string> = {
 export interface Ways {
   back?: () => void;
   edit: (viewed: Viewed) => void;
+  now?: boolean; // the form at once, over a list to go back to
 }
 
 const edit = $<HTMLButtonElement>("edit");
@@ -94,6 +95,6 @@ export async function openAccount(alias: string, ways: Ways): Promise<void> {
     $("account").hidden = true;
     ways.edit(result);
   };
-  if (!ways.back) edit.click();
+  if (!ways.back || ways.now) edit.click();
   else ($("values").querySelector("button") ?? edit).focus();
 }

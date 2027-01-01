@@ -240,23 +240,24 @@ One stored item that cannot be read does not stop a listing of the others: an ac
 
 What reads the accounts does as follows:
 
-| What reads them                                                         | An item that cannot be read                                                                                                          |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `account list`, `account check`, `token list`                           | gives the others, then each item with why and what to do, and exits with status 1 (`token list`: tokens only)                        |
-| [`account check`](#other-credential-managers), of a secret or token     | goes on in the same way past an account whose secret or token does not open                                                          |
-| `list_accounts`                                                         | gives the others, and beside them that [one cannot be read](#what-agents-may-do-with-an-account), unnamed                            |
-| a fill without a name                                                   | is refused for an account, which might have fitted, since its sites cannot be read; a token is not one                               |
-| the popup and the terminal UI                                           | give the others, and a line naming it; in the terminal UI, Status says why                                                           |
-| [`backup`](#backup)                                                     | is refused for an account                                                                                                            |
-| [`import`](#import)                                                     | is refused for an account, which could be a login of the file                                                                        |
-| [`export`](#export)                                                     | is refused for an account                                                                                                            |
-| [`restore`](#restoring)                                                 | reads accounts by name, and is refused where one it would replace cannot be read                                                     |
-| `account add`, a rename, and the forms of the popup and the terminal UI | are refused where the file or metadata is that of the name to be taken; a name that is only suggested may instead be the next number |
-| the form's offer of an open tab's site                                  | is made from the accounts that can be read                                                                                           |
-| the lookup of the account that holds a [passkey](#registering)          | searches the others, and where none has it, the failure does not say that the account is gone, but what could not be undone          |
-| the offer of a [second copy](#one-account-across-a-website)             | is made among the accounts that can be read                                                                                          |
-| `token add`                                                             | asks as if an account named the token                                                                                                |
-| [`doctor`](#doctor)                                                     | has a failed `store` check for each                                                                                                  |
+| What reads them                                                                | An item that cannot be read                                                                                                          |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `account list`, `account check`, `token list`                                  | gives the others, then each item with why and what to do, and exits with status 1 (`token list`: tokens only)                        |
+| [`account check`](#other-credential-managers), of a secret or token            | goes on in the same way past an account whose secret or token does not open                                                          |
+| `list_accounts`                                                                | gives the others, and beside them that [one cannot be read](#what-agents-may-do-with-an-account), unnamed                            |
+| a fill without a name                                                          | is refused for an account, which might have fitted, since its sites cannot be read; a token is not one                               |
+| the popup and the terminal UI                                                  | give the others, and a line naming it; in the terminal UI, Status says why                                                           |
+| [`backup`](#backup)                                                            | is refused for an account                                                                                                            |
+| [`import`](#import)                                                            | is refused for an account, which could be a login of the file                                                                        |
+| [`export`](#export)                                                            | is refused for an account                                                                                                            |
+| [`restore`](#restoring)                                                        | reads accounts by name, and is refused where one it would replace cannot be read                                                     |
+| `account add`, a rename, and the forms of the popup and the terminal UI        | are refused where the file or metadata is that of the name to be taken; a name that is only suggested may instead be the next number |
+| the form's offer of an open tab's site                                         | is made from the accounts that can be read                                                                                           |
+| the lookup of the account that holds a [passkey](#registering)                 | searches the others, and where none has it, the failure does not say that the account is gone, but what could not be undone          |
+| the offer of a [second copy](#one-account-across-a-website)                    | is made among the accounts that can be read                                                                                          |
+| the [record of activity](#activity): the popup's line and `enter` on a refusal | offer nothing to open; the line or the list names it                                                                                 |
+| `token add`                                                                    | asks as if an account named the token                                                                                                |
+| [`doctor`](#doctor)                                                            | has a failed `store` check for each                                                                                                  |
 
 With `--json`, `account list`, `account check`, and `token list` give what they read as usual and, beside it, `unreadable`, which is there only if something is left out, and exit with status 1 without an error document:
 
@@ -495,6 +496,7 @@ An agent may no longer use an account that is set to `deny`, removed, renamed, o
 acred
 acred tui [--store <name>] [--reveal confirm|allow|deny]
 acred doctor
+acred activity [--json]
 acred account add [<name>] [--site <site>]... [--allow-http] [--generate-password]
         [--agents allow|confirm|deny] [--match host|website|website-agents]
         [--field <name>=<value>]... [--secret-field <name>]...
@@ -621,7 +623,23 @@ The details of `config` are the file it looked for (`path`, absent if there is n
 
 The `extension` check appears only where a host manifest or an instance's socket exists. Its details are the manifests (`browser`, `path`, the program it names in `acred`, and `foreign`), the instances (`name`, `connected`, `product`, and, when it differs, `script`, with `acred_script`), and the [`extension.save`](#changing-accounts) and [`extension.fill`](#asking-before-a-fill) in effect (`save` and `fill`, with `save_selected_by` and `fill_selected_by` as `file` or `default`). The message says when `confirm` will refuse because the platform has no way to ask, and that `extension.fill: confirm` does not ask before a fill at a terminal. The browser starts the host with none of your shell's variables, so it may not read a file that `ACRED_CONFIG` or `XDG_CONFIG_HOME` selects. The check warns where `~/.config/acred/config.yaml` gives either key another value than the file doctor read, the default counting where a file does not set it, and says what `~/.config/acred/config.yaml` gives. Where that file is refused, the host does nothing the extension's pages ask, and the check says so.
 
-Apart from that check, `doctor` looks only at what is selected. It never reads a secret, starts a browser, scans ports, or tries another store, though a fix may name one. Unlike a fill, it writes nothing, not even `.acred/.gitignore`. Listing a locked Linux keyring asks for it to be unlocked, as every operation does. It is not an MCP tool, because tool errors already carry these facts.
+Apart from that check, `doctor` looks only at what is selected. It never reads a secret, starts a browser, scans ports, or tries another store, though a fix may name one. Unlike a fill, it writes nothing, not even `.acred/.gitignore`. Listing a locked Linux keyring asks for it to be unlocked, as every operation does. It also warns, in an `activity` check that appears only then, where the [record of activity](#activity) cannot be written. It is not an MCP tool, because tool errors already carry these facts.
+
+## Activity
+
+acred keeps a short record of what it signed in to, was refused, and changed, so that the person learns of an agent's sign-ins and can fix a refusal. It is `$XDG_STATE_HOME/acred/activity.jsonl`, by default `~/.local/state/acred/activity.jsonl`, with mode 0600, and keeps the last 1000 entries.
+
+An entry has the time, the client (`cli`, `tui`, `extension`, or `mcp`), the name an MCP client gives itself, which is only its claim, the operation, the account's name, the site's origin, the names of the fields, and the result: `ok`, `cancelled`, or an error code. It never has a value, a username, a path or query of a URL, or a page's title. **It does show which sites a person uses, and under what account names, to whoever can read their files.**
+
+- Fills, saves, edits, renames, removals, and showing and copying a value are recorded, by any client, once they end. Listing is not. A backup and a restore are one entry each, with the number of accounts and no names.
+- A rename made within an [edit](#editing-an-account), as the extension and the terminal UI make one, is recorded as `edit` with the name the account had, and `acred account edit --name` as `rename`. Reading the logins of [another password manager](#choosing-an-item) and choosing one is not recorded.
+- A save that failed although the account was written and is in use is recorded as `ok`. One that may have been written keeps its code and the account's name. A restore counts the account it stopped at where that one is in use.
+- After a failure, a name that no account has is left out, since what was typed as a name may be a secret. A fill that named no tab has an origin only if one tab was open. Over the extension that is one granted tab, and a refusal for a site that was not granted has none.
+- The browser starts the [extension's host](#browser-extension) with none of your shell's variables, so with `XDG_STATE_HOME` set, what is done from the browser is recorded in the default file, and the popup sees only that one. [`doctor`](#doctor) warns.
+- A failure to record never fails the operation, and an operation waits no longer than a moment for another process to finish writing. [`doctor`](#doctor) warns where the file cannot be written.
+- It is a convenience, not an audit log: whoever can write the file, such as an agent with a shell, can change or remove entries.
+
+[`acred activity`](#interface) lists it, newest first, and with `--json`. The [terminal UI](#terminal-ui) shows it under `l`, where `enter` on a refusal opens what fixes it. The [extension's popup](#filling-as-a-person) says when an agent was refused on the page's site in the last 10 minutes, until a sign-in there succeeds. An agent's refusal is a failed fill or save by `mcp` or `cli`, other than a cancelled or misused one. There is no MCP tool for the record.
 
 ## Configuration
 
@@ -774,7 +792,7 @@ The extension has access only to the sites a person granted, one at a time with 
 
 ### Filling as a person
 
-The toolbar button opens a popup that lists the accounts that may be filled on the active tab's origin, which the browser gives, never the page: each name, its username, its origins, whether it has TOTP, and the host it was saved for where the page is [another](#one-account-across-a-website). The list holds nothing else of an account; [opening one](#changing-accounts) sends its further fields that are not secret. The list also sends the name alone of each account or token that [cannot be read](#an-account-that-cannot-be-read), on whatever site, if it shows one. Choosing one fills it in that tab. The shortcut, `Alt+Shift+F` unless changed in the browser's extension shortcuts, fills at once when exactly one account fits, and otherwise opens the popup. So does "Sign in with acred", which the right-click menu has wherever text can be typed on `http` and `https` pages; in a frame it too fills the tab's page, never the frame. Beside an account that cannot be read, which might fit too, neither fills. Each is the [`fill`](#interface) of the CLI with the tab as its target, so the origin check, field detection, TOTP queue, submit, wait for the secret to leave, result, and failure codes are the same.
+The toolbar button opens a popup that says, where an agent was [just refused](#activity) on the site, why, with "Open" for the account or "Add account". It lists the accounts that may be filled on the active tab's origin, which the browser gives, never the page: each name, its username, its origins, whether it has TOTP, and the host it was saved for where the page is [another](#one-account-across-a-website). The list holds nothing else of an account, beside the name of the one a [refusal](#activity) is of, even where that is for another site; [opening one](#changing-accounts) sends its further fields that are not secret. The list also sends the name alone of each account or token that [cannot be read](#an-account-that-cannot-be-read), on whatever site, if it shows one. Choosing one fills it in that tab. The shortcut, `Alt+Shift+F` unless changed in the browser's extension shortcuts, fills at once when exactly one account fits, and otherwise opens the popup. So does "Sign in with acred", which the right-click menu has wherever text can be typed on `http` and `https` pages; in a frame it too fills the tab's page, never the frame. Beside an account that cannot be read, which might fit too, neither fills. Each is the [`fill`](#interface) of the CLI with the tab as its target, so the origin check, field detection, TOTP queue, submit, wait for the secret to leave, result, and failure codes are the same.
 
 Beyond that, a fill that a person starts puts ease of use first. The person sees the page and can finish a form, so where acred cannot safely submit, it fills what is clear and leaves the rest to them. The client's grant says whether it is a person; the popup, the shortcut, the menu, and the [terminal UI](#terminal-ui) are, and `acred fill` and the MCP server are not, so an account's [setting for agents](#what-agents-may-do-with-an-account) applies to those two alone. The origin check is the same for all, and so are the refusals for fields acred cannot tell apart.
 
