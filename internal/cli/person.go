@@ -472,7 +472,7 @@ func (o operations) secondCopy(ctx context.Context, account vault.Account) error
 	}
 	return &acrederr.Error{
 		Code:    acrederr.DuplicateAccount,
-		Message: "this website already has an account with this username: " + same.Alias,
+		Message: "this website already has an account with this username: " + shown(same.Alias),
 		Details: map[string]any{"alias": same.Alias, "origins": same.Origins},
 	}
 }

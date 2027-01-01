@@ -277,7 +277,7 @@ A site, typed at the prompt or given with `--site`, need not be an exact origin.
 
 To register a user, save an account with a generated password and then [fill the registration form](#registration). The account is saved first, so a failed registration leaves an account to retry with, replace, or remove. Replacing it generates another password.
 
-A name holds no whitespace, control characters, or path separators. No account can be saved under one with invisible format characters (Unicode category Cf), which could make it look like another; one already stored can still be listed and removed.
+A name holds no whitespace, control characters, or path separators. No account can be saved under one with invisible format characters (Unicode category Cf), which could make it look like another; one already stored can still be listed and removed. Where text, not `--json`, prints a name that holds a control, format, or other non-graphic character, it is quoted with that character as an escape, and a command that acred writes to be run with it has it as `$'…'`.
 
 ### Renaming an account
 

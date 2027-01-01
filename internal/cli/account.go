@@ -857,12 +857,8 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 	}
 	row("NAME", "USERNAME", "SITES", "FIELDS", "AGENTS", "CREATED_VIA")
 	for _, v := range views {
-		username := v.username
-		if hidesCharacters(username) {
-			username = strconv.Quote(username)
-		}
 		agents := cmp.Or(v.Agents, vault.AgentsAllow)
-		row(shown(v.Alias), username, listedSites(v), listedFields(v), agents, v.CreatedVia)
+		row(shown(v.Alias), shown(v.username), listedSites(v), listedFields(v), agents, v.CreatedVia)
 	}
 	return w.Flush()
 }

@@ -173,6 +173,10 @@ func listTokens(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		_, err = fmt.Fprintln(errOut, "No tokens. Add one with: acred token add <name>")
 		return err
 	}
+	for i, name := range names {
+		// acred saves no such name, but something else may have.
+		names[i] = shown(name)
+	}
 	_, err = fmt.Fprintln(out, strings.Join(names, "\n"))
 	return err
 }

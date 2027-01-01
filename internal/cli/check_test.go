@@ -2,7 +2,11 @@ package cli
 
 import (
 	"os"
+	"strings"
 	"testing"
+
+	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/vault"
 )
 
 func TestAccountCheck(t *testing.T) {
@@ -61,4 +65,44 @@ func TestAccountCheck(t *testing.T) {
 
 	h.prompt.noTerminal = true
 	h.run(t, ExitUsage, "account", "check")
+}
+
+// A name that an earlier build, or something else, stored with a direction mark
+// is printed raw nowhere in text, and --json gives it as it is.
+func TestHiddenNameIsPrintedEscaped(t *testing.T) {
+	h := newHarness(t)
+	h.approveSaves()
+	const name, quoted = "git\u202ehub", `"git\u202ehub"`
+	h.prompt.answers = []string{"", "", ""}
+	h.run(t, ExitOK, "account", "add", "github", "--site", "https://github.com", "--password-command", "echo made-up")
+	h.run(t, ExitOK, "account", "edit", "github", "--site", "https://github.com", "--match", "host")
+	meta, secret, err := h.store.Get(t.Context(), "github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.Put(t.Context(), name, meta, secret); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.Delete(t.Context(), "github"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{{"account", "list"}, {"account", "check"}} {
+		if out, _ := h.run(t, ExitOK, args...); !strings.Contains(out, quoted) || strings.Contains(out, name) {
+			t.Errorf("%v = %q, want the name quoted", args, out)
+		}
+		if out, _ := h.run(t, ExitOK, append([]string{"--json"}, args...)...); !strings.Contains(out, name) {
+			t.Errorf("--json %v = %q, want the name as it is", args, out)
+		}
+	}
+	// The details of a failure, and a command in its advice.
+	h.browser.pages = []fill.Page{{ID: "P1", URL: "https://gist.github.com/login"}}
+	h.browser.origin = "https://gist.github.com"
+	_, errOut := h.run(t, ExitError, "fill", name, "--target", "P1")
+	if !strings.Contains(errOut, `alias: `+quoted) || strings.Contains(errOut, name) {
+		t.Errorf("fill = %q, want the name escaped", errOut)
+	}
+	if !strings.Contains(errOut, "acred account add "+vault.ShellQuote(name)) {
+		t.Errorf("fill = %q, want advice that names the account", errOut)
+	}
 }

@@ -116,7 +116,7 @@ func (o operations) reveal(ctx context.Context, operation, alias, field string) 
 	secret := false
 	switch {
 	case !slices.Contains(summary.Fields, field):
-		return noValue("account " + summary.Alias + " has no such field")
+		return noValue("account " + shown(summary.Alias) + " has no such field")
 	case plain:
 		return revealed{Value: summary.Values[field]}, nil
 	case field == vault.FieldUsername:

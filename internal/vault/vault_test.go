@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -759,5 +760,18 @@ func TestNamedFieldsOfSecretAndMetadataMustAgree(t *testing.T) {
 		if _, err := service.Reveal(t.Context(), saved); err == nil || !strings.Contains(err.Error(), "disagree") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// The command in a remedy has to name the account that it is about.
+func TestShellQuoteOfHiddenCharactersNamesTheSame(t *testing.T) {
+	const name = "a'\\b\u202ec\u200bd\U000e0001é"
+	quoted := ShellQuote(name)
+	if HidesCharacters(quoted) {
+		t.Fatalf("ShellQuote = %q, which hides characters", quoted)
+	}
+	got, err := exec.CommandContext(t.Context(), "bash", "-c", "printf %s "+quoted).Output()
+	if err != nil || string(got) != name {
+		t.Fatalf("bash reads %q as %q, %v", quoted, got, err)
 	}
 }

@@ -14,6 +14,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/confirm"
@@ -313,19 +316,40 @@ func advised(p errorPayload) string {
 }
 
 // writeDetail prints one recovery fact as JSON, with each element of a list,
-// such as a candidate tab, on its own line.
+// such as a candidate tab, on its own line. A character that would not show,
+// as in the name of an account, is written as its escape.
 func writeDetail(w io.Writer, key string, v any) {
 	var b bytes.Buffer
 	if writeJSON(&b, v) != nil {
 		return
 	}
+	encoded := escapeHidden(bytes.TrimSpace(b.Bytes()))
 	var list []json.RawMessage
-	if json.Unmarshal(b.Bytes(), &list) != nil || len(list) == 0 {
-		fmt.Fprintf(w, "  %s: %s\n", key, bytes.TrimSpace(b.Bytes()))
+	if json.Unmarshal(encoded, &list) != nil || len(list) == 0 {
+		fmt.Fprintf(w, "  %s: %s\n", key, encoded)
 		return
 	}
 	fmt.Fprintf(w, "  %s:\n", key)
 	for _, item := range list {
 		fmt.Fprintf(w, "    %s\n", item)
 	}
+}
+
+// escapeHidden writes what encoding/json leaves as it is and would not show,
+// which can only be in a string, as \uXXXX. It is the same JSON.
+func escapeHidden(encoded []byte) []byte {
+	if !vault.HidesCharacters(string(encoded)) {
+		return encoded
+	}
+	var out []byte
+	for _, c := range string(encoded) {
+		if unicode.IsGraphic(c) {
+			out = utf8.AppendRune(out, c)
+			continue
+		}
+		for _, unit := range utf16.AppendRune(nil, c) {
+			out = fmt.Appendf(out, `\u%04x`, unit)
+		}
+	}
+	return out
 }
