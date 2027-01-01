@@ -26,15 +26,20 @@ func TestDoctorSettingsTheHostMayNotRead(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(usual), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ named, usual, keys string }{
-		{"save: allow", "", "extension.save"},
-		{"save: deny", "save: allow", "extension.save"},
-		{"fill: confirm", "", "extension.fill"},
-		{"save: deny, fill: confirm", "", "extension.save and extension.fill"},
-		{"save: confirm, fill: allow", "", ""},
-		{"save: deny, fill: confirm", "save: deny, fill: confirm", ""},
+	// there is what the message says of the usual file, and keys what the fix names.
+	for _, tc := range []struct{ named, usual, there, keys string }{
+		{"save: allow", "", "extension.save is confirm", "extension.save"},
+		{"", "save: allow", "extension.save is allow", "extension.save"},
+		{"save: deny", "save: allow", "extension.save is allow", "extension.save"},
+		{"fill: confirm", "", "extension.fill is allow", "extension.fill"},
+		{"", "fill: confirm", "extension.fill is confirm", "extension.fill"},
+		{"save: deny, fill: confirm", "", "extension.save is confirm and extension.fill is allow", "extension.save and extension.fill"},
+		{"save: confirm, fill: allow", "", "", ""},
+		{"save: deny, fill: confirm", "save: deny, fill: confirm", "", ""},
+		// The host refuses a broken file, so it is not said to hold a value.
+		{"", "save: maybe", "removes nothing for you: config file ", ""},
 	} {
-		named := writeConfig(t, "extension: {"+tc.named+"}\n")
+		writeConfig(t, "extension: {"+tc.named+"}\n")
 		if err := os.WriteFile(usual, []byte("extension: {"+tc.usual+"}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -44,12 +49,13 @@ func TestDoctorSettingsTheHostMayNotRead(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := report.Checks[len(report.Checks)-1]
-		want, fix := statusOK, ""
-		if tc.keys != "" {
-			want, fix = statusWarn, "set "+tc.keys+" in "+usual+" too"
+		want := statusOK
+		if tc.there != "" {
+			want = statusWarn
 		}
-		if got.Name != "extension" || got.Status != want || got.Fix != fix ||
-			(tc.keys != "" && !strings.Contains(got.Message, "may not read "+named+", which sets "+tc.keys)) {
+		if got.Name != "extension" || got.Status != want || !strings.Contains(got.Message, tc.there) ||
+			(tc.there == "") == strings.Contains(got.Message, "may read") ||
+			(tc.keys != "" && got.Fix != "set "+tc.keys+" in "+usual+" to what doctor reports") {
 			t.Errorf("%+v: %+v", tc, got)
 		}
 	}
