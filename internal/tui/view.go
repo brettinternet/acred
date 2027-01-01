@@ -788,7 +788,15 @@ func (m *model) statusRow(left []span) string {
 	case m.screen == accountScreen:
 		help = []span{{"enter", t.key}, {" copy  ", t.muted}, {"v", t.key}, {" show  ", t.muted},
 			{"esc", t.key}, {" back", t.muted}}
-		if v, ok := m.account.selected(); ok && !v.Previous.IsZero() {
+		v, ok := m.account.selected()
+		switch {
+		case ok && v.Name == "":
+			does := " open  "
+			if m.account.opened {
+				does = " close  "
+			}
+			help = []span{{"enter", t.key}, {does, t.muted}, {"esc", t.key}, {" back", t.muted}}
+		case ok && !v.Previous.IsZero():
 			help = append([]span{{"U", t.key}, {" use again  ", t.muted}}, help...)
 			// Where they do not all fit, esc, which goes back everywhere, is left out.
 			if spansWidth(help)+4 > m.width {
