@@ -208,7 +208,7 @@ func startExtension(t *testing.T, flags []string, dir string, profile map[string
 			return Extension{Chrome: chrome, Client: client, pipe: clicks}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the extension did not connect: %v", err)
+			t.Fatalf("the extension did not connect: %v\nthe browser wrote:\n%s", err, written(chrome.Dir))
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -241,15 +241,16 @@ func launch(t *testing.T, address, dir string, files map[string][]byte) (profile
 	t.Cleanup(func() { _ = os.RemoveAll(profile) })
 	writeFiles(t, profile, files)
 	var stderr bytes.Buffer
-	cmd := exec.Command(bin, append(headless(profile), "--enable-logging=stderr", "--load-extension="+dir, address)...)
+	cmd := command(bin, append(headless(profile), "--enable-logging=stderr", "--load-extension="+dir, address)...)
 	cmd.Stderr = &stderr
 	// A process left holding the pipe must not hang the test.
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	exited := wait(cmd)
 	stopped := sync.OnceValue(func() string {
-		interrupt(cmd)
+		interrupt(cmd, exited)
 		return stderr.String()
 	})
 	t.Cleanup(func() { _ = stopped() })

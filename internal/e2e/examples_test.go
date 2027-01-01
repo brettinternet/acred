@@ -106,10 +106,12 @@ func TestExamples(t *testing.T) {
 }
 
 // browserShim is a directory with a google-chrome that runs the tests' browser
-// headless, with a home of its own.
+// headless, with a home of its own. Like chrometest's own, that browser does
+// not outlive the test program.
 func browserShim(t *testing.T) string {
 	t.Helper()
-	flags := "--headless=new --use-mock-keychain"
+	// The feature is off for the reason in chrometest's headless.
+	flags := "--headless=new --use-mock-keychain --disable-features=MacAppCodeSignClone"
 	if runtime.GOOS == "linux" {
 		flags += " --no-sandbox"
 	}
@@ -119,8 +121,8 @@ func browserShim(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
-	script := fmt.Sprintf("#!/bin/sh\nHOME=%s exec %s %s \"$@\"\n",
-		vault.ShellQuote(home), vault.ShellQuote(chrometest.Binary(t)), flags)
+	script := fmt.Sprintf("#!/bin/sh\n%s\nHOME=%s exec %s %s \"$@\"\n",
+		chrometest.Watch(), vault.ShellQuote(home), vault.ShellQuote(chrometest.Binary(t)), flags)
 	if err := os.WriteFile(filepath.Join(dir, "google-chrome"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
