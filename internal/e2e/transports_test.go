@@ -6,6 +6,7 @@ package e2e_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -33,11 +34,15 @@ func overTransports(t *testing.T, test func(*testing.T, *env, chrometest.Transpo
 		t.Run(transport.Name, func(t *testing.T) {
 			e := newEnv(t)
 			t.Chdir(t.TempDir())
+			home := os.Getenv("HOME")
+			browser := transport.Start(t)
 			// The lock for questions is under it, and the user's own acred or
 			// another run of the tests may hold that of the real one. The
-			// extension's transport sets its own.
-			t.Setenv("HOME", t.TempDir())
-			browser := transport.Start(t)
+			// extension's transport has set its own, after go built acred, which
+			// needs the real one.
+			if os.Getenv("HOME") == home {
+				t.Setenv("HOME", t.TempDir())
+			}
 			t.Setenv(browser.Env, browser.Value)
 			test(t, e, browser)
 		})
