@@ -5,7 +5,7 @@ status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T03:32:45Z
-updated: 2027-01-01T05:00:42Z
+updated: 2027-01-01T05:11:06Z
 ---
 
 Three cases on Linux in which an error does not say, or says wrongly, what the keyring holds afterward.
@@ -22,11 +22,11 @@ Three cases on Linux in which an error does not say, or says wrongly, what the k
 ## Acceptance criteria
 
 - [x] A removal that is cancelled after it began to write ends, and one cancelled before says that nothing changed
-  Evidence: ran 90b81c0db1d2: sh -c 'sh scripts/test-linux-keyring.sh | grep -e "--- PASS: TestSecretServiceCancelledDelete"'
+  Evidence: ran 70c4b722c6e9: sh -c 'out=$(sh scripts/test-linux-keyring.sh) && echo "$out" | grep -e "--- PASS: TestSecretServiceCancelledDelete " && echo "$out" | grep -e "--- PASS: TestSecretServiceInterruptedPut " && mise exec -- go test -count=1 -v ./internal/fill -run "^TestPasskeyPutBackStoreFailure$" | grep -e "--- PASS: TestPasskeyPutBackStoreFailure"'
 - [x] After a save that the keyring did not answer in time, the error says which item is in use, or how to find out
   Evidence: ran 90b81c0db1d2: sh -c 'out=$(sh scripts/test-linux-keyring.sh) && for t in UnansweredPut EarlierPut/unanswered_create "EarlierPut/unanswered_removal,_carried_out" "EarlierPut/unanswered_removal,_not_carried_out"; do echo "$out" | grep -e "--- PASS: TestSecretService$t " || exit 1; done'
 - [x] When a put-back passkey is in use and an older item could not be removed, the error says so
-  Evidence: ran 90b81c0db1d2: sh -c 'sh scripts/test-linux-keyring.sh | grep -e "--- PASS: TestSecretServiceInterruptedPut" && mise exec -- go test -count=1 -v ./internal/fill -run "^TestPasskeyPutBackStoreFailure$" | grep -e "--- PASS: TestPasskeyPutBackStoreFailure"'
+  Evidence: ran 70c4b722c6e9: sh -c 'out=$(sh scripts/test-linux-keyring.sh) && echo "$out" | grep -e "--- PASS: TestSecretServiceCancelledDelete " && echo "$out" | grep -e "--- PASS: TestSecretServiceInterruptedPut " && mise exec -- go test -count=1 -v ./internal/fill -run "^TestPasskeyPutBackStoreFailure$" | grep -e "--- PASS: TestPasskeyPutBackStoreFailure"'
 
 ## Definition of done
 

@@ -1,11 +1,11 @@
 ---
 id: ACRED-127
 title: List the accounts that can be read when one cannot
-status: todo
+status: in-progress
 type: bug
 priority: medium
 created: 2027-01-01T05:04:11Z
-updated: 2027-01-01T05:04:11Z
+updated: 2027-01-01T05:10:23Z
 ---
 
 One account or token that cannot be read makes `acred account list` and `list_accounts` fail for all the others, and with them a fill that names no account.
