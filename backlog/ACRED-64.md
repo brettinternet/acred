@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-45]
 files: [internal/backup/, internal/cli/, internal/vault/, docs/, README.md]
 created: 2026-12-31T18:05:40Z
-updated: 2027-01-01T01:08:30Z
+updated: 2027-01-01T01:26:36Z
 ---
 
 Write every account to one encrypted file, and bring them back from it, on this machine or another.
@@ -56,23 +56,23 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 ## Acceptance criteria
 
 - [x] acred backup writes every account to one encrypted file, and acred restore brings them all back into any store, on another machine too
-  Evidence: ran aacedaa4cb6e: mise exec go -- go test -count=1 -run '^(TestBackupRestoresEveryValueIntoAnotherStore|TestBackupKeepsWhatASaveWouldNowRefuse)$' ./internal/cli/
+  Evidence: ran ed4f0eac1a73: mise exec go -- go test -count=1 -run '^(TestBackupRestoresEveryValueIntoAnotherStore|TestBackupKeepsWhatASaveWouldNowRefuse)$' ./internal/cli/
 - [x] Names, sites, and usernames are not readable in the file
-  Evidence: ran aacedaa4cb6e: mise exec go -- go test -count=1 -run '^(TestBackupRestoresEveryValueIntoAnotherStore)$' ./internal/cli/
+  Evidence: ran ed4f0eac1a73: mise exec go -- go test -count=1 -run '^(TestBackupRestoresEveryValueIntoAnotherStore)$' ./internal/cli/
 - [x] A restore shows what it will change and replaces nothing without asking for that account
-  Evidence: ran aacedaa4cb6e: mise exec go -- go test -count=1 -run '^(TestRestoreAsksBeforeItReplaces|TestRestoreSaysWhatItWroteBeforeAFailure)$' ./internal/cli/
+  Evidence: ran ed4f0eac1a73: mise exec go -- go test -count=1 -run '^(TestRestoreAsksBeforeItReplaces|TestRestoreSaysWhatItWroteBeforeAFailure|TestBackupHoldsNoTokenAndRestoreAsksForCommands)$' ./internal/cli/
 - [x] A wrong passphrase or a changed file writes nothing
-  Evidence: ran aacedaa4cb6e: mise exec go -- go test -count=1 -run '^(TestRestoreRefusesADamagedFile)$' ./internal/cli/
+  Evidence: ran ed4f0eac1a73: mise exec go -- go test -count=1 -run '^(TestRestoreRefusesADamagedFile)$' ./internal/cli/
 - [x] A backup takes the approval for showing secrets, needs a terminal, and is not available to the MCP server or the extension
-  Evidence: ran aacedaa4cb6e: sh -c 'mise exec go -- go test -count=1 -run "^(TestBackupRefused|TestBackupRestoresEveryValueIntoAnotherStore)\$" ./internal/cli/ || exit 1; grep -ril backup internal/extension internal/cli/person.go internal/cli/native_host.go internal/cli/mcp.go internal/cli/mcp_save.go internal/cli/mcp_tool.go extension/*.ts; test $? -eq 1'
+  Evidence: ran ed4f0eac1a73: sh -c 'mise exec go -- go test -count=1 -run "^(TestBackupRefused|TestBackupRestoresEveryValueIntoAnotherStore)\$" ./internal/cli/ || exit 1; grep -ril backup internal/extension internal/cli/person.go internal/cli/native_host.go internal/cli/mcp.go internal/cli/mcp_save.go internal/cli/mcp_tool.go extension/*.ts; test $? -eq 1'
 - [x] docs/design.md gives the format and what it protects, and README says why to make one
-  Evidence: ran aacedaa4cb6e: sh -c 'mise exec go -- go test -count=1 -run "^TestRestoreTakesDocumentsAsDocumented\$" ./internal/cli/ && grep -q "^### Items" docs/design.md && grep -q "^### Format" docs/design.md && grep -q "The file is as safe as its passphrase" docs/design.md && grep -q "^## Back up your accounts" README.md'
+  Evidence: ran ed4f0eac1a73: sh -c 'mise exec go -- go test -count=1 -run "^TestRestoreTakesDocumentsAsDocumented\$" ./internal/cli/ && grep -q "^### Items" docs/design.md && grep -q "^### Format" docs/design.md && grep -q "The file is as safe as its passphrase" docs/design.md && grep -q "^## Back up your accounts" README.md'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran aacedaa4cb6e: mise exec -- task ci
+  Evidence: ran ed4f0eac1a73: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran aacedaa4cb6e: sh -c 'b=$(git merge-base main HEAD) && test -z "$(git diff --diff-filter=D --name-only $b HEAD)" && test -z "$(git diff --numstat $b HEAD -- "*_test.go" | awk "\$2 != 0")" && test -z "$(git diff $b HEAD -- "*_test.go" | grep "^+.*t[.]Skip")"'
+  Evidence: ran ed4f0eac1a73: sh -c 'b=$(git merge-base main HEAD) && test -z "$(git diff --diff-filter=D --name-only $b HEAD)" && test -z "$(git diff --numstat $b HEAD -- "*_test.go" | awk "\$2 != 0")" && test -z "$(git diff $b HEAD -- "*_test.go" | grep "^+.*t[.]Skip")"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed aacedaa4cb6e: Read docs/design.md Backup and Items against internal/vault; a reviewer pass on this commit's diff found the docs overstating two checks and omitting limits, and development.md stale, all fixed before the commit.
+  Evidence: claimed ed4f0eac1a73: Checked README, command help, and docs/design.md (Tokens, Items, Restoring, Passkeys) against the code after the rebase; one reviewer pass found four faults, one of them in the key-change instruction, all fixed before ed4f0ea.

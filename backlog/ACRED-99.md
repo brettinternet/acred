@@ -1,14 +1,14 @@
 ---
 id: ACRED-99
 title: Draw the popup at the text size of its design
-status: todo
+status: in-progress
 type: bug
 priority: low
 labels: [extension]
 parent: ACRED-51
 blocked_by: [ACRED-69]
 created: 2026-12-31T23:43:23Z
-updated: 2026-12-31T23:43:23Z
+updated: 2027-01-01T01:26:41Z
 ---
 
 The popup draws its text at 11.25px, and `docs/extension-ui.md` says 15px on a 20px line.
@@ -22,10 +22,14 @@ The popup draws its text at 11.25px, and `docs/extension-ui.md` says 15px on a 2
 
 ## Acceptance criteria
 
-- [ ] The popup, the form in a window, and the settings draw text at the size that docs/extension-ui.md names, in Chrome and in Chromium
+- [x] The popup, the form in a window, and the settings draw text at the size that docs/extension-ui.md names, in Chrome and in Chromium
+  Evidence: ran ac4848b6fac2: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -run 'TestPopupTextSize$' ./internal/e2e/
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran ac4848b6fac2: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran ac4848b6fac2: sh -c 'git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | awk "/^-[^-]/ { removed = 1 } /^\+.*t\.Skip/ { removed = 1 } END { exit removed }"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed ac4848b6fac2: Searched README, docs/, comments for text size, 15px, 380 and zoom; docs/extension-ui.md Type and Size lines now say what is implemented; design.md states no text size; no command help concerns it.
