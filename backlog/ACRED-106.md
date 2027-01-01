@@ -5,7 +5,7 @@ status: in-progress
 type: docs
 priority: low
 created: 2027-01-01T01:13:01Z
-updated: 2027-01-01T05:23:34Z
+updated: 2027-01-01T05:29:31Z
 ---
 
 Small inaccuracies that the third verification of ACRED-92 at e81e7af found in the documents and the help.
@@ -18,11 +18,16 @@ Small inaccuracies that the third verification of ACRED-92 at e81e7af found in t
 
 ## Acceptance criteria
 
-- [ ] docs/design.md and the help say the same as Cleanup about when values stay in the page
-- [ ] The refusal "no username field" on a sign-up form is explained in the handoff, or filed
+- [x] docs/design.md and the help say the same as Cleanup about when values stay in the page
+  Evidence: ran 22ba306b0054: sh -c '! rg -n "cleared what it wrote|first tries to|values stay in the page" docs/design.md internal/cli && mise exec -- go run ./cmd/acred fill --help | rg "A fill that succeeds without"' # Read every sentence on values staying or cleared against Cleanup, fill.go and page.js; one reviewer pass, both findings fixed. Command: old wordings gone, help carries the new sentence.
+- [x] The refusal "no username field" on a sign-up form is explained in the handoff, or filed
+  Evidence: ran 22ba306b0054: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/fill -run "TestPersonUsername" -count=1 -v | rg -e "--- PASS: TestPersonUsername/none_marked"' # The form was wrong: its username input had no autocomplete=username, which a person's fill of a form setting a password requires (design.md Registration). Details in the handoff.
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 22ba306b0054: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 22ba306b0054: sh -c 'git diff --quiet "$(git merge-base main HEAD)" HEAD -- "*_test.go"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 22ba306b0054: mise exec -- task check:format # Help, MCP description and design.md edits describe current fill.go/page.js behavior; no behavior or contract changed. README and tui.md needed no change.

@@ -1,11 +1,11 @@
 ---
 id: ACRED-123
 title: Act on a save that failed after it was written
-status: todo
+status: in-progress
 type: bug
 priority: medium
 created: 2027-01-01T04:32:31Z
-updated: 2027-01-01T04:32:31Z
+updated: 2027-01-01T05:29:29Z
 ---
 
 What calls a store does not yet use what ACRED-116 lets it say: `vault.ErrSaved`, a save that failed after the item was written and is in use, and `vault.ErrUnsettled`, one of which that is not known. Both come from the Linux keyring. The second case below can cost a passkey that works.
