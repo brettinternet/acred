@@ -24,12 +24,7 @@ Type "acred account ls"
 Enter
 Wait
 Sleep 2s
-# Password step, then the code.
-Type "acred fill"
-Enter
-Wait+Screen /Verification/
-Wait
-Sleep 2s
+# One fill signs in: the password, then the code.
 Type "acred fill"
 Enter
 Wait+Screen /Welcome/

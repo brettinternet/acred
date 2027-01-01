@@ -123,7 +123,11 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 		Name: "fill",
 		Description: "Fill a saved account into the browser. Without only, sign in: fill the username, password, " +
 			"and one-time code fields the page shows, with the account's named fields among them, and submit " +
-			"(submit defaults to true). With only, fill " +
+			"(submit defaults to true). One call goes through every page of the sign-in; ended says why it stopped: " +
+			"done (not that the site accepted it: check the page before another try, which could lock the account); asked_again (the site may have refused what asked_for names: look at the page before another try, which could lock the account); other_site; " +
+			"unclear (fill the rest with only); no_access (look at the page before another try; have the person allow the site in the extension, " +
+			"then call again); not_submitted (a person has to finish the form); out_of_time (call again, but look at the page first once a password or code was filled); " +
+			"failed (see refusal). With only, fill " +
 			"exactly those fields and do not submit (submit defaults to false). A fill that succeeds without " +
 			"submitting leaves its values in the page. " +
 			"To register, list new-password, with username if the form asks: it writes the account's password " +

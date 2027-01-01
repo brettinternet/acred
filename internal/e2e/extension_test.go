@@ -45,8 +45,6 @@ func TestExtensionWithoutCDP(t *testing.T) {
 	}
 	shows("/login")
 	e.cli(t, "", "fill", "--extension", chrometest.Instance)
-	shows("/totp")
-	e.cli(t, "", "fill", alias, "--extension", chrometest.Instance)
 	eventually(t, "the code", func() bool { return len(accepted(e.app, "/totp")) == 1 })
 	if logins := accepted(e.app, "/login"); len(logins) != 1 {
 		t.Fatalf("accepted %d passwords, want 1: %v", len(logins), e.app.Posts())

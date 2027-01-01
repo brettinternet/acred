@@ -40,30 +40,22 @@ func TestTwoStepLogin(t *testing.T) {
 			browser := startTool(t, kind, dir)
 			server := e.mcp(t)
 
-			signIn := func(login, code func()) {
+			signIn := func(fill func()) {
 				browser.open(t, e.approved+"/login")
 				browser.await(t, e, "Sign in")
-				login()
+				fill()
 				// The first snapshot after a fill must already be clean.
-				e.noSecrets(t, browser.snapshot(t))
-				browser.await(t, e, "Verification")
-				code()
 				e.noSecrets(t, browser.snapshot(t))
 				browser.await(t, e, "Signed in as "+username)
 			}
-			filled := func(o outcome, fields ...string) {
-				if o.Alias != alias || !slices.Equal(o.Filled, fields) || !o.Submitted {
-					t.Fatalf("fill = %s, want %v of %s submitted", o.raw, fields, alias)
+			filled := func(o outcome) {
+				want := []string{"username", "password", "totp"}
+				if o.Alias != alias || !slices.Equal(o.Filled, want) || !o.Submitted || o.Steps != 2 || o.Ended != "done" {
+					t.Fatalf("fill = %s, want a sign-in of %s on two pages", o.raw, alias)
 				}
 			}
-			signIn( // the CLI, without an alias
-				func() { filled(e.cli(t, "", "fill"), "username", "password") },
-				func() { filled(e.cli(t, "", "fill"), "totp") },
-			)
-			signIn( // acred mcp, without an alias
-				func() { filled(server.call(t, "", "fill", map[string]any{}), "username", "password") },
-				func() { filled(server.call(t, "", "fill", map[string]any{}), "totp") },
-			)
+			signIn(func() { filled(e.cli(t, "", "fill")) })                         // the CLI, without an alias
+			signIn(func() { filled(server.call(t, "", "fill", map[string]any{})) }) // acred mcp, without an alias
 			if logins, codes := accepted(e.app, "/login"), accepted(e.app, "/totp"); len(logins) != 2 || len(codes) != 2 {
 				t.Fatalf("accepted %d passwords and %d codes, want 2 of each: %v", len(logins), len(codes), e.app.Posts())
 			}
@@ -272,14 +264,14 @@ func TestWorkspaces(t *testing.T) {
 
 	t.Chdir(dirA)
 	e.cli(t, "", "fill", alias)
-	a.await(t, e, "Verification")
+	a.await(t, e, "Signed in as "+username)
 	b.await(t, e, "Sign in")
 	b.emptyInputs(t, 2)
 
 	a.open(t, e.approved+"/login")
 	t.Chdir(dirB)
 	serverB.call(t, "", "fill", map[string]any{"alias": alias})
-	b.await(t, e, "Verification")
+	b.await(t, e, "Signed in as "+username)
 	a.await(t, e, "Sign in")
 	a.emptyInputs(t, 2)
 
@@ -331,7 +323,8 @@ func TestConcurrentTOTP(t *testing.T) {
 	browser := startTool(t, devTools, dir)
 	server := e.mcp(t)
 	browser.open(t, e.approved+"/login")
-	e.cli(t, "", "fill", alias) // the code page needs a passed password step
+	// The code page needs a passed password step, and no more.
+	e.cli(t, "", "fill", alias, "--only", "username,password", "--submit")
 	browser.await(t, e, "Verification")
 	browser.call(t, "new_page", map[string]any{"url": e.approved + "/totp"})
 	tabs := e.cli(t, acrederr.AmbiguousTab, "fill", alias).Error.Details.Candidates
@@ -413,7 +406,7 @@ func TestMultiTab(t *testing.T) {
 	if got := server.call(t, "", "fill", map[string]any{"target": tab}); got.Alias != alias || got.Target != tab {
 		t.Fatalf("filled %s, want target %s", got.raw, tab)
 	}
-	browser.await(t, e, "Verification")
+	browser.await(t, e, "Signed in as "+username)
 	if logins := accepted(e.app, "/login"); len(logins) != 2 {
 		t.Fatalf("accepted %d passwords, want 2: %v", len(logins), e.app.Posts())
 	}
@@ -480,17 +473,8 @@ func TestAppPages(t *testing.T) {
 	}
 
 	t.Run("identifier first", func(t *testing.T) {
-		tab := open(t, "/identifier")
-		e.cli(t, "", slices.Concat([]string{"fill", alias}, tab)...)
+		e.cli(t, "", slices.Concat([]string{"fill", alias}, open(t, "/identifier"))...)
 		await(t, "/identifier", 1)
-		deadline := time.Now().Add(5 * time.Second)
-		for chrome.Eval(t, tab[3], `function () { return location.pathname === "/password" && document.readyState === "complete" }`) != "true" {
-			if time.Now().After(deadline) {
-				t.Fatal("no password page")
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-		e.cli(t, "", slices.Concat([]string{"fill", alias}, tab)...)
 		logins++
 		await(t, "/login", logins)
 	})
@@ -525,8 +509,10 @@ func TestAppPages(t *testing.T) {
 		await(t, "/combined", 1)
 	})
 	t.Run("multi-box TOTP", func(t *testing.T) {
-		fillPage(t, "/login") // /totp accepts a code only after this step
+		// /totp accepts a code only after this step.
+		fillPage(t, "/login", "--only", "username,password", "--submit")
+		codes := len(accepted(e.app, "/totp"))
 		e.cli(t, "", slices.Concat([]string{"fill", alias}, open(t, "/totp/multi"))...)
-		await(t, "/totp", 1)
+		await(t, "/totp", codes+1)
 	})
 }

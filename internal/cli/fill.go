@@ -78,9 +78,11 @@ func fillCommand(deps Dependencies, out io.Writer) *urfave.Command {
 		ArgsUsage: "[name]",
 		Description: `Without --only, a fill signs in: it fills the sign-in fields the page shows
 (username, password, TOTP code, and the account's further fields) and
-submits. With --only it fills exactly the fields listed and does not submit.
---submit and --no-submit override either default. A fill that succeeds without
-submitting leaves its values in the page.
+submits. It follows the sign-in through the pages after it, giving a password
+or a code at most once. With --only it fills exactly the fields listed and does
+not submit, and a fill with --only or --no-submit fills one page. --submit and
+--no-submit override either default. A fill that succeeds without submitting
+leaves its values in the page.
 Without a name, exactly one open tab (or the --target one) must be on a
 site of exactly one saved account.
 
@@ -102,7 +104,7 @@ acred fill is an agent's fill, also when you type it. An account set to deny wit
 acred account edit --agents is refused, and one set to confirm takes your
 approval, outside the terminal.
 
-   acred fill                                    any step of a sign-in
+   acred fill                                    sign in, page by page
    acred fill github                             the same, naming the account
    acred fill github --only password --submit    confirm the password
    acred fill github --only username,password    fill two fields of a larger form
@@ -196,6 +198,12 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 	submitted := "submitted"
 	if !result.Submitted {
 		submitted = "not submitted"
+	}
+	if result.Steps > 1 {
+		submitted += fmt.Sprintf(" over %d pages", result.Steps)
+	}
+	if ending := result.Ending(); ending != "" {
+		submitted += "; " + ending
 	}
 	name, why := accountOf(result)
 	_, err = fmt.Fprintf(out, "Filled %s of %s on %s (target %s), %s%s\n",

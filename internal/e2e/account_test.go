@@ -692,9 +692,9 @@ func TestUnexpectedFailure(t *testing.T) {
 	p.says(t, "The extension stopped before it answered.")
 	p.choose(t, alias)
 	p.closes(t)
-	p.at(t, id, p.approved+"/totp")
+	p.at(t, id, p.approved+"/home")
 
-	p.x.Click(t, p.approved+"/totp")
+	p.x.Click(t, p.approved+"/home")
 	f := p.change(t, "")
 	f.typed(t, "alias", "made")
 	breakOnce("chrome.action", "setBadgeText")

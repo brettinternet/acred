@@ -104,6 +104,8 @@ type outcome struct {
 	Target    string   `json:"target"`
 	Filled    []string `json:"filled"`
 	Submitted bool     `json:"submitted"`
+	Steps     int      `json:"steps"`
+	Ended     string   `json:"ended"`
 	Error     *struct {
 		Code    string `json:"code"`
 		Details struct {

@@ -2,15 +2,15 @@
 
 Each directory is one thing acred does, to copy and run.
 
-| Directory                              | Shows                                                               |
-| -------------------------------------- | ------------------------------------------------------------------- |
-| [`sign-in`](sign-in)                   | a password and then a code, and the refusal on a look-alike site    |
-| [`register`](register)                 | a test user with a generated password that nobody sees              |
-| [`password-manager`](password-manager) | values that stay in another manager                                 |
-| [`ci`](ci)                             | the file store with a key from a CI secret                          |
-| [`agent-devtools`](agent-devtools)     | an agent that signs in with Chrome DevTools MCP, without the secret |
-| [`agent-playwright`](agent-playwright) | the same with Playwright MCP                                        |
-| [`agent-save`](agent-save)             | an agent that saves the accounts it creates, and no others          |
+| Directory                              | Shows                                                                        |
+| -------------------------------------- | ---------------------------------------------------------------------------- |
+| [`sign-in`](sign-in)                   | a password and then a code in one fill, and the refusal on a look-alike site |
+| [`register`](register)                 | a test user with a generated password that nobody sees                       |
+| [`password-manager`](password-manager) | values that stay in another manager                                          |
+| [`ci`](ci)                             | the file store with a key from a CI secret                                   |
+| [`agent-devtools`](agent-devtools)     | an agent that signs in with Chrome DevTools MCP, without the secret          |
+| [`agent-playwright`](agent-playwright) | the same with Playwright MCP                                                 |
+| [`agent-save`](agent-save)             | an agent that saves the accounts it creates, and no others                   |
 
 All of them need:
 

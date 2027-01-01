@@ -35,8 +35,7 @@ Then, in a repository of your own:
 Its "Sign in" step shows:
 
 ```text
-Filled username, password of account "example" on http://localhost:8765 (target 79EFFBAEE23E65CE3784E8EC37A63A2C), submitted
-Filled totp of account "example" on http://localhost:8765 (target 79EFFBAEE23E65CE3784E8EC37A63A2C), submitted
+Filled username, password, totp of account "example" on http://localhost:8765 (target 79EFFBAEE23E65CE3784E8EC37A63A2C), submitted over 2 pages
 ```
 
 To sign in to your own application, save its account instead and start it where the workflow starts

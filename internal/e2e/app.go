@@ -93,6 +93,35 @@ const combinedForm = `<h1>Sign in with a code</h1><form method="post" action="/c
 	`<label>Verification code <input name="code" autocomplete="one-time-code" inputmode="numeric"></label>
 <button>Sign in</button></form>`
 
+// What a page after a sign-in may show, none of which is part of it.
+const afterSignIn = `<form action="/"><input type="search" name="q" aria-label="Search"></form>
+<form method="post" action="/newsletter"><label>Email <input name="email" type="email"></label>
+<button>Subscribe</button></form>`
+
+// Asks for the username, the password, and the code in one document, which
+// swaps its forms by script once the server has answered.
+const stepsPage = `<h1>Sign in (one document)</h1><div id="step"></div><p id="status"></p><script>
+const box = document.getElementById("step");
+const status = document.getElementById("status");
+const known = new URLSearchParams();
+const show = (inputs, path, then) => {
+  box.innerHTML = '<form>' + inputs + '<button>Next</button></form>';
+  box.firstChild.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    for (const [name, value] of new FormData(e.target)) known.set(name, value);
+    const res = await fetch(path, {method: "POST", body: known});
+    if (res.ok) then();
+    else status.textContent = "Wrong. Try again";
+  });
+};
+show('` + userInput + `', "/identifier", () =>
+  show('` + passwordInput + `', "/login", () =>
+    show('<label>Verification code <input name="code" autocomplete="one-time-code"></label>', "/totp", () => {
+      box.remove();
+      status.textContent = "Signed in";
+    })));
+</script>`
+
 const newPasswordInput = `<label>New password <input name="password" type="password" autocomplete="new-password"></label>
 <label>Confirm password <input name="confirm" type="password" autocomplete="new-password"></label>`
 
@@ -126,6 +155,17 @@ var pages = map[string]string{
 	"/login": `<h1>Sign in</h1><form method="post" action="/login">` + credentials + `<button>Sign in</button></form>`,
 
 	"/identifier": `<h1>Who are you?</h1><form method="post" action="/identifier">` + userInput + `<button>Next</button></form>`,
+
+	"/steps": stepsPage,
+
+	// The next page is of another site.
+	"/away": `<h1>Who are you?</h1><form method="post" action="/away">` + userInput + `<button>Next</button></form>`,
+
+	// The server takes long to answer.
+	"/slow": `<h1>Who are you?</h1><form method="post" action="/slow">` + userInput + `<button>Next</button></form>`,
+
+	// A sign-in that asks for no code, and a page with other forms after it.
+	"/trusted": `<h1>Welcome back</h1><form method="post" action="/trusted">` + passwordInput + `<button>Sign in</button></form>`,
 
 	"/shadow": `<h1>Sign in (shadow DOM)</h1><div id="host"></div><script>
 document.getElementById("host").attachShadow({mode: "open"}).innerHTML =
@@ -193,7 +233,11 @@ func (a *App) Approved() http.Handler {
 		write(w, http.StatusOK, body+"</ul>")
 	})
 	mux.HandleFunc("GET /password", func(w http.ResponseWriter, r *http.Request) {
-		write(w, http.StatusOK, `<h1>Enter your password</h1><form method="post" action="/login">
+		action := "/login"
+		if r.URL.Query().Has("slow") {
+			action += "?slow=1"
+		}
+		write(w, http.StatusOK, `<h1>Enter your password</h1><form method="post" action="`+action+`">
 <input type="hidden" name="username" value="`+html.EscapeString(r.URL.Query().Get("username"))+`">`+
 			passwordInput+`<button>Sign in</button></form>`)
 	})
@@ -218,7 +262,33 @@ func (a *App) Approved() http.Handler {
 	mux.HandleFunc("POST /passkey/register", a.postPasskey)
 	mux.HandleFunc("GET /passkey/request", a.getPasskeyRequest)
 	mux.HandleFunc("POST /passkey/login", a.postPasskeyLogin)
-	mux.HandleFunc("POST /login", a.postPassword)
+	mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("slow") {
+			time.Sleep(7 * time.Second)
+		}
+		a.postPassword(w, r)
+	})
+	mux.HandleFunc("POST /away", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, a.UnapprovedURL+"/login", http.StatusSeeOther)
+	})
+	mux.HandleFunc("POST /slow", func(w http.ResponseWriter, r *http.Request) {
+		username := r.PostFormValue("username")
+		a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: username == a.Username})
+		// Longer than a next step is looked for on a page that has loaded, and
+		// than a call to the page may take.
+		time.Sleep(7 * time.Second)
+		http.Redirect(w, r, "/password?slow=1&username="+url.QueryEscape(username), http.StatusSeeOther)
+	})
+	mux.HandleFunc("POST /trusted", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: r.PostFormValue("password") == a.Password})
+		write(w, http.StatusOK, "<h1>Welcome</h1>"+afterSignIn)
+	})
+	mux.HandleFunc("POST /newsletter", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		a.record(Post{Path: r.URL.Path, Form: r.PostForm})
+		write(w, http.StatusOK, "<h1>Subscribed</h1>")
+	})
 	mux.HandleFunc("POST /login/account", func(w http.ResponseWriter, r *http.Request) {
 		ok := r.PostFormValue("account") == AccountID && a.passwordOK(r)
 		a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: ok})
@@ -244,7 +314,7 @@ func (a *App) Approved() http.Handler {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
-		write(w, http.StatusOK, "<h1>Welcome</h1><p>Signed in as "+html.EscapeString(a.Username)+"</p>")
+		write(w, http.StatusOK, "<h1>Welcome</h1><p>Signed in as "+html.EscapeString(a.Username)+"</p>"+afterSignIn)
 	})
 	mux.HandleFunc("GET /redirect", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, a.UnapprovedURL+"/login", http.StatusFound)
@@ -332,7 +402,8 @@ func (a *App) postPassword(w http.ResponseWriter, r *http.Request) {
 	ok := a.passwordOK(r)
 	a.record(Post{Path: r.URL.Path, Form: r.PostForm, OK: ok})
 	if !ok {
-		write(w, http.StatusUnauthorized, "<h1>Wrong username or password</h1>")
+		// As sites do, it asks again.
+		write(w, http.StatusUnauthorized, "<h1>Wrong username or password</h1>"+pages["/login"])
 		return
 	}
 	setCookie(w, pendingCookie)

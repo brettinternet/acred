@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -166,6 +168,61 @@ func TestRefusedOn(t *testing.T) {
 		if _, got := refusedOn(tc.newestFirst, site, now); got != tc.want {
 			t.Errorf("%s: refused = %v", name, got)
 		}
+	}
+}
+
+// A sign-in over several pages is one entry, which says how it ended, and one
+// that was submitted is no refusal for the popup to report.
+func TestActivityOfAFollowedSignIn(t *testing.T) {
+	h := newHarness(t)
+	log := &activity.Log{Path: filepath.Join(t.TempDir(), "activity.jsonl")}
+	h.deps.Activity = log
+	h.add(t, "site", "https://example.com", testSeed)
+	h.browser.pages = []fill.Page{{ID: "P1", URL: "https://example.com/login"}}
+	s := serveMCP(t, h.deps)
+	for _, later := range [][]laterPage{
+		{{"https://example.com", []string{"totp"}}},
+		{{"https://example.com", []string{"password"}}},
+	} {
+		h.browser.first, h.browser.later, h.browser.submits = []string{"username", "password"}, later, 0
+		s.call(t, false, "fill", map[string]any{"alias": "site"})
+	}
+	// One cancelled after the password was sent, with a code still to give.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	fills := 0
+	h.browser.first, h.browser.later, h.browser.submits = []string{"username"}, []laterPage{{"https://example.com", []string{"password"}}}, 0
+	h.browser.filling = func() {
+		if fills++; fills == 2 {
+			cancel()
+		}
+	}
+	connect := func(context.Context) (Browser, error) { return h.browser, nil }
+	_, err := recorded{operations{h.deps, mcpGrant(savePolicy{})}}.fill(ctx, connect, fill.Options{Alias: "site", TargetID: "P1"})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled fill = %v", err)
+	}
+	entries, err := log.Entries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		if e.Operation != "fill" {
+			continue
+		}
+		got = append(got, fmt.Sprintf("%s %s %s %v", e.Origin, strings.Join(e.Fields, ","), e.Result, e.Submitted))
+		if agentRefusal(e) {
+			t.Errorf("%s is a refusal", e.Result)
+		}
+	}
+	want := []string{
+		"https://example.com username,password cancelled true",
+		"https://example.com username,password asked_again true",
+		"https://example.com username,password,totp ok false",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("activity = %q, want %q", got, want)
 	}
 }
 

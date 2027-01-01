@@ -49,6 +49,8 @@ type Entry struct {
 	Origin     string   `json:"origin,omitempty"`
 	Fields     []string `json:"fields,omitempty"` // names alone
 	Result     string   `json:"result"`
+	// Submitted marks a sign-in that did not end well after it was submitted.
+	Submitted bool `json:"submitted,omitempty"`
 	// Accounts is how many an import, backup, restore, or export was of.
 	Accounts int `json:"accounts,omitempty"`
 }

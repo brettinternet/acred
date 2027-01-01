@@ -224,10 +224,20 @@ export async function fill(alias: string, atOnce: boolean): Promise<void> {
       error = answered.error;
       choose =
         atOnce && ["ambiguous_account", "no_matching_account"].includes(error?.code as string);
+      // A sign-in that got past its first page says how it ended. One that did
+      // not end well says so, and what to do. A first page that was left to the
+      // person is theirs to finish, with the cursor in it.
+      const { ended: how, steps, advice = "", refusal, submitted } = answered.result ?? {};
+      const toThem = how === "not_submitted" && steps === 1;
+      if (how === "failed") {
+        error = refusal;
+      } else if (advice && !toThem) {
+        error = { code: how!, message: advice };
+      }
       // A refusal that says "this account" also says which, for the shortcut and
       // the menu, which named none.
       running.alias = answered.result?.alias ?? (alias || String(error?.details?.alias ?? ""));
-      done = !!answered.result?.submitted;
+      done = !!submitted && (how ?? "done") === "done";
     }
   } catch {
     error = unavailable(`the extension failed; ${left}`).error;

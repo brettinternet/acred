@@ -10,7 +10,7 @@
 usernames, passwords, and TOTP codes in Chrome from your operating system's secret store, and only
 on the sites each account allows. There is no cloud service or vault to unlock.
 
-![Two fills sign in with a password and a code, and a third refuses a look-alike site](docs/demo.gif)
+![One fill signs in with a password and a code, and another refuses a look-alike site](docs/demo.gif)
 
 ## How it works
 
@@ -27,7 +27,7 @@ flowchart LR
     acred <-->|"secrets"| store[("Keychain, keyring,<br/>or encrypted files")]
 ```
 
-A sign-in takes one `fill` per step:
+One `fill` signs in, page by page:
 
 ```mermaid
 sequenceDiagram
@@ -36,14 +36,14 @@ sequenceDiagram
     participant A as acred
     participant S as Secret store
     G->>C: open github.com/login
-    loop each step: password, then code
-        G->>A: fill
+    G->>A: fill
+    loop each page: password, then code
         A->>C: check the site, find the fields
-        Note over C,A: wrong site: refuse, read no secret
+        Note over C,A: wrong site: read no secret
         A->>S: read the secret
         A->>C: fill and submit
-        A-->>G: what was filled, not the values
     end
+    A-->>G: what was filled, not the values
     G->>C: continue, signed in
 ```
 
@@ -89,7 +89,7 @@ open -na 'Google Chrome' --args --user-data-dir="$PWD/.acred/profile" --remote-d
 Then, from the same directory:
 
 ```sh
-acred fill                                    # fill and submit whatever step the page shows
+acred fill                                    # sign in, through every page that asks
 acred fill github                             # the same, naming the account
 acred fill github --only password --submit    # confirm the password
 acred doctor                                  # what is wrong with the store or browser, and the fix
@@ -161,8 +161,10 @@ The agent opens the page and calls `fill`. It learns what happened, not what was
     "alias": "github",
     "target": "79EFFBAEE23E65CE3784E8EC37A63A2C",
     "origin": "https://github.com",
-    "filled": ["username", "password"],
-    "submitted": true
+    "filled": ["username", "password", "totp"],
+    "submitted": true,
+    "steps": 2,
+    "ended": "done"
 }
 ```
 

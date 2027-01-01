@@ -230,10 +230,6 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 	p.focused(t, alias)
 	p.press(t, p.x.Popup(t), "Enter")
 	p.closes(t)
-	p.at(t, id, totpPage)
-	p.x.Click(t, totpPage)
-	p.choose(t, alias)
-	p.closes(t)
 	p.at(t, id, p.approved+"/home")
 	if len(accepted(p.app, "/login")) != 1 || len(accepted(p.app, "/totp")) != 1 {
 		t.Fatalf("posts = %v", p.app.Posts())
@@ -248,8 +244,9 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 	p.shows(t, "Filling…")
 	p.socketRefused(t, tab)
 	p.x.ClosePopup(t)
-	p.badge(t, "✓")
+	// The code is sent first, and acred then looks for a password page.
 	p.at(t, id, p.approved+"/home")
+	p.badge(t, "✓")
 	p.badge(t, "")
 	p.x.Click(t, p.approved+"/home")
 	p.shows(t, alias)
@@ -274,6 +271,14 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 	p.x.Click(t, login)
 	p.shows(t, alias)
 	p.noSecrets(t, p.x.Eval(t, p.x.Popup(t), `function () { return document.body.innerHTML }`))
+
+	// The click's access ends where the sign-in moves to another origin, and the
+	// popup says to click again.
+	p.x.ClosePopup(t)
+	p.goTo(t, id, p.approved+"/away")
+	p.x.Click(t, p.approved+"/away")
+	p.choose(t, alias)
+	p.shows(t, "acred has no access to what the browser shows now")
 }
 
 // TestPopupUsernames shows each username under its name, once where they are the
@@ -350,7 +355,7 @@ func TestPersonShortcutAndRefusal(t *testing.T) {
 	p.x.ClosePopup(t)
 	p.shortcut(t)
 	p.badge(t, "✓")
-	p.at(t, id, p.approved+"/totp")
+	p.at(t, id, p.approved+"/home")
 	if p.x.PopupOpen(t) {
 		t.Fatal("the shortcut opened the popup for one account")
 	}
@@ -470,13 +475,13 @@ func TestPersonSignsInFromTheMenu(t *testing.T) {
 	p.x.ClosePopup(t)
 	p.menu(t)
 	p.badge(t, "✓")
-	p.at(t, id, p.approved+"/totp")
+	p.at(t, id, p.approved+"/home")
 	if p.x.PopupOpen(t) {
 		t.Fatal("the menu opened the popup for one account")
 	}
 
 	// Several: the popup it opens lists them, and fills the one chosen.
-	p.save(t, vault.Account{Alias: "second", Origins: []string{p.approved}, Username: "bob", Password: password})
+	p.save(t, vault.Account{Alias: "second", Origins: []string{p.approved}, Username: username, Password: password})
 	p.goTo(t, id, login)
 	posts := len(p.app.Posts())
 	p.menu(t)
@@ -484,7 +489,7 @@ func TestPersonSignsInFromTheMenu(t *testing.T) {
 	if got := p.x.Eval(t, id, chrometest.Values); got != `["",""]` || len(p.app.Posts()) != posts {
 		t.Fatalf("values = %s, posts = %v", got, p.app.Posts())
 	}
-	p.choose(t, alias)
+	p.choose(t, "second")
 	p.closes(t)
 	p.at(t, id, p.approved+"/totp")
 }

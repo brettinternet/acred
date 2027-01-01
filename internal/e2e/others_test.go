@@ -185,7 +185,8 @@ func TestPopupOtherSites(t *testing.T) {
 		t.Fatalf("after = %+v, want %+v", after, expected)
 	}
 	p.press(t, p.x.Popup(t), "Enter")
-	p.closes(t)
+	// The application takes no such username, and shows its form again.
+	p.says(t, "The site asked for the password again and may have refused it; look at the page before another try, which could lock the account.")
 	eventually(t, "the sign-in of the added account", func() bool {
 		posts := p.app.Posts()
 		return len(posts) == 1 && posts[0].Form.Get("username") == mover && posts[0].Form.Get("password") == password
@@ -319,7 +320,7 @@ func TestPopupSearch(t *testing.T) {
 	p.typed(t, alias)
 	p.press(t, p.x.Popup(t), "Enter")
 	p.closes(t)
-	p.at(t, id, p.approved+"/totp")
+	p.at(t, id, p.approved+"/home")
 	p.goTo(t, id, login)
 
 	// A tab with no website has them all, and nothing to add or to fill.

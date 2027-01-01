@@ -75,6 +75,15 @@ type fakeBrowser struct {
 	origin string
 	// filling runs while a fill is on its way to the page.
 	filling func()
+	// later are the pages that come after each submit, in turn.
+	first   []string // the fields of the first page, if not the username and password
+	later   []laterPage
+	submits int
+}
+
+type laterPage struct {
+	origin string
+	filled []string
 }
 
 func (b *fakeBrowser) Pages(context.Context) ([]fill.Page, error) { return b.pages, nil }
@@ -95,12 +104,30 @@ func (b *fakeBrowser) Call(_ context.Context, op string, arg any) (json.RawMessa
 	if op == "fill" && b.filling != nil {
 		b.filling()
 	}
-	var parsed struct{ Only []string }
+	var parsed struct {
+		Only []string
+		Next bool
+	}
 	data, _ := json.Marshal(arg)
 	_ = json.Unmarshal(data, &parsed)
+	// What comes after a sign-in here is a form for a new password, which ends it
+	// at once.
+	if op == "submit" {
+		b.submits++
+	}
+	if b.submits > 0 && b.submits <= len(b.later) {
+		page := b.later[b.submits-1]
+		return json.Marshal(map[string]any{"origin": page.origin, "filled": page.filled, "left": true})
+	}
+	if op == "detect" && parsed.Next {
+		return json.Marshal(map[string]any{"code": "no_field", "message": "a new password", "newPassword": true})
+	}
 	filled := parsed.Only
 	if filled == nil {
 		filled = []string{"username", "password"}
+		if b.first != nil {
+			filled = b.first
+		}
 	}
 	return json.Marshal(map[string]any{"origin": cmp.Or(b.origin, "https://example.com"), "filled": filled, "left": true})
 }
@@ -650,7 +677,7 @@ func TestFill(t *testing.T) {
 	h := newHarness(t)
 	h.add(t, "site", "https://example.com", testSeed)
 
-	want := `{"alias":"site","target":"P1","origin":"https://example.com","filled":["username","password"],"submitted":true}` + "\n"
+	want := `{"alias":"site","target":"P1","origin":"https://example.com","filled":["username","password"],"submitted":true,"steps":1,"ended":"done"}` + "\n"
 	for _, args := range [][]string{{"fill", "site", "--json"}, {"fill", "--json"}} {
 		out, errOut := h.run(t, ExitOK, args...)
 		if out != want || errOut != "" {

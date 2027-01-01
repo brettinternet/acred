@@ -71,17 +71,28 @@ type fakeBrowser struct {
 	filled  scriptArgs
 	openErr error
 	during  map[string]func() // runs while an operation is on its way
+
+	// later are the pages that come after each submit, in turn. With none, what
+	// comes after is a form for a new password, which ends a sign-in at once.
+	later []fakePage
+	left  bool // the realm's document was replaced
 }
 
 func (b *fakeBrowser) Pages(context.Context) ([]Page, error) { return b.pages, nil }
 
-func (b *fakeBrowser) Open(context.Context, string) (Realm, error) { return b, b.openErr }
+func (b *fakeBrowser) Open(context.Context, string) (Realm, error) {
+	b.left = false
+	return b, b.openErr
+}
 
 func (b *fakeBrowser) Close() error { return nil }
 
 func (b *fakeBrowser) ScriptDigest() string { return ScriptDigest() }
 
 func (b *fakeBrowser) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
+	if b.left {
+		return nil, ErrGone
+	}
 	b.ops = append(b.ops, op)
 	if during := b.during[op]; during != nil {
 		delete(b.during, op)
@@ -94,6 +105,12 @@ func (b *fakeBrowser) Call(ctx context.Context, op string, arg any) (json.RawMes
 		b.filled = arg.(scriptArgs)
 	}
 	s := b.steps[op]
+	if op == "detect" && arg.(scriptArgs).Next && b.later == nil {
+		s = step{reply: scriptReply{Code: acrederr.NoField, NewPassword: true}}
+	}
+	if op == "submit" && len(b.later) > 0 {
+		b.turn()
+	}
 	if s.hang {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -145,6 +162,7 @@ func newFixture(t *testing.T) *fixture {
 		Queue:       &totp.Queue{CacheDir: fx.cache, Now: now},
 		CallTimeout: 50 * time.Millisecond,
 		SubmitWait:  10 * time.Millisecond,
+		LookWait:    50 * time.Millisecond,
 	}
 	return fx
 }
@@ -373,7 +391,12 @@ func TestAfterDetection(t *testing.T) {
 					t.Errorf("details = %v, want submitted %v, unsure %v", e.Details, tc.submitted, tc.unsure)
 				}
 			}
-			if got := fx.browser.ops[len(fx.browser.ops)-1]; got != tc.lastOp {
+			// What comes after a submit is looked for once the first page is done.
+			ops := fx.browser.ops
+			if i := slices.Index(ops, "ready"); i >= 0 {
+				ops = ops[:i]
+			}
+			if got := ops[len(ops)-1]; got != tc.lastOp {
 				t.Errorf("ops = %v, want last %s", fx.browser.ops, tc.lastOp)
 			}
 			if out := fmt.Sprintf("%+v %v", result, err); strings.Contains(out, testPassword) {
@@ -557,7 +580,7 @@ func TestRefusalOfAGrantedListNamesNoSite(t *testing.T) {
 	fx.browser.pages = []Page{{ID: "P2", URL: "https://other.example/"}}
 	fx.filler.Browser = grantedOnly{fx.browser}
 	page := "unset"
-	_, err := fx.filler.Fill(t.Context(), Options{Alias: "site", Found: func(_, p string) { page = p }})
+	_, err := fx.filler.Fill(t.Context(), Options{Alias: "site", Found: func(_, p string, _ []string) { page = p }})
 	wantError(t, err, acrederr.NotPermitted)
 	if page != "" {
 		t.Errorf("page = %q", page)
