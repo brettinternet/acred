@@ -516,10 +516,7 @@ function acred(op, arg) {
     const read = told(el).map((text) => phrase(text, false));
     // A form's prefix says nothing of what the input takes.
     const named = [el.name, el.id].map((text) =>
-      (text.endsWith("]") ? text.slice(text.lastIndexOf("[") + 1, -1) : text).replace(
-        /^([a-z]+-\d+-|id_)/i,
-        "",
-      ),
+      (text.match(/\[([^[\]]+)\]$/)?.[1] ?? text).replace(/^([a-z]+-\d+-|id_)/i, ""),
     );
     const isNamed = (text) => phrase(text, true) === "current" && wordsOf(text).some(isSecret);
     return (
