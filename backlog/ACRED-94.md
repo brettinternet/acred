@@ -6,7 +6,7 @@ type: bug
 priority: low
 labels: [security, cdp]
 created: 2026-12-31T22:21:42Z
-updated: 2027-01-01T03:35:01Z
+updated: 2027-01-01T03:35:44Z
 ---
 
 Three rare cases that ACRED-82 leaves, in which the error says something untrue or too little about which passkey an account holds.
@@ -28,7 +28,7 @@ Seen by the verifier of ACRED-82 at 3b1858a, in `internal/fill/passkey.go` and `
 - [x] Every error about a passkey that could not be taken out or put back says what to do
   Evidence: ran 81e91d828a26: sh -c 'mise exec -- go test -count=1 -v ./internal/fill -run "^TestPasskeyNotUndone$" | grep -e "--- PASS: TestPasskeyNotUndone"'
 - [x] On Linux, a save that is cancelled while it writes leaves either the old item or the new one, and says which
-  Evidence: ran 3b11966bf1e3: sh -c 'sh scripts/test-linux-keyring.sh | grep -e "--- PASS: TestSecretServiceCancelledPut"'
+  Evidence: ran 81e91d828a26: sh -c 'sh scripts/test-linux-keyring.sh | grep -e "--- PASS: TestSecretServiceCancelledPut"'
 
 ## Definition of done
 
