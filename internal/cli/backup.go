@@ -130,7 +130,7 @@ func backUp(ctx context.Context, cmd *urfave.Command, deps Dependencies, out, er
 	if err != nil {
 		return vault.Explain(noBackup, err)
 	}
-	if err := backup.Write(path, sealed); err != nil {
+	if err := backup.Write(path, sealed, backup.Temp); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(out, "Backed up %s to %s\n", accountCount(len(approved)), path)

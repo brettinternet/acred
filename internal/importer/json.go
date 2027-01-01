@@ -60,40 +60,6 @@ func decode(data []byte, v any) error {
 	return fmt.Errorf("line %d of the file cannot be read; it is damaged, or not an export that acred knows", line)
 }
 
-// The kinds of item of a Bitwarden export, by their numbers.
-var bitwardenKinds = map[int]string{
-	2: "secure note", 3: "card", 4: "identity", 5: "SSH key",
-	6: "bank account", 7: "driving licence", 8: "passport",
-}
-
-// unknownKind is an entry whose kind acred does not know.
-const unknownKind = "entry of an unknown kind"
-
-type bitwardenItem struct {
-	Type         int     `json:"type"`
-	Name         string  `json:"name"`
-	Notes        string  `json:"notes"`
-	DeletedDate  *string `json:"deletedDate"`
-	ArchivedDate *string `json:"archivedDate"`
-	Fields       []struct {
-		Name  string `json:"name"`
-		Value string `json:"value"`
-		Type  int    `json:"type"` // 0 text, 1 hidden, 2 boolean, 3 linked
-	} `json:"fields"`
-	Login *struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-		TOTP     string `json:"totp"`
-		URIs     []struct {
-			URI   string `json:"uri"`
-			Match *int   `json:"match"`
-		} `json:"uris"`
-		Passkeys []json.RawMessage `json:"fido2Credentials"`
-	} `json:"login"`
-	PasswordHistory []json.RawMessage `json:"passwordHistory"`
-	Attachments     []json.RawMessage `json:"attachments"`
-}
-
 // parseBitwarden reads the JSON export of Bitwarden.
 func parseBitwarden(data []byte) (File, error) {
 	// An encrypted export is told before the rest is read.
@@ -121,7 +87,7 @@ func parseBitwarden(data []byte) (File, error) {
 	}
 	var file File
 	for _, item := range export.Items {
-		if item.Type != 1 {
+		if item.Type != bitwardenLoginItem {
 			kind, ok := bitwardenKinds[item.Type]
 			if !ok {
 				kind = unknownKind
@@ -135,9 +101,9 @@ func parseBitwarden(data []byte) (File, error) {
 			for _, u := range in.URIs {
 				site := Site{URL: u.URI}
 				switch {
-				case u.Match != nil && *u.Match == 4:
+				case u.Match != nil && *u.Match == matchRegexp:
 					site.Refuse = "a pattern (a regular expression)"
-				case u.Match != nil && *u.Match == 5:
+				case u.Match != nil && *u.Match == matchNever:
 					site.Refuse = "set never to be filled there"
 				}
 				if u.URI != "" {
@@ -150,11 +116,11 @@ func parseBitwarden(data []byte) (File, error) {
 		}
 		for _, f := range item.Fields {
 			switch {
-			case (f.Type == 0 || f.Type == 1) && f.Value != "":
+			case (f.Type == fieldText || f.Type == fieldHidden) && f.Value != "":
 				login.Fields = append(login.Fields, Field{Name: f.Name, Value: f.Value})
-			case f.Type == 2 || f.Type == 3:
+			case f.Type == fieldBoolean || f.Type == fieldLinked:
 				login.left(fmt.Sprintf("the field %q, which is not text", f.Name))
-			case f.Type != 0 && f.Type != 1:
+			case f.Type != fieldText && f.Type != fieldHidden:
 				login.left(fmt.Sprintf("the field %q, which is of an unknown type", f.Name))
 			}
 		}

@@ -32,6 +32,12 @@ func TestOperationsOutsideTheGrant(t *testing.T) {
 		if _, err := ops.setAgents(t.Context(), "site", vault.AgentsDeny); !acrederr.IsCode(err, acrederr.NotPermitted) {
 			t.Errorf("%s edit = %v", name, err)
 		}
+		if _, err := ops.approveExport(t.Context()); !acrederr.IsCode(err, acrederr.NotPermitted) {
+			t.Errorf("%s export = %v", name, err)
+		}
+	}
+	if _, err := (operations{deps, tuiGrant}).approveExport(t.Context()); !acrederr.IsCode(err, acrederr.NotPermitted) {
+		t.Errorf("terminal UI export = %v", err)
 	}
 }
 

@@ -86,6 +86,7 @@ be a Chromium-based one, started for debugging or with the acred extension.
    acred mcp            let an agent do the same
    acred backup         write every account to an encrypted file
    acred import         add the logins of another password manager
+   acred export         write every account for another password manager
 
 With no arguments at a terminal, acred shows the accounts, as acred tui does.
 
@@ -123,6 +124,7 @@ $ACRED_STORE_KEY_FILE; $ACRED_STORE_PATH moves its directory.`,
 			backupCommand(deps, out, errOut),
 			restoreCommand(deps, out, errOut),
 			importCommand(deps, out),
+			exportCommand(deps, out),
 			fillCommand(deps, out),
 			mcpCommand(build, deps, errOut),
 			tuiCommand(deps, out),

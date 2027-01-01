@@ -101,6 +101,7 @@ acred account rm github                       # remove one, after asking
 acred backup accounts.acred                   # every account, in one encrypted file
 acred restore accounts.acred                  # bring them back, here or on another machine
 acred import passwords.csv                    # add the logins another password manager exported
+acred export accounts.json                    # leave: every account, not encrypted
 ```
 
 `--help` on any command lists the rest.
@@ -365,6 +366,15 @@ token; save those again with `acred token add`. Try it after
 making it, since a passphrase mistyped the same way twice cannot be noticed. To move to another machine,
 copy the file there and restore it; restoring asks before it replaces an account or saves a command. See
 [backup](docs/design.md#backup).
+
+## Leave
+
+`acred export accounts.json` writes every account in the format of a Bitwarden export, which Bitwarden,
+Vaultwarden, and KeePassXC import. **The file is not encrypted**: anyone who can read it has
+every password and TOTP secret in it. acred warns, takes the approval that showing a password takes, and
+lists what the file cannot hold, such as passkeys, values that commands print, and site patterns. Delete
+the file once you have imported it; to keep a copy, [back up](#back-up-your-accounts) instead. See
+[export](docs/design.md#export).
 
 ## Choose the sites
 

@@ -180,7 +180,7 @@ func (o operations) withheld() error {
 }
 
 // askToReveal asks the person whether secrets may be handed out: one value to
-// show or copy, or all of them in a backup.
+// show or copy, or all of them in a backup or an export.
 func (o operations) askToReveal(ctx context.Context, change confirm.Change) error {
 	allow := " · set " + o.grant.secretsSetting + " to allow"
 	if _, err := change.Text(); err != nil {
@@ -200,7 +200,7 @@ func (o operations) askToReveal(ctx context.Context, change confirm.Change) erro
 	case errors.Is(err, extension.ErrQuestionOpen):
 		return notPermitted("another question is open; answer it, then try again", nil)
 	case errors.Is(err, errDeclined), errors.Is(err, errUnanswered):
-		if change.Operation == confirm.Backup {
+		if change.Operation == confirm.Backup || change.Operation == confirm.Export {
 			return notPermitted("not approved", nil)
 		}
 		return notPermitted("not approved, so nothing was shown or copied", nil)

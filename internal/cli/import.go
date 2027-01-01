@@ -372,15 +372,7 @@ func cut(text string) string {
 func listImport(out io.Writer, plan importPlan) error {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "NAME\tUSERNAME\tSITES\tIMPORT")
-	// Each thing left out, with the logins that have it, in the order first met.
-	var what []string
-	of := map[string][]string{}
-	leave := func(thing, name string) {
-		if _, ok := of[thing]; !ok {
-			what = append(what, thing)
-		}
-		of[thing] = append(of[thing], shown(name))
-	}
+	var left omissions
 	for _, row := range plan.rows {
 		status := "new"
 		switch {
@@ -401,22 +393,20 @@ func listImport(out io.Writer, plan importPlan) error {
 			fmt.Fprintf(w, "\t\t%s\t\n", site)
 		}
 		for _, thing := range row.left {
-			leave(thing, row.name)
+			left.add(thing, row.name)
 		}
 	}
 	for _, other := range plan.other {
-		leave(other.Kind+", which is not a login", cut(other.Title))
+		left.add(other.Kind+", which is not a login", cut(other.Title))
 	}
 	if err := w.Flush(); err != nil {
 		return err
 	}
-	if len(what) == 0 && len(plan.columns) == 0 && plan.otherColumns == 0 {
+	if len(left.what) == 0 && len(plan.columns) == 0 && plan.otherColumns == 0 {
 		return nil
 	}
 	fmt.Fprintln(out, "Left out of the file:")
-	for _, thing := range what {
-		fmt.Fprintf(out, "  %s (%d): %s\n", shown(thing), len(of[thing]), strings.Join(of[thing], ", "))
-	}
+	left.print(out)
 	switch named, n := strings.Join(plan.columns, ", "), plan.otherColumns; {
 	case named != "" && n > 0:
 		fmt.Fprintf(out, "  columns that acred does not read: %s and %s\n", named, counted(n, "other"))
@@ -426,6 +416,29 @@ func listImport(out io.Writer, plan importPlan) error {
 		fmt.Fprintf(out, "  %s that acred does not read\n", counted(n, "column"))
 	}
 	return nil
+}
+
+// omissions is what an import or an export leaves out: each thing, with the
+// names that have it, in the order first met.
+type omissions struct {
+	what []string
+	of   map[string][]string
+}
+
+func (o *omissions) add(thing, name string) {
+	if _, ok := o.of[thing]; !ok {
+		if o.of == nil {
+			o.of = map[string][]string{}
+		}
+		o.what = append(o.what, thing)
+	}
+	o.of[thing] = append(o.of[thing], shown(name))
+}
+
+func (o omissions) print(out io.Writer) {
+	for _, thing := range o.what {
+		fmt.Fprintf(out, "  %s (%d): %s\n", shown(thing), len(o.of[thing]), strings.Join(o.of[thing], ", "))
+	}
 }
 
 // differing names the values that differ.

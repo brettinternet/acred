@@ -1,5 +1,6 @@
-// Package backup is the encrypted file that holds every account of a store. Its
-// format is given byte by byte under Backup in docs/design.md.
+// Package backup is the encrypted file that holds every account of a store, and
+// the making of a new file, which an export uses too. The format of a backup is
+// given byte by byte under Backup in docs/design.md.
 package backup
 
 import (
@@ -48,7 +49,10 @@ const (
 	// block is what the plaintext is padded to a multiple of.
 	block = 64 << 10
 
-	tempPattern = ".acred-backup-*"
+	// Temp names the temporary file that becomes a backup, and TempExport the one
+	// that becomes an export, which holds its secrets in the clear.
+	Temp       = ".acred-backup-*"
+	TempExport = ".acred-export-*"
 )
 
 var (
@@ -59,7 +63,7 @@ var (
 	// ErrNewer is a backup of a later format.
 	ErrNewer = errors.New("the backup was made by a newer acred; update acred, then restore; nothing was restored")
 	// ErrExists is a backup that would replace a file.
-	ErrExists   = errors.New("that file exists, and a backup replaces none; name another")
+	ErrExists   = errors.New("that file exists, and acred replaces none; name another")
 	errTooLarge = fmt.Errorf("the accounts are too large for one backup, of at most %d MiB", maxFile>>20)
 )
 
@@ -216,7 +220,7 @@ func Read(path string) (data []byte, err error) {
 	return data, err
 }
 
-// CanWrite reports why no backup can be given the name path, before anything is
+// CanWrite reports why no new file can be given the name path, before anything is
 // asked: ErrExists if anything, a link to nothing included, has it, or why no
 // file can be made and named in its directory.
 func CanWrite(path string) error {
@@ -227,7 +231,7 @@ func CanWrite(path string) error {
 		return cannotCreate(path, err)
 	}
 	// Only doing what Write does tells whether it can be done.
-	f, err := os.CreateTemp(filepath.Dir(path), tempPattern)
+	f, err := os.CreateTemp(filepath.Dir(path), Temp)
 	if err != nil {
 		return cannotCreate(path, err)
 	}
@@ -241,9 +245,9 @@ func CanWrite(path string) error {
 	return nil
 }
 
-// cannotCreate is the failure to make a file where the backup is to be.
+// cannotCreate is the failure to make a file where it is to be.
 func cannotCreate(path string, err error) error {
-	return fmt.Errorf("cannot write a backup in %s: %w; name a file in a directory that you can write to",
+	return fmt.Errorf("cannot write a file in %s: %w; name a file in a directory that you can write to",
 		filepath.Dir(path), cause(err))
 }
 
@@ -266,17 +270,18 @@ func link(file, name string) error {
 	case errors.Is(err, fs.ErrExist):
 		return ErrExists
 	case err != nil:
-		return fmt.Errorf("cannot give the backup its name, as on a drive without hard links; "+
+		return fmt.Errorf("cannot give the file its name, as on a drive without hard links; "+
 			"write it to a local disk and copy it: %w", cause(err))
 	}
 	return nil
 }
 
-// Write makes the file at path, with mode 0600, out of sealed bytes. It appears
-// only when it is complete, and replaces nothing.
-func Write(path string, data []byte) (err error) {
+// Write makes the file at path, with mode 0600, out of data, by way of a file
+// beside it that temp names: Temp or TempExport. It appears only when it is
+// complete, and replaces nothing.
+func Write(path string, data []byte, temp string) (err error) {
 	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, tempPattern) // mode 0600
+	f, err := os.CreateTemp(dir, temp) // mode 0600
 	if err != nil {
 		return cannotCreate(path, err)
 	}
@@ -284,7 +289,7 @@ func Write(path string, data []byte) (err error) {
 	_, err = f.Write(data)
 	// The umask may have taken the owner's permission too.
 	if err = errors.Join(err, f.Chmod(0o600), f.Sync(), f.Close()); err != nil {
-		return fmt.Errorf("cannot write the backup to %s: %w; free some space, or name a file on another disk",
+		return fmt.Errorf("cannot write the file in %s: %w; free some space, or name a file on another disk",
 			filepath.Dir(path), cause(err))
 	}
 	if err := link(f.Name(), path); err != nil {

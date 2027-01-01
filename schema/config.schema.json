@@ -85,7 +85,7 @@
       "additionalProperties": false,
       "properties": {
         "reveal": {
-          "description": "What showing or copying a password or secret field in the terminal UI takes, and what acred backup takes to write every account: confirm asks with Touch ID or the login password, and refuses over SSH and wherever acred cannot ask; allow does not ask; deny refuses. ACRED_TUI_REVEAL overrides it, and acred tui --reveal overrides both for the terminal UI.",
+          "description": "What showing or copying a password or secret field in the terminal UI takes, and what acred backup and acred export take to write every account: confirm asks with Touch ID or the login password, and refuses over SSH and wherever acred cannot ask; allow does not ask; deny refuses. ACRED_TUI_REVEAL overrides it, and acred tui --reveal overrides both for the terminal UI.",
           "type": "string",
           "minLength": 1,
           "enum": ["confirm", "allow", "deny"],
