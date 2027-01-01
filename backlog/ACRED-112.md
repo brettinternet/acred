@@ -1,12 +1,12 @@
 ---
 id: ACRED-112
 title: Limit what a tab address tells an agent
-status: in-progress
+status: done
 type: bug
 priority: low
 labels: [security]
 created: 2027-01-01T02:34:47Z
-updated: 2027-01-01T03:47:58Z
+updated: 2027-01-01T04:02:22Z
 ---
 
 When no tab matches, or more than one does, `details.candidates` and the message give the redacted URL of each tab. A page chooses its own path with `history.pushState`, so a hostile page can put words in front of an agent there.
@@ -22,13 +22,13 @@ When no tab matches, or more than one does, `details.candidates` and the message
 ## Acceptance criteria
 
 - [x] A tab whose path the page made into a sentence cannot put that sentence before an agent, and two tabs of one origin can still be told apart
-  Evidence: ran 3ba5030e4140: mise exec go -- go test -count=1 -v ./internal/fill ./internal/cli ./internal/tui -run '^(TestRedactURL|TestMCPErrors|TestTabRowsStayApart)$'
+  Evidence: ran 923729ca73a0: mise exec go -- go test -count=1 -v ./internal/fill ./internal/cli ./internal/tui -run '^(TestRedactURL|TestMCPErrors|TestTabRowsStayApart)$'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 3ba5030e4140: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci
+  Evidence: ran 923729ca73a0: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 3ba5030e4140: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -e "^-func " -e "^+.*t\.Skip"' # Only removed test lines since main are two in TestMCPErrors, each replaced by itself plus a P8 long-path case; no test function removed, no skip added
+  Evidence: ran 923729ca73a0: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -e "^-func " -e "^+.*t\.Skip"' # Only removed test lines since main are two in TestMCPErrors, each replaced by itself plus a P8 long-path case; no test function removed, no skip added
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 3ba5030e4140: docs/design.md (Tab and account selection, TUI tab reading, extension socket) and docs/tui.md (Filling) state the person and agent forms as implemented; README and command help say nothing of the path
+  Evidence: claimed 923729ca73a0: Read by the supervisor against PersonURL, AgentURL, Options.address, and tabAddress.
