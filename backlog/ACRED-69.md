@@ -1,7 +1,7 @@
 ---
 id: ACRED-69
 title: Explain failures in the popup in plain words
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [extension]
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:15:54Z
-updated: 2026-12-31T23:42:07Z
+updated: 2027-01-01T00:49:55Z
 ---
 
 Say in the popup what went wrong and what the person can do, without codes or advice meant for a program.
@@ -55,19 +55,19 @@ New codes, other languages, and the names of things, which ACRED-62 settles.
 ## Acceptance criteria
 
 - [x] No failure shown in the popup, its form, or the settings has an error code, and the account's name is there only when no row shows it
-  Evidence: ran 35330eb276d9: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/e2e -count=1 -run 'TestPerson|TestUnexpectedFailure|TestChangeOutlivesItsPopup|TestFormNeverSubmitsNatively|TestPopup' # Popup tests compare the whole failure text in the list, form, and settings paths, so no code and a name only where no row shows it; fail() in extension/ui.ts takes no code.
+  Evidence: ran e0605e738cbf: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/e2e -count=1 -run 'TestPerson|TestUnexpectedFailure|TestChangeOutlivesItsPopup|TestFormNeverSubmitsNatively|TestPopup'
 - [x] No message in the popup gives advice that needs an option of the CLI or of the MCP tool
-  Evidence: ran 35330eb276d9: sh -c '! rg -n "^\s*\"[^\"]*(--[a-z]|submit o(n|ff)|name the fields? to fill)[^\"]*\",$|msg: .*--allow" internal/cli/person.go && ! rg -n "(refuse|none|several)\(.*(--[a-z]|submit o(n|ff)|name the fields? to fill)[^\"]*\"\)" internal/fill/page.js && rg -q "\"retry with submit off\"" internal/fill/page.js && rg -q "details\[\"advice\"\]" internal/fill/fill.go && ! rg -q "advice" extension' # Option advice in page.js moved to details.advice, which the popup never reads; the popup's site refusal no longer names --allow-http. Command: no option or submit/field advice in any refusal message of page.js or the host's popup answers, and agents still get it.
+  Evidence: ran e0605e738cbf: sh -c '! rg -n "^\s*\"[^\"]*(--[a-z]|submit o(n|ff)|name the fields? to fill)[^\"]*\",$|msg: .*--allow" internal/cli/person.go && ! rg -n "(refuse|none|several)\(.*(--[a-z]|submit o(n|ff)|name the fields? to fill)[^\"]*\"\)" internal/fill/page.js && rg -q "\"retry with submit off\"" internal/fill/page.js && rg -q "details\[\"advice\"\]" internal/fill/fill.go && ! rg -q "advice" extension'
 - [x] The CLI and the MCP server still give the code, and the advice an agent needs to try again
-  Evidence: ran 35330eb276d9: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/e2e ./internal/cli ./internal/fill -count=1 -run 'TestAgentFillIsNotAPersons|TestPageScript|Error|Report' # TestAgentFillIsNotAPersons reads the code, details.retry, and the advice from CLI --json and MCP.
+  Evidence: ran e0605e738cbf: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser ./internal/e2e ./internal/cli ./internal/fill -count=1 -run 'TestAgentFillIsNotAPersons|TestPageScript|Error|Report|TestTUITabs|Agents'
 - [x] Every failure that a fill, a save, a removal, or a listing can show in the popup was gone through, and docs/extension-ui.md says how one is worded
-  Evidence: ran 35330eb276d9: sh -c 'rg -q "^## Failures" docs/extension-ui.md && ! rg -q "followed by its code" docs/extension-ui.md' # Failures listed in the handoff; worded per docs/extension-ui.md#failures.
+  Evidence: ran e0605e738cbf: sh -c 'rg -q "^## Failures" docs/extension-ui.md && ! rg -q "followed by its code" docs/extension-ui.md'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 35330eb276d9: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci
+  Evidence: ran e0605e738cbf: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 35330eb276d9: sh -c '! git diff "$(git merge-base main HEAD)" -- "*_test.go" | rg "^-func Test|^\+.*t\.Skip"' # No test removed or skipped. popup/account tests now compare the whole message instead of looking for a code; the page-script digest test reads both digests from details, where they moved.
+  Evidence: ran e0605e738cbf: sh -c '! git diff "$(git merge-base main HEAD)" -- "*_test.go" | rg "^-func Test|^\+.*t\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 35330eb276d9: env mise exec -- task check:format # docs/extension-ui.md (and its picture) and docs/design.md updated for worded failures and details.advice; no command help changed.
+  Evidence: ran e0605e738cbf: mise exec -- task check:format
