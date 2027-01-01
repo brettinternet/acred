@@ -5,7 +5,7 @@ status: in-progress
 type: bug
 priority: medium
 created: 2027-01-01T04:32:31Z
-updated: 2027-01-01T06:05:28Z
+updated: 2027-01-01T06:14:36Z
 ---
 
 What calls a store does not yet use what ACRED-116 lets it say: `vault.ErrSaved`, a save that failed after the item was written and is in use, and `vault.ErrUnsettled`, one of which that is not known. Both come from the Linux keyring. The second case below can cost a passkey that works.
@@ -34,8 +34,8 @@ By the worker of ACRED-116, from reading, not run:
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran db43786be51c: task ci
+  Evidence: ran db43786be51c: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran db43786be51c: sh -c 'git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -e "^-func Test" -e "^-.*t\.Skip" -e "^-.*t\.Error" -e "^-.*t\.Fatal" | wc -l | grep -qw 0'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran db43786be51c: mise exec -- task check:format # Read README, docs and help against the diff: docs/design.md states the failed-save behavior of registration (also with a removed account), rename, restore, Linux removal and the file store directory sync; no README or help text names it; task check:format passes
+  Evidence: ran db43786be51c: mise exec -- task check:format # Verifier read each changed sentence of docs/design.md against the code and probed them; task check:format run at HEAD; no README or help text names these failures
