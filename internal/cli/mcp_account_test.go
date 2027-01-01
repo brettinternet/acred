@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -58,6 +59,32 @@ func TestMCPAccountGlobs(t *testing.T) {
 			}
 		}
 	}
+
+	// Nor on another host of the website: one outside is not picked though the
+	// page is on its very site, and is neither asked about nor named.
+	const gist = "https://gist.example.com"
+	h.prompt.replaceSame = "n"
+	h.add(t, "prod-gist", gist, "")
+	h.onHost(gist)
+	for _, args := range []map[string]any{{}, {"target": "P1"}} {
+		// With no way to ask, and then with a no.
+		for _, confirmer := range []*answers{nil, {}} {
+			h.deps.Confirmer = nil
+			want := acrederr.OriginNotAllowed
+			if confirmer != nil {
+				h.deps.Confirmer, want = confirmer, acrederr.NotPermitted
+			}
+			e := serveMCP(t, h.deps, "--account", "dev-*").fail(t, "fill", args)
+			if text := fmt.Sprint(e); e.Code != want || !strings.Contains(text, "dev-a") || strings.Contains(text, "prod") {
+				t.Errorf("fill %v = %+v", args, e)
+			}
+			if confirmer != nil && (len(confirmer.asked) != 1 || confirmer.asked[0].Alias != "dev-a") {
+				t.Errorf("fill %v asked %+v", args, confirmer.asked)
+			}
+		}
+	}
+	h.deps.Confirmer = nil
+	h.onHost(site)
 
 	before, err := h.store.List(t.Context())
 	if err != nil {

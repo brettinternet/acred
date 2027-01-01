@@ -26,6 +26,7 @@ const (
 	NotPermitted       = "not_permitted"
 	PasskeyRefused     = "passkey_refused"
 	OutOfTime          = "out_of_time"
+	DuplicateAccount   = "duplicate_account"
 )
 
 // Error is a failure with a stable code and the facts needed to recover.

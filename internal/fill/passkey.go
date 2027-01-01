@@ -321,8 +321,8 @@ func (f *Filler) signIn(
 		return refuse("NotAllowedError", passkeyRefused("the site does not accept this account's passkey here"))
 	}
 
-	asked, err := approve(ctx, account, result.Origin, opts)
-	if err != nil {
+	var asked bool
+	if asked, account, err = consent(ctx, account, result.Origin, opts); err != nil {
 		return refuse("NotAllowedError", err)
 	}
 	prep, cancelPrep := beforeWriting(ctx, asked, opts)
@@ -396,7 +396,13 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 	if opts.Authorize == nil {
 		return none, &acrederr.Error{Code: acrederr.NotPermitted, Message: "this client may not save accounts"}
 	}
-	if err := opts.Authorize(account); err != nil {
+	// The passkey is added on this page, so the client has to be allowed its site
+	// too, which may be another host than those of the account.
+	there := account
+	if !account.Matches(result.Origin) {
+		there.Origins = append(slices.Clone(account.Origins), result.Origin)
+	}
+	if err := opts.Authorize(there); err != nil {
 		return none, err
 	}
 	held, err := f.hold(ctx, s, result.Origin, "create")
@@ -444,7 +450,7 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 			return none, opts.CannotReplace
 		}
 	}
-	asked, err := approve(ctx, account, result.Origin, opts)
+	asked, account, err := consent(ctx, account, result.Origin, opts)
 	if err != nil {
 		return refuse("NotAllowedError", err)
 	}

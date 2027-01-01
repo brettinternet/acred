@@ -100,22 +100,41 @@ function further(): Pick<Account, "fields" | "secret_fields"> | undefined {
 // Only a window has an address that says what to open.
 export const windowed = location.hash !== "";
 
+const other = $<HTMLButtonElement>("other");
+
+// An account of the same website has the typed username: the button that sent the
+// form saves a second one, and the other changes that one in its place.
+let same: { alias: string; origins: string[] } | undefined;
+
+function offer(found?: typeof same): void {
+  same = found;
+  other.hidden = !same;
+  if (same) other.replaceChildren("Replace ", isolated(same.alias));
+  if (replaced === null) submit.textContent = same ? "Save anyway" : "Save";
+}
+
 let replaced: string | null; // the name of the account to replace, or null for a new one
 let left: (changed: boolean) => void; // what to do once the person is done
 
-// Opens on what the list knows of an account, its name and sites, or on a new one,
-// with a name to offer unless that is taken.
-export function openForm(given: URLSearchParams, done: (changed: boolean) => void): void {
-  left = done;
-  replaced = given.get("replace");
-  alias.value = replaced ?? given.get("name") ?? "";
-  origins.value = given.getAll("site").join("\n");
+// Turns the form to the account to replace, with what is typed.
+function replace(name: string | null): void {
+  replaced = name;
   if (replaced === null) $("title").textContent = "Add account";
   else $("title").replaceChildren("Replace ", isolated(replaced));
   submit.textContent = replaced === null ? "Save" : "Replace";
   remove.textContent = "Remove account";
   $("named").hidden = replaced !== null;
   $("whole").hidden = remove.hidden = replaced === null;
+}
+
+// Opens on what the list knows of an account, its name and sites, or on a new one,
+// with a name to offer unless that is taken.
+export function openForm(given: URLSearchParams, done: (changed: boolean) => void): void {
+  left = done;
+  replace(given.get("replace"));
+  offer();
+  alias.value = replaced ?? given.get("name") ?? "";
+  origins.value = given.getAll("site").join("\n");
   back.hidden = apart.hidden = windowed;
   $("list").hidden = true;
   $("form").hidden = false;
@@ -189,9 +208,24 @@ async function change(
     return;
   }
   fail(error.message);
+  if (error.code === "duplicate_account") offer(error.details as typeof same);
   button.focus(); // what was typed is still there, so from where it was sent
   await send({ op: "seen" });
 }
+
+// What was typed may no longer have the same username, or be for the same site.
+for (const input of [alias, origins, username]) input.addEventListener("input", () => offer());
+
+other.onclick = () => {
+  const found = same!;
+  offer();
+  replace(found.alias);
+  alias.value = found.alias;
+  // It keeps its sites, and gets the ones typed.
+  origins.value = [...new Set([...found.origins, ...sites()])].join("\n");
+  say("");
+  submit.focus();
+};
 
 form.onsubmit = (event) => {
   event.preventDefault();
@@ -205,6 +239,7 @@ form.onsubmit = (event) => {
     password: password.value,
     totp: totp.value,
     ...fields,
+    ...(same && { anyway: true }),
   };
   void change(submit, { op: "save", account });
 };

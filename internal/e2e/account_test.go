@@ -90,6 +90,15 @@ func (p person) stored(t *testing.T, name string) *vault.Account {
 	}
 }
 
+// newEditor is newPerson whose account has a username of its own, so that one
+// saved in the form with the test application's is no second copy of it.
+func newEditor(t *testing.T) person {
+	t.Helper()
+	p := newPerson(t)
+	p.save(t, vault.Account{Alias: alias, Origins: []string{p.approved}, Username: "seeded", Password: password})
+	return p
+}
+
 // firstPassword is made up.
 const firstPassword = "first-password" // gitleaks:allow
 
@@ -211,7 +220,7 @@ func (p person) keeps(t *testing.T) string {
 // TestPersonChangesAccounts saves, replaces, and removes in the popup under each
 // setting, and signs in with what was saved.
 func TestPersonChangesAccounts(t *testing.T) {
-	p := newPerson(t)
+	p := newEditor(t)
 	login := p.approved + "/login"
 	id := p.x.OpenTab(t, login)
 	tabs := p.x.Worker(t, `chrome.tabs.query({}).then((tabs) => tabs.length)`)
@@ -357,7 +366,7 @@ func TestPersonChangesAccounts(t *testing.T) {
 // popup, past a row that is refused and a declined approval, and signs in with
 // it.
 func TestPersonAddsFields(t *testing.T) {
-	p := newPerson(t)
+	p := newEditor(t)
 	saving(t, "confirm")
 	login := p.approved + "/login/pin"
 	id := p.x.OpenTab(t, login)
@@ -503,12 +512,12 @@ func TestUnexpectedFailure(t *testing.T) {
 	f := p.change(t, "")
 	f.typed(t, "alias", "made")
 	breakOnce("chrome.action", "setBadgeText")
-	f.save(t, p.approved, username, password)
+	f.save(t, p.approved, "made-user", password)
 	p.says(t, "The extension failed; the change may not have been made.")
 	if p.stored(t, "made") != nil {
 		t.Fatal("saved")
 	}
-	f.save(t, p.approved, username, password)
+	f.save(t, p.approved, "made-user", password)
 	p.shows(t, "made", "Settings")
 
 	f = p.change(t, "made")
@@ -530,16 +539,16 @@ func TestUnexpectedFailure(t *testing.T) {
 
 	f = p.change(t, "")
 	f.typed(t, "alias", "made")
-	stopDuring("chrome.action", "setBadgeText", func() { f.save(t, p.approved, username, password) })
+	stopDuring("chrome.action", "setBadgeText", func() { f.save(t, p.approved, "made-user", password) })
 	p.says(t, "The extension stopped before it answered; the change may not have been made.")
-	f.save(t, p.approved, username, password)
+	f.save(t, p.approved, "made-user", password)
 	p.shows(t, "made", "Settings")
 }
 
 // TestChangeOutlivesItsPopup: the system's dialog takes the focus, which closes
 // the popup that asked.
 func TestChangeOutlivesItsPopup(t *testing.T) {
-	p := newPerson(t)
+	p := newEditor(t)
 	login := p.approved + "/login"
 	p.x.OpenTab(t, login)
 	for _, yes := range []bool{false, true} {
@@ -575,7 +584,7 @@ func TestChangeOutlivesItsPopup(t *testing.T) {
 // TestFormInAWindow opens the form beside the browser, which takes only the name
 // and the sites along.
 func TestFormInAWindow(t *testing.T) {
-	p := newPerson(t)
+	p := newEditor(t)
 	saving(t, "allow")
 	login := p.approved + "/login"
 	p.x.OpenTab(t, login)
@@ -618,7 +627,7 @@ func TestFormInAWindow(t *testing.T) {
 // TestWorkerChangesNothingUnconfirmed drives the extension over CDP, as an agent
 // with a debugger in the browser can: its pages, and a host of the worker's own.
 func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
-	p := newPerson(t)
+	p := newEditor(t)
 	page := p.x.OpenTab(t, extension.Origin+"options.html")
 	// Asks the worker and leaves the answer to be collected, as it waits.
 	ask := func(t *testing.T, op, account string) {
@@ -644,7 +653,7 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 				port.disconnect();
 				resolve({ result, error });
 			});
-			port.postMessage({ id: 1, op: "hello", args: { protocol: 3, script: "", name: "direct", product: "" } });
+			port.postMessage({ id: 1, op: "hello", args: { protocol: 4, script: "", name: "direct", product: "" } });
 			port.postMessage({ id: 2, op: "save", args: %s });
 		})`, extension.HostName, account))
 	}
@@ -705,7 +714,7 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 // TestFormNeverSubmitsNatively: a submit that no handler of the page stops would
 // put what was typed in the URL.
 func TestFormNeverSubmitsNatively(t *testing.T) {
-	p := newPerson(t)
+	p := newEditor(t)
 	saving(t, "deny") // which leaves the form open
 	address := extension.Origin + "popup.html#%"
 	f := form{p, p.x.OpenTab(t, address)}

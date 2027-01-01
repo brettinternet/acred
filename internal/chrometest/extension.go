@@ -138,9 +138,16 @@ func PrepareExtension(t *testing.T, hosts ...string) (dir string, profile map[st
 // through the extension, which has access to hosts.
 func StartExtension(t *testing.T, hosts ...string) Extension {
 	t.Helper()
+	return StartExtensionWith(t, nil, hosts...)
+}
+
+// StartExtensionWith is StartExtension with more of a command line.
+func StartExtensionWith(t *testing.T, flags []string, hosts ...string) Extension {
+	t.Helper()
 	dir, profile := PrepareExtension(t, hosts...)
 	var clicks *pipe
-	chrome := start(t, append([]string{"--load-extension=" + dir}, pipeFlags...), profile, func(cmd *exec.Cmd) func() {
+	flags = append(append([]string{"--load-extension=" + dir}, pipeFlags...), flags...)
+	chrome := start(t, flags, profile, func(cmd *exec.Cmd) func() {
 		var started func()
 		clicks, started = attach(t, cmd)
 		return started

@@ -580,11 +580,11 @@ func (m *model) move(delta int) {
 	m.alias = shown[m.cursor].Alias
 }
 
-// tabsFor is the open tabs a may be filled on.
+// tabsFor is the open tabs a person may fill a on.
 func (m *model) tabsFor(a vault.AccountSummary) []fill.Page {
 	var fit []fill.Page
 	for _, page := range m.browser.Pages {
-		if o, err := origin.Normalize(page.URL); err == nil && a.Matches(o) {
+		if o, err := origin.Normalize(page.URL); err == nil && a.Fit(o, true).Allowed() {
 			fit = append(fit, page)
 		}
 	}

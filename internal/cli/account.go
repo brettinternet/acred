@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -29,6 +30,10 @@ type accountView struct {
 	CreatedVia string            `json:"created_via"`
 	// Agents is the setting for agents, absent for allow.
 	Agents string `json:"agents,omitempty"`
+	// Match is the choice of each site that is not website, by site.
+	Match map[string]string `json:"match,omitempty"`
+	// agentSites is what an agent is shown as the sites.
+	agentSites []string
 	// username is what a person is shown as the username. It is unexported so
 	// that no JSON document holds it: an agent is not given it.
 	username string
@@ -47,9 +52,29 @@ func viewOf(s vault.AccountSummary) accountView {
 	}
 	return accountView{
 		Agents: agents,
-		Alias:  s.Alias, Origins: s.Origins, Fields: fields, Values: s.Values, CreatedVia: s.CreatedVia,
+		Match:  s.Match, agentSites: s.AgentSites(),
+		Alias: s.Alias, Origins: s.Origins, Fields: fields, Values: s.Values, CreatedVia: s.CreatedVia,
 		username: username,
 	}
+}
+
+// forAgent is the view as an agent has it, whose sites say on their own where it
+// may use the account.
+func (v accountView) forAgent() accountView {
+	v.Origins, v.Match = v.agentSites, nil
+	return v
+}
+
+// listedSites is the sites of an account as account list shows them, each with
+// its choice where that is not website.
+func listedSites(v accountView) string {
+	sites := slices.Clone(v.Origins)
+	for i, site := range sites {
+		if choice := v.Match[site]; choice != "" {
+			sites[i] += " (" + choice + ")"
+		}
+	}
+	return strings.Join(sites, ",")
 }
 
 func accountCommand(deps Dependencies, out, errOut io.Writer) *urfave.Command {
@@ -118,10 +143,19 @@ see acred token.
 --agents says what agents, meaning acred fill and acred mcp, may do with the
 account: allow, the default; confirm, which asks you before each fill; or deny.
 Replacing an account keeps the setting unless you give --agents. See acred
-account edit.`,
+account edit.
+
+--match sets the choice for every site given: host, website, the default, or
+website-agents, which lets agents use the account anywhere on the website and
+takes your approval. A site that you keep when you replace an account keeps its
+choice unless you give --match. See acred account edit.
+
+At the username, acred says if an account of the same website has it already, and
+offers to replace that one.`,
 				Flags: append(namedFieldFlags(),
 					storeFlag(),
 					agentsFlag(),
+					matchFlag(),
 					&urfave.StringSliceFlag{Name: "site", Usage: "site the account may be filled on (repeatable; asked for if left out)"},
 					&urfave.BoolFlag{Name: "allow-http", Usage: "permit an http site that is not on this machine"},
 					&urfave.BoolFlag{Name: "generate-password", Usage: "store a random password, never printed, instead of prompting for one"},
@@ -139,9 +173,10 @@ account edit.`,
 			},
 			{
 				Name:      "edit",
-				Usage:     "Rename an account, or change whether agents may use it",
+				Usage:     "Rename an account, or change where and whether it is used",
 				ArgsUsage: "<name>",
-				Description: `It asks for no secret. Give --name or --agents, one at a time.
+				Description: `It asks for no secret. Give --name, --agents, or --site with --match, one at a
+time.
 
 --name renames the account and keeps everything else. A name that another account
 has is refused. Agents have to use the new name, which is also what
@@ -155,13 +190,28 @@ account:
             where acred cannot ask, as on Linux and over SSH, it is refused
    deny     nothing: acred mcp does not list it, and no agent may fill it
 
-The popup and the terminal UI are not affected. Letting agents do more takes your
-approval, or where acred cannot ask for it, as on Linux and over SSH, your yes at
-the terminal. None of this stops an agent with a shell.
+--site with --match sets how much of its website one of the account's https
+sites stands for, such as github.com for https://gist.github.com:
+
+   host            only that host, for you and for agents
+   website         for you, the whole website, the default. An agent on another
+                   host of it asks you, where acred can ask, and on your yes that
+                   host is added to the account
+   website-agents  the whole website, for you and for agents
+
+--agents does not affect the popup and the terminal UI. Letting agents do more
+takes your approval, or where acred cannot ask for it, as on Linux and over SSH,
+your yes at the terminal. None of this stops an agent with a shell.
 
    acred account edit github --name work
-   acred account edit github --agents confirm`,
-				Flags: []urfave.Flag{storeFlag(), agentsFlag(), &urfave.StringFlag{Name: "name", Usage: "the account's new name"}},
+   acred account edit github --agents confirm
+   acred account edit github --site github.com --match host`,
+				Flags: []urfave.Flag{
+					storeFlag(), agentsFlag(), matchFlag(),
+					&urfave.StringFlag{Name: "name", Usage: "the account's new name"},
+					&urfave.StringFlag{Name: "site", Usage: "with --match, the site of the account to set"},
+				},
+				DisableSliceFlagSeparator: true,
 				Action: func(ctx context.Context, cmd *urfave.Command) error {
 					return editAccount(ctx, cmd, deps, out)
 				},
@@ -172,6 +222,9 @@ the terminal. None of this stops an agent with a shell.
 				Usage:   "Show the saved accounts, without their secrets",
 				Description: `   acred account list
    acred account ls --url https://github.com/login    only those for this page
+
+--url lists what an agent may fill on the page without asking. SITES says the
+choice for a site where it is not website (see acred account edit).
 
 Usernames are listed only when the output is a terminal, and not with --json.`,
 				Flags: []urfave.Flag{
@@ -224,6 +277,20 @@ func agentsFlag() urfave.Flag {
 	return &urfave.StringFlag{Name: "agents", Usage: "what agents may do with the account: allow, confirm, or deny"}
 }
 
+func matchFlag() urfave.Flag {
+	return &urfave.StringFlag{Name: "match", Usage: "how much of its website a site stands for: host, website, or website-agents"}
+}
+
+// matchValue reads --match, which is empty if it was not given. Its error does
+// not repeat what was.
+func matchValue(cmd *urfave.Command) (string, error) {
+	value := cmd.String("match")
+	if cmd.IsSet("match") && !vault.ValidMatch(value) {
+		return "", &usageError{msg: "--match is host, website, or website-agents"}
+	}
+	return value, nil
+}
+
 // agentsValue reads --agents, which is empty if it was not given. Its error does
 // not repeat what was.
 func agentsValue(cmd *urfave.Command) (string, error) {
@@ -243,8 +310,25 @@ func editAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 	if err != nil {
 		return err
 	}
-	if cmd.IsSet("name") == (agents != "") {
-		return &usageError{msg: "account edit needs --name, or --agents allow, confirm, or deny, and takes one at a time"}
+	match, err := matchValue(cmd)
+	if err != nil {
+		return err
+	}
+	var changes int
+	for _, given := range []bool{cmd.IsSet("name"), agents != "", cmd.IsSet("site") || match != ""} {
+		if given {
+			changes++
+		}
+	}
+	if changes != 1 || cmd.IsSet("site") != (match != "") {
+		return &usageError{msg: "account edit needs --name, --agents allow, confirm, or deny, or --site with --match, " +
+			"and takes one at a time"}
+	}
+	var site string
+	if match != "" {
+		if site, err = siteOrigin(cmd.String("site"), true); err != nil {
+			return &usageError{msg: "--site: " + err.Error()}
+		}
 	}
 	if deps, err = deps.selectStore(ctx, cmd); err != nil {
 		return err
@@ -254,7 +338,12 @@ func editAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 	}
 	granted := terminalGrant
 	granted.loosen = deps.approveMore(cmd)
-	saved, err := operations{deps, granted}.setAgents(ctx, cmd.Args().First(), agents)
+	var saved accountView
+	if ops := (operations{deps, granted}); match != "" {
+		saved, err = ops.setMatch(ctx, cmd.Args().First(), site, match)
+	} else {
+		saved, err = ops.setAgents(ctx, cmd.Args().First(), agents)
+	}
 	if acrederr.IsCode(err, acrederr.UnknownAccount) {
 		return unknownAlias()
 	}
@@ -263,6 +352,10 @@ func editAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 	}
 	if cmd.Bool("json") {
 		return writeJSON(out, saved)
+	}
+	if match != "" {
+		_, err = fmt.Fprintf(out, "Account %q is now %s for %s\n", saved.Alias, match, site)
+		return err
 	}
 	_, err = fmt.Fprintf(out, "Account %q is now %s for agents\n", saved.Alias, agents)
 	return err
@@ -327,6 +420,10 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	account := vault.Account{CreatedVia: vault.CreatedViaCLI}
 	var err error
 	if account.Agents, err = agentsValue(cmd); err != nil {
+		return err
+	}
+	match, err := matchValue(cmd)
+	if err != nil {
 		return err
 	}
 	values, secretNames, err := parseNamedFields(cmd)
@@ -399,12 +496,62 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		}
 	}
 	account.Alias, account.Origins = alias, origins
+	if match != "" {
+		account.Match = map[string]string{}
+		for _, o := range origins {
+			if err := vault.CheckSiteMatch(o, match); err != nil {
+				return &usageError{msg: "--match: " + err.Error()}
+			}
+			account.Match[o] = match
+		}
+	}
+	// offerSame offers to replace the account of the same website that has the
+	// username, in place of saving another.
+	offerSame := func() error {
+		if replaced != nil {
+			return nil
+		}
+		// One account that cannot be read does not stop a save of another.
+		saved, err := accounts.List(ctx, "")
+		if err != nil {
+			return ctx.Err()
+		}
+		same, ok := vault.SameUsername(saved, account.Username, account.Origins)
+		if !ok {
+			return nil
+		}
+		question := fmt.Sprintf("Account %q has this username on this website. Replace it instead? [y/N] ", same.Alias)
+		if same.Passkey != nil {
+			question = fmt.Sprintf("Account %q has this username on this website, and a passkey for %s, which is lost "+
+				"if you replace it. Replace it instead? [y/N] ", same.Alias, same.Passkey.RPID)
+		}
+		yes, err := askYesNo(ctx, deps.Prompter, question)
+		if err != nil || !yes {
+			return err
+		}
+		// It keeps its sites, and gets the new ones.
+		sites := slices.Clone(same.Origins)
+		for _, o := range account.Origins {
+			if !slices.Contains(sites, o) {
+				sites = append(sites, o)
+			}
+		}
+		for _, o := range same.Origins {
+			// An http site that was allowed when it was saved stays allowed.
+			if _, err := origin.ParseAccountOrigin(o, false); err != nil {
+				allowHTTP = true
+			}
+		}
+		alias, replaced = same.Alias, &same
+		account.Alias, account.Origins = same.Alias, sites
+		return nil
+	}
 	if generate {
 		if account.Password, err = vault.GeneratePassword(); err != nil {
 			return err
 		}
 	}
-	if err := askValues(ctx, deps.Prompter, &account, secretNames); err != nil {
+	if err := askValues(ctx, deps.Prompter, &account, secretNames, offerSame); err != nil {
 		return err
 	}
 
@@ -515,8 +662,11 @@ func askYesNo(ctx context.Context, prompter Prompter, question string) (bool, er
 }
 
 // askValues prompts for the values that have no command, and for the password if
-// it was not generated, until the account has at least one.
-func askValues(ctx context.Context, prompter Prompter, account *vault.Account, secretNames []string) error {
+// it was not generated, until the account has at least one. named is called once
+// the username is typed, before any secret is asked for.
+func askValues(
+	ctx context.Context, prompter Prompter, account *vault.Account, secretNames []string, named func() error,
+) error {
 	askPassword := account.PasswordCommand == "" && account.Password == ""
 	for {
 		var err error
@@ -530,6 +680,9 @@ func askValues(ctx context.Context, prompter Prompter, account *vault.Account, s
 				break
 			}
 			prompter.Say(err.Error())
+		}
+		if err := named(); err != nil {
+			return err
 		}
 		if askPassword {
 			for {
@@ -654,7 +807,7 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 			username = strconv.Quote(username)
 		}
 		agents := cmp.Or(v.Agents, vault.AgentsAllow)
-		row(v.Alias, username, strings.Join(v.Origins, ","), listedFields(v), agents, v.CreatedVia)
+		row(v.Alias, username, listedSites(v), listedFields(v), agents, v.CreatedVia)
 	}
 	return w.Flush()
 }

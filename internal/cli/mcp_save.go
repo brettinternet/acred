@@ -215,7 +215,8 @@ func saveAccount(ctx context.Context, ops operations, in saveInput) (accountView
 			return none, err
 		}
 	}
-	return ops.save(ctx, account, in.AllowHTTP)
+	view, err := ops.save(ctx, account, in.AllowHTTP)
+	return view.forAgent(), err
 }
 
 // addFields gives an account that a client sent its further fields, their names

@@ -3,13 +3,17 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/extension"
 	"github.com/brettinternet/acred/internal/fill"
+	"github.com/brettinternet/acred/internal/origin"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -20,8 +24,12 @@ type grant struct {
 	// accounts are the names of the accounts that listing, filling, and saving
 	// reach: to such a client there are no others. None is all of them.
 	accounts globs
-	// edit permits changing an account's setting for agents.
+	// edit permits changing an account's setting for agents, and the choice for
+	// one of its sites.
 	edit bool
+	// declined holds the origins that the person said agents may not use an
+	// account on, which are not asked about again. Nil keeps none.
+	declined *sync.Map
 	// person says that the client is a person, who sees the page, and not an
 	// agent: the popup, the shortcut, the right-click menu, and the terminal UI
 	// are, and acred fill is not.
@@ -44,7 +52,8 @@ type grant struct {
 	// revealConfirm it is also asked before reveal reads a secret.
 	approve func(context.Context, confirm.Change) error
 	// loosen is asked before agents are let do more with an account that exists,
-	// and before an account with a command is saved. Nil refuses both.
+	// before a site is set to the website for agents, and before an account with a
+	// command is saved. Nil refuses all three.
 	loosen func(context.Context, confirm.Change) error
 }
 
@@ -64,7 +73,9 @@ type shownAccount struct{ account *vault.AccountSummary }
 var terminalGrant = grant{list: true, fill: true, remove: true, rename: true, edit: true, save: savePolicy{unrestricted: true}}
 
 // mcpGrant is the MCP server's: what --allow-save permits, and no removal.
-func mcpGrant(policy savePolicy) grant { return grant{list: true, fill: true, save: policy} }
+func mcpGrant(policy savePolicy) grant {
+	return grant{list: true, fill: true, save: policy, declined: &sync.Map{}}
+}
 
 // operations is what every client of acred calls: list, fill, save, remove,
 // rename, edit, view, and reveal, each refused with not_permitted outside the client's
@@ -101,7 +112,17 @@ func (o operations) summaries(ctx context.Context, pageURL string) ([]vault.Acco
 	if err != nil {
 		return nil, err
 	}
-	return accounts.ListOf(ctx, pageURL, o.grant.accounts.match)
+	var page string
+	if pageURL != "" {
+		if page, err = origin.Normalize(pageURL); err != nil {
+			return nil, err
+		}
+	}
+	summaries, err := accounts.ListOf(ctx, "", o.grant.accounts.match)
+	if err != nil || page == "" {
+		return summaries, err
+	}
+	return vault.Fitting(summaries, page, o.grant.person), nil
 }
 
 // fill opens the store and, through connect, the browser for one fill, and
@@ -152,6 +173,10 @@ func (o operations) fill(
 		}
 		return unchanged(&account, now)
 	}
+	// An agent is let onto another host of a website only by asking.
+	if !o.grant.person && o.deps.unaskable() == nil {
+		opts.Widen = o.widen(accounts, slices.Contains(opts.Only, fill.FieldNewPasskey))
+	}
 	browser, err := connect(ctx)
 	if err != nil {
 		return fill.Result{}, err
@@ -165,6 +190,67 @@ func (o operations) fill(
 		return filler.Fill(ctx, again)
 	}
 	return result, err
+}
+
+// widen asks the person whether agents may use an account on another host of its
+// website, and adds that site to it on a yes. addsPasskey says that the fill is
+// to add a passkey there.
+func (o operations) widen(accounts *vault.Service, addsPasskey bool) func(
+	context.Context, vault.AccountSummary, string,
+) (vault.AccountSummary, error) {
+	return func(ctx context.Context, account vault.AccountSummary, page string) (vault.AccountSummary, error) {
+		var none vault.AccountSummary
+		refused := func(why string) (vault.AccountSummary, error) {
+			return none, notPermitted(fmt.Sprintf("agents may not use account %q on this site: %s; nothing was filled",
+				account.Alias, why), map[string]any{"alias": account.Alias, "origin": page})
+		}
+		if o.grant.declined != nil {
+			if _, no := o.grant.declined.Load(page); no {
+				return refused("the person said no, and is not asked about this site again")
+			}
+		}
+		change := confirm.Change{
+			Operation: confirm.AddSite, Alias: account.Alias, Origins: []string{page}, Passkey: addsPasskey,
+		}
+		if _, err := change.Text(); err != nil {
+			return none, fill.ErrCannotAsk // it cannot be shown whole
+		}
+		switch err := o.deps.ask(ctx, change, agentAskTimeout); {
+		case errors.Is(err, confirm.ErrUnavailable):
+			return none, fill.ErrCannotAsk
+		case errors.Is(err, errDeclined):
+			if o.grant.declined != nil {
+				o.grant.declined.Store(page, true)
+			}
+			return refused(err.Error())
+		case errors.Is(err, errUnanswered):
+			return refused(err.Error())
+		case errors.Is(err, extension.ErrQuestionOpen):
+			return refused("another question is waiting for the person; try again once it is answered")
+		case err != nil:
+			return refused("acred cannot ask the person: " + err.Error())
+		}
+		// The person approved, and what follows can outlast the call.
+		late := func(err error) (vault.AccountSummary, error) {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return none, fill.OutOfTime(account)
+			}
+			return none, err
+		}
+		now, err := accounts.Current(ctx, account.Alias)
+		if err != nil {
+			return late(err)
+		}
+		if err := unchanged(&account, now); err != nil {
+			return none, err
+		}
+		// It fails if the account was replaced since that read.
+		widened, err := accounts.AddSite(ctx, account, page)
+		if err != nil {
+			return late(err)
+		}
+		return widened, nil
+	}
 }
 
 // retryFor is the fill to try once for a person after a refusal that an agent
@@ -214,7 +300,18 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 	mayReplace := policy.mayReplace()
 	// The account that the person approved letting agents do more with.
 	var loosened *vault.AccountSummary
+	// The one they were asked about before a site was set to the website for
+	// agents, if they were.
+	var widened *shownAccount
 	check := func(old *vault.AccountSummary) error {
+		if len(account.NewlyForAgents(old)) > 0 {
+			if widened == nil {
+				return notPermitted("the account changed while it was being saved; nothing was changed, so save it again", nil)
+			}
+			if err := unchanged(widened.account, old); err != nil {
+				return err
+			}
+		}
 		if o.grant.shown != nil {
 			if err := unchanged(o.grant.shown.account, old); err != nil {
 				return err
@@ -249,10 +346,27 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 			if account, err = account.Validate(allowHTTP); err != nil {
 				return none, err
 			}
-			if err := o.askForMore(ctx, account.Alias, account.Origins, account.Agents); err != nil {
+			sites := vault.AgentSites(account.Origins, account.Inheriting(old).Match)
+			if err := o.askForMore(ctx, account.Alias, sites, account.Agents); err != nil {
 				return none, err
 			}
 			loosened = old
+		}
+	}
+	if len(account.Match) > 0 {
+		// What is asked about is what is written.
+		if account, err = account.Validate(allowHTTP); err != nil {
+			return none, err
+		}
+		old, err := accounts.Current(ctx, account.Alias)
+		if err != nil {
+			return none, err
+		}
+		if domains := account.NewlyForAgents(old); len(domains) > 0 {
+			if err := o.askForWebsites(ctx, account.Alias, domains); err != nil {
+				return none, err
+			}
+			widened = &shownAccount{old}
 		}
 	}
 	// A command can hand over whatever it reaches, so the person approves it.
@@ -321,6 +435,53 @@ func (o operations) askForMore(ctx context.Context, alias string, origins []stri
 	return o.grant.loosen(ctx, confirm.Change{Operation: confirm.SetAgents, Alias: alias, Origins: origins, Agents: agents})
 }
 
+// askForWebsites has the person approve letting agents use an account anywhere
+// on the websites.
+func (o operations) askForWebsites(ctx context.Context, alias string, domains []string) error {
+	if o.grant.loosen == nil {
+		return notPermitted("this client may not let agents do more with an account", map[string]any{"alias": alias})
+	}
+	return o.grant.loosen(ctx, confirm.Change{Operation: confirm.SetWebsite, Alias: alias, Origins: domains})
+}
+
+// setMatch changes the choice for one site of an account and nothing else of it.
+func (o operations) setMatch(ctx context.Context, alias, site, match string) (accountView, error) {
+	var none accountView
+	if !o.grant.edit {
+		return none, refuse("edit")
+	}
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return none, err
+	}
+	account, err := accounts.Lookup(ctx, alias)
+	if err != nil {
+		return none, err
+	}
+	// The site is not repeated, since it may be a secret typed by mistake.
+	if !slices.Contains(account.Origins, site) {
+		return none, &usageError{msg: "--site names a site that the account has; see acred account list"}
+	}
+	if err := vault.CheckSiteMatch(site, match); err != nil {
+		return none, &usageError{msg: err.Error()}
+	}
+	if account.Choice(site) == match {
+		return viewOf(account), nil
+	}
+	if match == vault.MatchWebsiteAgents {
+		domain, _ := origin.Website(site)
+		if err := o.askForWebsites(ctx, account.Alias, []string{domain}); err != nil {
+			return none, err
+		}
+	}
+	// It fails if the account was replaced while the person was asked.
+	saved, err := accounts.SetMatch(ctx, account, site, match)
+	if err != nil {
+		return none, err
+	}
+	return viewOf(saved), nil
+}
+
 // setAgents changes an account's setting for agents and nothing else of it.
 func (o operations) setAgents(ctx context.Context, alias, agents string) (accountView, error) {
 	var none accountView
@@ -339,7 +500,7 @@ func (o operations) setAgents(ctx context.Context, alias, agents string) (accoun
 		return viewOf(account), nil
 	}
 	if vault.LetsAgentsDoMore(account.Agents, agents) {
-		if err := o.askForMore(ctx, account.Alias, account.Origins, agents); err != nil {
+		if err := o.askForMore(ctx, account.Alias, account.AgentSites(), agents); err != nil {
 			return none, err
 		}
 	}

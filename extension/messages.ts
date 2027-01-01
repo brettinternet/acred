@@ -18,6 +18,7 @@ export interface Account {
   totp: string;
   fields: Record<string, string>; // further fields, by name
   secret_fields: Record<string, string>;
+  anyway?: boolean; // save it although the website has the username already
 }
 
 // What the host lists of an account.
@@ -26,6 +27,7 @@ export interface Listed {
   username?: string;
   origins: string[];
   totp: boolean;
+  site?: string; // the host it was saved for, if the page is another
 }
 
 export interface Running {

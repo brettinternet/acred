@@ -321,10 +321,20 @@ a CI or container secret. See [file store](docs/design.md#file-store).
 
 | `--site`                          | Fills on                                          |
 | --------------------------------- | ------------------------------------------------- |
-| `github.com`                      | `https://github.com` only, not its subdomains     |
+| `github.com`                      | `https://github.com`, and for you all of the site |
 | `localhost:3000`                  | `http://localhost:3000`                           |
 | `'http://localhost:*'`            | any local port, for a dev server in each worktree |
 | `'https://*.preview.example.com'` | every preview deployment under that host          |
+
+An account saved on `github.com` is offered to you on `gist.github.com` too. Agents stay on the exact
+sites: on another host of the website, acred asks you first, where it can, and refuses otherwise.
+
+```sh
+acred account edit github --site github.com --match host            # only github.com, for you too
+acred account edit github --site github.com --match website-agents  # agents anywhere on github.com
+```
+
+See [one account across a website](docs/design.md#one-account-across-a-website).
 
 ## Configuration
 

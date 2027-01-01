@@ -46,7 +46,7 @@ async function list(): Promise<void> {
   $("accounts").hidden = !result.accounts.length;
   $("accounts").replaceChildren(
     ...result.accounts.map((account) => {
-      const { alias, username, totp } = account;
+      const { alias, username, totp, site: savedFor } = account;
       const named = element("span", "");
       const name = element("b", "");
       name.append(isolated(alias));
@@ -58,7 +58,11 @@ async function list(): Promise<void> {
       }
       const fill = element("button", "");
       fill.dataset.alias = alias;
-      fill.append(named, element("small", totp ? "TOTP" : ""));
+      // Another host than this page's, where a person sees it before clicking.
+      const side = element("span", "", { className: "side" });
+      if (savedFor) side.append(element("small", savedFor));
+      side.append(element("small", totp ? "TOTP" : "", { className: "mark" }));
+      fill.append(named, side);
       fill.onclick = async () => {
         say("");
         const { error } = await send({ op: "fill", alias });
@@ -118,7 +122,7 @@ const ended = (alias: string) =>
 // gives the keyboard back to the page.
 async function follow({ op, alias }: Running): Promise<void> {
   const filled = op === "fill" ? row(alias) : undefined;
-  const mark = filled?.querySelector("small");
+  const mark = filled?.querySelector(".mark");
   const note = mark?.textContent ?? "";
   disable(true);
   if (filled && mark) {
