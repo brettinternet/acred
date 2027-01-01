@@ -102,18 +102,24 @@ func itemKind(alias string) string {
 }
 
 // damaged reports the file at path, naming the account or token if alias is the
-// one it is named for. Its fix deletes the file, since account rm needs the
-// alias.
+// one it is named for. Its fix is then the rm command, if the name can be typed
+// as it is, and else to delete the file.
 func damaged(path, alias string) error {
 	kind, of := itemKind(alias), ""
 	if filepath.Ext(path) == tokenSuffix {
 		kind = "token"
 	}
+	remove := "delete " + ShellQuote(path)
 	if entryName(alias) == filepath.Base(path) {
-		of = fmt.Sprintf(" of %s %q", kind, strings.TrimPrefix(alias, tokenPrefix))
+		name := strings.TrimPrefix(alias, tokenPrefix)
+		of = fmt.Sprintf(" of %s %q", kind, name)
+		typed := kind == "token" && ValidTokenName(name) || kind == "account" && ValidateNewAlias(name) == nil
+		if typed && !strings.HasPrefix(name, "-") {
+			remove = "remove it with acred " + kind + " rm --store file " + ShellQuote(name)
+		}
 	}
 	return fileError(acrederr.StoreDenied, "cannot open the "+kind+" file "+path+of+": it is damaged, was changed, or was sealed with another key",
-		"use the key it was saved with, or delete "+ShellQuote(path)+" and add the "+kind+" again", ErrDamaged)
+		"use the key it was saved with, or "+remove+" and add the "+kind+" again", ErrDamaged)
 }
 
 // checkDir reports whether the directory exists, and refuses one that others

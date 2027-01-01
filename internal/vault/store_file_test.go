@@ -140,7 +140,11 @@ func TestFileStoreTampering(t *testing.T) {
 		}
 		_, err := s.List(ctx)
 		fails(path, err)
-		if !strings.Contains(err.Error(), "delete "+ShellQuote(path)) || strings.Contains(err.Error(), `account "github"`) != (path == file) {
+		fix := "delete " + ShellQuote(path)
+		if path == file {
+			fix = "acred account rm --store file github"
+		}
+		if !strings.Contains(err.Error(), fix) || strings.Contains(err.Error(), `account "github"`) != (path == file) {
 			t.Errorf("List = %v", err)
 		}
 		// A listing of other accounts passes over one it can tell is not asked for,

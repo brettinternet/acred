@@ -189,7 +189,9 @@ func removeToken(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 	if err != nil {
 		return err
 	}
+	// A damaged token may still be removed.
 	switch saved, err := accounts.TokenVersion(ctx, name); {
+	case errors.Is(err, vault.ErrDamaged):
 	case err != nil:
 		return err
 	case saved == nil:

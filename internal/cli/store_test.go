@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"os"
@@ -182,6 +183,33 @@ func TestFileStoreCommands(t *testing.T) {
 	}
 	h.run(t, ExitOK, "account", "rm", "site", "--yes")
 	h.run(t, ExitOK, "account", "list")
+
+	// So can a damaged token, which its error says how to do.
+	tokens, err := filepath.Glob(filepath.Join(dir, "*.acred-token"))
+	if err != nil || len(tokens) != 1 {
+		t.Fatalf("tokens = %v (%v)", tokens, err)
+	}
+	data, err := os.ReadFile(tokens[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Cut inside its metadata, the file is damaged to every read and still shows
+	// its name.
+	if err := os.WriteFile(tokens[0], data[:bytes.Index(data, []byte("saved_at"))], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, errOut := h.run(t, ExitError, "token", "list"); !strings.Contains(errOut, "acred token rm --store file op-work") {
+		t.Errorf("token list beside a damaged token = %q", errOut)
+	}
+	// It still asks, and says when there is none.
+	h.prompt.answers = []string{"n"}
+	if _, errOut := h.run(t, ExitError, "token", "rm", "op-work"); !strings.Contains(errOut, "was not removed") {
+		t.Errorf("a refused removal = %q", errOut)
+	}
+	h.run(t, ExitOK, "token", "rm", "op-work", "--yes")
+	if _, errOut := h.run(t, ExitError, "token", "rm", "op-work", "--yes"); !strings.Contains(errOut, "no token has that name") {
+		t.Errorf("a second removal = %q", errOut)
+	}
 }
 
 // The processes that read one configuration file must share a lock and a queue,
