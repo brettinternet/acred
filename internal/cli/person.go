@@ -291,7 +291,11 @@ func (d Dependencies) approveMore(cmd *urfave.Command) func(context.Context, con
 		}
 		text, err := change.Text()
 		if err != nil {
-			return refused("it cannot be shown: " + err.Error() + "; use a shorter name or fewer sites")
+			shorter := "use a shorter name or fewer sites"
+			if len(change.Tokens) > 0 {
+				shorter = "use a shorter name, fewer sites, or fewer tokens"
+			}
+			return refused("it cannot be shown: " + err.Error() + "; " + shorter)
 		}
 		err = d.ask(ctx, change, confirmTimeout)
 		if !errors.Is(err, confirm.ErrUnavailable) {

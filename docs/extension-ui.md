@@ -93,7 +93,7 @@ A fill of an account whose command takes a [token](design.md#tokens) can also sh
 
 - "The password command did not run, since its token is not saved; save it with acred token add op-work."
 - "A token of this account cannot be read; save it again with acred token add op-work."
-- For a token file of the [file store](design.md#file-store) that is damaged, the file and the token, with what to do.
+- For a token file of the [file store](design.md#file-store) that is damaged, the file, called a token's, and the token's name where it is still known, with what to do.
 
 ## Keeping still
 

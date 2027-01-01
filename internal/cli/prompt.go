@@ -26,8 +26,8 @@ type Prompter interface {
 
 // terminal prompts on errOut and reads from in when it is a terminal.
 //
-// From the first prompt until Close the terminal is raw and this process does
-// the echoing. Input that arrives before its prompt is therefore never shown,
+// From the first prompt until Close the terminal is raw, brackets what is
+// pasted, and this process does the echoing. Input that arrives before its prompt is therefore never shown,
 // and keys such as Ctrl-C and Ctrl-Z raise no signal that could leave the
 // terminal half configured or hand a half-typed secret to the shell.
 type terminal struct {
@@ -47,7 +47,10 @@ func (noHistory) Len() int      { return 0 }
 func (noHistory) At(int) string { panic("history is empty") }
 
 func newLineEditor(rw io.ReadWriter) *term.Terminal {
-	lines := term.NewTerminal(rw, "")
+	lines := term.NewTerminal(struct {
+		io.Reader
+		io.Writer
+	}{&typedInput{r: rw}, rw}, "")
 	lines.History = noHistory{}
 	return lines
 }
@@ -95,6 +98,7 @@ func (t *terminal) Close() error {
 		return nil
 	}
 	f, _ := t.file()
+	t.lines.SetBracketedPasteMode(false)
 	err := term.Restore(int(f.Fd()), t.state)
 	t.state = nil
 	return err
@@ -120,6 +124,7 @@ func (t *terminal) read(ctx context.Context, read func(*term.Terminal) (string, 
 			io.Reader
 			io.Writer
 		}{f, t.errOut})
+		t.lines.SetBracketedPasteMode(true)
 	}
 
 	type answer struct {
@@ -135,7 +140,8 @@ func (t *terminal) read(ctx context.Context, read func(*term.Terminal) (string, 
 	select {
 	case a := <-ch:
 		switch {
-		case a.err == nil:
+		// A line that was all pasted is a line like any other.
+		case a.err == nil, errors.Is(a.err, term.ErrPasteIndicator):
 			return a.line, nil
 		case errors.Is(a.err, io.EOF): // Ctrl-C, or Ctrl-D on an empty line
 			err = errors.New("cancelled at the terminal")

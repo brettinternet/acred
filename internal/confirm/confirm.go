@@ -37,7 +37,9 @@ type Change struct {
 	Alias     string   `json:"alias"`
 	NewAlias  string   `json:"new_alias,omitempty"` // the name that Rename gives
 	Origins   []string `json:"origins"`             // none of a Show or Copy
-	Replaces  bool     `json:"replaces"`            // a save of an alias that has an account
+	// Replaces says that a save is of an alias that has an account, or of a token
+	// that is saved or that accounts name.
+	Replaces bool `json:"replaces"`
 	// Agents is the new setting of SetAgents: allow or confirm.
 	Agents string `json:"agents,omitempty"`
 	Field  string `json:"field,omitempty"` // of a Show or Copy

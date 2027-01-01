@@ -29,8 +29,11 @@ const hasFileStore = true
 
 const (
 	// entryMagic names the format and its version.
-	entryMagic  = "acred-file-1\n"
+	entryMagic = "acred-file-1\n"
+	// The file of a token is told from that of an account by its suffix, which
+	// still says which it is when nothing in the file can be read.
 	entrySuffix = ".acred"
+	tokenSuffix = ".acred-token"
 	tempPrefix  = ".tmp-"
 	entryLimit  = 1 << 20
 	keySize     = 32
@@ -90,16 +93,24 @@ func osError(problem string, err error) error {
 	return fileError(code, problem+": "+err.Error(), fix, err)
 }
 
-// damaged reports the file at path, naming the account if alias is the one it is
-// named for. Its fix deletes the file, since account rm needs the alias.
+// itemKind is what the item of an alias is called.
+func itemKind(alias string) string {
+	if strings.HasPrefix(alias, tokenPrefix) {
+		return "token"
+	}
+	return "account"
+}
+
+// damaged reports the file at path, naming the account or token if alias is the
+// one it is named for. Its fix deletes the file, since account rm needs the
+// alias.
 func damaged(path, alias string) error {
-	kind, of := "account", ""
+	kind, of := itemKind(alias), ""
+	if filepath.Ext(path) == tokenSuffix {
+		kind = "token"
+	}
 	if entryName(alias) == filepath.Base(path) {
-		name, token := strings.CutPrefix(alias, tokenPrefix)
-		if token {
-			kind = "token"
-		}
-		of = fmt.Sprintf(" of %s %q", kind, name)
+		of = fmt.Sprintf(" of %s %q", kind, strings.TrimPrefix(alias, tokenPrefix))
 	}
 	return fileError(acrederr.StoreDenied, "cannot open the "+kind+" file "+path+of+": it is damaged, was changed, or was sealed with another key",
 		"use the key it was saved with, or delete "+ShellQuote(path)+" and add the "+kind+" again", ErrDamaged)
@@ -136,13 +147,18 @@ func (s *fileStore) checkDir() (bool, error) {
 // file where names fold case or normalize Unicode, however long they are.
 func entryName(alias string) string {
 	sum := sha256.Sum256([]byte(alias))
-	return hex.EncodeToString(sum[:]) + entrySuffix
+	suffix := entrySuffix
+	if strings.HasPrefix(alias, tokenPrefix) {
+		suffix = tokenSuffix
+	}
+	return hex.EncodeToString(sum[:]) + suffix
 }
 
 func isEntryName(name string) bool {
-	hash, ok := strings.CutSuffix(name, entrySuffix)
+	suffix := filepath.Ext(name)
+	hash := strings.TrimSuffix(name, suffix)
 	_, err := hex.DecodeString(hash)
-	return ok && err == nil && len(hash) == 2*sha256.Size
+	return (suffix == entrySuffix || suffix == tokenSuffix) && err == nil && len(hash) == 2*sha256.Size
 }
 
 type entry struct {
@@ -216,7 +232,11 @@ func (s *fileStore) readEntry(name string) (entry, error) {
 	case errors.Is(err, fs.ErrNotExist):
 		return entry{}, err
 	case err != nil:
-		return entry{}, osError("cannot read an account", err)
+		kind := "an account"
+		if filepath.Ext(name) == tokenSuffix {
+			kind = "a token"
+		}
+		return entry{}, osError("cannot read "+kind, err)
 	}
 	e, ok := parseEntry(data)
 	if !ok || len(data) > entryLimit || entryName(e.alias) != name {
@@ -414,7 +434,7 @@ func (s *fileStore) Put(ctx context.Context, alias string, metadata, secret []by
 	header := entryHeader(alias, metadata)
 	data := aead.Seal(slices.Clone(header), nil, secret, header)
 	if len(data) > entryLimit {
-		return fileError(acrederr.StoreUnavailable, "the account is too large to store", "shorten its values or commands", nil)
+		return fileError(acrederr.StoreUnavailable, "the "+itemKind(alias)+" is too large to store", "shorten its values or commands", nil)
 	}
 	if err := s.makeDir(); err != nil {
 		return err
@@ -423,7 +443,7 @@ func (s *fileStore) Put(ctx context.Context, alias string, metadata, secret []by
 
 	f, err := os.CreateTemp(s.dir, tempPrefix+"*") // mode 0600
 	if err != nil {
-		return osError("cannot save the account", err)
+		return osError("cannot save the "+itemKind(alias), err)
 	}
 	_, err = f.Write(data)
 	// The umask may have taken the owner's permission too.
@@ -433,7 +453,7 @@ func (s *fileStore) Put(ctx context.Context, alias string, metadata, secret []by
 	}
 	if err != nil {
 		_ = os.Remove(f.Name())
-		return osError("cannot save the account", err)
+		return osError("cannot save the "+itemKind(alias), err)
 	}
 	return syncDir(s.dir)
 }
@@ -488,7 +508,7 @@ func (s *fileStore) sweep() {
 	}
 }
 
-// Delete removes an account. It needs no key, and removes a damaged one too.
+// Delete removes an item. It needs no key, and removes a damaged one too.
 func (s *fileStore) Delete(ctx context.Context, alias string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -505,7 +525,7 @@ func (s *fileStore) Delete(ctx context.Context, alias string) error {
 		return ErrNotFound
 	}
 	if err != nil {
-		return osError("cannot remove the account", err)
+		return osError("cannot remove the "+itemKind(alias), err)
 	}
 	s.sweep()
 	return syncDir(s.dir)

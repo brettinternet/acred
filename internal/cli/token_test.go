@@ -76,6 +76,18 @@ func TestTokenReachesOnlyItsAccountsCommand(t *testing.T) {
 	if strings.Contains(strings.Join(h.browser.sent, ""), "ambient") {
 		t.Errorf("the command ran without its token: %v", h.browser.sent)
 	}
+
+	// Saved again, it reaches the accounts that still name it, so the question is
+	// that of a replacement. A name no account has is a new one.
+	for name, named := range map[string]bool{"op-work": true, "unused": false} {
+		asked := &answers{yes: true}
+		h.deps.Confirmer = asked
+		h.prompt.answers = []string{"again"}
+		h.run(t, ExitOK, "token", "add", name)
+		if len(asked.asked) != 1 || asked.asked[0].Replaces != named {
+			t.Errorf("token add %s asked %+v", name, asked.asked)
+		}
+	}
 }
 
 // A command and a token are saved only once the person approves, and an SSH
