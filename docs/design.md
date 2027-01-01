@@ -636,9 +636,36 @@ On success, `--json` prints `{"alias", "origins", "fields", "values", "created_v
 
 Where `enter` finds no open tab that the account fits, acred opens a new tab of the bound browser on the account's page and signs in there. `F`, `acred fill`, MCP, and the popup open nothing.
 
-The page is the one kept with the account: the URL given when it was added, or that of the tab the popup was on, without its query and fragment, either of which may hold a secret. `account edit <name> --page <url>` changes it, asking nothing, and refuses one that is on none of the account's sites. Without one, or where it is no longer on a site of the account, it is the root of the first site that is not a pattern, and an account with no such site opens nothing. The page is metadata that says only where to go. It is shown in the account's view when it is not that root, is in a backup, and is given to no agent.
+The page is the one kept with the account, without query, fragment, or user info, any of which may hold a secret. Where there is none, or it is no longer on a site of the account, it is the root of the first site that is not a pattern, and an account with no such site opens nothing.
 
-acred gives the page 30 seconds to load, and then looks for a sign-in form on it for 10 seconds. On the root of a site, which the person neither saw nor saved, a form that asks for a username alone counts only where the input is marked `autocomplete="username"`, since it may as well take an address for a newsletter; `enter` again fills the tab as any other. Where there is none, the tab stays, and acred says `Opened github.com · no sign-in form there`. What may be filled is decided by the sites, as ever. Since the person has not seen the page, [another host of the website](#one-account-across-a-website) than the one opened is filled only where an agent could be, and otherwise nothing is, as on any site that is not the account's.
+The page is metadata: other programs read it from the keychain without a question, and a backup has it. So which address is kept depends on who chose it:
+
+- **What a person types** is kept as typed, path included: a URL given to `account add`, or to `account edit <name> --page <url>`, which asks nothing and refuses a page that is on none of the account's sites.
+- **An address that nobody typed as a page**, that of the popup's tab or of an [imported](#import) login, is kept only where a part of its path says `login` or `signin`, in any case and with or without `-` or `_`, and no part of 20 characters or more has both letters and digits, as a UUID and the token of a reset, invitation, or sign-in link do. Otherwise the account has no page and the root is opened. That leaves out where one signs up, resets a password, or signs out, and a site that names its sign-in page in other words, which `--page` sets. A token shorter than 20 characters under a `login` path is kept.
+
+A page typed for signing up or resetting is opened like any other: a form that asks for a new password is not signed in to, so acred says that there is no sign-in form, and `--page` or signing in once on the right page is the way.
+
+The page says only where to go. A person sees it, where it is not the root, in the terminal UI's view of the account and in the `OPENS` column of `account list` at a terminal. No agent is given it: a path can say which tenant or workspace an account is of, so it is in no `--json` output, neither that of `account list` nor of `account edit`, and a list to a pipe has no such column. It is what a username is to those.
+
+acred gives the page 30 seconds to load, and then looks for a sign-in form on it for 10 seconds. On the root of a site, which the person neither saw nor saved, a form that asks for a username alone counts only where the input is marked `autocomplete="username"`, since it may as well take an address for a newsletter; `enter` again fills the tab as any other. Where there is none, the tab stays, and acred says `Opened github.com · no sign-in form there`. What may be filled is decided by the sites, as ever. Since the person has not seen the page, [another host of the website](#one-account-across-a-website) than the one opened is filled only where an agent could be, and otherwise nothing is, as on any site that is not the account's. `enter` again then fills the tab as any other.
+
+The status line says what is waited for and for how long, with `esc` to cancel: `Starting the browser`, `Opening github.com` while the tab loads, `Looking for a form`, and then `Filling github`. How it ended is read whole, over more lines where the window is narrow:
+
+| What happened                               | What it says                                                                                       |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| signed in                                   | `Filled username, password · submitted`                                                            |
+| no sign-in form                             | `Opened github.com · no sign-in form there`                                                        |
+| the page led to another site                | `origin_not_allowed`, naming the host, and that nothing was filled                                 |
+| … to another host of the website            | `origin_not_allowed`, naming the host, and that `enter` again fills it there                       |
+| the site was not granted to the extension   | `not_permitted`, and to open the site, click the acred button, and allow it                        |
+| nothing answers over CDP                    | `browser_unavailable`, with what `doctor` says and its fix                                         |
+| `xdg-open` is missing, or the command fails | `browser_unavailable`, `xdg-open was not found, …` or `the browser could not be started`, at once  |
+| the extension does not connect from it      | `browser_unavailable`, `it did not connect from the default browser, which was opened`, after 20 s |
+| `esc` before a tab is opened                | `Cancelled`                                                                                        |
+| `esc` while the browser starts              | `Cancelled · browser still opening`: it was told the page                                          |
+| `esc` once the tab is opened                | `Cancelled · the tab stays open`                                                                   |
+
+The extension does not connect where the default browser lacks it, and where several browsers have it and the default one has another [instance name](#browser-extension) than the bound one. `enter` while this runs does nothing, and quitting leaves the tab.
 
 - Over CDP, acred creates the tab with `Target.createTarget`. Where nothing answers, the failure says what [`doctor`](#doctor) does, and acred starts no browser with a debugging port.
 - Over the [extension](#browser-extension), the worker opens the tab only on a granted site.
@@ -1323,6 +1350,7 @@ Logins only. Every other entry, such as a note, card, or identity, and what a lo
 
 - **Name.** From the title: accents are dropped and what else [a name](#names) cannot hold becomes `-`. A title that is an address, or of which nothing is left, gives way to the site. A name that is taken gets a number.
 - **Sites.** As `account add` takes them: a page address gives its origin, and `http` on another host needs `--allow-http`. One that acred refuses, such as that of a mobile application, is left out and listed, with its scheme and host alone, or as `a site` where that is not a host with a numeric port if any, or where an `@` follows the host, which may then be part of a password; so is a pattern, and a Bitwarden site whose match is a regular expression or never. A login with no site left is skipped.
+- **Page to open.** The first address of a site taken that an [address nobody typed](#opening-the-page) may give. The first address of a Bitwarden login, where it is set never to be filled for and is on a site taken, is instead the page as it is, which is how [`export`](#export) writes it. A [backup](#backup) keeps the page as any other part of an account.
 - **TOTP secret.** A bare secret or an `otpauth://totp/` URI. One that acred cannot use, such as Steam's, is left out and listed, and the rest of the login is added.
 - **Further fields.** Bitwarden's text and hidden fields, all of them secret, since agents can list the others; one of another type is listed. One whose name or value a [further field](#what-a-further-field-may-take) cannot take is listed. The custom fields of 1Password are listed, not taken.
 - **Agents.** An imported account is `deny`, unlike one that a person adds, since an import can bring hundreds of personal logins at once. `--agents allow` or `--agents confirm` says otherwise for the whole file.
@@ -1401,7 +1429,7 @@ No command runs. The new file has mode 0600 and is made as a backup is: it appea
 
 ### What the file holds
 
-Each account is one login: its name, username, and password; its TOTP secret, as a bare base32 secret, or as an `otpauth://totp/` URI where the digits, period, or algorithm are not 6, 30 seconds, and SHA-1; its further fields, the secret ones as hidden and the others as text; and its sites.
+Each account is one login: its name, username, and password; its TOTP secret, as a bare base32 secret, or as an `otpauth://totp/` URI where the digits, period, or algorithm are not 6, 30 seconds, and SHA-1; its further fields, the secret ones as hidden and the others as text; its sites; and its [page to open](#opening-the-page), as the first address, which Bitwarden's "launch" takes, set never to be filled for, so that it widens nothing. `import` reads that first address back as the page, as typed. A page on a site that is left out, as a pattern is, is left out with it.
 
 What the file cannot hold is listed by the names of the accounts: a value that a command prints, and the tokens those commands get; a passkey; a site that is a pattern; and the choice `host` or `website-agents` of a site. An account with no username, password, TOTP secret, or field left is left out and listed. The setting for agents is not in the file for any account, which is said once.
 
@@ -1427,7 +1455,7 @@ Read back with `acred import`, a site is the same, and an `http` site that is no
 
 Read in the source in January 2027; no real manager imported a file, which is a check by hand.
 
-- Bitwarden's clients at `625c544`: the [export types](https://github.com/bitwarden/clients/tree/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/common/src/models/export), its [JSON importer](https://github.com/bitwarden/clients/blob/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/importer/src/importers/bitwarden/bitwarden-json-importer.ts), which Vaultwarden's web vault uses too, and [how a site matches](https://github.com/bitwarden/clients/blob/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/common/src/vault/models/view/login-uri.view.ts).
+- Bitwarden's clients at `625c544`: [`launchUri`](https://github.com/bitwarden/clients/blob/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/common/src/vault/models/view/login.view.ts) is the first address that is not a regular expression, so one set never to be filled for is the one that is opened; the [export types](https://github.com/bitwarden/clients/tree/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/common/src/models/export), its [JSON importer](https://github.com/bitwarden/clients/blob/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/importer/src/importers/bitwarden/bitwarden-json-importer.ts), which Vaultwarden's web vault uses too, and [how a site matches](https://github.com/bitwarden/clients/blob/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/common/src/vault/models/view/login-uri.view.ts).
 - KeePassXC at `e349781`: its [Bitwarden reader](https://github.com/keepassxreboot/keepassxc/blob/e34978152a4acb1952a666ea03c28c6f1e996f96/src/format/BitwardenReader.cpp). It takes nothing of a file without `folders`, which acred therefore writes, empty. It keeps the sites and ignores their match types; [how its browser integration fills them](#sites) was read too.
 
 ## Platforms

@@ -224,7 +224,9 @@ can get around both settings.
 --page sets the page that enter in acred tui opens to sign in, where no open tab
 fits the account. It must be on one of the account's sites, and its query and
 fragment are not kept. Without one, it is the page named when the account was
-saved, or else the root of its first exact site.
+saved, or else the root of its first exact site. From a browser tab or an
+imported login, a page is kept only where its path says it is for signing in.
+account list at a terminal shows it.
 
    acred account edit github --name work
    acred account edit github --page https://github.com/login
