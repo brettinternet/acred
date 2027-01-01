@@ -480,7 +480,21 @@ func (s *fileStore) Put(ctx context.Context, alias string, metadata, secret []by
 		_ = os.Remove(f.Name())
 		return osError("cannot save the "+itemKind(alias), err)
 	}
-	return syncDir(s.dir)
+	// The item has its name by now, and is read as it was written.
+	if err := syncDir(s.dir); err != nil {
+		return saved(err)
+	}
+	return nil
+}
+
+// saved is err, a failure after the item was written, marked with ErrSaved.
+func saved(err error) error {
+	if coded, ok := errors.AsType[*acrederr.Error](err); ok {
+		marked := *coded
+		marked.Err = fmt.Errorf("%w: %w", ErrSaved, coded)
+		return &marked
+	}
+	return fmt.Errorf("%w: %w", ErrSaved, err)
 }
 
 // makeDir creates the directory if it is missing, and checks it.

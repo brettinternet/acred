@@ -394,3 +394,27 @@ func TestRevealRefusesChangedOrigins(t *testing.T) {
 		t.Fatal("revealed an account under origins it does not have")
 	}
 }
+
+// A save whose directory cannot be synced has written the item all the same.
+func TestFileStoreSaveThatCannotBeSynced(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root syncs a directory that its permissions close")
+	}
+	ctx := context.Background()
+	s := newTestFileStore(t)
+	if err := s.Put(ctx, "github", meta(1), []byte("v1")); err != nil {
+		t.Fatal(err)
+	}
+	// Files can be made and renamed in it, and it cannot be opened to sync.
+	if err := os.Chmod(s.dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(s.dir, 0o700) })
+	if err := s.Put(ctx, "github", meta(2), []byte("v2")); !errors.Is(err, ErrSaved) ||
+		!acrederr.IsCode(err, acrederr.StoreDenied) {
+		t.Fatalf("Put = %v", err)
+	}
+	if _, secret, err := s.Get(ctx, "github"); err != nil || string(secret) != "v2" {
+		t.Fatalf("Get = %s, %v", secret, err)
+	}
+}

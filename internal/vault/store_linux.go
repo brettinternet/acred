@@ -327,6 +327,9 @@ func (s *secretServiceStore) write(
 	if !begun && ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 		return fmt.Errorf("the %s was cancelled before it wrote, so nothing changed: %w", what, err)
 	}
+	if !begun && errors.Is(err, ErrNoAnswer) {
+		return Explain(fmt.Sprintf("the %s did not begin, so nothing changed", what), err)
+	}
 	return err
 }
 

@@ -227,8 +227,13 @@ func (f *Filler) unconfirmed(
 			s.passkey = "the account was saved again without a new passkey"
 		}
 		s.passkey += "; the page was not given a new one, since the store did not say that it was saved"
-		return passkeyKept(cmp.Or(err, cause), kept+"; the page was not given the new one; run the command again "+
-			"and press the site's button", name)
+		kept = fmt.Sprintf(kept, name) + "; the store did not say that the new one was saved, so the page was not " +
+			"given it; run the command again and press the site's button"
+		if err != nil {
+			return passkeyKept(err, "%s", kept)
+		}
+		// What the store said of the first save no longer holds after this one.
+		return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: kept, Err: cause}
 	}
 	if previous == nil {
 		const again = "run the command again and press the site's button"

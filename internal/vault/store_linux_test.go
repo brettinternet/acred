@@ -374,6 +374,15 @@ func TestSecretServiceUnansweredDelete(t *testing.T) {
 	}
 }
 
+// A removal whose first look is not answered has removed nothing, and says so.
+func TestSecretServiceUnansweredBeforeDelete(t *testing.T) {
+	f := &fakeSecretService{searchErr: context.DeadlineExceeded}
+	err := f.store().Delete(t.Context(), "github")
+	if !errors.Is(err, ErrNoAnswer) || !strings.Contains(err.Error(), "the removal did not begin, so nothing changed") {
+		t.Fatalf("Delete = %v", err)
+	}
+}
+
 // A restore writes an earlier saved_at, so what it saved is not in use while a
 // later item stays.
 func TestSecretServiceEarlierPut(t *testing.T) {
