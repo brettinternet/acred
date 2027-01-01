@@ -379,26 +379,26 @@ func (m *model) overPanel(body []string, height int) []string {
 // time that has passed.
 func (m *model) fillingSpans() []span {
 	t, f := m.theme, m.filling
-	what := "Filling " + f.options.Alias
+	// name is cut where the line is too narrow, and what is said after it stays.
+	what, name := "Filling ", f.options.Alias
 	if at := f.at.Load(); at != nil {
 		switch at.stage {
 		case fill.StageStarting:
-			what = "Starting the browser"
+			what, name = "Starting the browser", ""
 		case fill.StageOpening:
-			what = "Opening " + at.host
+			what, name = "Opening ", at.host
 		case fill.StageLooking:
-			what = "Looking for a form"
+			what, name = "Looking for a form", ""
 		}
 	}
 	if f.cancelled {
-		what = "Cancelling " + f.options.Alias
+		what, name = "Cancelling ", f.options.Alias
 	}
-	spans := []span{
-		{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent},
-		{fmt.Sprintf("%s · %ds", what, int(time.Since(f.started).Seconds())), t.text},
-	}
+	mark := span{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}
+	after := []span{{fmt.Sprintf(" · %ds", int(time.Since(f.started).Seconds())), t.text}}
 	if !f.cancelled {
-		spans = append(spans, span{"  ", style{}}, span{"esc", t.key}, span{" cancel", t.muted})
+		after = append(after, span{"  ", style{}}, span{"esc", t.key}, span{" cancel", t.muted})
 	}
-	return spans
+	room := m.width - 1 - spansWidth(after) - spansWidth([]span{mark, {what, t.text}})
+	return append([]span{mark, {what + ansi.Truncate(name, max(1, room), "…"), t.text}}, after...)
 }
