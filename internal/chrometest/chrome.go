@@ -80,19 +80,19 @@ var startTime = 15 * time.Second
 func start(t *testing.T, more []string, files map[string][]byte, prepare func(*exec.Cmd) func()) Chrome {
 	t.Helper()
 	bin := Binary(t)
-	chrome, err := launch(t, bin, more, files, prepare)
+	chrome, err := try(t, bin, more, files, prepare)
 	if err != nil {
 		t.Logf("Chrome did not start, so it is started once more: %v", err)
-		if chrome, err = launch(t, bin, more, files, prepare); err != nil {
+		if chrome, err = try(t, bin, more, files, prepare); err != nil {
 			t.Fatalf("Chrome did not start: %v", err)
 		}
 	}
 	return chrome
 }
 
-// launch is one try of start. An error has what the browser wrote, and leaves
+// try is one attempt of start. An error has what the browser wrote, and leaves
 // no browser.
-func launch(t *testing.T, bin string, more []string, files map[string][]byte, prepare func(*exec.Cmd) func()) (Chrome, error) {
+func try(t *testing.T, bin string, more []string, files map[string][]byte, prepare func(*exec.Cmd) func()) (Chrome, error) {
 	t.Helper()
 	// Not t.TempDir: Chrome's children may still be writing when it is removed.
 	dir, err := os.MkdirTemp("", "acred-chrome-")
