@@ -43,14 +43,10 @@ type passwordFill struct {
 	change  bool
 }
 
-// ready is fill.NewPassword.Ready.
-type ready = func(
-	context.Context, string, int, func(context.Context) error,
-) (vault.AccountSummary, error)
-
-// run fills.
+// run fills, with ready as fill.NewPassword.Ready.
 func (p passwordFill) run(
-	ctx context.Context, account vault.AccountSummary, ready ready,
+	ctx context.Context, account vault.AccountSummary,
+	ready func(context.Context, fill.Checked) (vault.AccountSummary, error),
 ) (fill.Result, error) {
 	browser, err := opened(p.connect(ctx))
 	if err != nil {
@@ -78,15 +74,22 @@ func (p passwordFill) record(ctx context.Context, alias string, result fill.Resu
 	}
 }
 
-// asks is the question of extension.fill confirm, where no approval of a save
-// stands for the fill.
-func (p passwordFill) asks(ctx context.Context, account vault.AccountSummary, page string) error {
-	if setting, _ := fillSetting(loadConfig()); setting != fillConfirm {
-		return nil
+// asks puts the question before a fill that no approval of a save stands for,
+// where extension.fill asks for one, or because says why it is asked all the
+// same.
+func (p passwordFill) asks(
+	ctx context.Context, account vault.AccountSummary, page fill.Checked, because string,
+) error {
+	if because == "" {
+		if setting, _ := fillSetting(loadConfig()); setting != fillConfirm {
+			return nil
+		}
+		because = fillAsks
 	}
 	if err := p.ops.deps.approveOwnFill(ctx, confirm.Change{
-		Operation: confirm.Fill, Alias: account.Alias, Origins: []string{page},
-	}); err != nil {
+		Operation: confirm.Fill, Alias: account.Alias, Origins: []string{page.Origin},
+		Previous: page.Previous,
+	}, because); err != nil {
 		return err
 	}
 	accounts, err := p.ops.deps.accounts()
@@ -107,9 +110,7 @@ func (p passwordFill) saveAndFill(
 	save func(context.Context, operations, int) (accountView, error),
 ) (any, error) {
 	var saved *savedPassword
-	saveFirst := func(
-		ctx context.Context, page string, length int, stillThere func(context.Context) error,
-	) (vault.AccountSummary, error) {
+	saveFirst := func(ctx context.Context, page fill.Checked) (vault.AccountSummary, error) {
 		var none vault.AccountSummary
 		// An approval of the save stands for the fill that follows it.
 		approved := false
@@ -123,7 +124,7 @@ func (p passwordFill) saveAndFill(
 				err := ask(ctx, change)
 				// The page may have left while the person was asked.
 				if err == nil {
-					err = stillThere(ctx)
+					err = page.StillThere(ctx)
 				}
 				// A question about agents' use alone is not one about the save.
 				approved = approved || err == nil && change.Operation != confirm.SetWebsite
@@ -134,11 +135,11 @@ func (p passwordFill) saveAndFill(
 		ops.grant.approve, ops.grant.loosen = noted(ops.grant.approve), noted(ops.grant.loosen)
 		// Under extension.save allow nothing asks.
 		if ops.grant.approve == nil {
-			if err := stillThere(ctx); err != nil {
+			if err := page.StillThere(ctx); err != nil {
 				return none, err
 			}
 		}
-		_, saveErr := save(ctx, ops, length)
+		_, saveErr := save(ctx, ops, page.Length)
 		// A save that failed although the account was written and is in use is a
 		// save, of which the failure is told with what can be done.
 		if saveErr != nil && !errors.Is(saveErr, vault.ErrSaved) {
@@ -167,8 +168,8 @@ func (p passwordFill) saveAndFill(
 			return none, saveErr
 		}
 		// No page is named where nothing is to be filled.
-		if !approved && page != "" {
-			if err := p.asks(ctx, summary, page); err != nil {
+		if !approved && page.Origin != "" {
+			if err := p.asks(ctx, summary, page, ""); err != nil {
 				return none, err
 			}
 		}
@@ -287,14 +288,31 @@ func refillFromExtension(
 	if err != nil {
 		return nil, err
 	}
+	accounts, err := ops.deps.accounts()
+	if err != nil {
+		return nil, err
+	}
+	stored, err := accounts.Reveal(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	// Nothing was saved of a password that a command prints.
+	if stored.Password == "" {
+		return nil, notPermitted("this account has no stored password to fill", nil)
+	}
+	// Under extension.save confirm it is asked about each time, as the next click
+	// of any fill is: the request does not say that a save was approved, and what
+	// it fills may hold a previous password.
+	var because string
+	if ops.grant.approve != nil {
+		because = "extension.save is confirm"
+	}
 	p := passwordFill{ops, connect, in.Tab, in.Change}
-	result, err := p.run(ctx, account, func(
-		ctx context.Context, page string, _ int, _ func(context.Context) error,
-	) (vault.AccountSummary, error) {
-		if page == "" {
+	result, err := p.run(ctx, account, func(ctx context.Context, page fill.Checked) (vault.AccountSummary, error) {
+		if page.Origin == "" {
 			return account, nil
 		}
-		return account, p.asks(ctx, account, page)
+		return account, p.asks(ctx, account, page, because)
 	})
 	p.record(ctx, account.Alias, result, err)
 	if err != nil {

@@ -980,7 +980,7 @@ function acred(op, arg) {
     const got = detect();
     if (got.code) return got;
     return same(got)
-      ? {}
+      ? { limit: got.limit, least: got.least }
       : refuse("no_field", "the fields changed after they were detected; retry");
   }
 
@@ -1054,6 +1054,13 @@ function acred(op, arg) {
   // still has the same fields holding it.
   async function verify() {
     if (selfSubmitted()) return;
+    const sent =
+      Boolean(realm.chosen.placed) && realm.chosen.passwords.some((el) => !el.isConnected);
+    const refusal = await changedSince();
+    return refusal && { ...refusal, sent };
+  }
+
+  async function changedSince() {
     const now = detect();
     const unchanged = !now.code && same(now);
     const { current, passwords } = realm.chosen;
@@ -1253,6 +1260,8 @@ function acred(op, arg) {
         clear();
         return settle().then(() => refuse("no_field", `the new password changed; ${cleared()}`));
       }
+      // Into an input of the page, and not one that has gone already.
+      if (arg.sets && el.isConnected) chosen.placed = true;
       put(el, arg.password);
     }
     if (!setNamed(true)) return moved();

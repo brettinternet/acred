@@ -237,7 +237,7 @@ func (o operations) fill(
 			err = o.deps.approveFill(ctx, change, slices.Contains(opts.Only, vault.FieldPasskey))
 		default:
 			change.Operation = confirm.Fill
-			err = o.deps.approveOwnFill(ctx, change)
+			err = o.deps.approveOwnFill(ctx, change, fillAsks)
 		}
 		if err != nil {
 			return err

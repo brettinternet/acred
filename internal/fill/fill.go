@@ -452,6 +452,9 @@ type scriptReply struct {
 	Absent bool `json:"absent"`
 	Limit  int  `json:"limit"`
 	Least  int  `json:"least"`
+	// Sent says that the refusal came once a new password was in an input that
+	// the page has since taken away.
+	Sent bool `json:"sent"`
 	// Advice is about the options of a fill, for a caller that has them.
 	Advice string `json:"advice"`
 	Empty  bool   `json:"empty"` // the document has nothing to fill

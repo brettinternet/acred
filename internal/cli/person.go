@@ -38,6 +38,9 @@ const (
 	fillConfirm = "confirm"
 )
 
+// fillAsks says in a refusal why the person was asked about a fill.
+const fillAsks = "extension.fill is confirm"
+
 // confirmTimeout is how long the person has to answer.
 const confirmTimeout = 2 * time.Minute
 
@@ -172,6 +175,10 @@ func (d Dependencies) answer(
 		opts := fill.Options{Alias: request.Alias, TargetID: request.Tab, AskPerson: asks == fillConfirm}
 		return ops.fill(ctx, open, opts)
 	case opRefill:
+		if setting == saveDeny {
+			return nil, notPermitted("the configuration file sets extension.save to deny, "+
+				"so no new password is filled", nil)
+		}
 		return refillFromExtension(ctx, ops, request.Args, connect)
 	case confirm.Save, confirm.Remove, confirm.Import, opUse, opChange:
 		if setting == saveDeny {
@@ -445,7 +452,8 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 
 // approveOwnFill asks the person before a fill that they started in the
 // browser, under extension.fill confirm.
-func (d Dependencies) approveOwnFill(ctx context.Context, change confirm.Change) error {
+// because names the setting that has them asked.
+func (d Dependencies) approveOwnFill(ctx context.Context, change confirm.Change, because string) error {
 	_, err := change.Text()
 	shown := err == nil
 	if shown {
@@ -468,7 +476,7 @@ func (d Dependencies) approveOwnFill(ctx context.Context, change confirm.Change)
 		why = "acred cannot ask you: " + err.Error()
 	}
 	// The popup starts it with a capital, so the setting's name comes last.
-	return notPermitted(why+", so nothing was filled; extension.fill is confirm",
+	return notPermitted(why+", so nothing was filled; "+because,
 		map[string]any{"alias": change.Alias})
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/brettinternet/acred/internal/acrederr"
@@ -21,13 +22,22 @@ type NewPassword struct {
 	// Change fills the previous password into the current one's input.
 	Change bool
 	// Ready is called once the page is checked, before anything is read or
-	// written, with the origin that is to be filled, empty where nothing is, and
-	// the length of the password to make for it. It saves the account where that
-	// is to be done, and returns it as it is to be filled. stillThere checks the
-	// page again, which is called between an approval and the save.
-	Ready func(
-		ctx context.Context, origin string, length int, stillThere func(context.Context) error,
-	) (vault.AccountSummary, error)
+	// written. It saves the account where that is to be done, and returns it as it
+	// is to be filled.
+	Ready func(context.Context, Checked) (vault.AccountSummary, error)
+}
+
+// Checked is a page that SetPassword has looked at.
+type Checked struct {
+	// Origin is the one to be filled, empty where nothing is.
+	Origin string
+	// Length is that of the password to make for the page.
+	Length int
+	// Previous says that the previous password goes into the current one's input.
+	Previous bool
+	// StillThere checks the page again, which is called between an approval and
+	// the save.
+	StillThere func(context.Context) error
 }
 
 // SetPassword fills a form that sets or changes a password. The page is read
@@ -55,7 +65,9 @@ func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result
 	result = Result{Alias: account.Alias, Target: in.TargetID}
 	// Nothing to fill: a new account is saved all the same.
 	unfilled := func() (Result, error) {
-		_, err := in.Ready(ctx, "", vault.GeneratedLength, func(context.Context) error { return nil })
+		_, err := in.Ready(ctx, Checked{
+			Length: vault.GeneratedLength, StillThere: func(context.Context) error { return nil },
+		})
 		return result, err
 	}
 	if s.realm, err = f.open(ctx, s, in.TargetID, Options{TargetID: in.TargetID, Person: true}); err != nil {
@@ -114,7 +126,11 @@ func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result
 	}
 	result.Filled = reply.Filled
 	stillThere := func(ctx context.Context) error {
-		_, err := s.call(ctx, "check", args)
+		reply, err := s.call(ctx, "check", args)
+		// Nor is a password kept that the page no longer takes.
+		if err == nil && (reply.Limit > 0 && reply.Limit < length || reply.Least > length) {
+			err = &acrederr.Error{Code: acrederr.NoField}
+		}
 		if refused, ok := errors.AsType[*acrederr.Error](err); ok {
 			return &acrederr.Error{
 				Code:    refused.Code,
@@ -123,7 +139,10 @@ func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result
 		}
 		return err
 	}
-	if account, err = in.Ready(ctx, result.Origin, length, stillThere); err != nil {
+	if account, err = in.Ready(ctx, Checked{
+		Origin: result.Origin, Length: length, StillThere: stillThere,
+		Previous: slices.Contains(result.Filled, vault.FieldPassword),
+	}); err != nil {
 		return Result{}, err
 	}
 	// The page may have left while the person was asked.
@@ -165,6 +184,10 @@ func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result
 	}()
 	s.wrote = true
 	if reply, err = s.call(ctx, "fill", args); err != nil {
+		// A page that sends itself takes the form, or the document, with it.
+		if reply.Sent || errors.Is(err, ErrGone) {
+			err = maybeSent(err)
+		}
 		return Result{}, err
 	}
 	s.submitted, result.Submitted = reply.Submitted, reply.Submitted
@@ -173,4 +196,21 @@ func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result
 		_, _ = s.call(ctx, "focus", scriptArgs{})
 	}
 	return result, nil
+}
+
+// maybeSent is the failure of a fill whose new password was in the page when the
+// form or the document went, so that the site may have it.
+func maybeSent(err error) error {
+	refused, ok := errors.AsType[*acrederr.Error](err)
+	if !ok {
+		return err
+	}
+	said := *refused
+	if errors.Is(err, ErrGone) {
+		said.Message = "the page changed"
+	}
+	said.Message += "; " + mayHaveSubmitted + "; " + lookFirst
+	said.Details = maps.Clone(said.Details)
+	delete(said.Details, "submitted")
+	return &said
 }

@@ -91,7 +91,8 @@ type Change struct {
 	// that changes it, which may also be deny.
 	Agents string `json:"agents,omitempty"`
 	Field  string `json:"field,omitempty"` // of a Show or Copy
-	// Previous says that a Show or Copy is of a previous password, and Restored
+	// Previous says that a Show or Copy is of a previous password, that a Fill
+	// writes the previous password too, and Restored
 	// that a save makes one the password again.
 	Previous bool `json:"previous,omitempty"`
 	Restored bool `json:"restored,omitempty"`
@@ -196,6 +197,9 @@ func (c Change) Text() (string, error) {
 		text = c.edit(alias, newAlias, origins)
 	case c.Operation == Fill:
 		text = "fill the account " + alias + " on " + origins
+		if c.Previous {
+			text += ", with the password it had before too"
+		}
 	case c.Operation == SignIn:
 		text = "let an agent sign in to " + origins + " with the account " + alias
 	case c.Operation == AddPasskey:
