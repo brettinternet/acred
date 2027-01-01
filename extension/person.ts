@@ -59,11 +59,12 @@ const activeTab = async () =>
   (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
 
 // The accounts that may be filled on the active tab, by the address the browser
-// gives for it.
+// gives for it, and the name and sites of the others.
 export async function list(): Promise<Replies["list"]> {
   const url = webURL((await activeTab())?.url);
-  if (!url) return { result: { accounts: [] } };
-  return ask("list", { url: url.origin });
+  const page = url?.origin ?? "";
+  const answered = await ask("list", { url: page });
+  return answered.error ? answered : { result: { ...answered.result, page } };
 }
 
 export const view = (alias: string): Promise<Replies["view"]> => ask("view", { alias });

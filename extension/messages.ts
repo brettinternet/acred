@@ -111,8 +111,18 @@ export interface Refused {
   add?: "site" | "account"; // what opening adds
 }
 
+// An account that may not be filled on the page.
+export interface Other {
+  alias: string;
+  origins: string[];
+}
+
 export interface Listing {
-  accounts: Listed[];
+  accounts: Listed[]; // those that may be filled on the page
+  others: Other[];
+  omitted?: number; // other accounts that did not fit in the answer
+  add?: boolean; // the page's origin could be saved as a site
+  page?: string; // the origin listed for, which the worker adds
   unreadable?: Unread[];
   refused?: Refused;
 }
@@ -151,7 +161,7 @@ export type HostAnswer = { id: number; op?: undefined; result?: unknown; error?:
 // What the extension asks of the host: the hello, and what a person asks.
 export type ExtensionRequest =
   | { op: "hello"; args: { protocol: number; script: string; name: string; product: string } }
-  | { op: "list"; args: { url: string } }
+  | { op: "list"; args: { url: string } } // "" where the tab shows no website
   | { op: "view"; args: { alias: string } }
   | { op: "fill"; args: { tab: string; alias: string } }
   | { op: "save"; args: Account }

@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -139,7 +141,7 @@ func startBrowserHost(t *testing.T, setting string, confirmer bool) *browserHost
 		}
 	}()
 	t.Cleanup(h.close)
-	h.send("hello", map[string]any{"protocol": 7, "script": "x", "name": "test", "product": "Chromium/1.0"})
+	h.send("hello", map[string]any{"protocol": 8, "script": "x", "name": "test", "product": "Chromium/1.0"})
 	if r := h.reply(); r.Error != nil {
 		t.Fatalf("hello = %s", r.raw)
 	}
@@ -576,12 +578,100 @@ func TestExtensionAccountNeedsOverwriteOverMCP(t *testing.T) {
 	h := startBrowserHost(t, "allow", false)
 	h.wants(h.send("save", extensionArgs("new")), "")
 	listed := h.wants(h.send("list", map[string]any{"url": "https://bank.example"}), "")
-	if string(listed.Result) != `{"accounts":[{"alias":"new","username":"`+fakeUser+`","origins":["https://bank.example"],"totp":true}]}` {
+	if string(listed.Result) != `{"accounts":[{"alias":"new","username":"`+fakeUser+`","origins":["https://bank.example"],"totp":true}],"others":[],"add":true}` {
 		t.Fatalf("list = %s", listed.Result)
 	}
 	deps := Dependencies{OpenStore: func(vault.Options) (vault.Store, error) { return h.store, nil }}
 	s := serveMCP(t, deps, "--allow-save", "*")
 	if e := s.fail(t, "save_account", saveArgs("new", "https://bank.example")); e.Code != acrederr.NotPermitted {
 		t.Fatalf("save_account = %+v", e)
+	}
+}
+
+// The list names the accounts of other sites, with no username of theirs, which
+// reply refuses, and says whether the page's origin could be saved.
+func TestExtensionListNamesTheOthers(t *testing.T) {
+	h := startBrowserHost(t, "", false)
+	err := (&vault.Service{Store: h.store}).Save(h.t.Context(), vault.Account{
+		Alias: "work", Origins: []string{"https://bank.example", "https://other.example"},
+		Username: fakeUser, Password: fakePassword, Agents: vault.AgentsDeny, CreatedVia: vault.CreatedViaCLI,
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const others = `{"accounts":[],"others":[{"alias":"work","origins":["https://bank.example","https://other.example"]}]`
+	for _, tc := range []struct{ setting, url, want string }{
+		{"", "https://shop.example", others + `,"add":true}`},
+		// A tab that shows no website.
+		{"", "", others + `}`},
+		// Nor is anything offered that a save would refuse.
+		{"", "http://shop.example", others + `}`},
+		{"deny", "https://shop.example", others + `}`},
+	} {
+		h.setting(tc.setting)
+		got := h.wants(h.send("list", map[string]any{"url": tc.url}), "")
+		if string(got.Result) != tc.want {
+			t.Errorf("list %q under %q = %s, want %s", tc.url, tc.setting, got.Result, tc.want)
+		}
+	}
+}
+
+// A list past what the browser takes from a host still answers, with the site's
+// accounts whole and, in order, as many of the others as fit.
+func TestExtensionListFitsTheLimit(t *testing.T) {
+	h := startBrowserHost(t, "", false)
+	h.keep("work", fakePassword)
+	err := (&vault.Service{Store: h.store}).Save(h.t.Context(), vault.Account{
+		Alias: "elsewhere", Origins: []string{"https://other.example"}, Password: fakePassword,
+		CreatedVia: vault.CreatedViaCLI,
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, secret, err := h.store.Get(t.Context(), "elsewhere")
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("h", 60) + "." + strings.Repeat("o", 60)
+	meta = bytes.ReplaceAll(meta, []byte("other.example"), []byte(long+".example"))
+	const total = 4000
+	for i := range total - 1 {
+		// Names as long as any, and as an earlier build could store them, which
+		// JSON writes longer than they are.
+		name := strings.Repeat("n", 59)
+		if i%2 == 0 {
+			name = strings.Repeat("<\u2028\"", 12)
+		}
+		if err := h.store.Put(t.Context(), fmt.Sprintf("%s%05d", name, i), meta, secret); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reply := h.wants(h.send("list", map[string]any{"url": "https://bank.example"}), "")
+	var listed listResult
+	if err := json.Unmarshal(reply.Result, &listed); err != nil {
+		t.Fatal(err)
+	}
+	const limit = 1 << 20
+	if len(reply.raw) > limit || len(listed.Accounts) != 1 || listed.Accounts[0].Alias != "work" {
+		t.Fatalf("%d bytes, accounts = %+v", len(reply.raw), listed.Accounts)
+	}
+	fit := len(listed.Others)
+	if fit == 0 || listed.Omitted != total-fit {
+		t.Fatalf("%d others and %d omitted of %d", fit, listed.Omitted, total)
+	}
+	names := make([]string, fit)
+	for i, a := range listed.Others {
+		names[i] = a.Alias
+	}
+	if !slices.IsSorted(names) || names[0] != "<\u2028\"<\u2028\"<\u2028\"<\u2028\"<\u2028\"<\u2028\"<\u2028\"<\u2028\"<\u2028\"<\u2028\"<\u2028\"<\u2028\"00000" {
+		t.Fatalf("others start with %q", names[0])
+	}
+	// No other entry would have fit.
+	last, err := json.Marshal(listed.Others[fit-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reply.raw)+2*len(last) < limit {
+		t.Fatalf("%d bytes leave room for more", len(reply.raw))
 	}
 }

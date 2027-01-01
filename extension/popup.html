@@ -9,6 +9,17 @@
       <button id="add" hidden>Add</button>
     </header>
     <p id="refused" hidden><span></span><button></button></p>
+    <search hidden>
+      <input
+        id="query"
+        type="search"
+        aria-label="Search accounts"
+        placeholder="Search"
+        autocomplete="off"
+        spellcheck="false"
+        dir="auto"
+      />
+    </search>
     <div class="middle">
       <p id="unread" class="bad" hidden></p>
       <ul id="accounts" aria-label="Accounts"></ul>
@@ -19,6 +30,10 @@
       <main id="nowhere" hidden>
         <p class="quiet">No site to fill</p>
       </main>
+      <h2 id="others-title" hidden>Other accounts</h2>
+      <ul id="others" aria-labelledby="others-title" hidden></ul>
+      <p id="omitted" class="quiet" hidden></p>
+      <p id="found" class="unseen" aria-live="polite"></p>
       <main id="setup" hidden>
         <p>Install acred on this computer, then run:</p>
         <code>acred extension install</code>
@@ -45,7 +60,13 @@
       <h1 id="account-name"></h1>
       <button id="edit">Edit</button>
     </header>
-    <main><dl id="values"></dl></main>
+    <main>
+      <div id="away" hidden>
+        <p class="quiet">Not for <span id="away-site"></span></p>
+        <button id="add-site" class="main">Add this site</button>
+      </div>
+      <dl id="values"></dl>
+    </main>
     <p role="status"></p>
   </div>
   <div id="form" hidden>
