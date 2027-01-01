@@ -242,6 +242,10 @@ func TestSetPassword(t *testing.T) {
 			if strings.Join(got, " ") != form.want {
 				t.Errorf("inputs hold %q, want %q (error %v)", strings.Join(got, " "), form.want, err)
 			}
+			// A form that is refused is refused before anything is saved.
+			if err != nil && made != "" {
+				t.Errorf("refused after the save: %v", err)
+			}
 		})
 	}
 }
