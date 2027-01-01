@@ -528,6 +528,17 @@ func (o operations) setMatch(ctx context.Context, alias, site, match string) (ac
 		return viewOf(account), nil
 	}
 	if match == vault.MatchWebsiteAgents {
+		// Refused before the person is asked, if a restore could no longer ask.
+		next := map[string]string{site: match}
+		for o, choice := range account.Match {
+			if o != site {
+				next[o] = choice
+			}
+		}
+		if websiteAskable(account.Alias, account.Origins, account.Match) &&
+			!websiteAskable(account.Alias, account.Origins, next) {
+			return none, tooLong(account.Alias)
+		}
 		domain, _ := origin.Website(site)
 		if err := o.askForWebsites(ctx, account.Alias, []string{domain}); err != nil {
 			return none, err

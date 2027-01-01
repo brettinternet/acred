@@ -187,7 +187,7 @@ One form adds and edits. Adding starts with nothing saved. A changed name rename
 - `ctrl+o` shows and hides a secret that was typed. A saved one is shown in [the account](#an-account).
 - **`+ site`** and **`+ field`** add a line with `enter`. A field has a name and a value and starts as secret, because agents can list the ones that are not; `ctrl+t` changes that, and empties a value typed as secret. `ctrl+x` removes a site or a field; a saved one stays in view until the save, so that `ctrl+r` can put it back. An existing field keeps its name and whether it is secret.
 - A value is typed or pasted. A paste of several lines is refused.
-- **Another site** keeps the stored secrets. It decides where a password may go, so saving asks first, naming what is new: `Also fill github on https://gist.github.com? y/n`. A site is new unless the account has exactly that one. Nothing else in an edit asks.
+- **Another site** keeps the stored secrets. It decides where a password may go, so saving asks first, naming what is new: `Also fill github on https://gist.github.com? y/n`. A site is new unless the account has exactly that one. A new or changed command, and letting agents do more, ask for approval too.
 - An `http` site that is not this machine is refused unless "allow http" is checked, which appears only then.
 - A refusal is shown at its field and keeps what was typed. No refusal repeats a site, name, or value.
 - `esc` asks before it discards a form in which anything was changed, and so does `ctrl+c`, the only key that quits from a form. While a save runs, `esc` cancels it.

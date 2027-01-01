@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/tui"
 	"github.com/brettinternet/acred/internal/vault"
 )
@@ -165,7 +167,7 @@ func TestEditKeepsWhatASaveWouldRefuse(t *testing.T) {
 // No edit leaves a command that could not be approved again, which a backup of
 // the whole store refuses.
 func TestEditStaysAskable(t *testing.T) {
-	h := newHarness(t)
+	h, _ := backupHarness(t)
 	long := func(i int) string { return "https://" + strings.Repeat("h", 50) + strconv.Itoa(i) + ".example" }
 	// Sites that leave room for the question with a short name, and not one of 64.
 	origins := []string{long(0), long(1), long(2), long(3)}
@@ -201,7 +203,49 @@ func TestEditStaysAskable(t *testing.T) {
 		t.Errorf("asked %q, account %+v", asked, got)
 	}
 
+	// Agents' websites, set one save or one command at a time, stop at the limit.
+	var wide []string
+	for i := range 8 {
+		wide = append(wide, long(i))
+	}
+	for _, name := range []string{"w", "m"} {
+		meta := `{"origins":["` + strings.Join(wide, `","`) +
+			`"],"fields":["password"],"created_via":"cli","saved_at":"2026-01-02T03:04:05Z"}`
+		if err := h.store.Put(t.Context(), name, []byte(meta), []byte(`{"password":"<password>"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	each := tui.Form{Alias: "w", Name: "w", Agents: vault.AgentsAllow, Password: tui.Input{Keep: true}}
+	for _, o := range wide {
+		each.Sites = append(each.Sites, tui.SiteInput{Text: o})
+	}
+	var refused *tui.FieldError
+	set := 0
+	for ; set < len(wide) && refused == nil; set++ {
+		each.SavedAt, each.Sites[set].Match = whole(t, h.store, "w").SavedAt, vault.MatchWebsiteAgents
+		if _, err := client.Save(t.Context(), each, ask); err != nil && !errors.As(err, &refused) {
+			t.Fatal(err)
+		}
+	}
+	if refused == nil || refused.Place != tui.PlaceSite || refused.Index != set-1 {
+		t.Errorf("a choice at a time: %d saved, %+v", set, refused)
+	}
+
+	questions := 0
+	grant := terminalGrant
+	grant.loosen = func(context.Context, confirm.Change) error { questions++; return nil }
+	var err error
+	set = 0
+	for ; set < len(wide) && err == nil; set++ {
+		_, err = (operations{h.deps, grant}).setMatch(t.Context(), "m", wide[set], vault.MatchWebsiteAgents)
+	}
+	if !acrederr.IsCode(err, acrederr.NotPermitted) || questions != set-1 {
+		t.Errorf("--match: %d asked of %d, %v", questions, set, err)
+	}
+	h.backUp(t)
+
 	// A new command under a new name is asked about by both.
+	asked = nil
 	form.Name, form.Password = "d", tui.Input{Text: "echo q", Source: tui.Command}
 	if _, err := client.Save(t.Context(), form, ask); err != nil {
 		t.Fatal(err)

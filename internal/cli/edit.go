@@ -15,10 +15,10 @@ import (
 // the account of alias that was saved at replaces, keeping what the edit names,
 // and any other is vault.ErrChanged.
 //
-// No edit makes an account whose approval could not be asked again: that is an
-// *unaskableEdit. What lets agents do more, and a new command, is approved as
-// for any save. A site added while a stored secret is kept is in the change that approve is
-// given, and is refused without one.
+// No edit takes an account whose approval a restore could ask to one that it
+// could not: that is an *unaskableEdit. What lets agents do more, and a new
+// command, is approved as for any save. A site added while a stored secret is
+// kept is in the change that approve is given, and is refused without one.
 func (o operations) edit(ctx context.Context, alias string, replaces time.Time, edit vault.Edit) (accountView, error) {
 	var none accountView
 	if !o.grant.edit || !o.grant.save.permitted() {
@@ -82,7 +82,7 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 	command := change
 	command.Command, command.Tokens = true, tokenNames(account)
 	newCommand := hasNewCommand(old, account)
-	if err := askableEdit(alias, account, added, command, newCommand); err != nil {
+	if err := askableEdit(old, account, added, command, newCommand); err != nil {
 		return none, err
 	}
 
@@ -128,8 +128,8 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 
 // unaskableEdit is an edit that would leave an account whose command, or agents'
 // use of it on its websites, could not be approved at a restore, which a backup
-// therefore refuses. Site is the added site that makes it so, and empty if it is
-// the name.
+// therefore refuses. Site is the site that was added, or newly set to
+// website-agents, where the refusal belongs, and empty for the name.
 type unaskableEdit struct {
 	Site string
 	error
@@ -137,32 +137,48 @@ type unaskableEdit struct {
 
 func (e *unaskableEdit) Unwrap() error { return e.error }
 
-// askableEdit refuses such an edit of the account named alias. An account that
-// is past the limit already is still saved, unless the edit renames it, adds a
-// site, or gives it a new command, whose question is command.
-func askableEdit(alias string, account vault.Account, added []string, command confirm.Change, newCommand bool) error {
-	renamed := account.Alias != alias
-	if !renamed && len(added) == 0 && !newCommand {
-		return nil
+// askableEdit refuses an edit of old into account that a restore could not ask
+// about. An account that is past the limit already is still saved, unless the
+// edit renames it, adds a site, or gives it a new command, whose question is
+// command.
+func askableEdit(old, account vault.Account, added []string, command confirm.Change, newCommand bool) error {
+	fits := func(a vault.Account, name string) bool {
+		return (!a.HasCommand() || commandAskable(name, a.Origins, tokenNames(a))) &&
+			websiteAskable(name, a.Origins, a.Match)
 	}
-	fits := func(name string) bool {
-		return (!account.HasCommand() || commandAskable(name, account.Origins, command.Tokens)) &&
-			websiteAskable(name, account.Origins, account.Match)
+	renamed := account.Alias != old.Alias
+	if !renamed && len(added) == 0 && !newCommand && !fits(old, old.Alias) {
+		return nil
 	}
 	// The question about a new command also names the name the account had.
 	var asked error
 	if newCommand {
 		_, asked = command.Text()
 	}
-	if asked == nil && fits(account.Alias) {
+	if asked == nil && fits(account, account.Alias) {
 		return nil
 	}
-	refused := &unaskableEdit{error: notPermitted("too long to ask your approval of; take a shorter name, "+
-		"or fewer sites or tokens", map[string]any{"alias": alias})}
-	if len(added) > 0 && !(renamed && fits(alias)) {
+	refused := &unaskableEdit{error: tooLong(old.Alias)}
+	// With the name it had, it would fit: the name is what to change.
+	if renamed && fits(account, old.Alias) {
+		return refused
+	}
+	if len(added) > 0 {
 		refused.Site = added[len(added)-1]
 	}
+	for _, site := range account.Origins {
+		if slices.Contains(old.Origins, site) && account.Match[site] == vault.MatchWebsiteAgents &&
+			old.Match[site] != vault.MatchWebsiteAgents {
+			refused.Site = site
+		}
+	}
 	return refused
+}
+
+// tooLong refuses a change after which a restore could not ask about the account.
+func tooLong(alias string) error {
+	return notPermitted("too long to ask your approval of; take a shorter name, or fewer sites, tokens, "+
+		"or agent websites", map[string]any{"alias": alias})
 }
 
 // keepsSecret reports whether the account keeps anything secret through an edit
