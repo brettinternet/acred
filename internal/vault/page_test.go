@@ -17,6 +17,17 @@ func TestTakenPage(t *testing.T) {
 		"https://x.example/signup":                                      "",
 		"https://x.example/logout":                                      "",
 		"https://x.example/":                                            "",
+		"https://x.example/wp-login.php":                                "https://x.example/wp-login.php",
+		"https://x.example/ServiceLogin":                                "https://x.example/ServiceLogin",
+		"https://x.example/userlogin":                                   "https://x.example/userlogin",
+		"https://x.example/sign-in":                                     "https://x.example/sign-in",
+		"https://x.example/SAMLSignIn":                                  "https://x.example/SAMLSignIn",
+		"https://x.example/login/signup":                                "https://x.example/login/signup",
+		"https://x.example/loginov":                                     "",
+		"https://x.example/signing-up":                                  "",
+		"https://x.example/signing-out":                                 "",
+		"https://x.example/design-inspiration":                          "",
+		"https://x.example/blog-in-2020":                                "",
 	} {
 		if got := TakenPage(address); got != want {
 			t.Errorf("TakenPage(%q) = %q, want %q", address, got, want)

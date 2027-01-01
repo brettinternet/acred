@@ -2,6 +2,7 @@ package vault
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -21,7 +22,8 @@ const tokenLength = 20
 // http or https URL. Its query, fragment, and user info are dropped, since any
 // of them may hold a secret. Its error never quotes address.
 func PageURL(address string) (string, error) {
-	invalid := errors.New("not the address of a page: give an http or https URL")
+	invalid := errors.New("not the address of a page: give an http or https URL, " +
+		"in which two hex digits follow each % of the path")
 	site, err := origin.Normalize(address)
 	if err != nil {
 		return "", invalid
@@ -35,7 +37,7 @@ func PageURL(address string) (string, error) {
 		path = "/"
 	}
 	if len(site)+len(path) > maxPage {
-		return "", invalid
+		return "", fmt.Errorf("the address of a page is at most %d bytes", maxPage)
 	}
 	return site + path, nil
 }
@@ -51,9 +53,8 @@ func OnSites(sites []string, page string) bool {
 
 // TakenPage is the page to keep of an address that the person did not type as
 // one, such as that of a tab or of an imported login, or "". It is kept only
-// where its path says that it is for signing in, which leaves out where one
-// signs up, resets, or signs out, and only where no part of the path could be
-// the token of a link, since the page is metadata.
+// where its path says that it is for signing in, and only where no part of the path
+// could be the token of a link, since the page is metadata.
 func TakenPage(address string) string {
 	page, err := PageURL(address)
 	if err != nil {
@@ -69,13 +70,56 @@ func TakenPage(address string) string {
 			strings.ContainsFunc(segment, unicode.IsDigit) {
 			return ""
 		}
-		word := strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(segment))
-		signIn = signIn || strings.Contains(word, "login") || strings.Contains(word, "signin")
+		signIn = signIn || saysSignIn(segment)
 	}
 	if !signIn {
 		return ""
 	}
 	return page
+}
+
+// saysSignIn reports whether one of the words of a part of a path ends in
+// "login" or "signin", or is "sign" or "log" before "in".
+func saysSignIn(segment string) bool {
+	words := words(segment)
+	for i, word := range words {
+		if strings.HasSuffix(word, "login") || strings.HasSuffix(word, "signin") {
+			return true
+		}
+		if (word == "sign" || word == "log") && i+1 < len(words) && words[i+1] == "in" {
+			return true
+		}
+	}
+	return false
+}
+
+// words takes text apart at what is no letter and at camel case, in lower case:
+// "wp-login.php" is wp, login, php, and "SAMLSignIn" is saml, sign, in.
+func words(text string) []string {
+	var found []string
+	var word []rune
+	end := func() {
+		if len(word) > 0 {
+			found = append(found, strings.ToLower(string(word)))
+		}
+		word = word[:0]
+	}
+	letters := []rune(text)
+	for i, r := range letters {
+		if !unicode.IsLetter(r) {
+			end()
+			continue
+		}
+		// A capital starts a word after a small letter, and as the last of a run
+		// of capitals that small letters follow.
+		if unicode.IsUpper(r) && len(word) > 0 &&
+			(unicode.IsLower(word[len(word)-1]) || i+1 < len(letters) && unicode.IsLower(letters[i+1])) {
+			end()
+		}
+		word = append(word, r)
+	}
+	end()
+	return found
 }
 
 // rootPage is the root of the first site that names one host and port, or "".
