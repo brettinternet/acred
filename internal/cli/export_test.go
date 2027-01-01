@@ -85,7 +85,10 @@ func TestExportIsReadBackByImport(t *testing.T) {
 			Page: "http://intranet.example/accounts",
 		},
 		// As much as a save takes.
-		{Alias: "limits", Origins: manySites(vault.MaxSites), Password: strings.Repeat("p", vault.MaxSecretLength)},
+		{
+			Alias: "limits", Origins: manySites(vault.MaxSites), Password: strings.Repeat("p", vault.MaxSecretLength),
+			Page: "https://host99.example/account",
+		},
 		{Alias: "work@shop", Origins: []string{"https://shop.example:8443"}, Password: `<a&"b> é`, TOTP: &unusual}, // gitleaks:allow (test fixture)
 	}
 	saveAll(t, h.store, want...)
@@ -122,7 +125,7 @@ func TestExportIsReadBackByImport(t *testing.T) {
 			gotFields = map[string]string{}
 		}
 		if got.Username != account.Username || got.Password != account.Password ||
-			!slices.Equal(got.Origins, account.Origins) || !maps.Equal(gotFields, fields) {
+			!slices.Equal(got.Origins, account.Origins) || !maps.Equal(gotFields, fields) || got.Page != account.Page {
 			t.Errorf("%s read back with other values, sites %q", account.Alias, got.Origins)
 		}
 		if !reflect.DeepEqual(got.TOTP, account.TOTP) {

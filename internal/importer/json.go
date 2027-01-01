@@ -104,9 +104,11 @@ func parseBitwarden(data []byte) (File, error) {
 				case u.Match != nil && *u.Match == matchRegexp:
 					site.Refuse = "a pattern (a regular expression)"
 				case u.Match != nil && *u.Match == matchNever:
-					site.Refuse, site.Page = "set never to be filled there", i == 0
+					site.Refuse = "set never to be filled there"
 				}
-				if u.URI != "" {
+				if u.URI != "" && i == 0 && u.Match != nil && *u.Match == matchNever {
+					login.Page = u.URI
+				} else if u.URI != "" {
 					login.Sites = append(login.Sites, site)
 				}
 			}
