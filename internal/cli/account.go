@@ -143,6 +143,7 @@ see acred token.
 
 --agents says what agents, meaning acred fill and acred mcp, may do with the
 account: allow, the default; confirm, which asks you before each fill; or deny.
+An agent with a shell, or one that debugs the browser, can get around it.
 Replacing an account keeps the setting unless you give --agents. See acred
 account edit.
 
@@ -202,7 +203,8 @@ sites stands for, such as github.com for https://gist.github.com:
 
 --agents does not affect the popup and the terminal UI. Letting agents do more
 takes your approval, or where acred cannot ask for it, as on Linux and over SSH,
-your yes at the terminal. None of this stops an agent with a shell.
+your yes at the terminal. An agent with a shell, or one that debugs the browser,
+can get around both settings.
 
    acred account edit github --name work
    acred account edit github --agents confirm
