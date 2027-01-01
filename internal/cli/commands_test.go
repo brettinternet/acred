@@ -73,6 +73,8 @@ type fakeBrowser struct {
 	sent   []string // the arguments of each page script call, as JSON
 	// origin is what the page says it is; empty is https://example.com.
 	origin string
+	// filling runs while a fill is on its way to the page.
+	filling func()
 }
 
 func (b *fakeBrowser) Pages(context.Context) ([]fill.Page, error) { return b.pages, nil }
@@ -90,6 +92,9 @@ func (b *fakeBrowser) Call(_ context.Context, op string, arg any) (json.RawMessa
 		return nil, err
 	}
 	b.sent = append(b.sent, string(raw))
+	if op == "fill" && b.filling != nil {
+		b.filling()
+	}
 	var parsed struct{ Only []string }
 	data, _ := json.Marshal(arg)
 	_ = json.Unmarshal(data, &parsed)

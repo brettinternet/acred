@@ -598,3 +598,36 @@ func TestPasskeyOfADeniedAccountIsNotNamed(t *testing.T) {
 		t.Errorf("message = %q", e.Message)
 	}
 }
+
+// A passkey added or signed in with for an account that is turned off for agents
+// while the page takes the answer is reported, without the name.
+func TestPasskeyAccountDeniedAfterTheAnswer(t *testing.T) {
+	fx := newFixture(t)
+	page := &pageWorld{fakeBrowser: fx.browser}
+	fx.filler.Browser = page
+	accounts := fx.filler.Accounts
+	if err := accounts.Delete(t.Context(), "site"); err != nil {
+		t.Fatal(err)
+	}
+	set := func(agents string) {
+		t.Helper()
+		summary, err := accounts.Lookup(t.Context(), "plain")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := accounts.SetAgents(t.Context(), summary, agents); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page.during = func() { set(vault.AgentsDeny) }
+	for _, only := range []string{FieldNewPasskey, vault.FieldPasskey} {
+		set(vault.AgentsAllow)
+		result, err := fx.filler.Fill(t.Context(), Options{
+			Only:      []string{only},
+			Authorize: func(vault.AccountSummary) error { return nil },
+		})
+		if err != nil || result.Alias != "" || result.AliasWithheld == "" || result.Passkey.Status == PasskeyWaiting {
+			t.Errorf("%s = %+v, %v", only, result, err)
+		}
+	}
+}

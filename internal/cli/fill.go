@@ -186,9 +186,18 @@ func runFill(ctx context.Context, cmd *urfave.Command, deps Dependencies, out io
 	if !result.Submitted {
 		submitted = "not submitted"
 	}
-	_, err = fmt.Fprintf(out, "Filled %s of account %q on %s (target %s), %s\n",
-		strings.Join(result.Filled, ", "), result.Alias, result.Origin, result.Target, submitted)
+	name, why := accountOf(result)
+	_, err = fmt.Fprintf(out, "Filled %s of %s on %s (target %s), %s%s\n",
+		strings.Join(result.Filled, ", "), name, result.Origin, result.Target, submitted, why)
 	return err
+}
+
+// accountOf names the account of result, and says why where it is left out.
+func accountOf(result fill.Result) (name, why string) {
+	if result.AliasWithheld != "" {
+		return "an account", "; its name is left out: " + result.AliasWithheld
+	}
+	return fmt.Sprintf("account %q", result.Alias), ""
 }
 
 // confirmNewPasskey asks before the account's passkey is replaced.
@@ -227,8 +236,9 @@ func writePasskey(out io.Writer, result fill.Result) error {
 	if *k.Classical {
 		kind = " (classical, breakable by a large quantum computer)"
 	}
-	_, err := fmt.Fprintf(out, "%s account %q for %s on %s (target %s), with %s%s\n",
-		verb, result.Alias, k.RPID, result.Origin, result.Target, k.Algorithm, kind)
+	name, why := accountOf(result)
+	_, err := fmt.Fprintf(out, "%s %s for %s on %s (target %s), with %s%s%s\n",
+		verb, name, k.RPID, result.Origin, result.Target, k.Algorithm, kind, why)
 	return err
 }
 
