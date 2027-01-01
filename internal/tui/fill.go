@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/fill"
@@ -16,6 +17,9 @@ import (
 )
 
 const spinnerInterval = 100 * time.Millisecond
+
+// panelMargin is the cells left of what a panel row says.
+const panelMargin = 3
 
 var spinnerFrames = [...]string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
@@ -245,11 +249,34 @@ func (p *panel) change(key string, step int) {
 	}
 }
 
+// tabAddress is the address of tab i in width cells, cut in the middle. If
+// another tab would then read the same, it is shown from near where they differ.
+func (m *model) tabAddress(i, width int) string {
+	if width < 1 {
+		return ""
+	}
+	address := displayText(m.panel.tabs[i].URL)
+	cut, differs := cutMiddle(address, width), 0
+	for _, tab := range m.panel.tabs {
+		if other := displayText(tab.URL); other != address && cutMiddle(other, width) == cut {
+			same := 0
+			for same < min(len(address), len(other)) && address[same] == other[same] {
+				same++
+			}
+			differs = max(differs, same)
+		}
+	}
+	if differs == 0 {
+		return cut
+	}
+	return cutMiddle(ansi.Truncate(address, width/3, "")+"…"+address[differs-width/8:], width)
+}
+
 // panelRow is what one row of the panel says.
 func (m *model) panelRow(i int) []span {
 	t, p := m.theme, m.panel
 	if !p.form {
-		return []span{{p.tabs[i].URL, t.text}}
+		return []span{{m.tabAddress(i, m.width-panelMargin), t.text}}
 	}
 	switch i - len(p.fields) {
 	case submitRow:
@@ -261,11 +288,12 @@ func (m *model) panelRow(i int) []span {
 		}
 		return []span{{"submit  ", t.muted}, {value, t.text}}
 	case tabRow:
+		const label = "tab     "
 		value := "the one that fits"
 		if p.tab > 0 {
-			value = p.tabs[p.tab-1].URL
+			value = m.tabAddress(p.tab-1, m.width-panelMargin-len(label))
 		}
-		return []span{{"tab     ", t.muted}, {value, t.text}}
+		return []span{{label, t.muted}, {value, t.text}}
 	}
 	mark := span{"[ ] ", t.faint}
 	if slices.Contains(p.chosen, p.fields[i]) {

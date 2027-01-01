@@ -27,7 +27,7 @@ import (
 // Any call may wait a long time, as a locked keyring does for a person.
 type Client interface {
 	Accounts(ctx context.Context) ([]vault.AccountSummary, error) // no secret is read
-	Tabs(ctx context.Context) (Browser, error)                    // name, and pages with redacted URLs
+	Tabs(ctx context.Context) (Browser, error)                    // name, and pages with URLs for a person
 	// Checks is doctor's. readErr, if set, is why Accounts just failed, and the
 	// store is then not asked again.
 	Checks(ctx context.Context, readErr error) []Check

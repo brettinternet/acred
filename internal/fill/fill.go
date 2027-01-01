@@ -81,6 +81,15 @@ type Options struct {
 
 func (o Options) reaches(alias string) bool { return o.Reaches == nil || o.Reaches(alias) }
 
+// address is a tab's address as the client of the fill may be shown it, which is
+// an agent's unless a person started the fill.
+func (o Options) address(raw string) string {
+	if o.Person {
+		return PersonURL(raw)
+	}
+	return AgentURL(raw)
+}
+
 // refuseDenied refuses an agent's fill of an account that is turned off for
 // agents.
 func refuseDenied(account vault.AccountSummary, person bool) error {
@@ -462,7 +471,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		if err := refuseDenied(account, opts.Person); err != nil {
 			return Result{}, err
 		}
-		if targetID, err = f.selectTab(ctx, s, account, targetID, opts.Person); err != nil {
+		if targetID, err = f.selectTab(ctx, s, account, targetID, opts); err != nil {
 			return Result{}, err
 		}
 	case targetID == "":
@@ -475,12 +484,12 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 			return Result{}, err
 		}
 		if len(found) != 1 {
-			return Result{}, noOnePair(found, pages)
+			return Result{}, noOnePair(found, pages, opts)
 		}
 		account, targetID = found[0].account, found[0].ID
 	}
 
-	if s.realm, err = f.open(ctx, s, targetID); err != nil {
+	if s.realm, err = f.open(ctx, s, targetID, opts); err != nil {
 		return Result{}, err
 	}
 	defer s.realm.Close()
@@ -503,7 +512,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 					return Result{}, err
 				}
 			}
-			return Result{}, noOnePair(found, open)
+			return Result{}, noOnePair(found, open, opts)
 		}
 		account = found[0].account
 	}
@@ -808,7 +817,7 @@ func (f *Filler) pairs(ctx context.Context, tabs []Page, opts Options) ([]pair, 
 			if fit < best {
 				pairs, best = nil, fit
 			}
-			pairs = append(pairs, pair{Alias: account.Alias, ID: p.ID, URL: RedactURL(p.URL), account: account})
+			pairs = append(pairs, pair{Alias: account.Alias, ID: p.ID, URL: opts.address(p.URL), account: account})
 		}
 	}
 	return pairs, nil
@@ -816,12 +825,12 @@ func (f *Filler) pairs(ctx context.Context, tabs []Page, opts Options) ([]pair, 
 
 // noOnePair refuses a fill without an alias: for no pair it lists the open
 // tabs, and for several it lists the pairs.
-func noOnePair(pairs []pair, open []Page) error {
+func noOnePair(pairs []pair, open []Page, opts Options) error {
 	if len(pairs) == 0 {
 		return &acrederr.Error{
 			Code:    acrederr.NoMatchingAccount,
 			Message: "no saved account may be filled on the tab",
-			Details: map[string]any{"candidates": candidates(open)},
+			Details: map[string]any{"candidates": candidates(open, opts)},
 		}
 	}
 	return &acrederr.Error{
@@ -834,7 +843,7 @@ func noOnePair(pairs []pair, open []Page) error {
 // selectTab returns targetID, or the ID of the one page that fits the account
 // best, as pairs has it. Browser focus plays no part.
 func (f *Filler) selectTab(
-	ctx context.Context, s *session, account vault.AccountSummary, targetID string, person bool,
+	ctx context.Context, s *session, account vault.AccountSummary, targetID string, opts Options,
 ) (string, error) {
 	if targetID != "" {
 		return targetID, nil
@@ -850,7 +859,7 @@ func (f *Filler) selectTab(
 		if err != nil {
 			continue
 		}
-		fit := account.Fit(o, person)
+		fit := account.Fit(o, opts.Person)
 		if fit == vault.FitNone || fit > best {
 			continue
 		}
@@ -866,12 +875,12 @@ func (f *Filler) selectTab(
 		if err := f.permitted(ctx, s, account.AgentSites()); err != nil {
 			return "", err
 		}
-		return "", noMatchingTab(fmt.Sprintf("no tab is on a site of account %q", account.Alias), pages)
+		return "", noMatchingTab(fmt.Sprintf("no tab is on a site of account %q", account.Alias), pages, opts)
 	}
 	return "", &acrederr.Error{
 		Code:    acrederr.AmbiguousTab,
 		Message: fmt.Sprintf("%d tabs are on a site of account %q; pass a target ID", len(matches), account.Alias),
-		Details: map[string]any{"candidates": candidates(matches)},
+		Details: map[string]any{"candidates": candidates(matches, opts)},
 	}
 }
 
@@ -889,6 +898,8 @@ func (f *Filler) permitted(ctx context.Context, s *session, origins []string) er
 	return nil
 }
 
+// pages lists the tabs without what no client may be shown, which also leaves
+// an origin to match where an address cannot be parsed.
 func (f *Filler) pages(ctx context.Context, s *session) ([]Page, error) {
 	callCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
@@ -896,11 +907,15 @@ func (f *Filler) pages(ctx context.Context, s *session) ([]Page, error) {
 	if err != nil {
 		return nil, s.fail(ctx, err)
 	}
-	return pages, nil
+	shown := make([]Page, len(pages))
+	for i, p := range pages {
+		shown[i] = Page{ID: p.ID, URL: PersonURL(p.URL)}
+	}
+	return shown, nil
 }
 
 // open opens a realm, adding the open pages to a no_matching_tab refusal.
-func (f *Filler) open(ctx context.Context, s *session, targetID string) (Realm, error) {
+func (f *Filler) open(ctx context.Context, s *session, targetID string, opts Options) (Realm, error) {
 	callCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	realm, err := f.Browser.Open(callCtx, targetID)
@@ -910,36 +925,43 @@ func (f *Filler) open(ctx context.Context, s *session, targetID string) (Realm, 
 		if listErr != nil {
 			return nil, listErr
 		}
-		return nil, noMatchingTab(err.Error(), pages)
+		return nil, noMatchingTab(err.Error(), pages, opts)
 	case err != nil:
 		return nil, s.fail(ctx, err)
 	}
 	return realm, nil
 }
 
-func noMatchingTab(message string, pages []Page) error {
+func noMatchingTab(message string, pages []Page, opts Options) error {
 	return &acrederr.Error{
 		Code:    acrederr.NoMatchingTab,
 		Message: message,
-		Details: map[string]any{"candidates": candidates(pages)},
+		Details: map[string]any{"candidates": candidates(pages, opts)},
 	}
 }
 
-// candidates returns pages as a refusal may list them: a form submitted by GET
-// leaves the password or code in the URL.
-func candidates(pages []Page) []Page {
+// candidates returns pages as a refusal may list them to the client.
+func candidates(pages []Page, opts Options) []Page {
 	listed := make([]Page, len(pages))
 	for i, p := range pages {
-		listed[i] = Page{ID: p.ID, URL: RedactURL(p.URL)}
+		listed[i] = Page{ID: p.ID, URL: opts.address(p.URL)}
 	}
 	return listed
 }
 
-// RedactURL keeps the scheme, host, and path of an http or https URL. Any other
-// kind, such as view-source or data, may hold a secret anywhere after its
-// scheme, so only the scheme is kept.
-func RedactURL(raw string) string {
+// PersonURL returns a tab's address as a person may be shown it. Of an http or
+// https URL it keeps the scheme, the host, and the path, and drops the query,
+// fragment, and user info, where a form submitted by GET leaves a password or
+// code. Any other kind, such as view-source or data, may hold a secret anywhere
+// after its scheme, so only the scheme is kept.
+func PersonURL(raw string) string {
 	u, err := url.Parse(raw)
+	if err != nil {
+		// A page can give its path a bad escape. Its origin still stands.
+		scheme, rest, _ := strings.Cut(raw, "://")
+		host, _, _ := strings.Cut(rest, "/")
+		u, err = url.Parse(scheme + "://" + host)
+	}
 	switch {
 	case err != nil || u.Scheme == "":
 		return ""
@@ -947,4 +969,45 @@ func RedactURL(raw string) string {
 		return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String()
 	}
 	return u.Scheme + ":"
+}
+
+// AgentURL returns a tab's address as an agent may be shown it: what a person
+// may, with only the start of the path.
+func AgentURL(raw string) string {
+	shown := PersonURL(raw)
+	u, err := url.Parse(shown)
+	if err != nil || u.Host == "" {
+		return shown
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String() + shortPath(u.Path)
+}
+
+// A page chooses its own path with history.pushState, so only this much of it
+// is shown: enough to tell /login from /signup, too little for a sentence.
+const (
+	pathWords  = 3
+	wordLength = 16
+)
+
+// shortPath returns path, or its start followed by "…". A word is a run of ASCII
+// letters and digits, and one of "/-_." may follow it.
+func shortPath(path string) string {
+	words, length, separated := 0, 0, false
+	for i, c := range path {
+		switch {
+		case (c == '/' || c == '-' || c == '_' || c == '.') && !separated:
+			length, separated = 0, true
+			continue
+		case 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9':
+			if length == 0 {
+				words++
+			}
+			length, separated = length+1, false
+			if words <= pathWords && length <= wordLength {
+				continue
+			}
+		}
+		return path[:i] + "…"
+	}
+	return path
 }
