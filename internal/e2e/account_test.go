@@ -397,6 +397,25 @@ func TestPersonAddsFields(t *testing.T) {
 		f.x.Eval(t, f.page, fmt.Sprintf(`function () { document.querySelector(%q).click() }`, selector))
 	}
 
+	// A line break, which the input would take as a space, is refused, dropped
+	// text too, and nothing of the text is taken.
+	const broken = "A password has no control characters, such as a tab or a line break."
+	f.focus(t, "[name=password]")
+	var at []float64
+	if err := json.Unmarshal([]byte(f.x.Eval(t, f.page, `function () {
+		const { x, y, width, height } = document.getElementById("password").getBoundingClientRect();
+		return [x + width / 2, y + height / 2];
+	}`)), &at); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"dragEnter", "dragOver", "drop"} {
+		f.x.Command(t, f.page, "Input.dispatchDragEvent", map[string]any{"type": kind, "x": at[0], "y": at[1],
+			"data": map[string]any{"dragOperationsMask": 1,
+				"items": []any{map[string]any{"mimeType": "text/plain", "data": "dropped\r\ntext"}}}})
+	}
+	p.says(t, broken)
+	f.holds(t, username, password, "")
+
 	// "Add field" puts the focus on the name.
 	add()
 	insert("account")
@@ -404,7 +423,10 @@ func TestPersonAddsFields(t *testing.T) {
 	insert("pin")
 	add() // left empty, and ignored
 	f.focus(t, ".added:nth-child(2) .value")
-	insert(e2e.PIN)
+	insert(e2e.PIN + "\n") // a break at the very end is dropped
+	f.focus(t, ".added:nth-child(2) .value")
+	insert("in\nserted")
+	p.says(t, "A field value is 1 to 512 bytes, or 4096 for a secret one, with no control characters.")
 	if got := masked(); got != `"password password+show password"` {
 		t.Fatalf("new rows are %s", got)
 	}

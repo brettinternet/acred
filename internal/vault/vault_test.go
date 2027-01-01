@@ -194,6 +194,7 @@ func TestSaveValidation(t *testing.T) {
 	tests := map[string]func(*Account){
 		"empty alias":        func(a *Account) { a.Alias = "" },
 		"alias space":        func(a *Account) { a.Alias = "my account" },
+		"password tab":       func(a *Account) { a.Password = testPassword + "\t" },
 		"alias slash":        func(a *Account) { a.Alias = "a/b" },
 		"alias backslash":    func(a *Account) { a.Alias = `a\b` },
 		"alias control":      func(a *Account) { a.Alias = "a\x00b" },

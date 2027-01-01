@@ -240,6 +240,15 @@ func CheckUsername(username string) error {
 	return nil
 }
 
+// CheckPassword checks a password being saved. Its error never quotes it. One
+// stored with a control character is still read, filled, and backed up.
+func CheckPassword(password string) error {
+	if strings.ContainsFunc(password, unicode.IsControl) {
+		return errors.New("a password has no control characters, such as a tab or a line break")
+	}
+	return nil
+}
+
 // ValidateAlias rejects an alias that is empty or holds whitespace, control
 // characters, or path separators, so stores may use it as a name or path element.
 func ValidateAlias(alias string) error {
@@ -365,6 +374,10 @@ func (a Account) Validate(allowHTTP bool) (Account, error) {
 		a.Match = match
 	}
 	if err := a.checkValues(); err != nil {
+		return Account{}, err
+	}
+	// Not in checkValues, which also says what a backup takes.
+	if err := CheckPassword(a.Password); err != nil {
 		return Account{}, err
 	}
 	if a.TOTP != nil {
