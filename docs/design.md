@@ -212,7 +212,7 @@ An `https` origin on any other host may also begin with a `*.` label, such as `h
 
 Origins otherwise stay exact. Matching by path is not offered because a path is no boundary between pages of one origin, nor by regular expression because a small mistake can match an attacker's domain.
 
-An account may have several origins, but apart from [adding a passkey](#registering) and its [setting for agents](#what-agents-may-do-with-an-account) it changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP secret in particular, cannot be pointed at a new origin without supplying it again.
+An account may have several origins, but apart from [adding a passkey](#registering), its [setting for agents](#what-agents-may-do-with-an-account), and [its name](#renaming-an-account) it changes only as a whole. Nothing edits origins in place, so a stored secret, a TOTP secret in particular, cannot be pointed at a new origin without supplying it again.
 
 `account add` asks for what the command line leaves out: the site, the name, and the values that have no command. The name it suggests, which Enter accepts, is the site's host without a leading `www.`, followed by `-` and the port if there is one, such as `localhost-3000`; if an account already has that name, a number is added. An answer that cannot be accepted, including a mistyped TOTP secret or no value at all, is explained and asked for again, and earlier answers are kept. Secret further fields are asked for after the TOTP secret, and a value given with `--field` counts as one. Ctrl-C saves nothing.
 
@@ -227,6 +227,18 @@ A site, typed at the prompt or given with `--site`, need not be an exact origin.
 To register a user, save an account with a generated password and then [fill the registration form](#registration). The account is saved first, so a failed registration leaves an account to retry with, replace, or remove. Replacing it generates another password.
 
 A name holds no whitespace, control characters, or path separators. No account can be saved under one with invisible format characters (Unicode category Cf), which could make it look like another; one already stored can still be listed and removed.
+
+### Renaming an account
+
+`acred account edit <name> --name <new>` gives an account another name without asking for a secret. Everything else stays: the values and commands, the sites, `http` ones included, `created_via`, the setting for agents, and the passkey. The new name follows the rules above, and a change of only upper and lower case is a rename like any other. A name that another account has, one acred cannot read included, is refused, and nothing changes.
+
+A store knows an account by its name, so a rename saves the account under the new name and then removes the old one, both under the save lock. It never removes first, so a failure in between leaves two complete accounts and loses none. The error then says that both names exist and to remove the old one, with `acred account rm`; where that account has a passkey, the one under the new name has it too. acred stopped between the two steps says nothing, and `account list` shows both. While both are there, each has a TOTP queue of its own, so the two can give out one code. `account add` likewise refuses to save where an account appeared or changed while it was asking, so it cannot overwrite one renamed to that name meanwhile.
+
+The [TOTP queue](#totp-queue) is kept by name, so a rename takes each step given out under the old name under the new one too, and a code used before is not given out again. While it does, it holds the other steps of the old name, so that no fill running then gets one that the new name would give out again. A fill that is running under the old name ends with `unknown_account` once the account is gone, and one that read its secret first reads it again after its turn.
+
+Agents have to use the new name: a call with the old one is `unknown_account`. `--allow-save` patterns name sites and are not affected. `--allow-save-alias` globs are matched against the name, so a rename can take an account into or out of what `save_account` may replace and `new-passkey` may add to, under the other [conditions](#account-changes-over-mcp) as before, and an agent allowed to save under the old name can save a new account there. The MCP server cannot rename.
+
+The operation takes the time the account was saved as its client was shown it, and refuses if the account changed since. From the extension it takes [the approval](#changing-accounts) of a save. No page of the extension, and nothing in the terminal UI, renames yet.
 
 ### Further fields
 
@@ -317,6 +329,7 @@ acred account add [<name>] [--site <site>]... [--allow-http] [--generate-passwor
         [--field <name>=<value>]... [--secret-field <name>]...
         [--username-command <cmd>] [--password-command <cmd>] [--totp-command <cmd>]
         [--agents allow|confirm|deny]
+acred account edit <name> --name <new>
 acred account edit <name> --agents allow|confirm|deny
 acred account list|ls [--url <url>]
 acred account check [<name>]
@@ -376,7 +389,7 @@ It reads the store when it starts and on `r`, never on a timer, and each time ru
 By default the MCP server cannot create or change accounts. The user grants that in the server's arguments, as narrowly or broadly as they choose:
 
 - `--allow-save <pattern>` adds the `save_account` tool, which creates or replaces a whole account from its arguments, provided every origin of the account matches a pattern. Patterns use the origin syntax with the wildcards allowed on any host, and `*` alone matches everything. A pattern must cover everything an origin can match, so `http://localhost:3000` does not admit `http://localhost:*`; a pattern without a port covers only the default port. `--allow-save 'http://localhost:*'` confines the agent to accounts for local applications.
-- `--allow-save-alias <glob>` further requires the name to match one of the globs, for example `dev-*`, with the syntax of Go's `path.Match`.
+- `--allow-save-alias <glob>` further requires the name to match one of the globs, for example `dev-*`, with the syntax of Go's `path.Match`. A person can [rename](#renaming-an-account) an account into or out of them.
 - `--allow-overwrite` lets `save_account` replace, and [`new-passkey`](#registering) change, accounts entered at the terminal or [in the extension](#changing-accounts). Without it, the tool can create new names and replace accounts that were themselves saved over MCP. Each account records where it was created.
 - No flag lets `save_account` replace an account whose [setting for agents](#what-agents-may-do-with-an-account) is not `allow`, and the tool cannot set it.
 
@@ -480,7 +493,7 @@ Containment would take acred becoming the agent's only browser tool, with no scr
 
 ## Clients
 
-The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, `remove`, `edit`, `view`, and `reveal`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
+The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the [extension](#browser-extension) are the clients. Each calls the same operations, `list`, `fill`, `save`, `remove`, `rename`, `edit`, `view`, and `reveal`, which have one implementation and give the same result and error documents, except that only a person is given [usernames](#accounts-and-secrets). A client is an adapter with a grant: it decodes a request and encodes the answer, and an operation refuses with `not_permitted` what the grant leaves out. The prompts of the terminal stay in the terminal.
 
 | Operation | Terminal                | Terminal UI | MCP server                             | Extension                         |
 | --------- | ----------------------- | ----------- | -------------------------------------- | --------------------------------- |
@@ -488,6 +501,7 @@ The terminal commands, the [terminal UI](#terminal-ui), the MCP server, and the 
 | `fill`    | yes                     | yes         | yes                                    | in the tab where the person asked |
 | `save`    | yes, including commands | no          | as `--allow-save` permits, no commands | as `extension.save` says          |
 | `remove`  | yes                     | no          | no                                     | as `extension.save` says          |
+| `rename`  | yes                     | no          | no                                     | as `extension.save` says          |
 | `edit`    | the setting for agents  | no          | no                                     | no                                |
 | `view`    | no                      | yes         | no                                     | no                                |
 | `reveal`  | no                      | yes         | no                                     | no                                |
@@ -609,7 +623,7 @@ What the confirmation does not hold against:
 
 #### The confirmation
 
-The host builds what is shown, from values it has validated: the operation, the name, every origin, and whether a save replaces an account. It is one line, such as `replace the account "bank" with one for https://bank.example`. The name is quoted, with anything but printable ASCII written as `\uXXXX`, so that no invisible, lookalike, or right-to-left character can forge or hide part of it. A name over 64 characters so written, or a line over 400, is refused and not cut, since macOS cuts a long reason without saying so. Such an account is changed at the terminal.
+The host builds what is shown, from values it has validated: the operation, the name, every origin, and whether a save replaces an account. It is one line, such as `replace the account "bank" with one for https://bank.example`. That of a [rename](#renaming-an-account), which the extension has no request for yet, names both names and no site: `rename the account "github" to "work"`. A name is quoted, with anything but printable ASCII written as `\uXXXX`, so that no invisible, lookalike, or right-to-left character can forge or hide part of it. A name over 64 characters so written, or a line over 400, is refused and not cut, since macOS cuts a long reason without saying so. Such an account is changed at the terminal.
 
 - One question is open at a time among all the hosts, terminal UIs, and other acred processes of a user, those [about agents](#what-agents-may-do-with-an-account) included. Another change asked for meanwhile is refused, not queued.
 - The host writes what it asked about. It asks before it takes the save lock, which is never held while a person answers, and under the lock requires the account to be as it was when asked: absent, or saved at the same time. Otherwise the change is refused, to be asked for again. `extension.save` is read again after the answer, so a `deny` set meanwhile holds.
