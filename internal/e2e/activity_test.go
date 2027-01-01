@@ -73,7 +73,7 @@ func TestPopupSaysThatAnAgentWasRefused(t *testing.T) {
 	p.shows(t, "Agent refused: no field to fill", "Open")
 	p.press(t, p.x.Popup(t), "Enter")
 	p.closes(t)
-	p.at(t, id, p.approved+"/totp")
+	p.at(t, id, p.approved+"/home")
 	p.goTo(t, id, login)
 	p.x.Click(t, login)
 	p.shows(t, alias)
