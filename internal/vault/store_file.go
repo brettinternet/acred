@@ -480,7 +480,21 @@ func (s *fileStore) Put(ctx context.Context, alias string, metadata, secret []by
 		_ = os.Remove(f.Name())
 		return osError("cannot save the "+itemKind(alias), err)
 	}
-	return syncDir(s.dir)
+	// The item has its name by now, and is read as it was written.
+	if err := syncDir(s.dir); err != nil {
+		return saved(prefixed("the "+itemKind(alias)+" is saved, though the save may not outlast a crash", err))
+	}
+	return nil
+}
+
+// saved is err, a failure after the item was written, marked with ErrSaved.
+func saved(err error) error {
+	if coded, ok := errors.AsType[*acrederr.Error](err); ok {
+		marked := *coded
+		marked.Err = fmt.Errorf("%w: %w", ErrSaved, coded)
+		return &marked
+	}
+	return fmt.Errorf("%w: %w", ErrSaved, err)
 }
 
 // makeDir creates the directory if it is missing, and checks it.
@@ -553,5 +567,8 @@ func (s *fileStore) Delete(ctx context.Context, alias string) error {
 		return osError("cannot remove the "+itemKind(alias), err)
 	}
 	s.sweep()
-	return syncDir(s.dir)
+	if err := syncDir(s.dir); err != nil {
+		return prefixed("the "+itemKind(alias)+" is removed, though the removal may not outlast a crash", err)
+	}
+	return nil
 }

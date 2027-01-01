@@ -335,12 +335,20 @@ func writeIncoming(
 	}
 	n, err := ops.restore(ctx, chosen)
 	if err != nil {
-		if n == 0 {
-			return vault.Explain(noRestore, err)
-		}
 		done := make([]string, n)
 		for i, in := range chosen[:n] {
 			done[i] = fmt.Sprintf("%q", in.Account.Alias)
+		}
+		switch {
+		// The account that failed is not among those left as they were.
+		case vault.MayBeWritten(err):
+			message := "the restore stopped at a failed save; run it again, which lists what is left to restore"
+			if n > 0 {
+				message = "restored " + strings.Join(done, ", ") + "; " + message
+			}
+			return vault.Explain(message, err)
+		case n == 0:
+			return vault.Explain(noRestore, err)
 		}
 		return vault.Explain("restored only "+strings.Join(done, ", ")+"; run the restore again for the rest", err)
 	}

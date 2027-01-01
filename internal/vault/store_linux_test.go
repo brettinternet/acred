@@ -342,6 +342,75 @@ func TestSecretServiceUnansweredPut(t *testing.T) {
 	}
 }
 
+// A removal that the keyring did not answer says whether the item is still
+// there, or how to find out.
+func TestSecretServiceUnansweredDelete(t *testing.T) {
+	for name, tc := range map[string]struct {
+		alias            string
+		removes, answers bool
+		says             string
+	}{
+		"removed":        {"github", true, true, "no longer holds the account, which is removed"},
+		"not removed":    {"github", false, true, "still holds the account when asked again"},
+		"no answer":      {"github", true, false, "whether the account is still there is not known"},
+		"token, unknown": {tokenPrefix + "op", false, false, "then see with acred token list"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeSecretService{}
+			s := f.store()
+			if err := s.Put(t.Context(), tc.alias, meta(1), []byte("v1")); err != nil {
+				t.Fatal(err)
+			}
+			f.deleteErr, f.removesUnanswered = context.DeadlineExceeded, tc.removes
+			if !tc.answers {
+				f.whileDeleting = func() { f.searchErr = context.DeadlineExceeded }
+			}
+			err := s.Delete(t.Context(), tc.alias)
+			if !acrederr.IsCode(err, acrederr.StoreUnavailable) || !errors.Is(err, ErrNoAnswer) ||
+				!strings.Contains(err.Error(), tc.says) {
+				t.Fatalf("Delete = %v", err)
+			}
+		})
+	}
+}
+
+// A removal or a rename whose save is not answered before it begins has changed
+// nothing, and says that only.
+func TestSecretServiceUnansweredBeforeDelete(t *testing.T) {
+	f := &fakeSecretService{searchErr: context.DeadlineExceeded}
+	err := f.store().Delete(t.Context(), "github")
+	if !errors.Is(err, ErrNoAnswer) || !strings.Contains(err.Error(), "the removal did not begin, so nothing changed") {
+		t.Fatalf("Delete = %v", err)
+	}
+
+	f = &fakeSecretService{}
+	s := f.store()
+	s.useCacheDir(t.TempDir())
+	service := &Service{Store: s}
+	account := Account{Alias: "github", Password: testPassword, CreatedVia: CreatedViaCLI}
+	account.Origins = []string{"https://github.com"}
+	summary, err := service.SaveIf(t.Context(), account, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The account is read, and the new name looked for, before the save.
+	searches := 0
+	var count func()
+	count = func() {
+		if searches++; searches == 3 {
+			f.searchErr = context.DeadlineExceeded
+			return
+		}
+		f.afterSearch = count
+	}
+	f.afterSearch = count
+	_, err = service.Rename(t.Context(), summary, "work", nil)
+	if !errors.Is(err, ErrNoAnswer) || !strings.Contains(err.Error(), "the save did not begin, so nothing changed") ||
+		strings.Contains(err.Error(), "may exist") {
+		t.Fatalf("Rename = %v", err)
+	}
+}
+
 // A restore writes an earlier saved_at, so what it saved is not in use while a
 // later item stays.
 func TestSecretServiceEarlierPut(t *testing.T) {
@@ -371,7 +440,8 @@ func TestSecretServiceEarlierPut(t *testing.T) {
 			}
 			tc.fault(f)
 			err := s.Put(t.Context(), "github", meta(1), []byte("earlier"))
-			if err == nil || !strings.Contains(err.Error(), tc.says) ||
+			// It was written, whether or not it is in use.
+			if err == nil || !strings.Contains(err.Error(), tc.says) || !MayBeWritten(err) ||
 				errors.Is(err, ErrSaved) != (tc.cause == ErrSaved) ||
 				errors.Is(err, ErrUnsettled) != (tc.cause == ErrUnsettled) {
 				t.Fatalf("Put = %v", err)

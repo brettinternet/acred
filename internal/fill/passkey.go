@@ -131,7 +131,9 @@ func passkeyKept(err error, format string, args ...any) error {
 // but whose answer, for the reason cause, was not confirmed. A passkey that was
 // there is put back, whatever the cause: the site keeps it when another is
 // registered. Without one the new key is kept, since the site may have it,
-// unless the page stopped waiting before it was answered.
+// unless the page stopped waiting before it was answered. A cause that is
+// vault.ErrUnsettled is a save of which it is not known whether it takes: the
+// page is not given that key, and stopped is true.
 func (f *Filler) unconfirmed(
 	ctx context.Context, s *session, saved vault.AccountSummary, previous *vault.Passkey, stopped bool, cause error,
 	opts Options,
@@ -144,7 +146,23 @@ func (f *Filler) unconfirmed(
 	todo := func(name string) string {
 		return fmt.Sprintf(advice, name, vault.AccountCommand("acred fill", name, opts.Reach+" --only new-passkey"))
 	}
+	unsettled := errors.Is(cause, vault.ErrUnsettled)
 	now, found, gone := f.holder(ctx, saved)
+	if unsettled && !found {
+		// The store does not show the new key, which says nothing of the account.
+		// It is there under its name as it was, or under another with the older
+		// passkey, and gone only if neither is so.
+		named, err := f.Accounts.Current(ctx, saved.Alias)
+		switch {
+		case err == nil && named != nil && samePasskey(named.Passkey, previous):
+			now, found = *named, true
+		case previous != nil:
+			before := saved
+			before.Passkey = &vault.PasskeyInfo{CredentialID: previous.CredentialID}
+			now, found, _ = f.holder(ctx, before)
+		}
+		gone = gone && !found && err == nil && named == nil
+	}
 	if gone {
 		return s.gone(saved.Alias, todo(saved.Alias), previous != nil, stopped, cause)
 	}
@@ -168,22 +186,55 @@ func (f *Filler) unconfirmed(
 		if errors.Is(err, vault.ErrUnsettled) {
 			lost, why, out = "may be lost", "may not have been put back", "may not have been"
 		}
+		unconfirmed := "the page did not confirm the new one"
+		waited := "the page stopped waiting, and the passkey saved in account %q, which the site does not have, " +
+			"%s taken out"
+		if unsettled {
+			// The save that may yet take would replace the old one.
+			lost = "may be lost"
+			unconfirmed = "the store did not say whether the new one was saved"
+			waited = "the store did not say whether a new passkey was saved in account %q, so the page was not " +
+				"given it, and it %s taken out"
+		}
 		// Its error may name the account as it is now.
 		if !opts.reaches(saved.Alias) {
 			err = errors.New("it could not be written")
 		}
 		if previous == nil {
-			s.passkey = "a passkey that the site does not have was saved and " + out + " taken out"
-			return passkeyKept(err, "the page stopped waiting, and the passkey saved in account %q, which the site "+
-				"does not have, %s taken out; %s", name, out, todo(name))
+			was := "was saved"
+			if unsettled {
+				was = "may have been saved"
+			}
+			s.passkey = "a passkey that the site does not have " + was + " and " + out + " taken out"
+			return passkeyKept(err, waited+"; %s", name, out, todo(name))
 		}
 		s.passkey = "the old passkey " + lost + ", since it " + why + "; sign in to the site by other means, " +
 			"add a passkey again, and remove the others there"
-		return passkeyKept(err, "the old passkey of account %q %s: the page did not confirm the new one, and the old "+
-			"one %s; sign in to the site by other means; %s; then remove the other passkeys "+
-			"there", name, lost, why, todo(name))
+		var check string
+		if lost == "may be lost" {
+			check = "to find out whether it still works, restart the keyring service and run " +
+				vault.AccountCommand("acred fill", name, opts.Reach+" --only passkey") + "; if the site refuses it, "
+		}
+		return passkeyKept(err, "the old passkey of account %q %s: %s, and the old one %s; %ssign in to the site by "+
+			"other means; %s; then remove the other passkeys there", name, lost, unconfirmed, why, check, todo(name))
 	}
 	// What the store could not do comes after what became of the passkey.
+	if unsettled {
+		kept := "the old passkey of account %q was kept"
+		s.passkey = "the old passkey was kept"
+		if previous == nil {
+			kept = "account %q was saved again without a new passkey"
+			s.passkey = "the account was saved again without a new passkey"
+		}
+		s.passkey += "; the page was not given a new one, since the store did not say that it was saved"
+		kept = fmt.Sprintf(kept, name) + "; the store did not say that the new one was saved, so the page was not " +
+			"given it; run the command again and press the site's button"
+		if err != nil {
+			return passkeyKept(err, "%s", kept)
+		}
+		// What the store said of the first save no longer holds after this one.
+		return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: kept, Err: cause}
+	}
 	if previous == nil {
 		const again = "run the command again and press the site's button"
 		if err != nil {
@@ -205,12 +256,20 @@ func (f *Filler) unconfirmed(
 }
 
 // gone is the failure of an unconfirmed registration whose key no account holds
-// any more, so there is nothing to keep or to take out.
+// any more, so there is nothing to keep or to take out. Where cause is
+// vault.ErrUnsettled, the key may never have been saved, and the page was not
+// given it; without an older passkey, a renamed account looks the same as a
+// removed one.
 func (s *session) gone(alias, todo string, replaced, stopped bool, cause error) error {
+	unsettled := errors.Is(cause, vault.ErrUnsettled)
 	s.passkey = "the passkey that was saved went with the account"
-	if stopped {
+	switch {
+	case unsettled:
+		s.passkey = "the account is gone; the page was not given the new passkey, since the store did not say " +
+			"that it was saved"
+	case stopped:
 		s.passkey += ", and the site does not have it"
-	} else {
+	default:
 		s.passkey += "; check on the site whether it lists it, and remove it there"
 	}
 	if replaced {
@@ -218,10 +277,27 @@ func (s *session) gone(alias, todo string, replaced, stopped bool, cause error) 
 	}
 	message := fmt.Sprintf("account %q was removed or replaced while a passkey was added; %s; %s",
 		alias, s.passkey, todo)
-	if stopped {
+	if unsettled && !replaced {
+		s.passkey = "no account has the name any more, renamed or removed; the page was not given the new " +
+			"passkey, since the store did not say that it was saved"
+		message = fmt.Sprintf("no account has the name %q any more, since it was renamed or removed while a "+
+			"passkey was added; the page was not given the new passkey, since the store did not say that it was "+
+			"saved; look for the account in acred account list, and add it with acred account add only if it is "+
+			"not there; then run the command again and press the site's button", alias)
+	}
+	// What the store said of the save that may yet take is kept.
+	if stopped && !unsettled {
 		return passkeyRefused("%s", message)
 	}
 	return passkeyKept(cause, "%s", message)
+}
+
+// samePasskey reports whether a is the passkey k, or both are none.
+func samePasskey(a *vault.PasskeyInfo, k *vault.Passkey) bool {
+	if a == nil || k == nil {
+		return a == nil && k == nil
+	}
+	return bytes.Equal(a.CredentialID, k.CredentialID)
 }
 
 // holder is the account that has the passkey of saved now, under its name or,
@@ -646,10 +722,15 @@ func (f *Filler) register(ctx context.Context, s *session, account vault.Account
 		RPID: rpID, CredentialID: made.CredentialID, Algorithm: algorithm, BackupEligible: made.BackupEligible,
 		UserHandle: user, PrivateKey: made.PrivateKey,
 	})
-	if err != nil {
-		if late() {
-			return refuse("NotAllowedError", OutOfTime(account))
-		}
+	switch {
+	case err == nil, errors.Is(err, vault.ErrSaved):
+		// The key is in use, whatever else the store could not do.
+	case errors.Is(err, vault.ErrUnsettled):
+		// The page is not answered with a key that may not be stored.
+		return refuse("NotAllowedError", f.unconfirmed(ctx, s, saved, previous, true, err, opts))
+	case late() && !vault.MayBeWritten(err):
+		return refuse("NotAllowedError", OutOfTime(account))
+	default:
 		return none, ofAccount(account.Alias, err)
 	}
 	s.passkey = "a new passkey was saved, so check on the site that it was added"

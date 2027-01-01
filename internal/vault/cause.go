@@ -27,10 +27,26 @@ var (
 	// ErrUnsettled is a failed save of which it is not known whether it takes.
 	ErrUnsettled = errors.New("vault: whether the item is saved is not known")
 
+	// errOutranked is a failed save whose item was written, while one saved later
+	// is in use.
+	errOutranked = errors.New("vault: a later item is in use")
+
 	// ErrDamaged is a stored item that cannot be read as it was saved. It can
 	// still be deleted.
 	ErrDamaged = errors.New("vault: the item is damaged, changed, or sealed with another key")
 )
+
+// MayBeWritten reports whether a failed save wrote its item, or may yet, so
+// that its caller does not say that nothing was saved.
+func MayBeWritten(err error) bool {
+	return errors.Is(err, ErrSaved) || errors.Is(err, ErrUnsettled) || errors.Is(err, errOutranked)
+}
+
+// notBegun marks the failure of a save or removal that the store did not begin,
+// so that nothing was written.
+type notBegun struct{ error }
+
+func (e notBegun) Unwrap() error { return e.error }
 
 // Remedy is a store failure that names its own fix. No part of it holds a
 // secret or the content of a file.

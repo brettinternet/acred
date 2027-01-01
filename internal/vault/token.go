@@ -151,7 +151,7 @@ func (s *Service) DeleteToken(ctx context.Context, name string) error {
 	if !ReachableTokenName(name) {
 		return ErrNotFound
 	}
-	unlock, err := s.Store.Lock(ctx)
+	unlock, err := s.lockToRemove(ctx)
 	if err != nil {
 		return err
 	}

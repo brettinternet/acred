@@ -81,7 +81,8 @@ func (s *Service) now() time.Time {
 
 // change rewrites the account that summary describes as edit leaves it, in one
 // write under the save lock. It fails if the account was replaced since summary
-// was read.
+// was read. With an error for which MayBeWritten, it returns the summary of what
+// it wrote.
 func (s *Service) change(ctx context.Context, summary AccountSummary, edit func(*Account)) (AccountSummary, error) {
 	var none AccountSummary
 	unlock, err := s.Store.Lock(ctx)
@@ -100,6 +101,10 @@ func (s *Service) change(ctx context.Context, summary AccountSummary, edit func(
 		return none, err
 	}
 	if err := s.Store.Put(ctx, account.Alias, meta, sec); err != nil {
+		if MayBeWritten(err) {
+			written, _ := decodeSummary(account.Alias, meta) // of what was just encoded
+			return written, err
+		}
 		return none, err
 	}
 	return decodeSummary(account.Alias, meta)
@@ -194,7 +199,7 @@ func (s *Service) Delete(ctx context.Context, alias string) error {
 	if err := ValidateAlias(alias); err != nil {
 		return unknownAccount(alias, err)
 	}
-	unlock, err := s.Store.Lock(ctx)
+	unlock, err := s.lockToRemove(ctx)
 	if err != nil {
 		return err
 	}
@@ -205,7 +210,7 @@ func (s *Service) Delete(ctx context.Context, alias string) error {
 // DeleteIf is Delete of the account that check accepts. No save lands between
 // that check and the removal.
 func (s *Service) DeleteIf(ctx context.Context, alias string, check func(AccountSummary) error) error {
-	unlock, err := s.Store.Lock(ctx)
+	unlock, err := s.lockToRemove(ctx)
 	if err != nil {
 		return err
 	}
@@ -219,6 +224,16 @@ func (s *Service) DeleteIf(ctx context.Context, alias string, check func(Account
 	}
 	// Not Delete, which takes the lock held here.
 	return mapNotFound(alias, s.Store.Delete(ctx, alias))
+}
+
+// lockToRemove is the save lock for a removal. One cancelled while it waits says
+// that nothing changed.
+func (s *Service) lockToRemove(ctx context.Context) (func(), error) {
+	unlock, err := s.Store.Lock(ctx)
+	if err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		err = fmt.Errorf("the removal was cancelled before it wrote, so nothing changed: %w", err)
+	}
+	return unlock, err
 }
 
 // List returns account summaries sorted by alias without reading any secret.

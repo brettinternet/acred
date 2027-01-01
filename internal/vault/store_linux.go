@@ -186,7 +186,7 @@ func (s *secretServiceStore) Put(ctx context.Context, alias string, metadata, se
 			}
 			// The newest of the others is removed last, so it is still there.
 			if later {
-				return &acrederr.Error{Code: acrederr.StoreUnavailable, Err: err,
+				return &acrederr.Error{Code: acrederr.StoreUnavailable, Err: fmt.Errorf("%w: %w", errOutranked, err),
 					Message: "the item was saved, but one saved later is still in use, since it could not be " +
 						"removed from the keyring" + remedy}
 			}
@@ -207,16 +207,7 @@ func (s *secretServiceStore) Put(ctx context.Context, alias string, metadata, se
 // keyring tells. removingLater says that the removal was of items saved later
 // than this one.
 func unanswered(ctx context.Context, c secretClient, alias, metadata string, removingLater bool, err error) error {
-	const late = "the Secret Service did not answer"
-	const restart = "restart the keyring service (GNOME Keyring or KWallet)"
-	items, lookErr := findItems(ctx, c, aliasAttributes(alias))
-	// A service started anew for one that died is locked, and shows no items.
-	if lookErr == nil {
-		var locked bool
-		if locked, lookErr = c.locked(ctx); locked {
-			lookErr = ErrNotUnlocked
-		}
-	}
+	items, lookErr := look(ctx, c, alias)
 	var message string
 	cause := ErrUnsettled
 	// Where the item is among them, newest first.
@@ -237,7 +228,7 @@ func unanswered(ctx context.Context, c secretClient, alias, metadata string, rem
 		cause = ErrSaved
 	case at > 0:
 		later := "one saved later is in use"
-		cause = nil
+		cause = errOutranked
 		if removingLater {
 			later += " now and may still be removed"
 			cause = ErrUnsettled
@@ -251,8 +242,48 @@ func unanswered(ctx context.Context, c secretClient, alias, metadata string, rem
 		message = late + " and did not hold what was being saved when asked again, so " + holds +
 			", though it may still save it; " + restart + ", then save again"
 	}
-	if cause != nil {
-		err = fmt.Errorf("%w: %w", cause, err)
+	return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: message, Err: fmt.Errorf("%w: %w", cause, err)}
+}
+
+// What an error says of a call that the keyring did not answer.
+const (
+	late    = "the Secret Service did not answer"
+	restart = "restart the keyring service (GNOME Keyring or KWallet)"
+)
+
+// look is what the keyring holds of the alias, newest first, after a call that it
+// did not answer.
+func look(ctx context.Context, c secretClient, alias string) ([]secretItem, error) {
+	items, err := findItems(ctx, c, aliasAttributes(alias))
+	if err != nil {
+		return nil, err
+	}
+	// A service started anew for one that died is locked, and shows no items.
+	locked, err := c.locked(ctx)
+	if locked {
+		err = ErrNotUnlocked
+	}
+	return items, err
+}
+
+// unremoved is the failure err of a removal that the keyring did not answer, and
+// may have carried out, or may yet. It says whether the item is still there, as
+// far as a look at the keyring tells.
+func unremoved(ctx context.Context, c secretClient, alias string, err error) error {
+	kind, list := itemKind(alias), "acred account list"
+	if strings.HasPrefix(alias, tokenPrefix) {
+		list = "acred token list"
+	}
+	var message string
+	switch items, lookErr := look(ctx, c, alias); {
+	case lookErr != nil:
+		message = late + ", so whether the " + kind + " is still there is not known; " + restart +
+			", then see with " + list + ", and remove it again if it is listed"
+	case len(items) == 0:
+		message = late + ", but it no longer holds the " + kind + ", which is removed; " + restart
+	default:
+		message = late + " and still holds the " + kind + " when asked again, though it may still remove it; " +
+			restart + ", then remove it again"
 	}
 	return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: message, Err: err}
 }
@@ -263,7 +294,11 @@ func (s *secretServiceStore) Delete(ctx context.Context, alias string) error {
 		if len(items) == 0 {
 			return ErrNotFound
 		}
-		return deleteItems(ctx, c, alias, items)
+		err := deleteItems(ctx, c, alias, items)
+		if mapped := storeError(ctx, err); errors.Is(mapped, ErrNoAnswer) {
+			return unremoved(ctx, c, alias, mapped)
+		}
+		return err
 	})
 }
 
@@ -289,10 +324,15 @@ func (s *secretServiceStore) write(
 		// Mapped here, where the caller's cancel does not hide it.
 		return storeError(ctx, change(ctx, c, items))
 	})
-	if !begun && ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-		return fmt.Errorf("the %s was cancelled before it wrote, so nothing changed: %w", what, err)
+	switch {
+	case begun || err == nil:
+		return err
+	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
+		err = fmt.Errorf("the %s was cancelled before it wrote, so nothing changed: %w", what, err)
+	case errors.Is(err, ErrNoAnswer):
+		err = prefixed(fmt.Sprintf("the %s did not begin, so nothing changed", what), err)
 	}
-	return err
+	return notBegun{err}
 }
 
 // with runs fn on an unlocked client and maps its failure.

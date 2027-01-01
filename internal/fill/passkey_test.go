@@ -1,10 +1,12 @@
 package fill
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -670,7 +672,8 @@ func TestPasskeyAccountDeniedAfterTheAnswer(t *testing.T) {
 // keeping fails each save as the Linux store can, after it or without knowing.
 type keeping struct {
 	vault.Store
-	fail func() error
+	fail   func() error
+	writes bool // an unsettled save is written too
 }
 
 func (k *keeping) Put(ctx context.Context, alias string, metadata, secret []byte) error {
@@ -678,8 +681,8 @@ func (k *keeping) Put(ctx context.Context, alias string, metadata, secret []byte
 		return k.Store.Put(ctx, alias, metadata, secret)
 	}
 	err := k.fail()
-	if errors.Is(err, vault.ErrSaved) {
-		if put := k.Store.Put(ctx, alias, metadata, secret); put != nil {
+	if errors.Is(err, vault.ErrSaved) || k.writes {
+		if put := k.Store.Put(context.WithoutCancel(ctx), alias, metadata, secret); put != nil {
 			return put
 		}
 	}
@@ -750,5 +753,137 @@ func TestPasskeyPutBackStoreFailure(t *testing.T) {
 				t.Errorf("had one = %v, %v, named %q: %v", tc.hadOne, tc.cause, named, err)
 			}
 		}
+	}
+}
+
+// A first save of a key that was written goes on to the page, also when it took
+// the rest of the call. One of which that is not known is not given to the page,
+// and the passkey that was there stays in use, or is said to may be lost.
+func TestPasskeyFirstSaveStoreFailure(t *testing.T) {
+	for name, tc := range map[string]struct {
+		hadOne, writes, late, again bool // again fails the save that puts back
+		cause                       error
+		says                        string // empty is an answered page
+		meanwhile                   string // what another does while the first save fails
+	}{
+		"saved":                      {hadOne: true, cause: vault.ErrSaved},
+		"saved, late":                {hadOne: true, late: true, cause: vault.ErrSaved},
+		"first saved, late":          {late: true, cause: vault.ErrSaved},
+		"unsettled, written":         {hadOne: true, writes: true, cause: vault.ErrUnsettled, says: "was kept"},
+		"unsettled, unwritten":       {hadOne: true, cause: vault.ErrUnsettled, says: "was kept"},
+		"unsettled, late":            {hadOne: true, writes: true, late: true, cause: vault.ErrUnsettled, says: "was kept"},
+		"first unsettled":            {writes: true, cause: vault.ErrUnsettled, says: "saved again without a new passkey"},
+		"not put back":               {hadOne: true, writes: true, again: true, cause: vault.ErrUnsettled, says: "may be lost"},
+		"first unsettled, unwritten": {cause: vault.ErrUnsettled, says: "saved again without a new passkey"},
+		// A store that does not show the save says nothing of the account.
+		"unsettled, removed":       {hadOne: true, meanwhile: "remove", cause: vault.ErrUnsettled, says: "the account is gone"},
+		"first unsettled, removed": {meanwhile: "remove", cause: vault.ErrUnsettled, says: `no account has the name "plain"`},
+		// Without an older passkey that cannot be told from a removal.
+		"first unsettled, renamed": {meanwhile: "rename", cause: vault.ErrUnsettled, says: "renamed or removed"},
+		"unsettled, renamed":       {hadOne: true, meanwhile: "rename", cause: vault.ErrUnsettled, says: `"moved" was kept`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newFixture(t)
+			page := &pageWorld{fakeBrowser: fx.browser}
+			fx.filler.Browser = page
+			store := &keeping{Store: fx.filler.Accounts.Store, writes: tc.writes}
+			fx.filler.Accounts.Store = store
+			register := func() (Result, error) {
+				opts := Options{
+					Alias: "plain", Only: []string{FieldNewPasskey},
+					Authorize: func(vault.AccountSummary) error { return nil },
+					Replace:   func(context.Context, vault.AccountSummary) error { return nil },
+				}
+				if tc.late {
+					opts.Deadline = time.Now().Add(time.Second)
+					opts.Approve = func(context.Context, vault.AccountSummary, string) error { return nil }
+				}
+				return fx.filler.Fill(t.Context(), opts)
+			}
+			name := "plain"
+			key := func() []byte {
+				t.Helper()
+				summary, err := fx.filler.Accounts.Lookup(t.Context(), name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if summary.Passkey == nil {
+					return nil
+				}
+				return summary.Passkey.CredentialID
+			}
+			if tc.hadOne {
+				if _, err := register(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.late {
+				summary, err := fx.filler.Accounts.Lookup(t.Context(), "plain")
+				if err == nil {
+					_, err = fx.filler.Accounts.SetAgents(t.Context(), summary, vault.AgentsConfirm)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := key()
+			page.ops = nil
+			store.fail = func() error {
+				if !tc.again {
+					store.fail = nil
+				}
+				if tc.late {
+					time.Sleep(1100 * time.Millisecond)
+				}
+				// Past the service, whose save lock is held here.
+				ctx := context.WithoutCancel(t.Context())
+				if tc.meanwhile == "rename" {
+					name = "moved"
+					meta, sec, err := store.Get(ctx, "plain")
+					if err == nil {
+						err = store.Store.Put(ctx, name, meta, sec)
+					}
+					if err != nil {
+						t.Error(err)
+					}
+				}
+				if tc.meanwhile != "" {
+					if err := store.Delete(ctx, "plain"); err != nil {
+						t.Error(err)
+					}
+				}
+				return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: "the store's words", Err: tc.cause}
+			}
+			result, err := register()
+			if tc.says == "" {
+				if err != nil || result.Passkey == nil || !slices.Contains(page.ops, "answer") || bytes.Equal(key(), before) {
+					t.Fatalf("register = %+v, %v, %v", result, err, page.ops)
+				}
+				return
+			}
+			// What the store said of the first save holds only if nothing was saved after it.
+			if err == nil || !strings.Contains(err.Error(), tc.says) ||
+				strings.Contains(err.Error(), "the store's words") != (tc.again || tc.meanwhile == "remove" ||
+					tc.meanwhile != "" && !tc.hadOne) ||
+				slices.Contains(page.ops, "answer") || !slices.Contains(page.ops, "refuse") {
+				t.Fatalf("register: %v, %v", err, page.ops)
+			}
+			// Adding it again before looking for it could make a second account.
+			if tc.meanwhile != "" && !tc.hadOne && strings.Contains(err.Error(), "no longer shows") {
+				t.Fatalf("advice = %v", err)
+			}
+			if tc.meanwhile == "remove" {
+				if strings.Contains(err.Error(), "that was saved") || strings.Contains(err.Error(), "was kept") {
+					t.Fatalf("claims of a removed account: %v", err)
+				}
+				if _, err := fx.filler.Accounts.Lookup(t.Context(), "plain"); !acrederr.IsCode(err, acrederr.UnknownAccount) {
+					t.Fatalf("the removed account is back: %v", err)
+				}
+				return
+			}
+			if !tc.again && !bytes.Equal(key(), before) {
+				t.Fatalf("the passkey that was there is not in use: %v", err)
+			}
+		})
 	}
 }
