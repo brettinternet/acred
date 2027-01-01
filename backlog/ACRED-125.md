@@ -1,11 +1,11 @@
 ---
 id: ACRED-125
 title: Do not tell an agent the name of a damaged account
-status: todo
+status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T04:37:28Z
-updated: 2027-01-01T04:37:28Z
+updated: 2027-01-01T04:51:46Z
 ---
 
 With the file store, an agent is told the name of an account whose file is damaged, whatever its setting for agents, since the setting is in the part that cannot be read.
