@@ -38,6 +38,14 @@ export interface Reveal {
   alias: string;
   field: string;
   saved_at: string; // of the account that was viewed
+  replaced_at?: string; // of a previous password, in place of the current one
+}
+
+// Makes a previous password of the account that was viewed its password again.
+export interface Use {
+  alias: string;
+  saved_at: string;
+  replaced_at: string;
 }
 
 // What the host tells of one account: no stored secret.
@@ -49,6 +57,7 @@ export interface Viewed {
   match?: Record<string, Match>; // of each site that is not "website"
   // The value is the username, or a further field that is not secret.
   fields: { name: string; value?: string; secret?: boolean; command?: boolean }[];
+  previous?: string[]; // when each previous password was replaced, newest first
   may: Reveal["op"][]; // what can be done with a secret
   asks?: boolean; // the person is asked first
 }
@@ -74,7 +83,7 @@ export interface Imported {
 }
 
 export interface Running {
-  op: "fill" | "save" | "remove" | "import";
+  op: "fill" | "save" | "remove" | "import" | "use";
   alias: string;
 }
 
@@ -111,6 +120,7 @@ export type Request =
   // From the settings page alone. The file is in base64, and dropped once sent.
   | { op: "import"; file?: { data: string } }
   | { op: "outcome" } // how the last import ended, which is then forgotten
+  | { op: "use"; account: Use }
   | { op: "rename"; name: string };
 
 // An account or token that cannot be read, which the list leaves out.
@@ -157,6 +167,7 @@ export interface Replies {
   fill: Answer<null>; // answered when it starts
   save: Answer<Saved>;
   remove: Answer<Removed>;
+  use: Answer<Saved>;
   show: Answer<PersonResults["show"]>; // over a REVEAL port, as copy is
   copy: Answer<PersonResults["copy"]>;
   import: Answer<Imported>;
@@ -183,6 +194,7 @@ export type ExtensionRequest =
   | { op: "fill"; args: { tab: string; alias: string } }
   | { op: "save"; args: Account }
   | { op: "remove"; args: { alias: string } }
+  | { op: "use"; args: Use }
   | { op: Reveal["op"]; args: Omit<Reveal, "op"> }
   | { op: "import"; args: { data: string } };
 
@@ -193,6 +205,7 @@ export interface PersonResults {
   fill: { alias: string; submitted: boolean };
   save: Saved;
   remove: Removed;
+  use: Saved;
   show: { value: string; expires_at?: string }; // when a code ends
   copy: { copied: string }; // the field, and never its value
   import: Imported;

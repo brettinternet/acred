@@ -78,6 +78,9 @@ type Account struct {
 	Password string
 	TOTP     *totp.Config // nil when the account has no TOTP seed
 	Passkey  *Passkey     // nil when the account has none
+	// Previous are the passwords the account had, newest first. Only a save over
+	// the account adds one: what is given on a save is not read.
+	Previous []PreviousPassword
 	// Agents is the setting for agents. Empty on a save keeps that of the
 	// account replaced, and is allow for a new one.
 	Agents string
@@ -223,6 +226,8 @@ type secret struct {
 	Passkey *passkeySecret `json:"passkey,omitempty"`
 
 	SecretValues map[string]string `json:"secret_values,omitempty"`
+
+	Previous []PreviousPassword `json:"previous,omitempty"`
 }
 
 type totpSecret struct {
@@ -416,7 +421,7 @@ func (a Account) encode() (meta, sec []byte, err error) {
 	s := secret{
 		Password:        a.Password,
 		UsernameCommand: a.UsernameCommand, PasswordCommand: a.PasswordCommand, TOTPCommand: a.TOTPCommand,
-		Tokens: a.Tokens, SecretValues: a.SecretValues,
+		Tokens: a.Tokens, SecretValues: a.SecretValues, Previous: a.Previous,
 	}
 	if a.TOTP != nil {
 		m.TOTP = &totpMetadata{Digits: a.TOTP.Digits(), PeriodSeconds: int64(a.TOTP.Period() / time.Second)}
@@ -589,6 +594,7 @@ func decodeAccount(alias string, meta, sec []byte) (Account, AccountSummary, err
 		Tokens:          s.Tokens,
 		Values:          sum.Values,
 		SecretValues:    s.SecretValues,
+		Previous:        s.Previous,
 		CreatedVia:      sum.CreatedVia,
 		SavedAt:         sum.SavedAt,
 		Agents:          sum.Agents,

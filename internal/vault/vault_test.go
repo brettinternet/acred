@@ -822,3 +822,95 @@ func listed(ctx context.Context, s *Service, pageURL string) ([]AccountSummary, 
 	}
 	return listing.Whole()
 }
+
+// An account keeps its last five replaced passwords, whatever saves it.
+func TestPreviousPasswords(t *testing.T) {
+	ctx := t.Context()
+	svc, _ := newService(t)
+	save := func(password, command string, sites ...string) {
+		t.Helper()
+		err := svc.Save(ctx, Account{
+			Alias: "a", Origins: sites, Username: "ann", Password: password, PasswordCommand: command, CreatedVia: CreatedViaCLI,
+		}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() (Account, string) {
+		t.Helper()
+		summary, err := svc.Lookup(ctx, "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		account, err := svc.Reveal(ctx, summary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var previous []string
+		for _, p := range account.Previous {
+			previous = append(previous, p.Password)
+		}
+		return account, strings.Join(previous, " ")
+	}
+	const one, two = "https://one.example", "https://two.example"
+	save("p0", "", one)
+	save("p1", "", one, two)
+	for i := 2; i <= 6; i++ {
+		save(fmt.Sprintf("p%d", i), "", one, two)
+	}
+	account, previous := read()
+	if previous != "p5 p4 p3 p2 p1" || !slices.Equal(account.Previous[4].Origins, []string{one, two}) ||
+		!account.Previous[0].Replaced.Equal(account.SavedAt) {
+		t.Fatalf("previous = %s, %v", previous, account.Previous[4].Origins)
+	}
+	save("p6", "", one)
+	if _, again := read(); again != previous {
+		t.Fatalf("the same password again: %s", again)
+	}
+	// One that a command replaces is kept, and what a command prints is not.
+	save("", "echo made-up", one)
+	save("p7", "", one)
+	if _, got := read(); got != "p6 p5 p4 p3 p2" {
+		t.Fatalf("after a command: %s", got)
+	}
+	// An edit keeps it too, and one that is used again is not also a previous one.
+	account, _ = read()
+	summary, err := svc.Lookup(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Edit(ctx, summary, Edit{
+		Account: Account{Alias: "a", Origins: []string{one}, CreatedVia: CreatedViaCLI},
+		Keep:    []string{"username"}, Restore: account.Previous[1].Replaced,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if account, got := read(); account.Password != "p5" || got != "p7 p6 p4 p3 p2" {
+		t.Fatalf("restored %s, previous %s", account.Password, got)
+	}
+	// The time names an entry, also where the clock stands still or is set back.
+	stopped := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i, now := range []time.Time{stopped, stopped, stopped, stopped.Add(time.Nanosecond), stopped} {
+		svc.Now = func() time.Time { return now }
+		save(fmt.Sprintf("q%d", i), "", one)
+	}
+	account, _ = read()
+	named := map[int64]bool{}
+	for _, p := range account.Previous {
+		named[p.Replaced.UnixNano()] = true
+	}
+	if len(named) != len(account.Previous) {
+		t.Fatalf("times = %d of %d differ", len(named), len(account.Previous))
+	}
+	// Nor is a password lost where the account cannot be read to keep it.
+	meta, _, err := svc.Store.Get(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Store.Put(ctx, "a", meta, []byte(`{"unknown":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Save(ctx, Account{Alias: "a", Origins: []string{one}, Password: "p8", CreatedVia: CreatedViaCLI}, false); err == nil {
+		t.Fatal("saved over an account that cannot be read")
+	}
+}

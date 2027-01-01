@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -257,20 +258,37 @@ func (c tuiClient) View(ctx context.Context, alias string) ([]tui.Value, []strin
 		return nil, nil, drawable(err)
 	}
 	values := make([]tui.Value, len(detail.Values))
+	// Where the previous passwords go: under the password, or where it would be.
+	under := 0
 	for i, v := range detail.Values {
 		values[i] = tui.Value{
 			Name: v.Name, Value: v.Value, Secret: v.Secret, Command: v.Command, Asks: v.Asks, Off: v.Off,
 		}
+		if v.Name == vault.FieldUsername || v.Name == vault.FieldPassword {
+			under = i + 1
+		}
 	}
+	// A previous password asks, or is off, as the password would.
+	withheld := c.operations().withheld() != nil
+	previous := make([]tui.Value, len(detail.Previous))
+	for i, replaced := range detail.Previous {
+		previous[i] = tui.Value{
+			Name: vault.FieldPassword, Previous: replaced, Secret: true,
+			Off: withheld, Asks: !withheld && c.reveals == revealConfirm,
+		}
+	}
+	values = slices.Insert(values, under, previous...)
 	return values, detail.Tokens, nil
 }
 
-func (c tuiClient) Reveal(ctx context.Context, alias, field string, show bool) (tui.Revealed, error) {
+func (c tuiClient) Reveal(
+	ctx context.Context, alias, field string, previous time.Time, show bool,
+) (tui.Revealed, error) {
 	operation := confirm.Copy
 	if show {
 		operation = confirm.Show
 	}
-	got, err := c.operations().reveal(ctx, operation, alias, field, time.Time{})
+	got, err := c.operations().reveal(ctx, operation, alias, field, time.Time{}, previous)
 	if err != nil {
 		return tui.Revealed{}, drawable(err)
 	}

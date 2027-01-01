@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/brettinternet/acred/internal/acrederr"
@@ -69,17 +70,7 @@ func (c tuiClient) Save(ctx context.Context, form tui.Form, ask tui.Ask) (string
 		}
 	}
 	o := c.operations()
-	o.grant.approve = func(ctx context.Context, change confirm.Change) error {
-		// The form has shown the rest of the change.
-		if len(change.Added) == 0 {
-			return nil
-		}
-		yes, err := ask(ctx, "Also fill "+edit.Account.Alias+" on "+andList(change.Added)+"?")
-		if err == nil && !yes {
-			err = errDeclined
-		}
-		return err
-	}
+	o.grant.approve = askSites(edit.Account.Alias, ask)
 	o.grant.loosen = c.deps.approveMoreOr(func(ctx context.Context, question string, _ func(string) error) (bool, error) {
 		return ask(ctx, question)
 	})
@@ -104,6 +95,35 @@ func (c tuiClient) Save(ctx context.Context, form tui.Form, ask tui.Ask) (string
 		return "", drawable(err)
 	}
 	return saved.Alias, nil
+}
+
+// askSites is the terminal UI's approval of a change, which asks there about
+// the sites that a kept secret is newly filled on.
+func askSites(alias string, ask tui.Ask) func(context.Context, confirm.Change) error {
+	return func(ctx context.Context, change confirm.Change) error {
+		// The person has seen the rest of the change.
+		if len(change.Added) == 0 {
+			return nil
+		}
+		yes, err := ask(ctx, "Also fill "+alias+" on "+andList(change.Added)+"?")
+		if err == nil && !yes {
+			err = errDeclined
+		}
+		return err
+	}
+}
+
+// UseAgain makes the previous password that was replaced at that time the
+// password of the account that was shown, saved at savedAt.
+func (c tuiClient) UseAgain(ctx context.Context, alias string, savedAt, replaced time.Time, ask tui.Ask) error {
+	o := c.operations()
+	o.grant.approve = askSites(alias, ask)
+	_, err := o.useAgain(ctx, alias, savedAt, replaced)
+	switch {
+	case err == nil, errors.Is(err, vault.ErrChanged), errors.Is(err, context.Canceled):
+		return err
+	}
+	return drawable(err)
 }
 
 // edit reads a form by the rules of account add. A refusal of one thing typed is

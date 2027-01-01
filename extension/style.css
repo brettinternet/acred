@@ -371,7 +371,7 @@ dd {
 }
 
 /* At the first line of a value of many, and in the middle of a row of one. */
-dl .tools {
+:is(dl, .apart) .tools {
   display: flex;
   grid-area: 1 / 2 / span 2;
   align-self: start;
@@ -380,18 +380,58 @@ dl .tools {
 
 /* As wide as the longest word it may say, at any font size, so that nothing
    moves. */
-dl .tools button {
+:is(dl, .apart) .tools button {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
 }
 
-dl .tools button::after {
+:is(dl, .apart) .tools button::after {
   height: 0;
   overflow: hidden;
   content: "Copied" / "";
   visibility: hidden;
+}
+
+/* The previous passwords, under one line across the row. */
+.previous > dd {
+  grid-column: 1 / -1;
+}
+
+/* As high as a row, so that it stays where it is when opened. */
+.previous summary {
+  color: var(--quiet);
+  line-height: 40px;
+}
+
+/* A previous password: its buttons go under it where both do not fit side by
+   side. Neither its date nor its bullets wrap. */
+.apart {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  min-height: 40px;
+}
+
+.apart + .apart {
+  margin-top: 12px;
+}
+
+/* As narrow as its date or bullets, and as wide as there is room: a long value
+   that is shown does not push the buttons down. */
+.apart > dl {
+  display: block;
+  flex: 1 1 0;
+  min-width: min-content;
+}
+
+.apart .tools {
+  margin-left: auto;
+}
+
+.apart dt {
+  white-space: nowrap;
 }
 
 /* The seconds a shown code has left. */

@@ -103,6 +103,8 @@ func revealForExtension(ctx context.Context, ops recorded, operation string, arg
 		Alias   string    `json:"alias"`
 		Field   string    `json:"field"`
 		SavedAt time.Time `json:"saved_at"`
+		// ReplacedAt asks for a previous password, by when it was replaced.
+		ReplacedAt time.Time `json:"replaced_at"`
 	}
 	if err := decodeArgs(args, &in); err != nil {
 		return nil, err
@@ -113,7 +115,7 @@ func revealForExtension(ctx context.Context, ops recorded, operation string, arg
 	if operation == confirm.Copy && ops.deps.copies == nil {
 		return nil, notPermitted("acred cannot copy here; show the value instead", nil)
 	}
-	got, err := ops.reveal(ctx, operation, in.Alias, in.Field, in.SavedAt)
+	got, err := ops.reveal(ctx, operation, in.Alias, in.Field, in.SavedAt, in.ReplacedAt)
 	if err != nil {
 		return nil, err
 	}

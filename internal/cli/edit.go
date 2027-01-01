@@ -75,6 +75,11 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 	if err != nil {
 		return none, err
 	}
+	if !edit.Restore.IsZero() && old.PasswordCommand != "" {
+		return none, notPermitted("the account gets its password from a command, which using a previous one "+
+			"would drop for good; to replace the command, copy that password and save the account again with "+
+			vault.AccountCommand("acred account add", alias, accounts.Reach), map[string]any{"alias": alias})
+	}
 	// Checked, and refused, before the person is asked about it.
 	account, err := edit.Apply(old)
 	if err != nil {
@@ -98,6 +103,16 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 	websites := account.NewlyForAgents(&summary)
 	if keepsSecret(summary, edit.Keep) {
 		change.Added = added
+	}
+	// A password put back is filled on sites it was not saved for, so the
+	// question names those.
+	if previous, ok := old.PreviousAt(edit.Restore); ok {
+		change.Restored, change.Added = true, nil
+		for _, site := range account.Origins {
+			if !slices.Contains(previous.Origins, site) {
+				change.Added = append(change.Added, site)
+			}
+		}
 	}
 	if o.grant.oneQuestion {
 		question := editQuestion(old, account, change)
@@ -153,6 +168,37 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 			"nothing was changed", map[string]any{"alias": alias})
 	}
 	return o.write(ctx, accounts, summary, edit)
+}
+
+// useAgain makes the previous password that was replaced at that time the
+// password of the account of alias again, as an edit that keeps everything else.
+// savedAt is that of the account the client was shown.
+func (o recorded) useAgain(ctx context.Context, alias string, savedAt, replaced time.Time) (accountView, error) {
+	var none accountView
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return none, err
+	}
+	summary, err := accounts.Lookup(ctx, alias)
+	if acrederr.IsCode(err, acrederr.UnknownAccount) {
+		return none, vault.ErrChanged
+	}
+	if err != nil {
+		return none, err
+	}
+	account := vault.Account{Alias: summary.Alias, Origins: summary.Origins, CreatedVia: vault.CreatedViaCLI}
+	// Only an account made at the terminal may hold commands, so it stays one.
+	if o.grant.name == clientExtension && summary.CreatedVia != vault.CreatedViaCLI {
+		account.CreatedVia = vault.CreatedViaExtension
+	}
+	edit := vault.Edit{Account: account, Restore: replaced}
+	for _, name := range summary.Fields {
+		// An edit keeps a passkey whatever it is told.
+		if name != vault.FieldPassword && name != vault.FieldPasskey {
+			edit.Keep = append(edit.Keep, name)
+		}
+	}
+	return o.edit(ctx, alias, savedAt, edit)
 }
 
 // write applies an edit that has what approval it takes. It fails if the account

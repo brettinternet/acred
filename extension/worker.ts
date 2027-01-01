@@ -1,9 +1,9 @@
 // The worker answers the native host's four operations: pages, open, call, and
 // close. For the extension's own pages, the keyboard shortcut, and the
 // right-click menu it also asks the host to list, view, fill, save, remove,
-// import, show, and copy. It stores nothing but the instance's name, and nothing
-// here may log a message or keep one: the arguments of a fill, a save, and an
-// import, and the answer to a show, hold secrets.
+// import, use, show, and copy. It stores nothing but the instance's name, and
+// nothing here may log a message or keep one: the arguments of a fill, a save,
+// and an import, and the answer to a show, hold secrets.
 
 import { connect, rename, serve, unavailable, wake } from "./host";
 import { PROGRESS, REVEAL, type Replies, type Request } from "./messages";
@@ -48,6 +48,8 @@ async function answer(request: Request): Promise<Replies[Request["op"]]> {
     }
     case "outcome":
       return outcome();
+    case "use":
+      return change("use", request.account);
     case "rename":
       await rename(request.name);
       return status();

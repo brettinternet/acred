@@ -66,6 +66,16 @@ func (s *Service) SaveIf(ctx context.Context, a Account, allowHTTP bool, check f
 	}
 	a = a.Inheriting(old)
 	a.SavedAt = s.now()
+	a.Previous = nil
+	// One saved in an earlier form, which cannot be read, has none.
+	if old != nil && old.CheckFillable() == nil {
+		// One that cannot be read is not saved over, which would lose what it keeps.
+		before, err := s.Reveal(ctx, *old)
+		if err != nil {
+			return none, OfAccount(a.Alias, remedied(a.Alias, s.Reach, err))
+		}
+		a.keepPrevious(before)
+	}
 	meta, sec, err := a.encode()
 	if err != nil {
 		return none, err

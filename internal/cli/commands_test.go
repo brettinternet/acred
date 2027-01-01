@@ -902,6 +902,9 @@ func TestUsernamesAreForPeople(t *testing.T) {
 
 	s := serveMCP(t, h.deps, "--allow-save", "*", "--allow-overwrite")
 	hidden("list_accounts", s.call(t, false, "list_accounts", nil))
+	if store.n != 0 {
+		t.Fatalf("listing read %d secrets", store.n)
+	}
 	hidden("save_account", s.call(t, false, "save_account", map[string]any{
 		"alias": "literal", "origins": []string{"https://example.com"}, "username": stored, "password": testPassword,
 	}))
@@ -919,8 +922,9 @@ func TestUsernamesAreForPeople(t *testing.T) {
 	} else {
 		hidden("a refusal", got)
 	}
-	if _, err := os.Stat(ran); store.n != 0 || !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("listing read %d secrets; command: %v", store.n, err)
+	// The one read is of the account saved over, whose password is kept.
+	if _, err := os.Stat(ran); store.n != 1 || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("read %d secrets; command: %v", store.n, err)
 	}
 
 	out, _ = h.run(t, ExitOK, "--json", "fill", "old")

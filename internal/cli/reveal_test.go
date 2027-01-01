@@ -77,7 +77,7 @@ func TestRevealTakesAnApproval(t *testing.T) {
 	refused := func(what string, client tuiClient, why string) {
 		t.Helper()
 		for _, field := range []string{"password", "pin"} {
-			_, err := client.Reveal(t.Context(), "site", field, false)
+			_, err := client.Reveal(t.Context(), "site", field, time.Time{}, false)
 			if !acrederr.IsCode(err, acrederr.NotPermitted) || !strings.Contains(err.Error(), why) {
 				t.Errorf("%s: %s = %v", what, field, err)
 			}
@@ -109,7 +109,7 @@ func TestRevealTakesAnApproval(t *testing.T) {
 	// A username and a further field that is not secret are never asked about.
 	person.asked = nil
 	for field, want := range map[string]string{"username": "ann", "account": "1234"} {
-		got, err := tuiClient{deps: deps, reveals: revealDeny}.Reveal(t.Context(), "site", field, false)
+		got, err := tuiClient{deps: deps, reveals: revealDeny}.Reveal(t.Context(), "site", field, time.Time{}, false)
 		if err != nil || got.Value != want || got.Secret {
 			t.Errorf("%s = %+v, %v", field, got, err)
 		}
@@ -118,7 +118,7 @@ func TestRevealTakesAnApproval(t *testing.T) {
 
 	// An approval comes before the secret.
 	person.err, person.then = nil, func() { allowed = true }
-	got, err := tuiClient{deps: deps, reveals: revealConfirm}.Reveal(t.Context(), "site", "password", true)
+	got, err := tuiClient{deps: deps, reveals: revealConfirm}.Reveal(t.Context(), "site", "password", time.Time{}, true)
 	if err != nil || got.Value != "made-up" || !got.Secret {
 		t.Fatalf("approved = %+v, %v", got, err)
 	}
@@ -128,7 +128,7 @@ func TestRevealTakesAnApproval(t *testing.T) {
 		t.Fatalf("asked %+v", person.asked)
 	}
 	person.asked, allowed = nil, true
-	got, err = tuiClient{deps: deps, reveals: revealAllow}.Reveal(t.Context(), "site", "pin", false)
+	got, err = tuiClient{deps: deps, reveals: revealAllow}.Reveal(t.Context(), "site", "pin", time.Time{}, false)
 	if err != nil || got.Value != "0000" || len(person.asked) != 0 {
 		t.Fatalf("allow = %+v, %v, asked %d", got, err, len(person.asked))
 	}
@@ -168,7 +168,7 @@ func TestRevealIsOutsideOtherGrants(t *testing.T) {
 				t.Errorf("%s view = %v", name, err)
 			}
 		}
-		if _, err := ops.reveal(t.Context(), confirm.Copy, "site", "password", time.Time{}); !acrederr.IsCode(err, acrederr.NotPermitted) {
+		if _, err := ops.reveal(t.Context(), confirm.Copy, "site", "password", time.Time{}, time.Time{}); !acrederr.IsCode(err, acrederr.NotPermitted) {
 			t.Errorf("%s reveal = %v", name, err)
 		}
 	}
@@ -188,18 +188,18 @@ func TestRevealedCodeTakesItsOwnPeriod(t *testing.T) {
 	now = now.Add(21 * time.Second)
 	waiting, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	if got, err := client.Reveal(waiting, "example", "totp", false); err == nil {
+	if got, err := client.Reveal(waiting, "example", "totp", time.Time{}, false); err == nil {
 		t.Fatalf("9 seconds from its end = %+v", got)
 	}
 	now = now.Add(-21 * time.Second)
 	h.deps.Queue.CacheDir = t.TempDir()
 
-	first, err := client.Reveal(t.Context(), "example", "totp", false)
+	first, err := client.Reveal(t.Context(), "example", "totp", time.Time{}, false)
 	if err != nil || len(first.Value) != 6 || first.Until.Sub(now) != 30*time.Second {
 		t.Fatalf("first = %+v, %v", first, err)
 	}
 	now = now.Add(5 * time.Second)
-	again, err := client.Reveal(t.Context(), "example", "totp", true)
+	again, err := client.Reveal(t.Context(), "example", "totp", time.Time{}, true)
 	if err != nil || again != first {
 		t.Fatalf("again = %+v, %v", again, err)
 	}
@@ -282,7 +282,7 @@ func TestRevealIgnoresTheSettingForAgents(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := client.Reveal(t.Context(), agents, "password", false); err != nil || got.Value != "made-up" {
+		if got, err := client.Reveal(t.Context(), agents, "password", time.Time{}, false); err != nil || got.Value != "made-up" {
 			t.Errorf("%s: password = %+v, %v", agents, got, err)
 		}
 		values, _, err := client.View(t.Context(), agents)
@@ -293,7 +293,7 @@ func TestRevealIgnoresTheSettingForAgents(t *testing.T) {
 		if passkey < 0 || !values[passkey].Off || values[passkey].Value != "" {
 			t.Errorf("%s: view = %+v", agents, values)
 		}
-		if _, err := client.Reveal(t.Context(), agents, vault.FieldPasskey, false); !acrederr.IsCode(err, acrederr.NoValue) {
+		if _, err := client.Reveal(t.Context(), agents, vault.FieldPasskey, time.Time{}, false); !acrederr.IsCode(err, acrederr.NoValue) {
 			t.Errorf("%s: passkey = %v", agents, err)
 		}
 	}

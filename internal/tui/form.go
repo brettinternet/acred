@@ -349,6 +349,10 @@ func (m *model) opened(msg openedMsg) tea.Cmd {
 		f.tokens = &formRow{kind: rowTokens, input: lineInput{text: strings.Join(msg.tokens, ", ")}}
 	}
 	for _, v := range msg.values {
+		// The form is of what the account has now.
+		if !v.Previous.IsZero() {
+			continue
+		}
 		var r *formRow
 		switch v.Name {
 		case vault.FieldUsername:
