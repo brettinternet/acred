@@ -1,7 +1,7 @@
 ---
 id: ACRED-70
 title: Keep another manager's token where agents cannot read it
-status: in-progress
+status: todo
 type: feature
 priority: high
 labels: [security, cli, keychain]
@@ -9,7 +9,7 @@ blocked_by: [ACRED-53]
 related: [ACRED-63]
 files: [internal/vault/, internal/cli/, internal/confirm/, docs/]
 created: 2026-12-31T18:37:39Z
-updated: 2027-01-01T01:01:15Z
+updated: 2027-01-01T01:03:20Z
 ---
 
 Let a field's command take the other manager's token from acred's store, so that the token is not in the environment of an agent.
@@ -59,23 +59,23 @@ When everything else is done, add this as an acceptance criterion and park the i
 ## Acceptance criteria
 
 - [x] A command reads another manager with a token that is in acred's store and is not in the environment of acred or of the agent
-  Evidence: ran 9cc183e72f65: mise exec -- go test -count=1 ./internal/cli -run TestTokenReachesOnlyItsAccountsCommand
+  Evidence: ran ecdfe520865c: mise exec -- go test -count=1 ./internal/cli -run TestTokenReachesOnlyItsAccountsCommand
 - [x] The token is given to the command's process alone, after the page has passed every check, and is in no argument, log, error, or listing
-  Evidence: ran 9cc183e72f65: mise exec -- go test -count=1 ./internal/cli ./internal/fill ./internal/vault # Verifier: also probed with the built acred (file store): no token in output, --json, errors, argv, environment of acred or acred mcp, other commands or store files, on success, exit, timeout, kill and oversize; a wrong-site or tab-left fill neither reads the token nor runs the command (no repo test asserts the read timing)
+  Evidence: ran ecdfe520865c: mise exec -- go test -count=1 ./internal/cli ./internal/fill ./internal/vault # Verifier: also probed with the built acred (file store): no token in output, --json, errors, argv, environment of acred or acred mcp, other commands or store files, on success, exit, timeout, kill and oversize; a wrong-site or tab-left fill neither reads the token nor runs the command (no repo test asserts the read timing)
 - [x] Saving or replacing an account that has a command takes an approval outside the browser, or a yes at a terminal where acred cannot ask
-  Evidence: ran 9cc183e72f65: mise exec -- go test -count=1 ./internal/cli -run TestSavingACommandOrTokenTakesApproval
+  Evidence: ran ecdfe520865c: mise exec -- go test -count=1 ./internal/cli -run TestSavingACommandOrTokenTakesApproval
 - [x] acred doctor and docs/design.md say on which stores a token is kept from other processes of the user, and that an agent that debugs the browser still reads what is filled
-  Evidence: ran 9cc183e72f65: sh -c 'mise exec -- go build -o /tmp/acred70-ev/acred ./cmd/acred && openssl rand -base64 -out /tmp/acred70-ev/key 32 && chmod 600 /tmp/acred70-ev/key && env -i PATH=/usr/bin:/bin HOME=/tmp/acred70-ev ACRED_STORE=file ACRED_STORE_PATH=/tmp/acred70-ev/vault ACRED_STORE_KEY_FILE=/tmp/acred70-ev/key /tmp/acred70-ev/acred doctor --user-data-dir=/tmp/acred70-ev/none | grep -q "any process that can read it can read a token" && grep -q "With the macOS keychain no other process can read the stored item" docs/design.md && grep -q "An agent that debugs the browser still reads what is filled" docs/design.md && grep -q "keeps a stored token from other processes of your user" internal/cli/doctor.go && mise exec -- go test -count=1 ./internal/cli -run Doctor' # Verifier: runs doctor on a temporary file store; the keychain and Secret Service wording was read, not run
+  Evidence: ran ecdfe520865c: sh -c 'mise exec -- go build -o /tmp/acred70-ev/acred ./cmd/acred && openssl rand -base64 -out /tmp/acred70-ev/key 32 && chmod 600 /tmp/acred70-ev/key && env -i PATH=/usr/bin:/bin HOME=/tmp/acred70-ev ACRED_STORE=file ACRED_STORE_PATH=/tmp/acred70-ev/vault ACRED_STORE_KEY_FILE=/tmp/acred70-ev/key /tmp/acred70-ev/acred doctor --user-data-dir=/tmp/acred70-ev/none | grep -q "any process that can read it can read a token" && grep -q "With the macOS keychain no other process can read the stored item" docs/design.md && grep -q "An agent that debugs the browser still reads what is filled" docs/design.md && grep -q "keeps a stored token from other processes of your user" internal/cli/doctor.go && mise exec -- go test -count=1 ./internal/cli -run Doctor' # Verifier: runs doctor on a temporary file store; the keychain and Secret Service wording was read, not run
 - [x] Several tokens can be kept, a command gets only the ones that its account names, and no backup or export holds one
-  Evidence: ran 9cc183e72f65: mise exec -- go test -count=1 ./internal/cli -run TestTokenReachesOnlyItsAccountsCommand # Two tokens for one variable, each account given only its own. Backup and export are not implemented; docs/design.md says they hold no token
+  Evidence: ran ecdfe520865c: mise exec -- go test -count=1 ./internal/cli -run TestTokenReachesOnlyItsAccountsCommand # Two tokens for one variable, each account given only its own. Backup and export are not implemented; docs/design.md says they hold no token
 - [ ] Human: on a Mac, with a real 1Password service account whose token is only in acred's store, have an agent sign in, and check that the agent's shell cannot read the token or another item
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 9cc183e72f65: mise exec -- task ci
+  Evidence: ran ecdfe520865c: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 9cc183e72f65: sh -c 'base="$(git merge-base main HEAD)"; test -z "$(git diff --diff-filter=D --name-only "$base" HEAD -- "*_test.go")" && ! git diff "$base" HEAD -- "*_test.go" | grep -qE "^\+.*\.Skip|^-func (Test|Fuzz)"' # Only existing test edited is the rename test, which now gives its account a token
+  Evidence: ran ecdfe520865c: sh -c 'base="$(git merge-base main HEAD)"; test -z "$(git diff --diff-filter=D --name-only "$base" HEAD -- "*_test.go")" && ! git diff "$base" HEAD -- "*_test.go" | grep -qE "^\+.*\.Skip|^-func (Test|Fuzz)"' # Only existing test edited is the rename test, which now gives its account a token
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed 9cc183e72f65: Verifier read the README, design, extension-ui and example diffs and the token help against the built behavior: nothing proposed is stated as implemented
 
