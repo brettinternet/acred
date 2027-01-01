@@ -1,14 +1,14 @@
 ---
 id: ACRED-74
 title: Fill a sign-in form inside a frame of another site
-status: todo
+status: in-progress
 type: feature
 priority: low
 labels: [cdp, extension, security]
 blocked_by: [ACRED-41, ACRED-55]
 files: [internal/cdp/, internal/fill/, extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2026-12-31T19:06:31Z
+updated: 2027-01-01T11:30:33Z
 ---
 
 Fill a sign-in form that the page shows in a frame served by another site.

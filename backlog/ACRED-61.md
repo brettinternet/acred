@@ -1,7 +1,7 @@
 ---
 id: ACRED-61
 title: Open a site and sign in from the terminal UI
-status: todo
+status: in-progress
 type: feature
 priority: low
 labels: [cli, cdp, extension]
@@ -17,7 +17,7 @@ files:
   - extension/
   - docs/
 created: 2026-12-31T18:05:40Z
-updated: 2026-12-31T18:05:40Z
+updated: 2027-01-01T11:30:29Z
 ---
 
 `enter` on an account that no open tab fits opens its site and signs in.
