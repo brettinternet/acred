@@ -62,12 +62,12 @@ const isSecret = (box: Element) =>
 const pictured = windowed ? from : chrome.windows.WINDOW_ID_CURRENT;
 let scans = false; // whether there is such a window, and the browser reads QR codes
 
-// Draws what belongs to a value: a secret is masked until it is shown, and "Show"
-// is there only while there is something typed to show. A saved value that was
-// emptied says so, and can be restored.
 // Whether acred is to make the password, which the page never has.
 let generating = false;
 
+// Draws what belongs to a value: a secret is masked until it is shown, and "Show"
+// is there only while there is something typed to show. A saved value that was
+// emptied says so, and can be restored.
 function draw(box: Element, shown = box.querySelector(".show")?.textContent === "Hide"): void {
   const input = valueOf(box);
   const secret = isSecret(box);
