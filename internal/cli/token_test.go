@@ -40,6 +40,13 @@ func TestTokenReachesOnlyItsAccountsCommand(t *testing.T) {
 	if sent := filled("other"); strings.Contains(sent, token) || !strings.Contains(sent, "ambient") {
 		t.Errorf("a command got a token its account does not name: %s", sent)
 	}
+	// A second token for the same variable, as of another account of the manager.
+	h.prompt.answers = []string{testSeed}
+	h.run(t, ExitOK, "token", "add", "op-home")
+	add("home", "--token", variable+"=op-home")
+	if sent := filled("home"); !strings.Contains(sent, testSeed) || strings.Contains(sent, token) {
+		t.Errorf("a command did not get the one token its account names: %s", sent)
+	}
 	if got := os.Getenv(variable); got != "ambient" {
 		t.Errorf("acred's environment holds %q", got)
 	}
