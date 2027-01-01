@@ -1,7 +1,7 @@
 ---
 id: ACRED-57
 title: Keep an account's previous passwords
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [security, cli, extension]
@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-46, ACRED-50]
 files: [internal/vault/, internal/cli/, internal/tui/, extension/, docs/]
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:05:39Z
+updated: 2027-01-01T09:29:01Z
 ---
 
 Keep the last passwords of an account when its password changes, so that a person can get back in when a site did not take the new one.
