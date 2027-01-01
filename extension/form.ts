@@ -8,6 +8,7 @@
 
 import type { Account, Agents, Match, Replies, Request, Viewed } from "./messages";
 import { webURL } from "./origins";
+import { codes, reads } from "./scan";
 import { $, element, fail, isolated, reveal, say, send, spelled } from "./ui";
 
 const form = $<HTMLFormElement>("save");
@@ -24,6 +25,7 @@ const remove = $<HTMLButtonElement>("remove");
 const back = $<HTMLButtonElement>("back");
 const apart = $<HTMLButtonElement>("window");
 const other = $<HTMLButtonElement>("other");
+const scan = $<HTMLButtonElement>("scan");
 
 const sitesList = $("sites");
 const saved = $("saved"); // the further fields that the account has
@@ -41,6 +43,16 @@ const valueOf = (box: Element) => box.querySelector<HTMLInputElement>(".value")!
 
 const isSecret = (box: Element) =>
   box.querySelector<HTMLInputElement>(".secret")?.checked ?? !box.hasAttribute("data-plain");
+
+// Only a window has an address that says what to open.
+export const windowed = location.hash !== "";
+
+// The browser window whose active tab "Scan" pictures: the one the popup is on,
+// also for the window that the popup opens.
+const pictured = windowed
+  ? Number(new URLSearchParams(location.hash.slice(1)).get("from")) || undefined
+  : chrome.windows.WINDOW_ID_CURRENT;
+let scans = false; // whether there is such a window, and the browser reads QR codes
 
 // Draws what belongs to a value: a secret is masked until it is shown, and "Show"
 // is there only while there is something typed to show. A saved value that was
@@ -61,6 +73,7 @@ function draw(box: Element, shown = box.querySelector(".show")?.textContent === 
   input.placeholder = removed ? "Removed when saved" : "";
   const restore = box.querySelector<HTMLButtonElement>(".restore");
   if (restore) restore.hidden = !removed;
+  if (box.contains(scan)) scan.hidden = !scans || input.disabled;
 }
 
 // A saved secret is kept only while its input holds exactly the bullets and was
@@ -119,23 +132,28 @@ form.addEventListener("input", ({ target }) => {
 
 // An input of one line would take a line break as a space, and the secret would be
 // another one without a word. The host, which refuses one, would never see it. A
-// break at the very end is left for the browser to drop. The first change to a
-// saved secret replaces the whole of it.
+// break at the very end is left for the browser to drop. Returns false once the
+// person was told that the input takes none of the text.
+function takes(input: HTMLInputElement, box: Element, text: string): boolean {
+  if (!isSecret(box) || !/[\r\n]/.test(text.replace(/[\r\n]+$/, ""))) return true;
+  // The host's words for each.
+  fail(
+    input === password
+      ? "a password has no control characters, such as a tab or a line break"
+      : "a field value is 1 to 512 bytes, or 4096 for a secret one, with no control characters",
+  );
+  reveal();
+  return false;
+}
+
+// The first change to a saved secret replaces the whole of it.
 form.addEventListener("beforeinput", (event) => {
   const input = event.target as HTMLInputElement;
   const box = input.matches(".value") && input.closest(".shows");
   // Enter in an input of one line asks for a line break, and saves.
   if (!box || event.inputType === "insertLineBreak") return;
-  const text = event.data ?? event.dataTransfer?.getData("text/plain") ?? "";
-  if (isSecret(box) && /[\r\n]/.test(text.replace(/[\r\n]+$/, ""))) {
+  if (!takes(input, box, event.data ?? event.dataTransfer?.getData("text/plain") ?? "")) {
     event.preventDefault();
-    // The host's words for each.
-    fail(
-      input === password
-        ? "a password has no control characters, such as a tab or a line break"
-        : "a field value is 1 to 512 bytes, or 4096 for a secret one, with no control characters",
-    );
-    reveal();
     return;
   }
   if (input.dataset.kept === undefined) return;
@@ -320,9 +338,6 @@ function values():
   };
 }
 
-// Only a window has an address that says what to open.
-export const windowed = location.hash !== "";
-
 // An account of the same website has the typed username: the button that sent the
 // form saves a second one, and the other changes that one in its place.
 let same: { alias: string; origins: string[] } | undefined;
@@ -408,6 +423,7 @@ apart.onclick = async () => {
       ? [["account", viewed.alias], ...(adding ? [["site", adding]] : [])]
       : [["name", alias.value], ...sites().map((site) => ["site", site])],
   );
+  fields.set("from", String((await chrome.windows.getCurrent()).id));
   await chrome.windows.create({
     url: `popup.html#${fields}`,
     type: "popup",
@@ -422,6 +438,38 @@ apart.onclick = async () => {
 const busy = (running: boolean) => {
   fieldset.disabled = back.disabled = apart.disabled = running;
 };
+
+// Puts the one TOTP QR code in view into the secret, as pasting it over the
+// whole would. The form can be neither left nor sent meanwhile.
+scan.onclick = async () => {
+  say("");
+  busy(true);
+  const found = await codes(pictured!).catch(() => undefined);
+  busy(false);
+  const [uri, second] = found ?? [];
+  const box = totp.closest(".shows")!;
+  if (!uri || second) {
+    // Nothing of what was read, nor of the browser's error, which may repeat it.
+    if (!found) fail("acred cannot see the page; open acred on it again");
+    else fail(uri ? "more than one QR code in view" : "no QR code in view");
+    scan.focus();
+    reveal();
+  } else if (!takes(totp, box, uri)) {
+    scan.focus();
+  } else {
+    delete totp.dataset.kept;
+    totp.value = uri;
+    const whole = settle(box);
+    draw(box);
+    (whole ? submit : totp).focus(); // where the person goes on
+    reveal(totp);
+  }
+};
+
+void reads().then((can) => {
+  scans = can && pictured !== undefined;
+  draw(totp.closest(".shows")!);
+});
 
 // Sends one change, whose button says that the host may be waiting for the person,
 // and leaves once it is made. One that is not leaves the form as it was. The

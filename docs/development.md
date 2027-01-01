@@ -130,6 +130,8 @@ On Linux, `ci.yaml` runs them a second time against a Chromium snapshot.
 Google Chrome ignores `--load-extension`, so the tests of the extension transport skip in it and run
 only in a Chromium: set `CHROME_PATH` to one, as `ci.yaml` does. They build acred and the extension, give the browser and
 its native host a temporary `HOME`, and grant the loopback test sites in the built manifest, because a headless browser cannot make the click that grants a site.
+The tests of "Scan" give the popup a stand-in for `BarcodeDetector`, which not every browser has, and one test
+scans a real QR code, which skips in a browser without it.
 
 The end-to-end tests run the CLI and `acred mcp` in process with an in-memory store, while Chrome
 DevTools MCP and Playwright MCP drive the headless browser with temporary profiles. Both are pinned in

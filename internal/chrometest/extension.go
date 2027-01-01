@@ -170,6 +170,15 @@ func StartExtensionWith(t *testing.T, flags []string, hosts ...string) Extension
 	return startExtension(t, flags, dir, profile)
 }
 
+// StartAlteredExtension is StartExtension with the built extension in dir
+// changed by alter before the browser loads it.
+func StartAlteredExtension(t *testing.T, alter func(dir string), hosts ...string) Extension {
+	t.Helper()
+	dir, profile := PrepareExtension(t, hosts...)
+	alter(dir)
+	return startExtension(t, nil, dir, profile)
+}
+
 // StartAcredExtension is StartExtension with acred as it is released for the
 // host, which stops on a signal as it does there. It asks the real person, so a
 // test must give it nothing to ask about.
