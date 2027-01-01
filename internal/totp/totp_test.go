@@ -116,6 +116,7 @@ func TestParse(t *testing.T) {
 		"JBSWY3DPEHPK3PXPJ", // impossible length
 		"JBSWY3DP!HPK3PXP",  // punctuation
 		"otpauth://hotp/x?secret=" + secret + "&counter=1",
+		"otpauth://totp/x?secret=" + secret + "&encoder=steam",
 		"otpauth://totp/x",
 		"otpauth://totp/x?secret=",
 		"otpauth://totp/x?secret=" + secret + "&secret=" + secret,
