@@ -275,7 +275,15 @@ func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault
 	var left []string
 	// needsHTTP says that a site would be taken with --allow-http.
 	needsHTTP := false
+	// The page that acred exported, which is kept as it is.
+	var exported string
 	for _, site := range login.Sites[:min(len(login.Sites), vault.MaxSites)] {
+		if site.Page {
+			if page, err := vault.PageURL(site.URL); err == nil {
+				exported = page
+				continue
+			}
+		}
 		reason := site.Refuse
 		var o string
 		if reason == "" {
@@ -300,8 +308,20 @@ func importedAccount(login importer.Login, agents string, allowHTTP bool) (vault
 				name = "the site " + s
 			}
 			left = append(left, name+": "+reason)
-		} else if !slices.Contains(account.Origins, o) {
-			account.Origins = append(account.Origins, o)
+		} else {
+			if !slices.Contains(account.Origins, o) {
+				account.Origins = append(account.Origins, o)
+			}
+			if account.Page == "" {
+				account.Page = vault.TakenPage(site.URL)
+			}
+		}
+	}
+	if exported != "" {
+		if vault.OnSites(account.Origins, exported) {
+			account.Page = exported
+		} else {
+			left = append(left, "the site "+siteShown(exported)+": set never to be filled there")
 		}
 	}
 	if len(login.Sites) > vault.MaxSites {

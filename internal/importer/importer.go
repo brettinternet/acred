@@ -61,7 +61,12 @@ func (l Login) Format(f fmt.State, _ rune) {
 
 // Site is where a login signs in. Refuse, if set, says why it is not to be used
 // as a site.
-type Site struct{ URL, Refuse string }
+type Site struct {
+	URL, Refuse string
+	// Page marks the address that is to be opened to sign in and not filled for,
+	// as acred exports it: the first of a login, set never to be filled.
+	Page bool
+}
 
 // Field is a further field of a login.
 type Field struct{ Name, Value string }

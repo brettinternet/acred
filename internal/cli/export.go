@@ -245,5 +245,8 @@ func exportEntry(a vault.Account, leave func(thing string)) importer.Entry {
 			leave("the choice of website-agents for the site " + site)
 		}
 	}
+	if vault.OnSites(entry.Sites, a.Page) {
+		entry.Opens = a.Page
+	}
 	return entry
 }

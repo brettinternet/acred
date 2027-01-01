@@ -82,6 +82,8 @@ type Entry struct {
 	TOTP                     string // a base32 secret or an otpauth URI
 	// Sites are origins, none of them a pattern.
 	Sites []string
+	// Opens is the page on one of them to open to sign in, or "".
+	Opens string
 	// Fields are the further fields that are shown as they are, and Hidden the
 	// secret ones.
 	Fields, Hidden map[string]string
@@ -96,6 +98,12 @@ func Bitwarden(entries []Entry) ([]byte, error) {
 	export := bitwardenExport{Folders: []struct{}{}, Items: make([]bitwardenItem, 0, len(entries))}
 	for _, e := range entries {
 		login := &bitwardenLogin{Username: e.Username, Password: e.Password, TOTP: e.TOTP}
+		// First, which is what Bitwarden opens, and never filled for, so that it
+		// adds no site.
+		if e.Opens != "" {
+			never := matchNever
+			login.URIs = append(login.URIs, bitwardenURI{URI: e.Opens, Match: &never})
+		}
 		for _, site := range e.Sites {
 			match := matchStartsWith
 			login.URIs = append(login.URIs, bitwardenURI{URI: site + "/", Match: &match})

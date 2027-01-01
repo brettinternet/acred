@@ -98,13 +98,13 @@ func parseBitwarden(data []byte) (File, error) {
 		login := Login{Title: item.Name}
 		if in := item.Login; in != nil {
 			login.Username, login.Password, login.TOTP = in.Username, in.Password, in.TOTP
-			for _, u := range in.URIs {
+			for i, u := range in.URIs {
 				site := Site{URL: u.URI}
 				switch {
 				case u.Match != nil && *u.Match == matchRegexp:
 					site.Refuse = "a pattern (a regular expression)"
 				case u.Match != nil && *u.Match == matchNever:
-					site.Refuse = "set never to be filled there"
+					site.Refuse, site.Page = "set never to be filled there", i == 0
 				}
 				if u.URI != "" {
 					login.Sites = append(login.Sites, site)
