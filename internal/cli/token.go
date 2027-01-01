@@ -131,15 +131,18 @@ func addToken(ctx context.Context, cmd *urfave.Command, deps Dependencies, out i
 	if err := deps.Prompter.Close(); err != nil {
 		return fmt.Errorf("restore terminal: %w", err)
 	}
-	replaces, err := accounts.HasToken(ctx, name)
+	asked, err := accounts.TokenVersion(ctx, name)
 	if err != nil {
 		return err
 	}
-	change := confirm.Change{Operation: confirm.SaveToken, Alias: name, Replaces: replaces}
+	change := confirm.Change{Operation: confirm.SaveToken, Alias: name, Replaces: asked != nil}
 	if err := deps.approveMore(cmd)(ctx, change); err != nil {
 		return err
 	}
-	if err := accounts.PutToken(ctx, name, value); err != nil {
+	// What was approved is what is written.
+	if err := accounts.PutToken(ctx, name, value, asked); errors.Is(err, vault.ErrTokenChanged) {
+		return notPermitted("the token changed while you were asked; nothing was changed, so try again", nil)
+	} else if err != nil {
 		return err
 	}
 	if cmd.Bool("json") {
@@ -184,10 +187,10 @@ func removeToken(ctx context.Context, cmd *urfave.Command, deps Dependencies, ou
 	if err != nil {
 		return err
 	}
-	switch saved, err := accounts.HasToken(ctx, name); {
+	switch saved, err := accounts.TokenVersion(ctx, name); {
 	case err != nil:
 		return err
-	case !saved:
+	case saved == nil:
 		return errUnknownToken
 	}
 	if !cmd.Bool("yes") {
@@ -241,10 +244,10 @@ func parseTokens(cmd *urfave.Command) (map[string]string, error) {
 // checkTokens refuses to save an account that names a token that is not saved.
 func checkTokens(ctx context.Context, accounts *vault.Service, tokens map[string]string) error {
 	for _, name := range tokens {
-		switch saved, err := accounts.HasToken(ctx, name); {
+		switch saved, err := accounts.TokenVersion(ctx, name); {
 		case err != nil:
 			return err
-		case !saved:
+		case saved == nil:
 			return &usageError{msg: "--token names a token that is not saved; " +
 				"acred token add saves one and acred token list shows them"}
 		}

@@ -78,7 +78,8 @@ func checkAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 			if err != nil {
 				failure, ok := errors.AsType[*acrederr.Error](err)
 				if !ok || failure.Code != acrederr.SourceFailed {
-					return err
+					// Such as a token that cannot be read.
+					return ofAccount(summary.Alias, err)
 				}
 				status, failed = fmt.Sprint(failure.Details["status"]), true
 			}

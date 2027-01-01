@@ -89,6 +89,12 @@ The list, the form, and the settings show a failure the same way, as a sentence 
 - **Two lines**, unless it carries a path or a command that the person needs.
 - The popup starts it with a capital, unless it starts with "acred", and ends it with a period, unless it ends in a path. A line break or tab reads as a space. A failure that acred has no words of its own for, such as one of the operating system, is shown as acred gave it.
 
+A fill of an account whose command takes a [token](design.md#tokens) can also show, each starting with a capital:
+
+- "The password command did not run, since its token is not saved; save it with acred token add op-work."
+- "A token of this account cannot be read; save it again with acred token add op-work."
+- For a token file of the [file store](design.md#file-store) that is damaged, the file and the token, with what to do.
+
 ## Keeping still
 
 A message has a place of its own, kept while it is empty, so it pushes nothing away.

@@ -289,8 +289,13 @@ func (s *fileStore) Get(ctx context.Context, alias string) ([]byte, []byte, erro
 	}
 	secret, err := aead.Open(nil, nil, e.sealed, e.header)
 	if err != nil {
-		// Whoever asked for one account knows which it is.
-		return nil, nil, damaged(filepath.Join(s.dir, entryName(alias)), "")
+		// Whoever asked for one account knows which it is, but not which of its
+		// tokens.
+		named := ""
+		if strings.HasPrefix(alias, tokenPrefix) {
+			named = alias
+		}
+		return nil, nil, damaged(filepath.Join(s.dir, entryName(alias)), named)
 	}
 	return e.metadata, secret, nil
 }

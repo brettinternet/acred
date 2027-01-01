@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/vault"
 )
 
 // The token reaches the commands of the accounts that name it and nothing else:
@@ -114,6 +115,33 @@ func TestSavingACommandOrTokenTakesApproval(t *testing.T) {
 	// Nor does a dialog that the caller has cut off.
 	t.Setenv("SSH_TTY", "")
 	refused([]string{"tok", "y"}, atScreen{&answers{}, confirm.ErrUnavailable}, "token", "add", "op-work")
+
+	// Nor is a token written over one saved while the person was asked, whether it
+	// is new or a replacement.
+	t.Setenv("SSH_TTY", "")
+	accounts := &vault.Service{Store: h.store}
+	for _, others := range []string{"first", "second"} {
+		meanwhile := &answers{yes: true, during: func() {
+			version, err := accounts.TokenVersion(t.Context(), "raced")
+			if err == nil {
+				err = accounts.PutToken(t.Context(), "raced", others, version)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}}
+		errOut := refused([]string{"mine"}, meanwhile, "token", "add", "raced")
+		if !strings.Contains(errOut, "changed while you were asked") {
+			t.Errorf("a token saved meanwhile: %s", errOut)
+		}
+		_, sec, err := h.store.Get(t.Context(), "token/raced")
+		if err != nil || !strings.Contains(string(sec), others) {
+			t.Errorf("stored %s, %v; want %s", sec, err, others)
+		}
+	}
+	if err := accounts.DeleteToken(t.Context(), "raced"); err != nil {
+		t.Fatal(err)
+	}
 
 	after, err := h.store.Metadata(t.Context(), "work")
 	if err != nil || string(after) != string(before) {

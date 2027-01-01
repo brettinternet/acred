@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -61,8 +62,13 @@ type tokenSecret struct {
 	Token string `json:"token"`
 }
 
-// PutToken creates or replaces a token.
-func (s *Service) PutToken(ctx context.Context, name, value string) error {
+// ErrTokenChanged is a save of a token that is no longer as it was when asked
+// about.
+var ErrTokenChanged = errors.New("the token changed")
+
+// PutToken creates or replaces a token. asked is what TokenVersion gave when the
+// person was asked, and the token is written only if that still holds.
+func (s *Service) PutToken(ctx context.Context, name, value string, asked []byte) error {
 	if !ValidTokenName(name) {
 		return errors.New("not a token name")
 	}
@@ -82,21 +88,27 @@ func (s *Service) PutToken(ctx context.Context, name, value string) error {
 		return err
 	}
 	defer unlock()
+	now, err := s.TokenVersion(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(now, asked) {
+		return ErrTokenChanged
+	}
 	return s.Store.Put(ctx, tokenPrefix+name, meta, sec)
 }
 
-// HasToken reports whether a token of the name is saved, without reading it.
-func (s *Service) HasToken(ctx context.Context, name string) (bool, error) {
+// TokenVersion is what changes with each save of a token, or nil without one of
+// the name. It does not read the token.
+func (s *Service) TokenVersion(ctx context.Context, name string) ([]byte, error) {
 	if !ValidTokenName(name) {
-		return false, nil
+		return nil, nil
 	}
-	switch _, err := s.Store.Metadata(ctx, tokenPrefix+name); {
-	case errors.Is(err, ErrNotFound):
-		return false, nil
-	case err != nil:
-		return false, err
+	meta, err := s.Store.Metadata(ctx, tokenPrefix+name)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
 	}
-	return true, nil
+	return meta, err
 }
 
 // Tokens returns the names of the saved tokens, sorted, without reading any.
@@ -136,8 +148,12 @@ func (s *Service) environment(ctx context.Context, a Account, field string) ([]s
 		name := a.Tokens[variable]
 		_, sec, err := s.Store.Get(ctx, tokenPrefix+name)
 		if errors.Is(err, ErrNotFound) {
-			return nil, CommandFailed(field,
-				fmt.Sprintf("not run, since the token %q is not saved; save it with acred token add %s", name, name))
+			return nil, &acrederr.Error{
+				Code: acrederr.SourceFailed,
+				Message: fmt.Sprintf("the %s command did not run, since its token is not saved; save it with acred token add %s",
+					field, name),
+				Details: map[string]any{"field": field, "status": fmt.Sprintf("not run: token %q is not saved", name)},
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -147,7 +163,7 @@ func (s *Service) environment(ctx context.Context, a Account, field string) ([]s
 		if decodeStrict(sec, &token) != nil || CheckToken(token.Token) != nil {
 			return nil, &acrederr.Error{
 				Code:    acrederr.StoreDenied,
-				Message: fmt.Sprintf("the token %q is not readable; save it again with acred token add %s", name, name),
+				Message: "a token of this account cannot be read; save it again with acred token add " + name,
 			}
 		}
 		env = append(env, variable+"="+token.Token)
