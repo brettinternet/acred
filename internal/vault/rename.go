@@ -76,17 +76,21 @@ func (s *Service) move(ctx context.Context, summary AccountSummary, account Acco
 		switch _, read := s.Store.Metadata(finish, alias); {
 		case read == nil:
 			return none, bothNames(err, old, alias)
-		case !errors.Is(read, ErrNotFound):
+		case !errors.Is(read, ErrNotFound), MayBeWritten(err):
 			// Nothing is to be removed on a guess.
-			return none, Explain(fmt.Sprintf("the rename did not finish, and %q may exist beside %q; "+
-				"see which the same store has before removing either", alias, old), err)
+			return none, Explain(fmt.Sprintf("the rename did not finish: the account still has the name %q, "+
+				"and %q may exist beside it; see which the same store has before removing either", old, alias), err)
 		}
 		return none, err
 	}
 	if err := s.Store.Delete(finish, old); err != nil && !errors.Is(err, ErrNotFound) {
 		// Or after it has removed.
-		if _, read := s.Store.Metadata(finish, old); !errors.Is(read, ErrNotFound) {
+		switch _, read := s.Store.Metadata(finish, old); {
+		case read == nil:
 			return none, bothNames(err, old, alias)
+		case !errors.Is(read, ErrNotFound):
+			return none, Explain(fmt.Sprintf("the account is saved as %q, which has all of it, and may still "+
+				"be saved as %q too; if the same store has both, remove %q", alias, old, old), err)
 		}
 	}
 	return decodeSummary(alias, meta)

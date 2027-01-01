@@ -347,15 +347,35 @@ func TestBackupRefused(t *testing.T) {
 // fullStore takes room more writes.
 type fullStore struct {
 	*vault.MemoryStore
-	room *int
+	room  *int
+	cause error
 }
 
 func (s fullStore) Put(ctx context.Context, alias string, metadata, secret []byte) error {
 	if *s.room == 0 {
-		return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: "the store is full"}
+		return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: "the store is full", Err: s.cause}
 	}
 	*s.room--
 	return s.MemoryStore.Put(ctx, alias, metadata, secret)
+}
+
+// A restore that stops at a save which was written, or may have been, does not
+// say that nothing was restored.
+func TestRestoreStoppedAtAWrittenSave(t *testing.T) {
+	for _, cause := range []error{vault.ErrSaved, vault.ErrUnsettled} {
+		h, _ := backupHarness(t)
+		everyKind(t, h.store)
+		path := h.backUp(t)
+		room := 0
+		other := fullStore{MemoryStore: &vault.MemoryStore{}, room: &room, cause: cause}
+		h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return other, nil }
+		h.prompt.answers = []string{testPassphrase, "y"}
+		_, errOut := h.run(t, ExitError, "restore", path)
+		if strings.Contains(errOut, "nothing was") || !strings.Contains(errOut, "run it again") ||
+			!strings.Contains(errOut, `account "bank": the store is full`) {
+			t.Errorf("%v: stderr = %q", cause, errOut)
+		}
+	}
 }
 
 // A store that fails partway leaves accounts written, which the person is told.
@@ -364,7 +384,7 @@ func TestRestoreSaysWhatItWroteBeforeAFailure(t *testing.T) {
 	everyKind(t, h.store)
 	path := h.backUp(t)
 	room := 1
-	other := fullStore{&vault.MemoryStore{}, &room}
+	other := fullStore{MemoryStore: &vault.MemoryStore{}, room: &room}
 	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return other, nil }
 	h.prompt.answers = []string{testPassphrase, "y"}
 	_, errOut := h.run(t, ExitError, "restore", path)

@@ -140,11 +140,12 @@ func TestRenameRefused(t *testing.T) {
 type halfStore struct {
 	*vault.MemoryStore
 	put, delete bool
+	cause       error // of the failed write
 }
 
 func (s *halfStore) Put(ctx context.Context, name string, meta, secret []byte) error {
 	if s.put {
-		return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: "the disk is full"}
+		return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: "the disk is full", Err: s.cause}
 	}
 	return s.MemoryStore.Put(ctx, name, meta, secret)
 }
@@ -170,6 +171,15 @@ func TestRenameFailingHalfway(t *testing.T) {
 	// Nor does it cost the old name a turn.
 	if step := reserve(t, h.deps.Queue, "github"); step != 3_000_000/30 {
 		t.Fatalf("the step after a failed write = %d", step)
+	}
+
+	// A write that may yet take is not one that changed nothing.
+	store.cause = vault.ErrUnsettled
+	out, _ = h.run(t, ExitError, "--json", "account", "edit", "github", "--name", "work")
+	for _, want := range []string{`still has the name \"github\"`, `\"work\" may exist beside it`, "the disk is full"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("error = %s, want %q", out, want)
+		}
 	}
 
 	store.put, store.delete = false, true
