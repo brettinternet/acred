@@ -300,6 +300,34 @@ func TestPersonEditsAccount(t *testing.T) {
 		t.Fatalf("stored = %v %v", got, got.SecretValues)
 	}
 	kept("after the save")
+
+	// The name and what agents may do change with no secret typed, and the popup
+	// returns to the account under its new name.
+	eventually(t, "the account's view", func() bool {
+		return p.x.Eval(t, popup, `function () {
+			const edit = document.getElementById("edit");
+			if (!edit.checkVisibility() || edit.disabled) return false;
+			edit.click();
+			const { elements } = document.getElementById("save");
+			elements.alias.value = "job";
+			elements.agents.value = "deny";
+			document.getElementById("submit").click();
+			return true;
+		}`) == "true"
+	})
+	want = confirm.Change{
+		Operation: confirm.Edit, Alias: "work", NewAlias: "job", Origins: []string{p.approved}, Agents: "deny",
+	}
+	if got := question(t); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("asked %+v, want %+v", got, want)
+	}
+	answer(t, true)
+	p.shows(t, "job", "company", "Copy")
+	got = p.stored(t, "job")
+	if p.stored(t, "work") != nil || got == nil || got.Agents != "deny" || got.Password != password ||
+		got.SecretValues["pin"] != "2468" {
+		t.Fatalf("stored = %v", got)
+	}
 }
 
 // TestPersonChangesAccounts saves, replaces, and removes in the popup under each
