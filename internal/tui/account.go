@@ -276,11 +276,19 @@ func (m *model) accountKey(key string) tea.Cmd {
 		}
 		return m.reveal(v.Name, v.Previous, true)
 	case "U":
-		if !v.Previous.IsZero() {
+		if a.usable(v) {
 			return m.useAgain(v.Previous)
 		}
 	}
 	return nil
+}
+
+// usable reports that v is a previous password that can be used again: not where
+// a command prints the password, which that would drop.
+func (a *account) usable(v Value) bool {
+	return !v.Previous.IsZero() && !slices.ContainsFunc(a.values, func(v Value) bool {
+		return v.Name == vault.FieldPassword && v.Command
+	})
 }
 
 // is reports that the value shown is that of v.

@@ -96,7 +96,7 @@ A popup closes when it loses the focus. It stays open behind the system's dialog
 
 ## Messages
 
-The native host answers `view`, `show`, and `copy` to the extension's own pages, and `save` takes `replaces` and `keep`. `list` also gives `others`, the `alias` and `origins` of each account that does not fit the page, as many as [fit the answer](design.md#browser-extension). The socket for local processes gets none of it.
+The native host answers `view`, `show`, and `copy` to the extension's own pages, and `save` takes `replaces` and `keep`. `view` also gives `previous`, `show` and `copy` take `replaced_at`, and `use` puts a [previous password](design.md#previous-passwords) back. `list` also gives `others`, the `alias` and `origins` of each account that does not fit the page, as many as [fit the answer](design.md#browser-extension). The socket for local processes gets none of it.
 
 | Operation | Takes                                           | Answers                                                                               |
 | --------- | ----------------------------------------------- | ------------------------------------------------------------------------------------- |

@@ -796,7 +796,7 @@ func (m *model) statusRow(left []span) string {
 				does = " close  "
 			}
 			help = []span{{"enter", t.key}, {does, t.muted}, {"esc", t.key}, {" back", t.muted}}
-		case ok && !v.Previous.IsZero():
+		case ok && m.account.usable(v):
 			help = append([]span{{"U", t.key}, {" use again  ", t.muted}}, help...)
 			// Where they do not all fit, esc, which goes back everywhere, is left out.
 			if spansWidth(help)+4 > m.width {

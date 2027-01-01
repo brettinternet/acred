@@ -202,3 +202,33 @@ func TestSaveOverAnUnreadableSecretNamesTheWayOut(t *testing.T) {
 	}
 	h.run(t, ExitOK, "account", "rm", "--yes", "site")
 }
+
+// A previous password is not used over a command, which only a person at the
+// terminal can give again.
+func TestPreviousPasswordIsNotUsedOverACommand(t *testing.T) {
+	h := newHarness(t)
+	h.add(t, "site", "https://example.com", "")
+	accounts := &vault.Service{Store: h.store}
+	if err := accounts.Save(t.Context(), vault.Account{
+		Alias: "site", Origins: []string{"https://example.com"}, PasswordCommand: "echo made-up",
+		CreatedVia: vault.CreatedViaCLI,
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	summary, err := accounts.Lookup(t.Context(), "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := accounts.Reveal(t.Context(), summary)
+	if err != nil || len(account.Previous) != 1 {
+		t.Fatalf("previous = %d, %v", len(account.Previous), err)
+	}
+	err = tuiClient{deps: h.deps, reveals: revealAllow}.UseAgain(t.Context(), "site", summary.SavedAt,
+		account.Previous[0].Replaced, func(context.Context, string) (bool, error) { return true, nil })
+	if err == nil || !strings.Contains(err.Error(), "acred account add site") {
+		t.Fatalf("err = %v", err)
+	}
+	if now, err := accounts.Lookup(t.Context(), "site"); err != nil || !now.SavedAt.Equal(summary.SavedAt) {
+		t.Fatalf("the account changed: %v", err)
+	}
+}

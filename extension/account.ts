@@ -93,19 +93,30 @@ function copy(what: string, value: string): HTMLButtonElement {
   return button;
 }
 
-// One label with what is under it, and its buttons beside them.
-function item(label: string | Node, values: (string | Node)[], buttons: HTMLButtonElement[] = []) {
+// One label with what is under it, and its buttons beside them. Apart, the label
+// and what is under it are a list of their own, which the buttons can go under.
+function item(
+  label: string | Node,
+  values: (string | Node)[],
+  buttons: HTMLButtonElement[] = [],
+  apart = false,
+) {
   const row = element("div", "");
+  const said = apart ? element("dl", "") : row;
+  if (apart) {
+    row.className = "apart";
+    row.append(said);
+  }
   const named = element("dt", "");
   named.append(label);
-  row.append(named);
+  said.append(named);
   for (const value of values) {
     const under = element("dd", "");
     under.append(value);
-    row.append(under);
+    said.append(under);
   }
   if (buttons.length) {
-    const tools = element("dd", "", { className: "tools" });
+    const tools = element(apart ? "div" : "dd", "", { className: "tools" });
     tools.append(...buttons);
     row.append(tools);
   }
@@ -168,7 +179,7 @@ function secret(
     };
     buttons.push(button);
   }
-  const row = item(named, [masked], [...buttons, ...more]);
+  const row = item(named, [masked], [...buttons, ...more], !!replaced);
   const place = row.querySelector("dd")!;
 
   let timer: number | undefined; // while the value is shown
@@ -239,7 +250,7 @@ async function use(viewed: Viewed, replaced_at: string, ways: Ways): Promise<voi
   waiting = false;
   mark();
   say("");
-  if (!error) return openAccount(alias, ways);
+  if (!error) return openAccount(alias, ways, "Password put back");
   fail(error.message);
   reveal();
   await send({ op: "seen" });
@@ -247,11 +258,14 @@ async function use(viewed: Viewed, replaced_at: string, ways: Ways): Promise<voi
 
 // The previous passwords, closed until opened.
 function previous(viewed: Viewed, ways: Ways): HTMLDivElement {
-  const list = element("dl", "");
+  const list = element("div", "");
+  // One used again would drop the command that prints the password, for good.
+  const command = viewed.fields.some((field) => field.name === "password" && field.command);
   for (const replaced of viewed.previous!) {
     const again = action("Use again", `password replaced ${when(replaced)}`);
     again.onclick = () => void use(viewed, replaced, ways);
-    list.append(secret(viewed, "password", when(replaced), false, replaced, [again]));
+    const more = command ? [] : [again];
+    list.append(secret(viewed, "password", when(replaced), false, replaced, more));
   }
   const closed = element("details", "");
   closed.append(element("summary", "Previous passwords"), list);
@@ -314,7 +328,8 @@ $("account").onkeydown = (event) => {
   if (event.key === "Enter" && event.repeat) event.preventDefault();
 };
 
-export async function openAccount(alias: string, ways: Ways): Promise<void> {
+// done says what was just done to the account.
+export async function openAccount(alias: string, ways: Ways, done = ""): Promise<void> {
   leave();
   const own = opened;
   $("account-name").replaceChildren(isolated(alias));
@@ -340,6 +355,7 @@ export async function openAccount(alias: string, ways: Ways): Promise<void> {
   }
   values.replaceChildren(...shown(result, ways));
   if (away) offer(result, away, ways.edit);
+  say(done);
   edit.disabled = false;
   edit.onclick = () => {
     leave();

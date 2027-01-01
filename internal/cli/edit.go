@@ -75,6 +75,11 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 	if err != nil {
 		return none, err
 	}
+	if !edit.Restore.IsZero() && old.PasswordCommand != "" {
+		return none, notPermitted("the account gets its password from a command, which using a previous one "+
+			"would drop for good; to replace the command, copy that password and save the account again with "+
+			vault.AccountCommand("acred account add", alias, accounts.Reach), map[string]any{"alias": alias})
+	}
 	// Checked, and refused, before the person is asked about it.
 	account, err := edit.Apply(old)
 	if err != nil {

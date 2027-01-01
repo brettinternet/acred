@@ -222,6 +222,22 @@ func TestPersonUsesAPreviousPassword(t *testing.T) {
 		t.Fatal("the previous passwords are not closed under one line")
 	}
 	p.x.Eval(t, popup, `function () { document.querySelector("#values summary").click() }`)
+	// At a large font the buttons go under the date, and neither lie over it nor leave the popup.
+	if got := p.x.Eval(t, popup, `function () {
+		document.documentElement.style.fontSize = "24px";
+		const rows = [...document.querySelectorAll("#values .apart")];
+		const over = !rows.length || rows.some((row) => {
+			const said = [...row.querySelectorAll("dt > span, dd:first-of-type")].map((e) => e.getBoundingClientRect());
+			return [...row.querySelectorAll("button")].some((button) => {
+				const b = button.getBoundingClientRect();
+				return b.right > innerWidth || said.some((s) => b.left < s.right && s.left < b.right && b.top < s.bottom && s.top < b.bottom);
+			});
+		});
+		document.documentElement.style.fontSize = "";
+		return over;
+	}`); got != "false" {
+		t.Fatalf("a button over a date, or out of the popup: %s", got)
+	}
 	pushes := func(does, operation string) {
 		t.Helper()
 		eventually(t, does, func() bool {
@@ -249,6 +265,7 @@ func TestPersonUsesAPreviousPassword(t *testing.T) {
 		account, err := p.store.Reveal(t.Context(), summary)
 		return err == nil && account.Password == password && len(account.Previous) == 1 && account.Previous[0].Password == next
 	})
+	p.shows(t, "Password put back")
 	eventually(t, "the view again, closed", func() bool {
 		return p.x.Eval(t, popup, `function () { return document.querySelector("#values details")?.open === false }`) == "true"
 	})

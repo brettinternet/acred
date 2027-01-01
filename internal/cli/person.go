@@ -401,6 +401,10 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 		if change.Operation == confirm.Edit {
 			instead = "change less at once"
 		}
+		// Nothing of a password put back can be left out.
+		if change.Restored {
+			return notPermitted(err.Error()+"; put it back with acred tui in a terminal", nil)
+		}
 		return notPermitted(err.Error()+"; "+instead+", or use acred at the terminal", nil)
 	}
 	switch err := d.ask(ctx, change, confirmTimeout); {

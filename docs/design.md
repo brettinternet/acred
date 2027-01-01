@@ -372,7 +372,7 @@ Only a person gets at them. A sign-in never fills one, and no list, MCP answer, 
 
 A save over an account whose secret cannot be read would lose the list, so `account add`, `save_account`, and an `import` that replaces refuse it, naming the account, as the forms do. Where a newer acred saved it, update acred. Otherwise remove it with `acred account rm <name>`, which reads no secret, and add it again. A store that fails says what to do itself.
 
-"Use again" is an [edit](#editing-an-account) that makes one the password, keeps everything else, and puts the current one on the list. A site that the account has now and did not have when that password was replaced is a new site for it, so it takes the approval that names the site.
+"Use again" is an [edit](#editing-an-account) that makes one the password, keeps everything else, and puts the current one on the list. A site that the account has now and did not have when that password was replaced is a new site for it, so it takes the approval that names the site. It is not offered, and is refused, where a command prints the password now, since it would drop the command for good; "Show" and "Copy" stay, and `acred account add <name>` replaces the command.
 
 ### Further fields
 
@@ -844,7 +844,7 @@ By default a fill from the popup asks for nothing, so whoever sits down at an un
 
 It is not a lock. `acred fill` and the [terminal UI](#terminal-ui) do not read it, and whoever can open a terminal can also change the file. The extension's settings page does not have it, because an agent that debugs the browser could change it there. Such an agent can still overwrite the file, as for [`extension.save`](#changing-accounts).
 
-Nothing a page does can list, fill, show, copy, or change an account. The content script takes messages only over the port it opens to the worker, the worker takes `list`, `view`, `show`, `copy`, `fill`, `save`, and `remove` only from the extension's own pages, and [`import`](#importing-in-the-extension) only from its settings page, and answers every message of theirs, it tells what runs and how it failed only over a port that such a page opens, and the extension names no `externally_connectable` or `web_accessible_resources`. Names and messages go into the popup as text.
+Nothing a page does can list, fill, show, copy, or change an account. The content script takes messages only over the port it opens to the worker, the worker takes `list`, `view`, `show`, `copy`, `fill`, `save`, `use`, and `remove` only from the extension's own pages, and [`import`](#importing-in-the-extension) only from its settings page, and answers every message of theirs, it tells what runs and how it failed only over a port that such a page opens, and the extension names no `externally_connectable` or `web_accessible_resources`. Names and messages go into the popup as text.
 
 ### Changing accounts
 
