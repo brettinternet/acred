@@ -8,7 +8,10 @@ import { filling, type Fill } from "./person";
 interface Realm {
   tabId: number;
   by?: Fill; // the person's fill that opened it
-  calls: Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>;
+  calls: Map<
+    number,
+    { op: string; resolve: (value: unknown) => void; reject: (error: Error) => void }
+  >;
   next: number;
   documentId?: string;
   port?: chrome.runtime.Port;
@@ -131,8 +134,11 @@ export function bind(port: chrome.runtime.Port): void {
     const { id, value, failed } = message as { id: number; value?: unknown; failed?: boolean };
     const waiting = entry.calls.get(id);
     entry.calls.delete(id);
-    if (failed) waiting?.reject(new Refusal("browser_unavailable", "the page script failed"));
-    else waiting?.resolve(value ?? null);
+    // content.ts drops what was thrown, so the step is what can be said.
+    if (failed) {
+      const message = `the page script failed at ${waiting?.op}`;
+      waiting?.reject(new Refusal("browser_unavailable", message));
+    } else waiting?.resolve(value ?? null);
   });
   port.onDisconnect.addListener(() => {
     void chrome.runtime.lastError; // set for a page put in the back/forward cache
@@ -153,7 +159,7 @@ async function call({ realm, op, arg }: Parameters<Operations["call"]>[0]) {
   }
   return new Promise((resolve, reject) => {
     const id = ++entry.next;
-    entry.calls.set(id, { resolve, reject });
+    entry.calls.set(id, { op, resolve, reject });
     port.postMessage({ id, op, arg });
   });
 }

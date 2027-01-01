@@ -317,7 +317,7 @@ func TestScriptErrorClears(t *testing.T) {
 		t.Run(op, func(t *testing.T) {
 			op, noSubmit := strings.CutSuffix(op, " without submit")
 			fx := newFixture(t)
-			thrown := errors.New("page script: TypeError")
+			thrown := errors.New("the page script failed at " + op)
 			fx.browser.steps[op] = step{err: thrown}
 			if _, err := fx.signIn(t.Context(), "site", !noSubmit); !errors.Is(err, thrown) {
 				t.Fatalf("error = %v", err)
