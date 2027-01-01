@@ -26,6 +26,7 @@ func TestPersonCurrentPassword(t *testing.T) {
 		other   = `<input type="password" autocomplete="current-password">`
 		open    = `<input type="password">`
 		again   = `<input type="password" aria-label="Confirm password">`
+		wieder  = `<input type="password" aria-label="Passwort wiederholen">`
 	)
 	form := func(html ...string) string { return "<form>" + strings.Join(html, "") + "</form>" }
 	pages := []struct {
@@ -38,6 +39,7 @@ func TestPersonCurrentPassword(t *testing.T) {
 		{name: "two marked", html: form(other, other, open), refused: true},
 		{name: "unmarked before", html: form(open, other, open), refused: true},
 		{name: "confirmation next", html: form(other, again), refused: true},
+		{name: "German confirmation next", html: form(other, wieder), refused: true},
 		{name: "three unmarked", html: form(other, open, open, open), refused: true},
 		{name: "split over two forms", html: form(other) + form(open, open), refused: true},
 		{name: "sign-in beside", html: form(open) + form(other, open, open), refused: true},
