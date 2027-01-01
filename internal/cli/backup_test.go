@@ -1,0 +1,359 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/brettinternet/acred/internal/acrederr"
+	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+const testPassphrase = "correct horse battery" // gitleaks:allow (test fixture)
+
+// backupHarness is a harness at a terminal, with a person who approves.
+func backupHarness(t *testing.T) (*harness, *answers) {
+	t.Helper()
+	h := newHarness(t)
+	t.Setenv("ACRED_TUI_REVEAL", "")
+	confirmer := &answers{yes: true}
+	h.deps.Confirmer = confirmer
+	h.deps.IsTerminal = func(io.Writer) bool { return true }
+	return h, confirmer
+}
+
+// everyKind saves accounts holding every kind of value between them.
+func everyKind(t *testing.T, store vault.Store) []string {
+	t.Helper()
+	h := &vault.Service{Store: store}
+	seed, err := parseSeed(testSeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []vault.Account{
+		{
+			Alias: "bank", Origins: []string{"https://bank.example", "http://intranet.example"},
+			Username: "ann@example.com", Password: testPassword, TOTP: seed, Agents: vault.AgentsDeny,
+			Values:       map[string]string{"company": "initech"},
+			SecretValues: map[string]string{"pin": "4321-secret"}, // gitleaks:allow (test fixture)
+			CreatedVia:   vault.CreatedViaCLI,
+		},
+		{
+			Alias: "tool", Origins: []string{"https://tool.example"}, UsernameCommand: "echo user-from-command",
+			PasswordCommand: "echo from-command", TOTPCommand: "echo 123456", CreatedVia: vault.CreatedViaCLI,
+		},
+	} {
+		if err := h.Save(t.Context(), a, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summary, err := h.Lookup(t.Context(), "bank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.SetPasskey(t.Context(), summary, &vault.Passkey{
+		RPID: "bank.example", CredentialID: []byte{1}, Algorithm: -48,
+		UserHandle: []byte{2}, PrivateKey: []byte("private-key-bytes"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return []string{"bank", "tool"}
+}
+
+func snapshot(t *testing.T, store vault.Store) map[string][2]string {
+	t.Helper()
+	records, err := store.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := map[string][2]string{}
+	for _, r := range records {
+		meta, sec, err := store.Get(t.Context(), r.Alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items[r.Alias] = [2]string{string(meta), string(sec)}
+	}
+	return items
+}
+
+func (h *harness) backUp(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "accounts.acred")
+	h.prompt.answers = []string{testPassphrase, testPassphrase}
+	h.run(t, ExitOK, "backup", path)
+	return path
+}
+
+func TestBackupRestoresEveryValueIntoAnotherStore(t *testing.T) {
+	h, confirmer := backupHarness(t)
+	names := everyKind(t, h.store)
+	path := h.backUp(t)
+	if want := (confirm.Change{Operation: confirm.Backup, Accounts: 2}); len(confirmer.asked) != 1 ||
+		!reflect.DeepEqual(confirmer.asked[0], want) {
+		t.Fatalf("asked %+v", confirmer.asked)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, clear := range []string{"bank", "tool", "example", "ann@", testPassword, testSeed, "initech", "echo"} {
+		if bytes.Contains(data, []byte(clear)) {
+			t.Errorf("the file holds %q in the clear", clear)
+		}
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode() != fs.FileMode(0o600) || info.Size() != 64<<10+84 {
+		t.Fatalf("file = %v, %v", info.Mode(), info.Size())
+	}
+	if left, err := os.ReadDir(filepath.Dir(path)); err != nil || len(left) != 1 {
+		t.Fatalf("left beside the backup: %v, %v", left, err)
+	}
+
+	// A file that is there is not replaced.
+	h.prompt.answers = []string{testPassphrase, testPassphrase}
+	h.run(t, ExitError, "backup", path)
+	if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, data) {
+		t.Fatal("the file changed")
+	}
+
+	before := snapshot(t, h.store)
+	other := stores["file"](t, h)
+	h.prompt.answers = []string{testPassphrase, "y"}
+	out, _ := h.run(t, ExitOK, "restore", path)
+	if !strings.Contains(out, "runs commands") || !strings.Contains(out, "Restored 2 accounts") {
+		t.Errorf("output = %q", out)
+	}
+	if after := snapshot(t, other); !reflect.DeepEqual(before, after) {
+		t.Fatalf("restored accounts differ: %d, then %d", len(before), len(after))
+	}
+	for _, name := range names {
+		whole(t, other, name)
+	}
+
+	// The same again changes and asks nothing.
+	h.prompt.answers = []string{testPassphrase}
+	out, _ = h.run(t, ExitOK, "restore", path)
+	if !strings.Contains(out, "Nothing to restore") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestRestoreRefusesADamagedFile(t *testing.T) {
+	h, _ := backupHarness(t)
+	everyKind(t, h.store)
+	path := h.backUp(t)
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := &vault.MemoryStore{}
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return other, nil }
+	refused := func(what string, data []byte, passphrase, want string) {
+		t.Helper()
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.prompt.answers = []string{passphrase, "y"}
+		_, errOut := h.run(t, ExitError, "restore", path)
+		if !strings.Contains(errOut, want) {
+			t.Errorf("%s: %q", what, errOut)
+		}
+		if len(snapshot(t, other)) != 0 {
+			t.Fatalf("%s: the store was written", what)
+		}
+	}
+	const open = "the passphrase is wrong, or the file is damaged"
+	changed := func(at int) []byte {
+		data := slices.Clone(good)
+		data[at] ^= 1
+		return data
+	}
+	refused("wrong passphrase", good, "correct horse batterz", open)
+	// One byte in each part: passes, memory, lanes, salt, nonce, ciphertext, tag.
+	for _, at := range []int{18, 22, 23, 24, 56, 68, len(good) - 1} {
+		refused("changed byte", changed(at), testPassphrase, open)
+	}
+	refused("cut short", good[:len(good)-1], testPassphrase, open)
+	refused("cut to its header", good[:56], testPassphrase, open)
+	refused("longer", append(slices.Clone(good), 0), testPassphrase, open)
+	// Were this memory taken, the test would not survive it.
+	greedy := slices.Clone(good)
+	binary.BigEndian.PutUint32(greedy[19:], 1<<32-1)
+	refused("absurd memory", greedy, testPassphrase, open)
+	refused("changed magic", changed(0), testPassphrase, "not a backup that acred made")
+	refused("another manager's export", []byte("url,username,password\n"), testPassphrase, "not a backup that acred made")
+	newer := slices.Clone(good)
+	newer[13] = '2'
+	refused("newer format", newer, testPassphrase, "update acred")
+}
+
+// A restore replaces nothing without asking for that account, and what lets
+// agents do more takes the approval that it takes elsewhere.
+func TestRestoreAsksBeforeItReplaces(t *testing.T) {
+	h, confirmer := backupHarness(t)
+	h.add(t, "github", "https://example.com", testSeed)
+	h.add(t, "work", "https://bank.example", "")
+	path := h.backUp(t)
+	accounts := &vault.Service{Store: h.store}
+	for _, name := range []string{"github", "work"} {
+		summary, err := accounts.Lookup(t.Context(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := accounts.SetAgents(t.Context(), summary, vault.AgentsDeny); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := snapshot(t, h.store)
+	unchanged := func() {
+		t.Helper()
+		if !reflect.DeepEqual(before, snapshot(t, h.store)) {
+			t.Fatal("an account changed")
+		}
+	}
+
+	// Enter keeps the one that is here.
+	h.prompt.answers = []string{testPassphrase, "", ""}
+	out, _ := h.run(t, ExitOK, "restore", path)
+	if !strings.Contains(out, "lets agents do more: allow, here deny") {
+		t.Errorf("output = %q", out)
+	}
+	unchanged()
+
+	// Without the approval, nothing at all is restored, the one agreed to before
+	// it included.
+	confirmer.yes = false
+	h.prompt.answers = []string{testPassphrase, "y", "y"}
+	h.run(t, ExitError, "restore", path)
+	unchanged()
+
+	// An account that changes while the person is asked stops the whole restore.
+	confirmer.yes = true
+	h.deps.Confirmer = confirmerFunc(func(ctx context.Context, _ confirm.Change) error {
+		summary, err := accounts.Lookup(ctx, "work")
+		if err != nil {
+			return err
+		}
+		_, err = accounts.SetAgents(ctx, summary, vault.AgentsConfirm)
+		return err
+	})
+	h.prompt.answers = []string{testPassphrase, "y", "n"}
+	h.run(t, ExitOK, "restore", path) // work is kept, so its change stops nothing
+	if got := whole(t, h.store, "github").Agents; got != vault.AgentsAllow {
+		t.Fatalf("github is %s for agents", got)
+	}
+	before = snapshot(t, h.store)
+	h.prompt.answers = []string{testPassphrase, "y"} // only work differs now
+	_, errOut := h.run(t, ExitError, "restore", path)
+	if !strings.Contains(errOut, "changed after it was listed") {
+		t.Errorf("stderr = %q", errOut)
+	}
+}
+
+type confirmerFunc func(context.Context, confirm.Change) error
+
+func (f confirmerFunc) Confirm(ctx context.Context, change confirm.Change) error {
+	return f(ctx, change)
+}
+
+func TestBackupRefused(t *testing.T) {
+	h, confirmer := backupHarness(t)
+	h.add(t, "github", "https://example.com", testSeed)
+	path := filepath.Join(t.TempDir(), "accounts.acred")
+	none := func(what string, want int) string {
+		t.Helper()
+		h.prompt.answers = []string{testPassphrase, testPassphrase}
+		_, errOut := h.run(t, want, "backup", path)
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s: a file was written", what)
+		}
+		return errOut
+	}
+	confirmer.yes = false
+	none("declined", ExitError)
+
+	asked := len(confirmer.asked)
+	t.Setenv("ACRED_TUI_REVEAL", "deny")
+	if errOut := none("deny", ExitError); !strings.Contains(errOut, "tui.reveal") {
+		t.Errorf("stderr = %q", errOut)
+	}
+	t.Setenv("ACRED_TUI_REVEAL", "")
+	t.Setenv("SSH_CONNECTION", "192.0.2.1 1 192.0.2.2 22")
+	if errOut := none("over SSH", ExitError); !strings.Contains(errOut, "tui.reveal") {
+		t.Errorf("stderr = %q", errOut)
+	}
+	t.Setenv("SSH_CONNECTION", "")
+	if len(confirmer.asked) != asked {
+		t.Error("asked where the setting or the session refuses")
+	}
+
+	confirmer.yes = true
+	h.prompt.noTerminal = true
+	none("no terminal", ExitUsage)
+	h.prompt.noTerminal = false
+	h.run(t, ExitUsage, "--json", "backup", path)
+	h.run(t, ExitUsage, "--json", "restore", path)
+
+	// An account that cannot be read leaves no file, which would look complete.
+	if err := h.store.Put(t.Context(), "newer", []byte(`{"from_a_later_build":1}`), []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if errOut := none("unreadable account", ExitError); !strings.Contains(errOut, "newer") ||
+		!strings.Contains(errOut, "no backup was written") {
+		t.Errorf("stderr = %q", errOut)
+	}
+
+	// A setting for agents of a later build reads as deny, and would be written
+	// back by a restore as what it is not here.
+	meta, sec, err := h.store.Get(t.Context(), "github")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta = append(bytes.TrimSuffix(meta, []byte("}")), `,"agents":"once-a-day"}`...)
+	if err := errors.Join(h.store.Delete(t.Context(), "newer"), h.store.Put(t.Context(), "github", meta, sec)); err != nil {
+		t.Fatal(err)
+	}
+	none("unknown setting for agents", ExitError)
+}
+
+// fullStore takes room more writes.
+type fullStore struct {
+	*vault.MemoryStore
+	room *int
+}
+
+func (s fullStore) Put(ctx context.Context, alias string, metadata, secret []byte) error {
+	if *s.room == 0 {
+		return &acrederr.Error{Code: acrederr.StoreUnavailable, Message: "the store is full"}
+	}
+	*s.room--
+	return s.MemoryStore.Put(ctx, alias, metadata, secret)
+}
+
+// A store that fails partway leaves accounts written, which the person is told.
+func TestRestoreSaysWhatItWroteBeforeAFailure(t *testing.T) {
+	h, _ := backupHarness(t)
+	everyKind(t, h.store)
+	path := h.backUp(t)
+	room := 1
+	other := fullStore{&vault.MemoryStore{}, &room}
+	h.deps.OpenStore = func(vault.Options) (vault.Store, error) { return other, nil }
+	h.prompt.answers = []string{testPassphrase, "y"}
+	_, errOut := h.run(t, ExitError, "restore", path)
+	for _, want := range []string{`restored only "bank"`, `account "tool": the store is full`, "(store_unavailable)"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("stderr = %q, want %q", errOut, want)
+		}
+	}
+}

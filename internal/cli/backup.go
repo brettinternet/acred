@@ -1,0 +1,394 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"text/tabwriter"
+
+	urfave "github.com/urfave/cli/v3"
+
+	"github.com/brettinternet/acred/internal/backup"
+	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/vault"
+)
+
+func backupCommand(deps Dependencies, out, errOut io.Writer) *urfave.Command {
+	return &urfave.Command{
+		Name:      "backup",
+		Usage:     "Write every account to one encrypted file",
+		ArgsUsage: "<file>",
+		Description: `The file holds every account whole: passwords, TOTP secrets, passkeys,
+commands, sites, and settings for agents. It is as safe as its passphrase.
+Run it in a terminal. It asks for a passphrase of at least 12 characters,
+typed twice; press Enter to have one of 6 random words made and shown once.
+A file that exists is not replaced.
+
+It hands out every secret, so it takes what showing a password takes,
+tui.reveal: confirm, the default, asks with Touch ID or your login password,
+and refuses over SSH and wherever acred cannot ask; allow does not ask; deny
+refuses. Set it with $ACRED_TUI_REVEAL or the configuration file.
+
+Try the file afterwards: acred restore in the same store says every account
+is the same, and changes nothing.
+
+   acred backup accounts.acred`,
+		Flags: []urfave.Flag{storeFlag()},
+		Action: func(ctx context.Context, cmd *urfave.Command) error {
+			return backUp(ctx, cmd, deps, out, errOut)
+		},
+	}
+}
+
+func restoreCommand(deps Dependencies, out, errOut io.Writer) *urfave.Command {
+	return &urfave.Command{
+		Name:      "restore",
+		Usage:     "Bring accounts back from a backup",
+		ArgsUsage: "<file>",
+		Description: `Run it in a terminal. It asks for the passphrase and lists the accounts of
+the file, each new, the same, or different here. It asks once before adding
+the new ones, and for each different one before replacing it; the default
+keeps the one that is here. Accounts that are not in the file are left alone.
+A restored account keeps its commands, which then run on this computer, and
+its setting for agents.
+
+   acred restore accounts.acred
+   acred restore accounts.acred --store file`,
+		Flags: []urfave.Flag{storeFlag()},
+		Action: func(ctx context.Context, cmd *urfave.Command) error {
+			return restoreBackup(ctx, cmd, deps, out, errOut)
+		},
+	}
+}
+
+// backupFile reads the one argument of backup and restore, and requires the
+// terminal that a passphrase and the questions take.
+func backupFile(cmd *urfave.Command, deps Dependencies, errOut io.Writer) (string, error) {
+	if cmd.Args().Len() != 1 || cmd.Args().First() == "" {
+		return "", &usageError{msg: "expected exactly one <file> argument"}
+	}
+	if cmd.Bool("json") {
+		return "", &usageError{msg: cmd.Name + " does not take --json"}
+	}
+	// A passphrase that acred makes is shown on stderr, and must not go to a file.
+	if !deps.Prompter.Terminal() || deps.IsTerminal == nil || !deps.IsTerminal(errOut) {
+		return "", &usageError{msg: cmd.Name + " needs a terminal, and stdin or stderr is not one"}
+	}
+	return cmd.Args().First(), nil
+}
+
+// noBackup is put before the refusal of a backup, and noRestore before that of a
+// restore.
+const (
+	noBackup  = "no backup was written"
+	noRestore = "nothing was restored"
+)
+
+func backUp(ctx context.Context, cmd *urfave.Command, deps Dependencies, out, errOut io.Writer) error {
+	path, err := backupFile(cmd, deps, errOut)
+	if err != nil {
+		return err
+	}
+	reveal, err := revealSetting(ctx, cmd)
+	if err != nil {
+		return err
+	}
+	if deps, err = deps.selectStore(ctx, cmd); err != nil {
+		return err
+	}
+	if err := backup.Free(path); err != nil {
+		return err
+	}
+	granted := terminalGrant
+	granted.secrets, granted.secretsSetting = reveal, revealKey
+	granted.approve = func(ctx context.Context, change confirm.Change) error {
+		return deps.ask(ctx, change, confirmTimeout)
+	}
+	ops := operations{deps, granted}
+	approved, err := ops.approveBackup(ctx)
+	if err != nil {
+		return vault.Explain(noBackup, err)
+	}
+	defer deps.Prompter.Close()
+	passphrase, err := newPassphrase(ctx, deps.Prompter)
+	if err != nil {
+		return err
+	}
+	// Output needs the terminal restored.
+	if err := deps.Prompter.Close(); err != nil {
+		return fmt.Errorf("restore terminal: %w", err)
+	}
+	sealed, err := ops.sealBackup(ctx, approved, passphrase)
+	if err != nil {
+		return vault.Explain(noBackup, err)
+	}
+	if err := backup.Write(path, sealed); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "Backed up %s to %s\n", accountCount(len(approved)), path)
+	return err
+}
+
+// approveBackup has the person approve a backup of every account, as tui.reveal
+// says, and returns the names of the accounts that were approved.
+func (o operations) approveBackup(ctx context.Context) ([]string, error) {
+	if !o.grant.backup {
+		return nil, refuse("back up")
+	}
+	// Before the store is asked anything.
+	if err := o.withheld(); err != nil {
+		return nil, err
+	}
+	summaries, err := o.summaries(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	if len(summaries) == 0 {
+		return nil, errors.New("there are no accounts")
+	}
+	names := make([]string, len(summaries))
+	for i, s := range summaries {
+		names[i] = s.Alias
+	}
+	if o.grant.secrets == revealConfirm {
+		if err := o.askToReveal(ctx, confirm.Change{Operation: confirm.Backup, Accounts: len(names)}); err != nil {
+			return nil, err
+		}
+	}
+	return names, nil
+}
+
+// sealBackup is the backup of every account, which must be the approved ones.
+func (o operations) sealBackup(ctx context.Context, approved []string, passphrase string) ([]byte, error) {
+	if !o.grant.backup {
+		return nil, refuse("back up")
+	}
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return nil, err
+	}
+	items, err := accounts.Export(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.EqualFunc(items, approved, func(i vault.Item, name string) bool { return i.Alias == name }) {
+		return nil, notPermitted("the accounts changed after the backup was approved; run it again", nil)
+	}
+	return backup.Seal(items, passphrase)
+}
+
+// newPassphrase asks for the passphrase of a new backup until it is typed twice,
+// or makes one if none is typed.
+func newPassphrase(ctx context.Context, prompter Prompter) (string, error) {
+	for {
+		passphrase, err := prompter.Secret(ctx, "Passphrase (empty to have one made): ")
+		if err != nil {
+			return "", err
+		}
+		if passphrase == "" {
+			if passphrase, err = backup.NewPassphrase(); err != nil {
+				return "", err
+			}
+			prompter.Say("Write this passphrase down; it is not shown again:\n\n    " + passphrase + "\n")
+			return passphrase, nil
+		}
+		if !backup.LongEnough(passphrase) {
+			prompter.Say(fmt.Sprintf("a passphrase has at least %d characters", backup.MinPassphrase))
+			continue
+		}
+		again, err := prompter.Secret(ctx, "Passphrase again: ")
+		if err != nil {
+			return "", err
+		}
+		if again == passphrase {
+			return passphrase, nil
+		}
+		prompter.Say("the two passphrases differ")
+	}
+}
+
+func accountCount(n int) string {
+	if n == 1 {
+		return "1 account"
+	}
+	return fmt.Sprintf("%d accounts", n)
+}
+
+func restoreBackup(ctx context.Context, cmd *urfave.Command, deps Dependencies, out, errOut io.Writer) error {
+	path, err := backupFile(cmd, deps, errOut)
+	if err != nil {
+		return err
+	}
+	if deps, err = deps.selectStore(ctx, cmd); err != nil {
+		return err
+	}
+	ops := operations{deps, terminalGrant}
+	accounts, err := deps.accounts()
+	if err != nil {
+		return err
+	}
+	// Before anything is typed for a restore that would fail.
+	if err := accounts.CheckKey(); err != nil {
+		return err
+	}
+	data, err := backup.Read(path)
+	if err != nil {
+		return err
+	}
+	if err := backup.Check(data); err != nil {
+		return err
+	}
+	defer deps.Prompter.Close()
+	passphrase, err := deps.Prompter.Secret(ctx, "Passphrase: ")
+	if err != nil {
+		return err
+	}
+	if err := deps.Prompter.Close(); err != nil {
+		return fmt.Errorf("restore terminal: %w", err)
+	}
+	items, err := backup.Open(data, passphrase)
+	if err != nil {
+		return err
+	}
+	incoming, err := ops.compare(ctx, items)
+	if err != nil {
+		return vault.Explain(noRestore, err)
+	}
+	if err := listIncoming(out, incoming); err != nil {
+		return err
+	}
+	chosen, err := chooseIncoming(ctx, cmd, deps, incoming)
+	if err != nil {
+		return err
+	}
+	if err := deps.Prompter.Close(); err != nil {
+		return fmt.Errorf("restore terminal: %w", err)
+	}
+	if len(chosen) == 0 {
+		_, err = fmt.Fprintln(out, "Nothing to restore; no account was changed")
+		return err
+	}
+	n, err := ops.restore(ctx, chosen)
+	if err != nil {
+		if n == 0 {
+			return vault.Explain(noRestore, err)
+		}
+		done := make([]string, n)
+		for i, in := range chosen[:n] {
+			done[i] = fmt.Sprintf("%q", in.Account.Alias)
+		}
+		return vault.Explain("restored only "+strings.Join(done, ", ")+"; run the restore again for the rest", err)
+	}
+	_, err = fmt.Fprintf(out, "Restored %s\n", accountCount(n))
+	return err
+}
+
+// compare is what restoring items would change.
+func (o operations) compare(ctx context.Context, items []vault.Item) ([]vault.Incoming, error) {
+	if !o.grant.restore {
+		return nil, refuse("restore")
+	}
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return nil, err
+	}
+	return accounts.Compare(ctx, items)
+}
+
+// restore writes the chosen accounts, and returns how many it wrote.
+func (o operations) restore(ctx context.Context, chosen []vault.Incoming) (int, error) {
+	if !o.grant.restore {
+		return 0, refuse("restore")
+	}
+	accounts, err := o.deps.accounts()
+	if err != nil {
+		return 0, err
+	}
+	return accounts.Restore(ctx, chosen)
+}
+
+// listIncoming prints what a restore would change. It holds no value of an
+// account.
+func listIncoming(out io.Writer, incoming []vault.Incoming) error {
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "NAME\tSITES\tHERE\tNOTES")
+	for _, in := range incoming {
+		here := "new"
+		var notes []string
+		if in.Here != nil {
+			here = "different"
+			if in.Same {
+				here = "same"
+			}
+			if !slices.Equal(in.Here.Origins, in.Account.Origins) {
+				notes = append(notes, "sites here: "+strings.Join(in.Here.Origins, ","))
+			}
+		}
+		if in.Commands {
+			notes = append(notes, "runs commands on this computer")
+		}
+		if in.LoosensAgents() {
+			notes = append(notes, fmt.Sprintf("lets agents do more: %s, here %s", in.Account.Agents, in.Here.Agents))
+		}
+		if in.LosesPasskey != nil {
+			notes = append(notes, "loses the passkey here")
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
+			in.Account.Alias, strings.Join(in.Account.Origins, ","), here, strings.Join(notes, "; "))
+	}
+	return w.Flush()
+}
+
+// chooseIncoming asks which accounts to write: one question for the new ones,
+// and one for each that differs, with the approval of any that lets agents do
+// more. All of it comes before anything is written.
+func chooseIncoming(
+	ctx context.Context, cmd *urfave.Command, deps Dependencies, incoming []vault.Incoming,
+) ([]vault.Incoming, error) {
+	var added, chosen []vault.Incoming
+	for _, in := range incoming {
+		if in.Here == nil {
+			added = append(added, in)
+		}
+	}
+	if len(added) > 0 {
+		yes, err := askYesNo(ctx, deps.Prompter, "Add "+accountCount(len(added))+" marked new? [y/N] ")
+		if err != nil {
+			return nil, err
+		}
+		if yes {
+			chosen = added
+		}
+	}
+	for _, in := range incoming {
+		if in.Here == nil || in.Same {
+			continue
+		}
+		lost := ""
+		if k := in.LosesPasskey; k != nil {
+			lost = fmt.Sprintf(" Its passkey for %s here is lost.", k.RPID)
+		}
+		yes, err := askYesNo(ctx, deps.Prompter,
+			fmt.Sprintf("Replace account %q with the one in the backup?%s [y/N] ", in.Account.Alias, lost))
+		if err != nil {
+			return nil, err
+		}
+		if !yes {
+			continue
+		}
+		if in.LoosensAgents() {
+			change := confirm.Change{
+				Operation: confirm.SetAgents, Alias: in.Account.Alias,
+				Origins: in.Account.Origins, Agents: in.Account.Agents,
+			}
+			if err := deps.approveMore(cmd)(ctx, change); err != nil {
+				return nil, err
+			}
+		}
+		chosen = append(chosen, in)
+	}
+	return chosen, nil
+}

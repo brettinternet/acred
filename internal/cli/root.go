@@ -81,6 +81,7 @@ be a Chromium-based one, started for debugging or with the acred extension.
    acred account add    save the sign-in details for a site
    acred fill           sign in on the page that is open
    acred mcp            let an agent do the same
+   acred backup         write every account to an encrypted file
 
 With no arguments at a terminal, acred shows the accounts, as acred tui does.
 
@@ -115,6 +116,8 @@ $ACRED_STORE_KEY_FILE; $ACRED_STORE_PATH moves its directory.`,
 			},
 			accountCommand(deps, out, errOut),
 			tokenCommand(deps, out, errOut),
+			backupCommand(deps, out, errOut),
+			restoreCommand(deps, out, errOut),
 			fillCommand(deps, out),
 			mcpCommand(build, deps, errOut),
 			tuiCommand(deps, out),

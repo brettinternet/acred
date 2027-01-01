@@ -24,6 +24,9 @@ type grant struct {
 	// accounts are the names of the accounts that listing, filling, and saving
 	// reach: to such a client there are no others. None is all of them.
 	accounts globs
+	// backup permits writing every account, secrets and all, to a backup, and
+	// restore comparing one with the store and writing it back.
+	backup, restore bool
 	// edit permits changing an account's setting for agents, and the choice for
 	// one of its sites.
 	edit bool
@@ -70,7 +73,9 @@ func (g grant) mayName(alias string) error {
 type shownAccount struct{ account *vault.AccountSummary }
 
 // The terminal is the person at their own shell.
-var terminalGrant = grant{list: true, fill: true, remove: true, rename: true, edit: true, save: savePolicy{unrestricted: true}}
+var terminalGrant = grant{
+	list: true, fill: true, remove: true, rename: true, edit: true, backup: true, restore: true, save: savePolicy{unrestricted: true},
+}
 
 // mcpGrant is the MCP server's: what --allow-save permits, and no removal.
 func mcpGrant(policy savePolicy) grant {
@@ -78,7 +83,7 @@ func mcpGrant(policy savePolicy) grant {
 }
 
 // operations is what every client of acred calls: list, fill, save, remove,
-// rename, edit, view, and reveal, each refused with not_permitted outside the client's
+// rename, edit, view, reveal, backup, and restore, each refused with not_permitted outside the client's
 // grant.
 type operations struct {
 	deps  Dependencies

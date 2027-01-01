@@ -70,8 +70,8 @@ func (s *Service) Rename(ctx context.Context, summary AccountSummary, alias stri
 			return none, bothNames(err, old, alias)
 		case !errors.Is(read, ErrNotFound):
 			// Nothing is to be removed on a guess.
-			return none, renameFailed(err, fmt.Sprintf("the rename did not finish, and %q may exist beside %q; "+
-				"see which the same store has before removing either", alias, old))
+			return none, Explain(fmt.Sprintf("the rename did not finish, and %q may exist beside %q; "+
+				"see which the same store has before removing either", alias, old), err)
 		}
 		return none, err
 	}
@@ -87,13 +87,14 @@ func (s *Service) Rename(ctx context.Context, summary AccountSummary, alias stri
 // bothNames is the failure err of a rename that left the account under both
 // names.
 func bothNames(err error, old, alias string) error {
-	return renameFailed(err, fmt.Sprintf(
+	return Explain(fmt.Sprintf(
 		"the account is now saved as both %q and %q; %q has all of it, so remove %q from the same store",
-		old, alias, alias, old))
+		old, alias, alias, old), err)
 }
 
-// renameFailed says what a rename left before err, whose code it keeps.
-func renameFailed(err error, message string) error {
+// Explain puts message before err and keeps its code, where wrapping it would
+// leave the message out of what a caller is told.
+func Explain(message string, err error) error {
 	coded, ok := errors.AsType[*acrederr.Error](err)
 	if !ok {
 		return fmt.Errorf("%s: %w", message, err)
