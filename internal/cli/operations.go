@@ -192,7 +192,7 @@ func (o operations) fill(
 			}
 			return err
 		}
-		if err := unchanged(&account, now); err != nil {
+		if err := stillToFill(&account, now); err != nil {
 			return err
 		}
 		approved.account, approved.page = &account, page
@@ -266,7 +266,7 @@ func (o operations) widen(accounts *vault.Service, addsPasskey bool) func(
 		if err != nil {
 			return late(err)
 		}
-		if err := unchanged(&account, now); err != nil {
+		if err := stillToFill(&account, now); err != nil {
 			return none, err
 		}
 		// It fails if the account was replaced since that read.
@@ -633,6 +633,14 @@ func (o operations) rename(ctx context.Context, alias, newAlias string, savedAt 
 		return none, err
 	}
 	return viewOf(renamed), nil
+}
+
+// stillToFill is unchanged for a fill, which changes nothing.
+func stillToFill(asked, now *vault.AccountSummary) error {
+	if unchanged(asked, now) != nil {
+		return notPermitted("the account changed while you were asked; nothing was filled, so ask again", nil)
+	}
+	return nil
 }
 
 // unchanged refuses a change of an account that is no longer as the person was

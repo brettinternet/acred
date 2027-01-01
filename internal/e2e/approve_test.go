@@ -62,6 +62,7 @@ func TestPersonApprovesEachSignIn(t *testing.T) {
 		p.goTo(t, id, p.unapproved+"/") // a new document, so nothing is left over
 		p.goTo(t, id, p.approved+path)
 		p.x.Click(t, p.approved+path)
+		p.x.Popup(t) // it opens later, and must not come after a ClosePopup
 	}
 
 	// Without the setting nothing is asked.
@@ -134,6 +135,7 @@ func TestPersonApprovesEachSignIn(t *testing.T) {
 			p.x.Eval(t, id, `function () { `+tc.prepare+` }`)
 		}
 		posts = len(p.app.Posts())
+		p.x.ClosePopup(t)
 		p.shortcut(t)
 		ask(alias, p.approved)
 		empty(id)
@@ -153,6 +155,7 @@ func TestPersonApprovesEachSignIn(t *testing.T) {
 
 	// The menu asks too, and an approved fill signs in.
 	open(id, "/login")
+	p.x.ClosePopup(t)
 	p.menu(t)
 	ask(alias, p.approved)
 	answer(t, true)
