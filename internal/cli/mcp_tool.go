@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -55,12 +58,27 @@ func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, takes string, run 
 	})
 }
 
+// foldKey is the same for keys that encoding/json takes for one another, as it
+// matches them to the names of a struct without regard to case.
+func foldKey(key string) string {
+	// The least of the runes that fold to one another.
+	return strings.Map(func(r rune) rune {
+		least := r
+		for other := unicode.SimpleFold(r); other != r; other = unicode.SimpleFold(other) {
+			least = min(least, other)
+		}
+		return least
+	}, key)
+}
+
 // uniqueKeys reports whether no object in data, which is JSON, has a key twice.
-// Decoding would keep the last and drop the other unnoticed.
+// Decoding would keep the last and drop the other unnoticed. Keys that name the
+// members of a struct are one whatever their case. Those of the objects under
+// the names below are data, which the operations judge.
 func uniqueKeys(data []byte) bool {
 	d := json.NewDecoder(bytes.NewReader(data))
-	var walk func() bool
-	walk = func() bool {
+	var walk func(isData bool) bool
+	walk = func(isData bool) bool {
 		token, err := d.Token()
 		if err != nil {
 			return false
@@ -69,23 +87,35 @@ func uniqueKeys(data []byte) bool {
 		if !ok {
 			return true
 		}
-		seen := map[any]bool{}
+		seen := map[string]bool{}
 		for d.More() {
+			holdsData := false
 			if open == '{' {
-				key, err := d.Token()
-				if err != nil || seen[key] {
+				token, err := d.Token()
+				key, ok := token.(string)
+				if err != nil || !ok {
 					return false
 				}
-				seen[key] = true
+				name := foldKey(key)
+				if isData {
+					name = key
+				}
+				if seen[name] {
+					return false
+				}
+				seen[name] = true
+				holdsData = slices.ContainsFunc([]string{"fields", "secret_fields", "match"}, func(m string) bool {
+					return strings.EqualFold(key, m)
+				})
 			}
-			if !walk() {
+			if !walk(holdsData) {
 				return false
 			}
 		}
 		_, err = d.Token() // the closing delimiter
 		return err == nil
 	}
-	return walk()
+	return walk(false)
 }
 
 func schemaFor[T any]() *jsonschema.Schema {

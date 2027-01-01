@@ -151,7 +151,7 @@ func TestRevealTakesAnApproval(t *testing.T) {
 	}
 }
 
-// Only a client that is a person may view or reveal.
+// Only a client that is a person may view or reveal, and the extension only view.
 func TestRevealIsOutsideOtherGrants(t *testing.T) {
 	deps := Dependencies{OpenStore: func(vault.Options) (vault.Store, error) {
 		t.Fatal("the store was opened")
@@ -162,8 +162,10 @@ func TestRevealIsOutsideOtherGrants(t *testing.T) {
 		"extension": deps.extensionGrant(saveAllow),
 	} {
 		ops := operations{deps, g}
-		if _, err := ops.view(t.Context(), "site"); !acrederr.IsCode(err, acrederr.NotPermitted) {
-			t.Errorf("%s view = %v", name, err)
+		if name != "extension" {
+			if _, err := ops.view(t.Context(), "site"); !acrederr.IsCode(err, acrederr.NotPermitted) {
+				t.Errorf("%s view = %v", name, err)
+			}
 		}
 		if _, err := ops.reveal(t.Context(), confirm.Copy, "site", "password"); !acrederr.IsCode(err, acrederr.NotPermitted) {
 			t.Errorf("%s reveal = %v", name, err)

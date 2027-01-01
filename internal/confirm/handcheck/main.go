@@ -2,7 +2,7 @@
 
 // Command handcheck checks the confirmation by hand. It runs an acred as the
 // extension's native host, as a browser does, with a HOME and an encrypted file
-// store of its own, and asks it to save, replace, and remove a made-up account.
+// store of its own, and asks it to save, edit, and remove a made-up account.
 // Each step raises the real authentication dialog: it is for a person at the
 // computer, and for nothing automated.
 //
@@ -77,6 +77,7 @@ func run(path string) error {
 	}()
 
 	id := 0
+	var result json.RawMessage // of the last request
 	ask := func(op string, args any) error {
 		id++
 		data, err := json.Marshal(map[string]any{"id": id, "op": op, "args": args})
@@ -95,13 +96,15 @@ func run(path string) error {
 			return err
 		}
 		var reply struct {
-			Error *struct{ Code, Message string }
+			Result json.RawMessage
+			Error  *struct{ Code, Message string }
 		}
 		if err := json.Unmarshal(data, &reply); err != nil {
 			return err
 		}
+		result = reply.Result
 		switch {
-		case op == "hello":
+		case op == "hello" || op == "view":
 		case reply.Error != nil:
 			fmt.Printf("  refused: %s: %s\n", reply.Error.Code, reply.Error.Message)
 		default:
@@ -109,12 +112,29 @@ func run(path string) error {
 		}
 		return nil
 	}
-	if err := ask("hello", map[string]any{"protocol": 3, "script": "none", "name": "handcheck", "product": "none/0"}); err != nil {
+	if err := ask("hello", map[string]any{"protocol": 6, "script": "none", "name": "handcheck", "product": "none/0"}); err != nil {
 		return err
 	}
 
 	save := func(alias string, origins ...string) map[string]any {
 		return map[string]any{"alias": alias, "origins": origins, "password": "made-up"} // gitleaks:allow
+	}
+	// An edit of the account as it is now: it keeps the password and adds a
+	// site.
+	edit := func() (map[string]any, error) {
+		if err := ask("view", map[string]any{"alias": "hand-check"}); err != nil {
+			return nil, err
+		}
+		var viewed struct {
+			SavedAt string `json:"saved_at"`
+		}
+		if err := json.Unmarshal(result, &viewed); err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"alias": "hand-check", "origins": []string{"https://bank.example", "https://other.example"},
+			"replaces": map[string]any{"alias": "hand-check", "saved_at": viewed.SavedAt}, "keep": []string{"password"},
+		}, nil
 	}
 	// As long a text as is shown, which must be whole down to its last origin.
 	var long []string
@@ -127,13 +147,17 @@ func run(path string) error {
 		args    any
 	}{
 		{"Save a new account. Approve with Touch ID.", "save", save("hand-check", "https://bank.example")},
-		{"Replace it. Approve with the login password (\"Use Password\").", "save",
-			save("hand-check", "https://bank.example", "https://other.example")},
+		{"Add a site to it. Approve with the login password (\"Use Password\").", "save", nil},
 		{"Remove it. Press Cancel.", "remove", map[string]any{"alias": "hand-check"}},
 		{"A long one. See that it ends with " + long[len(long)-1] + ", then Cancel.", "save", save("long", long...)},
 		{"Do not answer: in two minutes the dialog must go away by itself.", "save", save("late", "https://bank.example")},
 	} {
 		fmt.Printf("%s\n", step.say)
+		if step.args == nil {
+			if step.args, err = edit(); err != nil {
+				return err
+			}
+		}
 		if err := ask(step.op, step.args); err != nil {
 			return err
 		}

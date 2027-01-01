@@ -64,7 +64,7 @@
       "additionalProperties": false,
       "properties": {
         "save": {
-          "description": "What a save or removal from the extension takes: confirm asks outside the browser first, allow applies it without asking, deny refuses it. No flag or variable overrides it.",
+          "description": "What a save or removal from the extension takes: confirm asks outside the browser first, allow applies it without asking, except one that lets more happen such as a new site while a secret is kept, deny refuses it. No flag or variable overrides it.",
           "type": "string",
           "minLength": 1,
           "enum": ["confirm", "allow", "deny"],

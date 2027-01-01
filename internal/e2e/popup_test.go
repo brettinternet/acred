@@ -315,11 +315,11 @@ func TestPopupUsernames(t *testing.T) {
 	}
 	got = p.x.Eval(t, popup, `function () {
 		return [document.querySelector('.quiet[title^="a⟨"]').title,
-			document.querySelector('[aria-label^="Change old"]').ariaLabel]
+			document.querySelector('[aria-label^="Open old"]').ariaLabel]
 	}`)
 	var strs []string
 	if json.Unmarshal([]byte(got), &strs) != nil ||
-		!slices.Equal(strs, []string{"a⟨U+202E⟩b⟨U+200B⟩c", "Change old⟨U+202E⟩name"}) {
+		!slices.Equal(strs, []string{"a⟨U+202E⟩b⟨U+200B⟩c", "Open old⟨U+202E⟩name"}) {
 		t.Fatalf("title and accessible name = %s", got)
 	}
 	// What is sent back to the host is the name as it is stored.
@@ -706,8 +706,8 @@ func TestPopupTextSize(t *testing.T) {
 		elements.password.value = "typed anew";
 		elements.password.focus();
 	}`, username))
-	// Past TOTP secret and "Add field" to "Save".
-	for range 3 {
+	// Past TOTP secret, "Add field", and Agents to "Save".
+	for range 4 {
 		p.press(t, popup, "Tab")
 	}
 	focus(`document.activeElement.id === "submit"`)

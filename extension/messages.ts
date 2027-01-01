@@ -10,15 +10,35 @@ export interface WireError {
 
 export type Answer<T> = { result: T; error?: undefined } | { result?: undefined; error: WireError };
 
+export type Agents = "allow" | "confirm" | "deny";
+export type Match = "host" | "website" | "website-agents";
+
+// A save. With replaces it edits the account that was viewed: what is neither
+// given nor named in keep is removed.
 export interface Account {
   alias: string;
   origins: string[];
-  username: string;
-  password: string;
-  totp: string;
+  username?: string;
+  password?: string;
+  totp?: string;
   fields: Record<string, string>; // further fields, by name
   secret_fields: Record<string, string>;
+  agents: Agents;
+  match: Record<string, Match>; // by site
+  replaces?: { alias: string; saved_at: string };
+  keep?: string[]; // username, password, totp, and further fields that stay
   anyway?: boolean; // save it although the website has the username already
+}
+
+// What the host tells of one account: no stored secret.
+export interface Viewed {
+  alias: string;
+  origins: string[];
+  saved_at: string;
+  agents: Agents;
+  match?: Record<string, Match>; // of each site that is not "website"
+  // The value is the username, or a further field that is not secret.
+  fields: { name: string; value?: string; secret?: boolean; command?: boolean }[];
 }
 
 // What the host lists of an account.
@@ -60,6 +80,7 @@ export type Request =
   | { op: "state" }
   | { op: "seen" } // the failure was shown
   | { op: "list" }
+  | { op: "view"; alias: string }
   | { op: "fill"; alias: string }
   | { op: "save"; account: Account }
   | { op: "remove"; account: { alias: string } }
@@ -87,6 +108,7 @@ export interface Replies {
   state: Status;
   seen: Answer<null>;
   list: Answer<Listing>;
+  view: Answer<Viewed>;
   fill: Answer<null>; // answered when it starts
   save: Answer<Saved>;
   remove: Answer<Removed>;
@@ -108,6 +130,7 @@ export type HostAnswer = { id: number; op?: undefined; result?: unknown; error?:
 export type ExtensionRequest =
   | { op: "hello"; args: { protocol: number; script: string; name: string; product: string } }
   | { op: "list"; args: { url: string } }
+  | { op: "view"; args: { alias: string } }
   | { op: "fill"; args: { tab: string; alias: string } }
   | { op: "save"; args: Account }
   | { op: "remove"; args: { alias: string } };
@@ -115,6 +138,7 @@ export type ExtensionRequest =
 // The host's results of what a person asks.
 export interface PersonResults {
   list: Listing;
+  view: Viewed;
   fill: { alias: string; submitted: boolean };
   save: Saved;
   remove: Removed;

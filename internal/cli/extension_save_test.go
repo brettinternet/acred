@@ -127,7 +127,7 @@ func startBrowserHost(t *testing.T, setting string, confirmer bool) *browserHost
 		}
 	}()
 	t.Cleanup(h.close)
-	h.send("hello", map[string]any{"protocol": 5, "script": "x", "name": "test", "product": "Chromium/1.0"})
+	h.send("hello", map[string]any{"protocol": 6, "script": "x", "name": "test", "product": "Chromium/1.0"})
 	if r := h.reply(); r.Error != nil {
 		t.Fatalf("hello = %s", r.raw)
 	}
@@ -256,6 +256,14 @@ func extensionArgs(alias string) map[string]any {
 	}
 }
 
+// replacing is extensionArgs for an edit of the account as it is stored now.
+func (h *browserHost) replacing(alias string) map[string]any {
+	h.t.Helper()
+	args := extensionArgs(alias)
+	args["replaces"] = map[string]any{"alias": alias, "saved_at": h.account(alias).SavedAt}
+	return args
+}
+
 func TestExtensionSaveSettings(t *testing.T) {
 	for _, setting := range []string{"", "confirm", "allow", "deny", "yes"} {
 		t.Run(setting, func(t *testing.T) {
@@ -263,8 +271,8 @@ func TestExtensionSaveSettings(t *testing.T) {
 			h.keep("old", "kept-password")
 			for _, step := range []struct {
 				op   string
-				args any
-			}{{"save", extensionArgs("new")}, {"save", extensionArgs("old")}, {"remove", map[string]any{"alias": "new"}}} {
+				args map[string]any
+			}{{"save", extensionArgs("new")}, {"save", h.replacing("old")}, {"remove", map[string]any{"alias": "new"}}} {
 				id := h.send(step.op, step.args)
 				switch setting {
 				case "allow":
@@ -275,7 +283,7 @@ func TestExtensionSaveSettings(t *testing.T) {
 					h.wants(id, "usage")
 				default:
 					q := h.question()
-					if h.account("new") != nil && step.op == "save" && !q.change.Replaces {
+					if h.account("new") != nil && step.op == "save" && q.change.Operation != confirm.Edit {
 						t.Fatal("saved before the answer")
 					}
 					if left := time.Until(q.deadline); left > 2*time.Minute || left < time.Minute {
@@ -284,8 +292,9 @@ func TestExtensionSaveSettings(t *testing.T) {
 					want := confirm.Change{
 						Operation: step.op, Alias: "new", Origins: []string{"https://bank.example"},
 					}
-					if step.args.(map[string]any)["alias"] == "old" {
-						want.Alias, want.Replaces = "old", true
+					if step.args["alias"] == "old" {
+						want.Operation, want.Alias = confirm.Edit, "old"
+						want.Changed, want.Given = []string{"password"}, []string{"username", "totp"}
 					}
 					if !reflect.DeepEqual(q.change, want) {
 						t.Fatalf("asked %+v, want %+v", q.change, want)
@@ -299,7 +308,7 @@ func TestExtensionSaveSettings(t *testing.T) {
 			if added != nil || applied != (old.Password == fakePassword) {
 				t.Fatalf("new = %v, old = %v", added, old)
 			}
-			if applied && (old.CreatedVia != vault.CreatedViaExtension || old.Username != fakeUser || old.TOTP == nil) {
+			if applied && (old.CreatedVia != vault.CreatedViaCLI || old.Username != fakeUser || old.TOTP == nil) {
 				t.Fatalf("old = %v", old)
 			}
 		})
@@ -322,14 +331,15 @@ func TestNoClientDropsAPasskey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.wants(h.send("save", extensionArgs("new")), acrederr.NotPermitted)
+	// An edit keeps it.
+	h.wants(h.send("save", h.replacing("new")), "")
 	h.wants(h.send("remove", map[string]any{"alias": "new"}), acrederr.NotPermitted)
 	deps := Dependencies{OpenStore: func(vault.Options) (vault.Store, error) { return h.store, nil }}
 	s := serveMCP(t, deps, "--allow-save", "*", "--allow-overwrite")
 	if e := s.fail(t, "save_account", saveArgs("new", "https://bank.example")); e.Code != acrederr.NotPermitted {
 		t.Fatalf("save_account = %+v", e)
 	}
-	if a := h.account("new"); a == nil || a.Passkey == nil || a.Password != "kept-password" {
+	if a := h.account("new"); a == nil || a.Passkey == nil || a.Password != fakePassword {
 		t.Fatalf("account = %v", a)
 	}
 }
@@ -347,7 +357,7 @@ func TestExtensionSaveNotConfirmed(t *testing.T) {
 	for _, step := range []struct {
 		op   string
 		args any
-	}{{"save", extensionArgs("new")}, {"save", extensionArgs("old")}, {"remove", map[string]any{"alias": "old"}}} {
+	}{{"save", extensionArgs("new")}, {"save", h.replacing("old")}, {"remove", map[string]any{"alias": "old"}}} {
 		id := h.send(step.op, step.args)
 		h.question().answer <- false
 		h.wants(id, acrederr.NotPermitted)
@@ -374,24 +384,29 @@ func TestExtensionSaveNotConfirmed(t *testing.T) {
 	// The account changes between the question and the answer: absent to
 	// saved, one saved to another, and one removed.
 	for _, step := range []struct {
-		op, alias string
-		args      any
-		change    func()
+		op, alias, code string
+		args            func() any
+		change          func()
 	}{
-		{"save", "late", extensionArgs("late"), func() { h.keep("late", "kept-password") }},
-		{"save", "old", extensionArgs("old"), func() { h.keep("old", "kept-password") }},
-		{"remove", "old", map[string]any{"alias": "old"}, func() { h.keep("old", "kept-password") }},
-		{"save", "old", extensionArgs("old"), func() {
+		{"save", "late", acrederr.NotPermitted, func() any { return extensionArgs("late") },
+			func() { h.keep("late", "kept-password") }},
+		{"save", "old", "error", func() any { return h.replacing("old") }, func() { h.keep("old", "kept-password") }},
+		{"remove", "old", acrederr.NotPermitted, func() any { return map[string]any{"alias": "old"} },
+			func() { h.keep("old", "kept-password") }},
+		{"save", "old", "error", func() any { return h.replacing("old") }, func() {
 			if err := h.store.Delete(t.Context(), "old"); err != nil {
 				t.Fatal(err)
 			}
 		}},
 	} {
-		id := h.send(step.op, step.args)
+		if step.alias == "old" {
+			h.keep("old", "kept-password")
+		}
+		id := h.send(step.op, step.args())
 		q := h.question()
 		step.change()
 		q.answer <- true
-		h.wants(id, acrederr.NotPermitted)
+		h.wants(id, step.code)
 		if a := h.account(step.alias); a != nil && a.Password != "kept-password" {
 			t.Fatalf("%s %s was applied to an account the person was not told of", step.op, step.alias)
 		}
@@ -425,7 +440,7 @@ func TestExtensionSaveNotConfirmed(t *testing.T) {
 func TestExtensionSaveWithoutConfirmer(t *testing.T) {
 	h := startBrowserHost(t, "", false)
 	h.keep("old", "kept-password")
-	for _, id := range []int64{h.send("save", extensionArgs("old")), h.send("remove", map[string]any{"alias": "old"})} {
+	for _, id := range []int64{h.send("save", h.replacing("old")), h.send("remove", map[string]any{"alias": "old"})} {
 		r := h.reply()
 		if r.Error == nil || r.Error.Code != acrederr.NotPermitted || !strings.Contains(r.Error.Message, "extension.save") {
 			t.Fatalf("reply to %d = %s", id, r.raw)

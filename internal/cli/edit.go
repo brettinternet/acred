@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -23,6 +26,11 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 	var none accountView
 	if !o.grant.edit || !o.grant.save.permitted() {
 		return none, refuse("edit")
+	}
+	// Once, for the question and for the write.
+	edit, err := edit.Normalized()
+	if err != nil {
+		return none, err
 	}
 	name := edit.Account.Alias
 	if err := o.grant.mayName(name); err != nil {
@@ -86,13 +94,42 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 		return none, err
 	}
 
-	if vault.LetsAgentsDoMore(summary.Agents, account.Agents) {
+	more := vault.LetsAgentsDoMore(summary.Agents, account.Agents)
+	websites := account.NewlyForAgents(&summary)
+	if keepsSecret(summary, edit.Keep) {
+		change.Added = added
+	}
+	if o.grant.oneQuestion {
+		question := editQuestion(old, account, change)
+		question.Websites = websites
+		// Agents that may do more may do it on every website the account already
+		// has for them.
+		if more {
+			question.Websites = account.Inheriting(&summary).NewlyForAgents(nil)
+		}
+		if newCommand {
+			question.Command, question.Tokens = true, command.Tokens
+		}
+		ask := o.grant.approve
+		if len(question.Added) > 0 || more || len(websites) > 0 || newCommand {
+			if ask = o.grant.loosen; ask == nil {
+				return none, notPermitted("this client may not let more happen with an account", map[string]any{"alias": alias})
+			}
+		}
+		if ask != nil {
+			if err := ask(ctx, question); err != nil {
+				return none, err
+			}
+		}
+		return o.write(ctx, accounts, summary, edit)
+	}
+	if more {
 		if err := o.askForMore(ctx, alias, vault.AgentSites(account.Origins, account.Match), account.Agents); err != nil {
 			return none, err
 		}
 	}
-	if domains := account.NewlyForAgents(&summary); len(domains) > 0 {
-		if err := o.askForWebsites(ctx, alias, domains); err != nil {
+	if len(websites) > 0 {
+		if err := o.askForWebsites(ctx, alias, websites); err != nil {
 			return none, err
 		}
 	}
@@ -106,9 +143,6 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 			return none, err
 		}
 	}
-	if keepsSecret(summary, edit.Keep) {
-		change.Added = added
-	}
 	switch {
 	case o.grant.approve != nil:
 		if err := o.grant.approve(ctx, change); err != nil {
@@ -118,12 +152,98 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 		return none, notPermitted("adding a site to an account while keeping its secrets takes your approval; "+
 			"nothing was changed", map[string]any{"alias": alias})
 	}
-	// It fails if the account was replaced, or the name taken, meanwhile.
+	return o.write(ctx, accounts, summary, edit)
+}
+
+// write applies an edit that has what approval it takes. It fails if the account
+// was replaced, or the name taken, meanwhile.
+func (o operations) write(
+	ctx context.Context, accounts *vault.Service, summary vault.AccountSummary, edit vault.Edit,
+) (accountView, error) {
 	saved, err := accounts.Edit(ctx, summary, edit, o.deps.Queue)
 	if err != nil {
-		return none, err
+		return accountView{}, err
 	}
 	return viewOf(saved), nil
+}
+
+// editQuestion is the one question about an edit of old into account: what
+// change says, and the values and sites that differ, by name and never by value.
+func editQuestion(old, account vault.Account, change confirm.Change) confirm.Change {
+	change.Operation, change.Replaces = confirm.Edit, false
+	compare := func(name string, had, has, same bool) {
+		switch {
+		case had && has && !same:
+			change.Changed = append(change.Changed, name)
+		case has && !had:
+			change.Given = append(change.Given, name)
+		case had && !has:
+			change.Removed = append(change.Removed, name)
+		}
+	}
+	for _, v := range []struct{ name, was, wasCommand, is, isCommand string }{
+		{vault.FieldUsername, old.Username, old.UsernameCommand, account.Username, account.UsernameCommand},
+		{vault.FieldPassword, old.Password, old.PasswordCommand, account.Password, account.PasswordCommand},
+	} {
+		compare(v.name, v.was+v.wasCommand != "", v.is+v.isCommand != "", v.was == v.is && v.wasCommand == v.isCommand)
+	}
+	sameTOTP := old.TOTPCommand == account.TOTPCommand
+	if a, b := old.TOTP, account.TOTP; a != nil && b != nil {
+		sameTOTP = sameTOTP && bytes.Equal(a.Secret(), b.Secret()) && a.Algorithm() == b.Algorithm() &&
+			a.Digits() == b.Digits() && a.Period() == b.Period()
+	}
+	compare(vault.FieldTOTP, old.TOTP != nil || old.TOTPCommand != "",
+		account.TOTP != nil || account.TOTPCommand != "", sameTOTP)
+	field := func(a vault.Account, name string) (value string, secret, ok bool) {
+		if value, ok = a.SecretValues[name]; ok {
+			return value, true, true
+		}
+		value, ok = a.Values[name]
+		return value, false, ok
+	}
+	names := slices.Concat(
+		slices.Collect(maps.Keys(old.Values)), slices.Collect(maps.Keys(old.SecretValues)),
+		slices.Collect(maps.Keys(account.Values)), slices.Collect(maps.Keys(account.SecretValues)),
+	)
+	slices.Sort(names)
+	for _, name := range slices.Compact(names) {
+		was, wasSecret, had := field(old, name)
+		is, isSecret, has := field(account, name)
+		exposed := had && has && wasSecret && !isSecret
+		if exposed {
+			change.Exposed = append(change.Exposed, name)
+		}
+		compare(name, had, has, was == is && (wasSecret == isSecret || exposed))
+	}
+	for _, site := range account.Origins {
+		if !slices.Contains(old.Origins, site) && !slices.Contains(change.Added, site) {
+			change.Sites = append(change.Sites, site)
+		}
+	}
+	for _, site := range old.Origins {
+		if !slices.Contains(account.Origins, site) {
+			change.Dropped = append(change.Dropped, site)
+		}
+	}
+	if account.Agents != old.Agents {
+		change.Agents = account.Agents
+	}
+	choice := func(a vault.Account, site string) string { return cmp.Or(a.Match[site], vault.MatchWebsite) }
+	for _, site := range account.Origins {
+		was, is := choice(old, site), choice(account, site)
+		if !slices.Contains(old.Origins, site) || was == is {
+			continue
+		}
+		// Newly for agents is said by its website.
+		switch is {
+		case vault.MatchHost:
+			change.ToHost = append(change.ToHost, site)
+		case vault.MatchWebsite:
+			change.ToWebsite = append(change.ToWebsite, site)
+		}
+	}
+	change.Fixed = old.Passkey != nil || old.HasCommand()
+	return change
 }
 
 // unaskableEdit is an edit that would leave an account whose command, or agents'

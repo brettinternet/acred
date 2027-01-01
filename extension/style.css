@@ -38,6 +38,7 @@ body {
    popup.ts gives as --tallest. Past that, what is between the heading and the
    message scrolls, so nothing lies under them. */
 #list,
+#account,
 #form {
   display: flex;
   flex-direction: column;
@@ -45,19 +46,23 @@ body {
 }
 
 #list > *,
+#account > *,
 #form > * {
   flex: none;
 }
 
 #list > .middle,
+#account > main,
 #form > main {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
 }
 
-/* At least the room for three accounts, so that no state of the list resizes it. */
-#list {
+/* At least the room for three accounts, so that no state of the list resizes it,
+   nor does opening one of them. */
+#list,
+#account {
   min-height: min(var(--tallest, 600px), max(288px, 19.2rem));
 }
 
@@ -69,7 +74,7 @@ body.page {
 }
 
 /* A window has the height it has. */
-.page > #form {
+.page > :is(#account, #form) {
   max-height: 100vh;
 }
 
@@ -121,7 +126,8 @@ main {
   padding: 4px 16px 16px;
 }
 
-main:not(:has(form)),
+main:not(:has(form, dl)),
+dl,
 fieldset {
   display: grid;
   gap: 12px;
@@ -144,8 +150,13 @@ main > p:not([hidden]) + form {
   padding: 8px 16px;
 }
 
-#list [role="status"] {
+#list [role="status"],
+#account [role="status"] {
   align-content: end;
+}
+
+#account > main {
+  flex: 1 1 auto;
 }
 
 /* Room for the focus ring of a button at its end, which would be cut. */
@@ -154,6 +165,7 @@ main > p:not([hidden]) + form {
 }
 
 /* A very long name scrolls in the heading, and leaves the form its room. */
+#account-name,
 #title {
   max-height: 3lh;
   overflow-y: auto;
@@ -234,7 +246,7 @@ main label {
 }
 
 main input,
-textarea {
+select {
   width: 100%;
   min-height: 32px;
   padding: 5px 8px;
@@ -245,10 +257,9 @@ textarea {
   font: inherit;
 }
 
-textarea {
-  max-height: calc(5lh + 12px);
-  field-sizing: content;
-  resize: none;
+main input:disabled {
+  background: var(--wash);
+  color: var(--quiet);
 }
 
 input[type="checkbox"] {
@@ -256,26 +267,94 @@ input[type="checkbox"] {
 }
 
 /* A label with "Show" beside it, which makes the line no taller. */
-.shows {
+.shows,
+.sites {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 
-.shows > span {
+.shows > span:first-child {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 
-.show {
+.shows label {
+  min-width: 0;
+}
+
+.shows > span > .tools {
+  display: flex;
   margin: -6px -8px -6px 0;
 }
 
+.added > .show {
+  margin: -6px -8px -6px 0;
+}
+
+#sites-label,
+dt {
+  color: var(--quiet);
+}
+
+/* A site, with how much of its website it covers under it. */
+#sites {
+  display: grid;
+  gap: 8px;
+}
+
+.site {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.site input {
+  flex: 1;
+  min-width: 0;
+}
+
+.site .drop {
+  width: 32px;
+}
+
+.site select {
+  flex-basis: 100%;
+}
+
+/* What an account holds: each label and value, with "Copy" beside them. */
+#account main {
+  padding-right: 8px;
+}
+
+dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 40px;
+  padding-right: 0;
+}
+
+dt,
+dd {
+  grid-column: 1;
+  margin: 0;
+}
+
+dl button {
+  grid-area: 1 / 2 / span 2;
+}
+
+#saved,
 #fields {
   display: grid;
   gap: 12px;
 }
 
+#saved:empty,
 #fields:empty {
   display: none;
 }
@@ -327,7 +406,7 @@ input[type="checkbox"] {
   min-height: 0;
 }
 
-#more {
+.more {
   justify-self: start;
   margin-left: -8px;
 }
@@ -418,7 +497,7 @@ li span {
 }
 
 /* The browser also rings what the popup itself focuses as it opens. */
-:root:not(.keys) :is(#accounts button, .main):focus-visible {
+:root:not(.keys) :is(#accounts button, #values button, .main):focus-visible {
   outline: none;
 }
 

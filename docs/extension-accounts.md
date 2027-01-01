@@ -1,6 +1,6 @@
 # Accounts in the extension
 
-**Proposed, and not implemented.** How a person looks at, edits, and uses a stored account in the popup. What exists today is in [extension-ui.md](extension-ui.md) and [design.md](design.md#changing-accounts), where each part of this moves as it is built.
+How a person looks at, edits, and uses a stored account in the popup. Opening an account, copying what is not secret, and editing it are built. **Showing and copying secrets, and the accounts of other sites, are proposed and not implemented.** What exists is in [extension-ui.md](extension-ui.md) and [design.md](design.md#changing-accounts), where each part of this moves as it is built.
 
 ![An account, its secrets shown and copied, the edit form, and adding fields, in light and dark](extension-accounts.png)
 
@@ -47,7 +47,7 @@ While the person is asked, the view says "Waiting for approval…" and its butto
 One form for both, with a "Save" button.
 
 - **A saved secret looks filled in**, as eight bullets that are not its value. Leaving it alone keeps it. The first key replaces the whole of it. Clearing it removes it, and the empty input then says "Removed when saved", with "Restore" beside its label. Without that, a mistyped password that was cleared again would be removed without a word.
-- A saved value has no "Show" in the form, because it is shown in the account's view. ["Show" and "Add field"](extension-ui.md#add-replace-and-remove) are built.
+- A saved value has no "Show" in the form, because it is shown in the account's view. ["Show" and "Add field"](extension-ui.md#view-add-edit-and-remove) are built.
 - `✕` removes a field. An existing one keeps its name and whether it is secret; to change either, remove it and add another.
 - **Name** can be changed, which renames the account. **Agents** is whether agents may use it: "Can use it", "Ask me", or "Never", which are stored as `allow`, `confirm`, and `deny`. Each site has a choice: "Only this host", "Whole website", or "Whole website, agents too". The picture was drawn before these.
 - A value from a command is a disabled input that says "From a command". It stays, and is changed at the terminal.
@@ -57,7 +57,7 @@ One form for both, with a "Save" button.
 
 ### Another site
 
-Adding a site keeps the stored secrets, as people expect. It is the one edit that decides where a password may go, so **the person approves it outside the browser, even where `extension.save` is `allow`**. The question names the new site. Where acred cannot ask, the save is refused, and entering every secret again is the way.
+Adding a site keeps the stored secrets, as people expect. It is the one edit that decides where a password may go, so **the person approves it outside the browser, even where `extension.save` is `allow`**. The question names the new site. Where acred cannot ask, the save is refused, and entering every secret again is the way, or `acred tui` where a passkey or a command stays, which cannot be entered again.
 
 A site counts as new unless the account has exactly that one, so a wider or narrower pattern does too. Removing a site is an ordinary change.
 
@@ -99,7 +99,7 @@ extension:
 
 ## When the popup closes
 
-A popup closes when it loses the focus. It stays open behind the system's dialog, but the person may click elsewhere while they are asked. The worker carries on, as for a [save](extension-ui.md#add-replace-and-remove):
+A popup closes when it loses the focus. It stays open behind the system's dialog, but the person may click elsewhere while they are asked. The worker carries on, as for a [save](extension-ui.md#view-add-edit-and-remove):
 
 - A copy ends with `✓` on the toolbar button.
 - A value to show has nowhere to go. The worker drops it and marks `!`, and the person asks again. It does not open the popup again, since the approval itself does not close it.

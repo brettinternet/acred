@@ -38,6 +38,15 @@
       <button id="settings" class="quiet">Settings</button>
     </footer>
   </div>
+  <div id="account" hidden>
+    <header>
+      <button id="close" aria-label="Back">‹</button>
+      <h1 id="account-name"></h1>
+      <button id="edit">Edit</button>
+    </header>
+    <main><dl id="values"></dl></main>
+    <p role="status"></p>
+  </div>
   <div id="form" hidden>
     <header>
       <button id="back" aria-label="Back">‹</button>
@@ -45,28 +54,43 @@
       <button id="window" class="quiet">Open in window</button>
     </header>
     <main>
-      <p id="whole">Enter everything again. What is left empty is removed.</p>
       <form id="save" method="dialog">
         <fieldset>
-          <label id="named"
-            >Name <input name="alias" required autocomplete="off" spellcheck="false"
-          /></label>
-          <label
-            >Sites <textarea name="origins" required rows="1" spellcheck="false"></textarea>
-          </label>
-          <label>Username <input name="username" autocomplete="off" spellcheck="false" /></label>
-          <div class="shows">
+          <label>Name <input name="alias" required autocomplete="off" spellcheck="false" /></label>
+          <div class="sites" role="group" aria-labelledby="sites-label">
+            <span id="sites-label">Sites</span>
+            <div id="sites"></div>
+            <button id="another" type="button" class="more">Add site</button>
+          </div>
+          <div class="shows" data-field="username" data-plain>
+            <span
+              ><label for="username">Username</label
+              ><span class="tools"
+                ><button type="button" class="restore quiet" hidden>Restore</button></span
+              ></span
+            >
+            <input
+              id="username"
+              class="value"
+              name="username"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+          <div class="shows" data-field="password">
             <span
               ><label id="password-label" for="password">Password</label
-              ><button
-                type="button"
-                id="password-show"
-                class="show quiet"
-                aria-labelledby="password-show password-label"
-                hidden
-              >
-                Show
-              </button></span
+              ><span class="tools"
+                ><button
+                  type="button"
+                  id="password-show"
+                  class="show quiet"
+                  aria-labelledby="password-show password-label"
+                  hidden
+                >
+                  Show</button
+                ><button type="button" class="restore quiet" hidden>Restore</button></span
+              ></span
             >
             <input
               id="password"
@@ -77,10 +101,27 @@
               spellcheck="false"
             />
           </div>
-          <label>TOTP secret <input name="totp" type="password" autocomplete="off" /></label>
+          <div class="shows" data-field="totp">
+            <span
+              ><label for="totp">TOTP secret</label
+              ><span class="tools"
+                ><button type="button" class="restore quiet" hidden>Restore</button></span
+              ></span
+            >
+            <input id="totp" class="value" name="totp" type="password" autocomplete="off" />
+          </div>
+          <div id="saved"></div>
           <div id="fields"></div>
-          <button id="more" type="button">Add field</button>
-          <button id="submit" class="main"></button>
+          <button id="more" type="button" class="more">Add field</button>
+          <label
+            >Agents
+            <select name="agents">
+              <option value="allow">Can use it</option>
+              <option value="confirm">Ask me</option>
+              <option value="deny">Never</option>
+            </select>
+          </label>
+          <button id="submit" class="main">Save</button>
           <button id="other" type="button" hidden></button>
           <button id="remove" type="button" class="bad"></button>
         </fieldset>
@@ -88,6 +129,30 @@
     </main>
     <p role="status"></p>
   </div>
+  <template id="site-row">
+    <div class="site">
+      <input name="origins" autocomplete="off" spellcheck="false" />
+      <button type="button" class="drop quiet">✕</button>
+      <select class="match">
+        <option value="host">Only this host</option>
+        <option value="website" selected>Whole website</option>
+        <option value="website-agents">Whole website, agents too</option>
+      </select>
+    </div>
+  </template>
+  <template id="saved-field">
+    <div class="shows">
+      <span
+        ><label></label
+        ><span class="tools"
+          ><button type="button" class="show quiet" hidden>Show</button
+          ><button type="button" class="restore quiet" hidden>Restore</button
+          ><button type="button" class="drop quiet">✕</button></span
+        ></span
+      >
+      <input class="value" autocomplete="off" spellcheck="false" />
+    </div>
+  </template>
   <template id="field">
     <div class="added shows">
       <!-- In the order Tab takes; style.css places them in two lines. -->
