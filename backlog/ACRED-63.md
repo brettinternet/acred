@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-46]
 files: [internal/tui/, internal/cli/, internal/managers/, docs/]
 created: 2026-12-31T18:05:40Z
-updated: 2027-01-01T05:42:37Z
+updated: 2027-01-01T06:08:34Z
 ---
 
 In the terminal UI, make an account from an item of 1Password or Bitwarden by choosing it from a list.
@@ -49,13 +49,20 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 
 ## Acceptance criteria
 
-- [ ] Choosing an item from the list makes an account that signs in with values from 1Password or Bitwarden, without typing a command
-- [ ] Nothing of the item but its name, sites, username, and ID is kept while listing, and no value is stored in acred
-- [ ] No text from an item can change what the shell runs
-- [ ] A manager that is missing is not offered, and one that is locked is explained
+- [x] Choosing an item from the list makes an account that signs in with values from 1Password or Bitwarden, without typing a command
+  Evidence: ran 5d651605e8a0: mise exec -- go test ./internal/cli -run '^TestTUIMakesAnAccountFromAnItem$' -count=1
+- [x] Nothing of the item but its name, sites, username, and ID is kept while listing, and no value is stored in acred
+  Evidence: ran 5d651605e8a0: mise exec -- go test ./internal/cli -run '^(TestManagerListingKeepsNoValue|TestTUIMakesAnAccountFromAnItem)$' -count=1
+- [x] No text from an item can change what the shell runs
+  Evidence: ran 5d651605e8a0: mise exec -- go test ./internal/cli -run '^TestManagerIDsThatAreNotPlain$' -count=1
+- [x] A manager that is missing is not offered, and one that is locked is explained
+  Evidence: ran 5d651605e8a0: mise exec -- go test ./internal/cli -run '^TestManagerListingKeepsNoValue$' -count=1
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 5d651605e8a0: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 5d651605e8a0: sh -c 'base=$(git merge-base main HEAD) && test -z "$(git diff --diff-filter=D --name-only "$base" HEAD)" && ! git diff "$base" HEAD -- "*_test.go" | grep -E "^-([^-]|$)|\.Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 5d651605e8a0: README, docs/tui.md, docs/design.md (Choosing an item), and acred tui --help read against the code at this commit; one review pass; not tried against real op or bw

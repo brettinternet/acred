@@ -5,7 +5,7 @@ status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T05:38:50Z
-updated: 2027-01-01T05:56:35Z
+updated: 2027-01-01T06:09:59Z
 ---
 
 Since ACRED-98 and ACRED-122, a fill whose connection is lost says what may be left in the page. Two messages about it are still not right.
@@ -19,11 +19,16 @@ Since ACRED-98 and ACRED-122, a fill whose connection is lost says what may be l
 
 ## Acceptance criteria
 
-- [ ] A fill whose connection is lost at or after the submit says whether the form was or may have been submitted
-- [ ] A passkey sign-in that could not be confirmed says nothing else of the page
+- [x] A fill whose connection is lost at or after the submit says whether the form was or may have been submitted
+  Evidence: ran e14a6fead612: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser ./internal/fill ./internal/cdp -run '^(TestAfterDetection|TestScriptErrorClears|TestFillConnectionLost|TestConnectionLost)$'
+- [x] A passkey sign-in that could not be confirmed says nothing else of the page
+  Evidence: ran e14a6fead612: mise exec -- go test -count=1 ./internal/fill -run '^TestSignInWithPasskey$'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran e14a6fead612: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran e14a6fead612: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed e14a6fead612: Read README, docs/ and comments for statements on submitted/lost connection; docs/design.md 'Fill and submit' and 'Transport' updated to e14a6fe behavior; no help text mentions it.

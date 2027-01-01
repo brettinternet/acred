@@ -5,7 +5,7 @@ status: in-progress
 type: bug
 priority: medium
 created: 2027-01-01T05:04:11Z
-updated: 2027-01-01T05:41:15Z
+updated: 2027-01-01T06:09:11Z
 ---
 
 One account or token that cannot be read makes `acred account list` and `list_accounts` fail for all the others, and with them a fill that names no account.
@@ -23,17 +23,17 @@ One account or token that cannot be read makes `acred account list` and `list_ac
 ## Acceptance criteria
 
 - [x] With one account or token that cannot be read, acred account list shows all the others, says which cannot be read and what to do, and ends with an error
-  Evidence: ran 7eee668f836c: mise exec go -- go test ./internal/cli ./internal/vault ./internal/tui -run '^(TestUnreadableAccountIsNotNamedToAgent|TestFileStoreTampering|TestListNamesWhatCannotBeRead)$' -count=1 -v
+  Evidence: ran d3c7a1ea76fb: mise exec go -- go test ./internal/cli ./internal/vault ./internal/tui -run '^(TestUnreadableAccountIsNotNamedToAgent|TestFileStoreTampering|TestListNamesWhatCannotBeRead)$' -count=1 -v
 - [x] list_accounts gives an agent the others and says that one cannot be read, without its name
-  Evidence: ran 7eee668f836c: mise exec go -- go test ./internal/cli ./internal/vault ./internal/tui -run '^(TestUnreadableAccountIsNotNamedToAgent|TestFileStoreTampering|TestListNamesWhatCannotBeRead)$' -count=1 -v
+  Evidence: ran d3c7a1ea76fb: mise exec go -- go test ./internal/cli ./internal/vault ./internal/tui -run '^(TestUnreadableAccountIsNotNamedToAgent|TestFileStoreTampering|TestListNamesWhatCannotBeRead)$' -count=1 -v
 - [x] A fill that names no account is not made where the account that cannot be read might also have fitted
-  Evidence: ran 7eee668f836c: mise exec go -- go test ./internal/cli ./internal/vault ./internal/tui -run '^(TestUnreadableAccountIsNotNamedToAgent|TestFileStoreTampering|TestListNamesWhatCannotBeRead)$' -count=1 -v
+  Evidence: ran d3c7a1ea76fb: mise exec go -- go test ./internal/cli ./internal/vault ./internal/tui -run '^(TestUnreadableAccountIsNotNamedToAgent|TestFileStoreTampering|TestListNamesWhatCannotBeRead)$' -count=1 -v
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 7eee668f836c: mise exec -- task ci
+  Evidence: ran d3c7a1ea76fb: mise exec -- bl heartbeat --session sup-01a2cd58-acred-127 -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 7eee668f836c: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip"'
+  Evidence: ran d3c7a1ea76fb: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip"' # No test removed or skipped; assertions changed only with the contract
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed efaea614cbd5: docs/design.md has a new section 'An account that cannot be read' (per-caller behaviour, --json shape) and the statements that the whole listing fails are rewritten; docs/tui.md, docs/extension-ui.md, and account list --help updated; grep for 'whole listing|fails the listing' in README, docs, internal, extension finds nothing. README needed no change.
+  Evidence: claimed d3c7a1ea76fb: docs/design.md 'An account that cannot be read' has a row for every reader of the listing, the ACRED-46 form and the passkey holder lookup included; docs/tui.md, docs/extension-ui.md and account list --help match; no 'whole listing' wording left; README needed no change. task test:browser also passed on this commit.

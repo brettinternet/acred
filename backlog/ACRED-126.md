@@ -5,7 +5,7 @@ status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T04:42:53Z
-updated: 2027-01-01T05:53:31Z
+updated: 2027-01-01T06:08:20Z
 ---
 
 Two gaps of the add and edit form in the terminal UI.
@@ -29,7 +29,7 @@ By the verifier of ACRED-46, by trying it in a pseudo-terminal at a7e00bc:
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 464d463338da: mise exec -- task ci
+  Evidence: ran 1e6e34be3eb0: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran 464d463338da: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && test -n "$d" && ! echo "$d" | grep -E "^-([^-]|$)|^[+].*[.]Skip(f|Now)?[(]"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
