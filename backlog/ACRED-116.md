@@ -5,7 +5,7 @@ status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T03:32:45Z
-updated: 2027-01-01T05:11:06Z
+updated: 2027-01-01T05:17:26Z
 ---
 
 Three cases on Linux in which an error does not say, or says wrongly, what the keyring holds afterward.
@@ -22,17 +22,17 @@ Three cases on Linux in which an error does not say, or says wrongly, what the k
 ## Acceptance criteria
 
 - [x] A removal that is cancelled after it began to write ends, and one cancelled before says that nothing changed
-  Evidence: ran 70c4b722c6e9: sh -c 'out=$(sh scripts/test-linux-keyring.sh) && echo "$out" | grep -e "--- PASS: TestSecretServiceCancelledDelete " && echo "$out" | grep -e "--- PASS: TestSecretServiceInterruptedPut " && mise exec -- go test -count=1 -v ./internal/fill -run "^TestPasskeyPutBackStoreFailure$" | grep -e "--- PASS: TestPasskeyPutBackStoreFailure"'
+  Evidence: ran d435ab7cb9d6: sh -c 'sh scripts/test-linux-keyring.sh | grep -e "--- PASS: TestSecretServiceCancelledDelete"'
 - [x] After a save that the keyring did not answer in time, the error says which item is in use, or how to find out
-  Evidence: ran 90b81c0db1d2: sh -c 'out=$(sh scripts/test-linux-keyring.sh) && for t in UnansweredPut EarlierPut/unanswered_create "EarlierPut/unanswered_removal,_carried_out" "EarlierPut/unanswered_removal,_not_carried_out"; do echo "$out" | grep -e "--- PASS: TestSecretService$t " || exit 1; done'
+  Evidence: ran d435ab7cb9d6: sh -c 'out=$(sh scripts/test-linux-keyring.sh) && for t in UnansweredPut UnansweredPut/died,_saved UnansweredPut/died,_locked EarlierPut/unanswered_create "EarlierPut/unanswered_removal,_carried_out" "EarlierPut/unanswered_removal,_not_carried_out" EarlierPut/removal_carried_out_by_a_service_that_died; do echo "$out" | grep -e "--- PASS: TestSecretService$t " || exit 1; done'
 - [x] When a put-back passkey is in use and an older item could not be removed, the error says so
-  Evidence: ran 70c4b722c6e9: sh -c 'out=$(sh scripts/test-linux-keyring.sh) && echo "$out" | grep -e "--- PASS: TestSecretServiceCancelledDelete " && echo "$out" | grep -e "--- PASS: TestSecretServiceInterruptedPut " && mise exec -- go test -count=1 -v ./internal/fill -run "^TestPasskeyPutBackStoreFailure$" | grep -e "--- PASS: TestPasskeyPutBackStoreFailure"'
+  Evidence: ran d435ab7cb9d6: sh -c 'sh scripts/test-linux-keyring.sh | grep -e "--- PASS: TestSecretServiceInterruptedPut" && mise exec -- go test -count=1 -v ./internal/fill -run "^TestPasskeyPutBackStoreFailure$" | grep -e "--- PASS: TestPasskeyPutBackStoreFailure"'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 70c4b722c6e9: mise exec -- task ci
+  Evidence: ran d435ab7cb9d6: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 70c4b722c6e9: sh -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $base HEAD -- "*_test.go")" && test "$(git diff $base HEAD -- "*_test.go" | grep -c "^-[^-]")" = 2 && ! git diff $base HEAD -- "*_test.go" | grep "^+.*t\.Skip"'
+  Evidence: ran d435ab7cb9d6: sh -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $base HEAD -- "*_test.go")" && test "$(git diff $base HEAD -- "*_test.go" | grep -c "^-[^-]")" = 2 && ! git diff $base HEAD -- "*_test.go" | grep "^+.*t\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 90b81c0db1d2: Read at 90b81c0: the Linux store paragraph of design.md follows the refused and unanswered removal; README, docs, and help say nothing else about it
+  Evidence: claimed d435ab7cb9d6: Read at d435ab7: the Linux store paragraph of design.md follows the refused and unanswered removal, a keyring that died, and a locked one; README, docs, and help say nothing else about it

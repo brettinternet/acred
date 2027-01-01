@@ -16,7 +16,7 @@ files:
   - internal/cli/operations.go
   - internal/vault/
 created: 2026-12-31T16:47:20Z
-updated: 2027-01-01T04:59:07Z
+updated: 2027-01-01T05:20:59Z
 ---
 
 Add, edit, and remove accounts in the terminal UI.
@@ -94,25 +94,25 @@ Renaming a field, editing secrets at the command line, several accounts at once,
 ## Acceptance criteria
 
 - [x] An account with typed values, a generated password, commands, and named fields can be saved, and is the same as one saved by acred account add
-  Evidence: ran 3d9592eeed28: mise exec go -- go test -count=1 ./internal/cli -run '^TestTUISavesAsAccountAddDoes$'
+  Evidence: ran 004e88c840a6: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 ./internal/cli -run '^TestTUISavesAsAccountAddDoes$'
 - [x] A refused site, alias, name, or value is explained at its field without being repeated, and the rest of what was typed is kept
-  Evidence: ran 3d9592eeed28: mise exec go -- go test -count=1 ./internal/cli ./internal/tui -run '^(TestTUISavesAsAccountAddDoes|TestFormDrawsNoSecret|TestEditStaysAskable|TestEditKeepsWhatASaveWouldRefuse)$'
+  Evidence: ran 004e88c840a6: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 ./internal/cli ./internal/tui -run '^(TestTUISavesAsAccountAddDoes|TestFormDrawsNoSecret|TestEditStaysAskable|TestEditKeepsWhatASaveWouldRefuse)$'
 - [x] Editing opens filled in, keeps every value that is not touched, including secrets and commands, and says of each value whether it stays, changes, or is removed
-  Evidence: ran 3d9592eeed28: mise exec go -- go test -count=1 ./internal/cli ./internal/tui -run '^(TestEditKeepsWhatItKeeps|TestEditKeepsWhatASaveWouldRefuse|TestFormClearsAndRestores|TestTUISavesAsAccountAddDoes)$'
+  Evidence: ran 004e88c840a6: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 ./internal/cli ./internal/tui -run '^(TestEditKeepsWhatItKeeps|TestEditKeepsWhatASaveWouldRefuse|TestFormClearsAndRestores|TestTUISavesAsAccountAddDoes)$'
 - [x] An edit or removal is refused if the account is no longer the one that was shown, and adding under an alias that is taken is refused
-  Evidence: ran 3d9592eeed28: mise exec go -- go test -count=1 ./internal/cli -run '^TestEditAsksAndRefuses$'
+  Evidence: ran 004e88c840a6: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 ./internal/cli -run '^TestEditAsksAndRefuses$'
 - [x] No view holds a typed secret or shows its length unless ctrl+o was pressed, whether it was typed or pasted and whether the save succeeds or fails, and none holds a saved one
-  Evidence: ran 3d9592eeed28: mise exec go -- go test -count=1 ./internal/tui -run '^(TestFormDrawsNoSecret|TestFormClearsAndRestores)$'
+  Evidence: ran 004e88c840a6: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 ./internal/tui -run '^(TestFormDrawsNoSecret|TestFormClearsAndRestores)$'
 - [x] Adding a site while keeping a stored secret asks first and names the site, and no other edit asks
-  Evidence: ran 3d9592eeed28: mise exec go -- go test -count=1 ./internal/cli -run '^(TestEditAsksAndRefuses|TestEditKeepsWhatItKeeps|TestTUISavesAsAccountAddDoes)$'
+  Evidence: ran 004e88c840a6: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 ./internal/cli -run '^(TestEditAsksAndRefuses|TestEditKeepsWhatItKeeps|TestTUISavesAsAccountAddDoes)$'
 - [x] The name, the setting for agents, and how much of a website each site covers can be changed in the form without entering a secret
-  Evidence: ran 3d9592eeed28: mise exec go -- go test -count=1 ./internal/cli -run '^TestTUISavesAsAccountAddDoes$'
+  Evidence: ran 004e88c840a6: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 ./internal/cli -run '^TestTUISavesAsAccountAddDoes$'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 3d9592eeed28: mise exec -- task ci
+  Evidence: ran 004e88c840a6: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 3d9592eeed28: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(Now|f)?\("'
+  Evidence: ran 004e88c840a6: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(Now|f)?\("'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed 3d9592eeed28: docs/design.md Names and Editing an account give the name rule and that an edit keeping an older name saves; no sentence of the old rule is left; README, docs/tui.md, and acred tui --help describe the built add, edit, and remove; prettier check in task ci passes
