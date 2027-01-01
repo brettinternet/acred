@@ -684,14 +684,9 @@ func TestBackupPassesOverADamagedToken(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	// The token's file is cut short after its name.
+	// Nothing is left in the token's file, not even its name.
 	sum := sha256.Sum256([]byte("token/op"))
-	file := filepath.Join(dir, hex.EncodeToString(sum[:])+".acred")
-	whole, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Truncate(file, int64(bytes.Index(whole, []byte("token/op"))+len("token/op"))); err != nil {
+	if err := os.Truncate(filepath.Join(dir, hex.EncodeToString(sum[:])+".acred-token"), 0); err != nil {
 		t.Fatal(err)
 	}
 	h.backUp(t)

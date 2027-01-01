@@ -296,6 +296,10 @@ func (s *fileStore) listOf(ctx context.Context, keep func(alias string) bool) ([
 		if entryName(e.alias) == name.Name() && !keep(e.alias) {
 			continue
 		}
+		// One that names no token is still a token's by its suffix.
+		if err != nil && filepath.Ext(name.Name()) == tokenSuffix && !keep(tokenPrefix) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
