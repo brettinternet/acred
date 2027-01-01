@@ -29,6 +29,8 @@ var goneMessages = []string{
 	"Session with given id not found",
 	"No frame for given id",
 	"No target with given id",
+	// A call on a document of another site that a navigation took.
+	"Couldn't parse value object in call argument",
 }
 
 var (

@@ -1,7 +1,6 @@
 package fill
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -219,11 +218,16 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 			if s.submitted || s.pressed {
 				give(s.filled)
 			}
-			opts.Found(s.account.Alias, page, s.framed, sent)
+			opts.Found(s.account.Alias, page, s.got, sent)
 		}()
 	}
 	// Deferred first, so that it says what the withholding below left.
-	defer func() { result.Advice = result.Ending() }()
+	defer func() {
+		if err == nil {
+			result.Frame = s.got
+		}
+		result.Advice = result.Ending()
+	}()
 	// The shortcut and the menu name no account, so a refusal says which. An
 	// agent that named none is not told of one that was turned off for agents, or
 	// removed or renamed, since it was picked: no list would tell it. That holds
@@ -291,13 +295,12 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 			if !s.submitted {
 				break
 			}
-			step = Result{Filled: s.filled, Submitted: true, Frame: s.frame}
+			step = Result{Filled: s.filled, Submitted: true}
 		}
 		if step.Filled == nil {
 			break
 		}
 		result.Steps++
-		result.Frame = cmp.Or(step.Frame, result.Frame)
 		result.Submitted = step.Submitted
 		if step.Submitted {
 			give(step.Filled)

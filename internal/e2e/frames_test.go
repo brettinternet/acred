@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -86,6 +87,27 @@ form.addEventListener("submit", (e) => {
 	form.addEventListener("submit", () => fetch("/hidden", {method: "POST", body: "password=" + encodeURIComponent(form[0].value)}));
 }, {once: true});
 </script>`)
+		// A username step that goes on to the address in "to", or, without one,
+		// has the page around ask for the password itself.
+		case "/next":
+			page(`<form>` + userInput + `<button>Next</button></form><script>
+document.querySelector("form").addEventListener("submit", (e) => {
+	e.preventDefault();
+	const to = new URLSearchParams(location.search).get("to");
+	if (to) location.href = to;
+	else parent.postMessage("own", "*");
+});
+</script>`)
+		case "/password":
+			page(`<form method="post" action="/done">` + passwordInput + `<button>Sign in</button></form>`)
+		// A sign-in after which the page around leaves.
+		case "/leaves":
+			page(`<form>` + userInputs + `<button>Sign in</button></form><script>
+document.querySelector("form").addEventListener("submit", (e) => {
+	e.preventDefault();
+	parent.postMessage("leave", "*");
+});
+</script>`)
 		case "/drops":
 			page(`<form method="post" action="/dropped">` + userInputs + `<button>Sign in</button></form>`)
 		case "/dropped":
@@ -143,7 +165,15 @@ form.addEventListener("submit", (e) => {
 const frame = document.querySelector("iframe"), form = '<form>` + userInputs + `</form>';
 ` + give + `</script>`
 		}
-		body += `<script>onmessage = () => (document.querySelector("iframe").style.opacity = 0)</script>`
+		body += `<script>onmessage = ({data}) => {
+	const frame = document.querySelector("iframe");
+	if (data === "hide") frame.style.opacity = 0;
+	if (data === "leave") setTimeout(() => (location.href = "/"), 50);
+	if (data === "own") {
+		frame.remove();
+		document.body.insertAdjacentHTML("beforeend", '<form method="post" action="/own">` + passwordInput + `<button>Sign in</button></form>');
+	}
+}</script>`
 		_, _ = io.WriteString(w, body)
 	}))
 	return f
@@ -261,6 +291,87 @@ func TestFrames(t *testing.T) {
 			got := e.cli(t, "", "fill", alias, "--target", open(t, address+"+allow-same-origin"), "--no-submit")
 			if got.Frame != f.cross {
 				t.Errorf("answered %s", got.raw)
+			}
+		})
+
+		// What is recorded and answered is where the password went.
+		for _, tc := range []struct{ name, to, frame string }{
+			{"the password in another frame", f.same + "/password", f.same},
+			{"the password in the page", "", ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				e.save(t, f.page, f.same, f.cross)
+				first := f.cross + "/next?" + url.Values{"to": {tc.to}}.Encode()
+				got := e.cli(t, "", "fill", alias, "--target", open(t, f.around(first)))
+				entries, err := e.deps.Activity.Entries()
+				if err != nil || len(entries) == 0 {
+					t.Fatalf("recorded %+v, %v", entries, err)
+				}
+				if got.Steps != 2 || got.Frame != tc.frame || entries[0].Frame != tc.frame {
+					t.Errorf("answered %s, recorded the frame %q", got.raw, entries[0].Frame)
+				}
+			})
+		}
+
+		// A command of the account takes a while, in which a page can hide its
+		// frame.
+		t.Run("hidden while a command runs", func(t *testing.T) {
+			dir := t.TempDir()
+			ran, done := filepath.Join(dir, "ran"), filepath.Join(dir, "done")
+			store, err := e.deps.OpenStore(vault.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = (&vault.Service{Store: store}).Save(t.Context(), vault.Account{
+				Alias: alias, Origins: []string{f.page, f.cross}, Username: username, CreatedVia: vault.CreatedViaCLI,
+				PasswordCommand: fmt.Sprintf("touch %s; while [ ! -f %s ]; do sleep 0.05; done; echo %s",
+					vault.ShellQuote(ran), vault.ShellQuote(done), vault.ShellQuote(password)),
+			}, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, style := range map[string]string{
+				"invisible":    "visibility:hidden",
+				"transparent":  "opacity:0",
+				"off the page": "position:absolute;left:-9999px",
+			} {
+				t.Run(name, func(t *testing.T) {
+					_ = os.Remove(ran)
+					_ = os.Remove(done)
+					target, page := browser.Open(t, f.around(f.cross+"/signin"))
+					ctx, cancel := context.WithTimeout(t.Context(), toolTimeout)
+					defer cancel()
+					var got outcome
+					var err error
+					filled := make(chan struct{})
+					go func() {
+						defer close(filled)
+						got, err = e.runCLI(ctx, "fill", alias, "--target", page, "--no-submit")
+					}()
+					defer func() { cancel(); <-filled }()
+					eventually(t, "the command to run", func() bool {
+						_, err := os.Stat(ran)
+						return err == nil
+					})
+					browser.Eval(t, target, fmt.Sprintf(
+						`function () { document.querySelector("iframe").style.cssText = %q }`, style))
+					if err := os.WriteFile(done, nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+					<-filled
+					e.check(t, acrederr.NoField, "fill", got, err)
+				})
+			}
+		})
+
+		// Over CDP a call on the frame that the navigation takes is refused in
+		// words of its own, which are no failure. It does so most times.
+		t.Run("a page that leaves after the submit", func(t *testing.T) {
+			e.save(t, f.page, f.cross)
+			for range 10 {
+				// Of the named fields, so that no next step is waited for.
+				e.cli(t, "", "fill", alias, "--target", open(t, f.around(f.cross+"/leaves")),
+					"--only", "username,password", "--submit")
 			}
 		})
 

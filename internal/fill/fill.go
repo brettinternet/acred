@@ -438,7 +438,10 @@ type scriptReply struct {
 	Shown  []int  `json:"shown"` // the places of the shown frames
 	Index  int    `json:"index"` // the place of this frame, or -1
 	Web    bool   `json:"web"`   // the address of this frame is http or https
-	At     *int   `json:"at"`    // the place of the remembered frame while shown, or -1
+	// Sites are the origins of the shown frames' addresses, "" for one that is
+	// not http or https.
+	Sites []string `json:"sites"`
+	At    *int     `json:"at"` // the place of the remembered frame while shown, or -1
 }
 
 // session is one fill's realm and how far the step in it has come, which decides
@@ -449,17 +452,20 @@ type session struct {
 	// being filled, both only while that is a frame.
 	top   Realm
 	frame string
-	// framed is the first frame taken that is of another origin than its page.
-	framed    string
-	timeout   time.Duration
-	inPage    bool     // the secret may be in the page
-	wrote     bool     // the page was sent values to fill
-	cleared   bool     // the page confirmed that it cleared it again
-	submitted bool     // the form was submitted
-	pressed   bool     // acred may have pressed the submit button, and does not know the outcome
-	said      bool     // the failure already says all it is to say of the page
-	filled    []string // the fields of a step that wrote
-	revoked   bool     // the browser gave no access to the page
+	// got is the origin of the frame that got the password, or, with none given,
+	// of the one written to last, and "" where that is the page or a frame of
+	// its origin.
+	got         string
+	gotPassword bool
+	timeout     time.Duration
+	inPage      bool     // the secret may be in the page
+	wrote       bool     // the page was sent values to fill
+	cleared     bool     // the page confirmed that it cleared it again
+	submitted   bool     // the form was submitted
+	pressed     bool     // acred may have pressed the submit button, and does not know the outcome
+	said        bool     // the failure already says all it is to say of the page
+	filled      []string // the fields of a step that wrote
+	revoked     bool     // the browser gave no access to the page
 	// page is the origin that the page says it is, and only that of the one open
 	// tab, where a list of tabs had one.
 	page, only string
@@ -862,7 +868,6 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 		}
 		return Result{}, err
 	}
-	result.Frame = s.frame
 	if next != nil {
 		if err := next.judge(reply); err != nil {
 			return Result{}, err
@@ -1019,6 +1024,13 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 			return Result{}, err
 		}
 	}
+	// Every wait of the step is behind this, so a frame is looked at here, the
+	// last thing before the write: the page around it may have hidden it since.
+	if s.top != nil {
+		if err := check(); err != nil {
+			return Result{}, err
+		}
+	}
 	// Nothing is sent to the page once the time is up or the caller is gone, so
 	// this comes before the defer that clears it. What began in time may finish,
 	// since a half-filled page helps nobody.
@@ -1046,6 +1058,7 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 	}()
 
 	ctx, writing, s.wrote, s.filled = call, true, true, result.Filled
+	s.gave(args.Password != "")
 	reply, err = s.call(ctx, "fill", args)
 	if err != nil {
 		return Result{}, err

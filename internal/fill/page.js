@@ -1264,22 +1264,46 @@ function acred(op, arg) {
     }
   }
 
+  // Whether a frame that seen passes is also not inert, has more than nearly no
+  // size on the screen, transforms counted, and no inset clips it all away.
+  function reachable(frame) {
+    const boxOf = (node) => Element.prototype.getBoundingClientRect.call(node);
+    const { width, height } = boxOf(frame);
+    if (width <= 1 || height <= 1) return false;
+    const parentOf = getter(Node, "parentElement");
+    for (let node = frame; node; node = parentOf.call(node) ?? rootOf(node).host) {
+      if (Element.prototype.hasAttribute.call(node, "inert")) return false;
+      const inset = getComputedStyle(node).clipPath.match(/^inset\(([^)]*?)(?: round [^)]*)?\)/);
+      if (!inset) continue;
+      const box = boxOf(node);
+      const [top, right = top, bottom = top, left = right] = inset[1].split(" ");
+      const length = (side, of) =>
+        side.endsWith("%") ? (parseFloat(side) / 100) * of : parseFloat(side);
+      if (length(left, box.width) + length(right, box.width) >= box.width - 1) return false;
+      if (length(top, box.height) + length(bottom, box.height) >= box.height - 1) return false;
+    }
+    return true;
+  }
+
   // The places among this document's frames of those that a person can see, and
   // of the remembered one while it is among them. A browser counts no frame that
   // is in a shadow root.
   function frames() {
     const shown = [];
+    const sites = [];
     let at = -1;
     for (const el of document.querySelectorAll("iframe")) {
       for (let i = 0; i < window.length; i++) {
         if (window[i] !== el.contentWindow) continue;
         if (i === arg.keep) realm.kept = el;
-        if (!seen(el)) continue;
+        if (!seen(el) || !reachable(el)) continue;
         shown.push(i);
+        const web = !el.hasAttribute("srcdoc") && /^https?:/.test(el.src);
+        sites.push(web ? new URL(el.src).origin : "");
         if (el === realm.kept) at = i;
       }
     }
-    return { shown, at };
+    return { shown, sites, at };
   }
 
   // The place of this document's window among the frames of the main frame, or

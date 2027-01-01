@@ -51,7 +51,7 @@ func (f *Filler) inFrames(
 			if err = s.stillShown(ctx); err == nil {
 				got, err = s.call(ctx, "detect", args)
 				if !got.Empty && (err == nil || got.Code != "" && !got.NewPassword) {
-					s.took(origin.Origin)
+					s.frame = origin.Origin
 					return got, err
 				}
 			}
@@ -77,7 +77,7 @@ func (f *Filler) inFrames(
 	// Only the first frame to fill is held open: a second is ambiguous.
 	var found []candidate
 	var others []string
-	reached, loading := 0, false
+	reached, loading := map[int]bool{}, false
 	defer func() {
 		if len(found) > 0 && found[0].realm != s.realm {
 			_ = found[0].realm.Close()
@@ -94,7 +94,7 @@ func (f *Filler) inFrames(
 		if err != nil {
 			return false, err
 		}
-		reached++
+		reached[place.Index] = true
 		// A frame without an address of its own, such as about:srcdoc or a
 		// blob, is not filled, whatever origin it took from who made it. Nor is
 		// one with no origin, as a sandboxed one.
@@ -134,8 +134,7 @@ func (f *Filler) inFrames(
 	case loading:
 		return scriptReply{}, errLoading
 	case len(found) == 1:
-		s.realm, s.top = found[0].realm, main
-		s.took(found[0].origin)
+		s.realm, s.top, s.frame = found[0].realm, main, found[0].origin
 		if err := s.stillShown(ctx); err != nil {
 			return scriptReply{}, err
 		}
@@ -150,7 +149,7 @@ func (f *Filler) inFrames(
 			switch {
 			case len(others) > 0:
 				e.Details["frames"], e.Details["advice"] = others, adviceOtherFrame
-			case reached < len(shown.Shown):
+			case f.ungranted(ctx, s.timeout, shown, reached):
 				e.Details["advice"] = adviceUnreached
 			}
 		}
@@ -269,12 +268,34 @@ func (f *Filler) frameFilled(
 	return &acrederr.Error{Code: acrederr.NotPermitted, Message: "acred has no access to what the frame shows now"}
 }
 
-// took says that the session goes on in a frame of origin.
-func (s *session) took(origin string) {
-	s.frame = origin
-	if s.framed == "" && origin != s.page {
-		s.framed = origin
+// gave records that the document being filled was sent the values of a step,
+// and whether the password was one.
+func (s *session) gave(password bool) {
+	if s.gotPassword && !password {
+		return
 	}
+	s.got, s.gotPassword = "", password
+	if s.frame != s.page {
+		s.got = s.frame
+	}
+}
+
+// ungranted reports whether a shown frame that was not reached has an address of
+// a site that the browser has no access to, which a person can allow.
+func (f *Filler) ungranted(ctx context.Context, timeout time.Duration, shown scriptReply, reached map[int]bool) bool {
+	access, ok := f.Browser.(Access)
+	if !ok {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	for i, site := range shown.Sites {
+		if site != "" && i < len(shown.Shown) && !reached[shown.Shown[i]] &&
+			acrederr.IsCode(access.Permitted(ctx, []string{site}), acrederr.NotPermitted) {
+			return true
+		}
+	}
+	return false
 }
 
 // stillShown refuses a frame that the page has hidden, moved, or taken out, and
