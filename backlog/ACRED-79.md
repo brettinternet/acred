@@ -1,7 +1,7 @@
 ---
 id: ACRED-79
 title: Import accounts in the extension
-status: todo
+status: in-progress
 type: feature
 priority: low
 labels: [extension, security]
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:42:34Z
-updated: 2026-12-31T18:57:06Z
+updated: 2027-01-01T08:55:20Z
 ---
 
 Choose a file that another password manager exported in the extension's settings, and add its logins to acred after one approval.
