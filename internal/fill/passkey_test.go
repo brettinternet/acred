@@ -60,7 +60,10 @@ func (m mainPage) Call(_ context.Context, op string, arg any) (json.RawMessage, 
 		reply.Gone = nil
 	}
 	if op == "wait" {
-		reply.Requests = []passkeyRequest{{ID: 1, RP: m.p.rp, Challenge: "Y2hhbGxlbmdl", User: "dXNlcg", Allowed: m.p.allowed}}
+		reply.Requests = []passkeyRequest{{ID: 1, Challenge: "Y2hhbGxlbmdl", User: "dXNlcg", Allowed: m.p.allowed}}
+		if m.p.rp != "" {
+			reply.Requests[0].RP = &m.p.rp
+		}
 		if m.p.twice {
 			second := reply.Requests[0]
 			second.ID = 2

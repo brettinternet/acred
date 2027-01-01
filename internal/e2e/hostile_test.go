@@ -143,7 +143,8 @@ func TestPageWordsStayOutOfErrors(t *testing.T) {
 		{"mode=reply", false, "the page changed the request beyond reading"},
 		{"mode=cycle", false, "the passkey script failed at wait"},
 		{"mode=global", false, "the passkey script failed at start"},
-		{"mode=pending", true, "the passkey script failed at pending"},
+		// The step that asks whether the request still waits: "take" for a sign-in.
+		{"mode=pending", true, "the passkey script failed at "},
 		{"mode=answer", true, "the passkey script failed at answer"},
 		{"rp=PageWords.invalid", true, "the relying party ID is neither"},
 		{"mode=deep", false, "the page script failed at detect"},
@@ -196,7 +197,11 @@ func TestPageWordsStayOutOfErrors(t *testing.T) {
 						o = call()
 						return !strings.Contains(o.raw, `"waiting"`)
 					})
-					noPageWords(t, o, c.want)
+					want := c.want
+					if c.query == "mode=pending" {
+						want += map[string]string{"new-passkey": "pending", "passkey": "take"}[field]
+					}
+					noPageWords(t, o, want)
 				})
 			}
 		}

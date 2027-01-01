@@ -32,7 +32,11 @@ function acredPasskey(op, arg) {
     // Numbered from a random start, so that an answer for a request of an
     // earlier installation cannot go to one of this.
     const [first] = crypto.getRandomValues(new Uint32Array(1));
-    const h = { waiting: new Map(), next: first, until: Date.now() + ttl };
+    const h = { waiting: new Map(), reading: 0, next: first, until: Date.now() + ttl };
+    // Leaves once no call of the page waits, or is on the way to.
+    const idle = () => {
+      if (!h.waiting.size && !h.reading) h.remove();
+    };
 
     h.remove = () => {
       h.removed = true;
@@ -53,7 +57,7 @@ function acredPasskey(op, arg) {
       // not keep acred from learning that the page has the credential.
       if (error) entry.reject(error);
       else setTimeout(() => entry.resolve(credential));
-      if (!h.waiting.size) h.remove();
+      idle();
     };
     h.expire = () => {
       for (const id of [...h.waiting.keys()]) h.settle(id, declined());
@@ -65,28 +69,86 @@ function acredPasskey(op, arg) {
       const challenge = encode(publicKey.challenge);
       // An entry of another type matches no passkey, and still limits the list.
       const ids = (list) =>
-        Array.from(list ?? [], (c) => (c.type === "public-key" ? encode(c.id) : ""));
+        Array.from(list ?? [], (c) => (String(c.type) === "public-key" ? encode(c.id) : ""));
+      // Absent is the page's host. Any other value is a name, "null" included.
+      const name = (id) => (id === undefined ? null : String(id));
       if (method === "get") {
         return {
           challenge,
-          rp: String(publicKey.rpId ?? ""),
+          rp: name(publicKey.rpId),
           allowed: ids(publicKey.allowCredentials),
           verification: String(publicKey.userVerification ?? ""),
         };
       }
       return {
         challenge,
-        rp: String(publicKey.rp?.id ?? ""),
+        rp: name(publicKey.rp.id),
         user: encode(publicKey.user.id),
         // 0 is no algorithm.
-        algorithms: Array.from(publicKey.pubKeyCredParams ?? [], (p) =>
-          p.type === "public-key" ? Number(p.alg) : 0,
+        algorithms: Array.from(publicKey.pubKeyCredParams, (p) =>
+          String(p.type) === "public-key" ? p.alg | 0 : 0,
         ),
         excluded: Array.from(publicKey.excludeCredentials ?? [], (c) => encode(c.id)),
         verification: String(publicKey.authenticatorSelection?.userVerification ?? ""),
         attachment: String(publicKey.authenticatorSelection?.authenticatorAttachment ?? ""),
         credProps: Boolean(publicKey.extensions?.credProps),
       };
+    };
+
+    // Fails as the browser's own method would for options it cannot read. With
+    // an aborted signal it reads them and starts nothing. Its prototype's is
+    // called, which nothing that wrapped the page's has replaced.
+    const read = ({ publicKey, mediation, signal }) =>
+      CredentialsContainer.prototype[method]
+        .call(credentials, {
+          publicKey,
+          mediation,
+          // What is no signal is left for the browser to refuse.
+          signal:
+            signal === undefined || typeof signal?.addEventListener === "function"
+              ? AbortSignal.abort()
+              : signal,
+        })
+        .catch((error) => {
+          if (error.name !== "AbortError") throw error;
+        });
+
+    // The page's call, which waits for acred.
+    const hold = (options, aborted) => {
+      if (h.removed || Date.now() >= h.until) {
+        h.expire();
+        return original.call(credentials, options);
+      }
+      return new Promise((resolve, reject) => {
+        const { signal, publicKey } = options;
+        if (signal?.aborted) {
+          reject(signal.reason);
+          // Aborted while it was read, acred goes as for a call that waited.
+          if (!aborted) setTimeout(idle);
+          return;
+        }
+        const id = h.next++;
+        const request = { id, ...asked(publicKey) };
+        // A site aborts its earlier call just before it makes the next, which
+        // acred is still there to take.
+        const abort = () => {
+          const entry = h.waiting.get(id);
+          h.waiting.delete(id);
+          entry.cleanup();
+          entry.reject(signal.reason);
+          setTimeout(idle);
+        };
+        const timer = setTimeout(
+          () => h.settle(id, declined()),
+          Math.min(publicKey.timeout >>> 0 || ttl, h.until - Date.now()),
+        );
+        const cleanup = () => {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", abort);
+        };
+        signal?.addEventListener("abort", abort);
+        h.waiting.set(id, { request, resolve, reject, cleanup, claimedUntil: 0 });
+      });
     };
 
     const replacement = function (options) {
@@ -100,40 +162,11 @@ function acredPasskey(op, arg) {
       ) {
         return original.call(credentials, options);
       }
-      if (Date.now() >= h.until) {
-        h.expire();
-        return original.call(credentials, options);
-      }
-      return new Promise((resolve, reject) => {
-        const { signal, publicKey } = options;
-        if (signal?.aborted) {
-          reject(signal.reason);
-          return;
-        }
-        const id = h.next++;
-        const request = { id, ...asked(publicKey) };
-        // A site aborts its earlier call just before it makes the next, which
-        // acred is still there to take.
-        const abort = () => {
-          const entry = h.waiting.get(id);
-          h.waiting.delete(id);
-          entry.cleanup();
-          entry.reject(signal.reason);
-          setTimeout(() => {
-            if (!h.waiting.size) h.remove();
-          });
-        };
-        const timer = setTimeout(
-          () => h.settle(id, declined()),
-          Math.min(Number(publicKey.timeout) || ttl, h.until - Date.now()),
-        );
-        const cleanup = () => {
-          clearTimeout(timer);
-          signal?.removeEventListener("abort", abort);
-        };
-        signal?.addEventListener("abort", abort);
-        h.waiting.set(id, { request, resolve, reject, cleanup });
-      });
+      const aborted = options.signal?.aborted;
+      h.reading++;
+      return read(options)
+        .finally(() => h.reading--)
+        .then(() => hold(options, aborted));
     };
 
     // A call that is waiting has its own timer, which ends no later.
@@ -218,6 +251,9 @@ function acredPasskey(op, arg) {
     hook.expire();
     hook = undefined;
   }
+  // Whether another call of acred has the request to itself.
+  const claimed = (entry) => entry.claim !== arg.claim && Date.now() < entry.claimedUntil;
+  const entry = hook?.waiting.get(arg.id);
   switch (op) {
     case "wait":
       if (typeof credentials?.[method] !== "function") return { unsupported: true };
@@ -225,14 +261,29 @@ function acredPasskey(op, arg) {
       return { requests: Array.from(hook.waiting.values(), (entry) => entry.request) };
     case "pending":
       return { gone: !hook?.waiting.has(arg.id) };
-    case "answer": {
-      const entry = hook?.waiting.get(arg.id);
+    case "take":
+      // Hands the request to one call, until it gives it back or, should it die,
+      // the claim runs out.
+      if (!hook?.waiting.has(arg.id)) return { gone: true };
+      if (claimed(entry)) return { taken: true };
+      entry.claim = arg.claim;
+      entry.claimedUntil = Date.now() + arg.ttl;
+      return { gone: false };
+    case "release":
+      if (entry?.claim === arg.claim) entry.claimedUntil = 0;
+      return {};
+    case "answer":
       if (!entry) return { gone: true };
       hook.settle(arg.id, null, credential(arg, entry.request));
       return { gone: false };
-    }
     case "refuse":
-      hook?.settle(arg.id, new DOMException("acred refused the request", arg.name));
+      if (entry && !claimed(entry)) {
+        const message = "acred refused the request";
+        hook.settle(
+          arg.id,
+          arg.name === "TypeError" ? new TypeError(message) : new DOMException(message, arg.name),
+        );
+      }
       return {};
   }
   throw new Error("unknown operation");
