@@ -1,11 +1,11 @@
 ---
 id: ACRED-122
 title: Say that the connection was lost, not that the page changed
-status: todo
+status: in-progress
 type: bug
 priority: medium
 created: 2027-01-01T04:27:03Z
-updated: 2027-01-01T04:27:03Z
+updated: 2027-01-01T05:23:40Z
 ---
 
 When the connection to the debugging port is lost during a fill, acred says `navigated`, that the page changed, and to try again. The password may still be in the page, and nothing says so.

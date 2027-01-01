@@ -1,11 +1,11 @@
 ---
 id: ACRED-121
 title: Say what happened in the page when an account is withheld
-status: todo
+status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T04:05:18Z
-updated: 2027-01-01T04:05:18Z
+updated: 2027-01-01T05:23:37Z
 ---
 
 When an account is withheld from an agent because it changed during the call, the message that takes the place of the error says less than acred knows, or something that did not happen.

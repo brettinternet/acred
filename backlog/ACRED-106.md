@@ -1,11 +1,11 @@
 ---
 id: ACRED-106
 title: Say exactly when a page that blocks keeps what was filled
-status: todo
+status: in-progress
 type: docs
 priority: low
 created: 2027-01-01T01:13:01Z
-updated: 2027-01-01T01:13:01Z
+updated: 2027-01-01T05:23:34Z
 ---
 
 Small inaccuracies that the third verification of ACRED-92 at e81e7af found in the documents and the help.
