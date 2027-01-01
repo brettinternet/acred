@@ -98,6 +98,8 @@ acred account list                            # saved accounts and usernames, wi
 acred account edit github --name work         # rename it, without entering its secrets again
 acred account edit github --agents confirm    # ask you before an agent signs in with it
 acred account rm github                       # remove one, after asking
+acred backup accounts.acred                   # every account, in one encrypted file
+acred restore accounts.acred                  # bring them back, here or on another machine
 ```
 
 `--help` on any command lists the rest.
@@ -245,7 +247,8 @@ Sign in yourself, then run this, press the site's button for adding a passkey, a
 acred fill github --only new-passkey
 ```
 
-acred makes the private key and keeps it; the browser never has it. It tells the site that a user was
+acred makes the private key and keeps it; the browser never has it, and a
+[backup](#back-up-your-accounts) holds it too. It tells the site that a user was
 present, and verified where the site requires it, though nobody is there at that moment: adding the
 passkey is your consent. It uses ML-DSA where the site offers it; other algorithms are classical, and
 the result says so.
@@ -316,6 +319,22 @@ acred account add
 
 The accounts are only as protected as the key file, so deliver it apart from the data, for example as
 a CI or container secret. See [file store](docs/design.md#file-store).
+
+## Back up your accounts
+
+Make a backup. Accounts in the macOS keychain are marked for this device only and do not move to another
+Mac, so a lost Mac loses every generated password and TOTP secret:
+
+```sh
+acred backup accounts.acred     # every account, sealed with a passphrase
+acred restore accounts.acred    # try it: every account is the same, and nothing changes
+```
+
+The file holds passwords, TOTP secrets, and passkeys, and is as safe as its passphrase. It holds no
+token; save those again with `acred token add`. Try it after
+making it, since a passphrase mistyped the same way twice cannot be noticed. To move to another machine,
+copy the file there and restore it; restoring asks before it replaces an account or saves a command. See
+[backup](docs/design.md#backup).
 
 ## Choose the sites
 

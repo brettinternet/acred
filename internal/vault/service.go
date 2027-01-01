@@ -252,7 +252,8 @@ func (s *Service) ListOf(ctx context.Context, pageURL string, keep func(alias st
 	return summaries, nil
 }
 
-// records lists the items whose name keep accepts, and may list others. A store
+// records is the store's listing, for a caller that takes only the names keep
+// accepts, and may list others, so the caller still asks keep of each. A store
 // that reads them one by one passes over one it cannot read that keep refuses.
 func (s *Service) records(ctx context.Context, keep func(alias string) bool) ([]Record, error) {
 	if store, ok := s.Store.(interface {

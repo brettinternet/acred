@@ -24,6 +24,9 @@ type grant struct {
 	// accounts are the names of the accounts that listing, filling, and saving
 	// reach: to such a client there are no others. None is all of them.
 	accounts globs
+	// backup permits writing every account, secrets and all, to a backup, and
+	// restore comparing one with the store and writing it back.
+	backup, restore bool
 	// edit permits changing an account's setting for agents, and the choice for
 	// one of its sites.
 	edit bool
@@ -70,7 +73,9 @@ func (g grant) mayName(alias string) error {
 type shownAccount struct{ account *vault.AccountSummary }
 
 // The terminal is the person at their own shell.
-var terminalGrant = grant{list: true, fill: true, remove: true, rename: true, edit: true, save: savePolicy{unrestricted: true}}
+var terminalGrant = grant{
+	list: true, fill: true, remove: true, rename: true, edit: true, backup: true, restore: true, save: savePolicy{unrestricted: true},
+}
 
 // mcpGrant is the MCP server's: what --allow-save permits, and no removal.
 func mcpGrant(policy savePolicy) grant {
@@ -78,7 +83,7 @@ func mcpGrant(policy savePolicy) grant {
 }
 
 // operations is what every client of acred calls: list, fill, save, remove,
-// rename, edit, view, and reveal, each refused with not_permitted outside the client's
+// rename, edit, view, reveal, backup, and restore, each refused with not_permitted outside the client's
 // grant.
 type operations struct {
 	deps  Dependencies
@@ -297,6 +302,18 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 	if err != nil {
 		return none, err
 	}
+	// Before anything is asked: no account comes about whose command could not be
+	// approved again, as a restore of it would have to.
+	if account.HasCommand() && o.grant.loosen != nil {
+		whole, err := account.Validate(allowHTTP)
+		if err != nil {
+			return none, err
+		}
+		if !commandAskable(whole.Alias, whole.Origins, tokenNames(whole)) {
+			return none, notPermitted("the name, sites, and tokens are too long to ask your approval of; "+
+				"take a shorter name, or fewer sites or tokens", map[string]any{"alias": whole.Alias})
+		}
+	}
 	mayReplace := policy.mayReplace()
 	// The account that the person approved letting agents do more with.
 	var loosened *vault.AccountSummary
@@ -386,10 +403,7 @@ func (o operations) save(ctx context.Context, account vault.Account, allowHTTP b
 		if err := check(asked); err != nil {
 			return none, err
 		}
-		change := confirm.Change{
-			Operation: confirm.Save, Alias: account.Alias, Origins: account.Origins, Replaces: asked != nil,
-			Command: true, Tokens: slices.Compact(slices.Sorted(maps.Values(account.Tokens))),
-		}
+		change := commandSave(account.Alias, account.Origins, tokenNames(account), asked != nil)
 		if err := o.grant.loosen(ctx, change); err != nil {
 			return none, err
 		}
@@ -573,6 +587,16 @@ func (o operations) rename(ctx context.Context, alias, newAlias string, savedAt 
 	if newAlias == account.Alias {
 		return viewOf(account), nil
 	}
+	// A command is approved with the name, which has to leave room for the
+	// question. Only the secret says whether there is one.
+	whole, err := accounts.Reveal(ctx, account)
+	if err != nil {
+		return none, err
+	}
+	if whole.HasCommand() && !commandAskable(newAlias, whole.Origins, tokenNames(whole)) {
+		return none, notPermitted("this account runs a command, and the question to approve it would not fit "+
+			"with that name; take a shorter name", map[string]any{"alias": account.Alias})
+	}
 	if o.grant.approve != nil {
 		// Refused before the person is asked about it.
 		if err := accounts.Free(ctx, newAlias); err != nil {
@@ -599,4 +623,23 @@ func unchanged(asked, now *vault.AccountSummary) error {
 		return nil
 	}
 	return notPermitted("the account changed while you were asked; nothing was changed, so ask again", nil)
+}
+
+// commandSave is the question to save an account with a command.
+func commandSave(alias string, origins, tokens []string, replaces bool) confirm.Change {
+	return confirm.Change{
+		Operation: confirm.Save, Alias: alias, Origins: origins, Replaces: replaces, Command: true, Tokens: tokens,
+	}
+}
+
+// commandAskable reports whether that question can be shown whole, in the longest
+// form that an account may need: that of a replacement.
+func commandAskable(alias string, origins, tokens []string) bool {
+	_, err := commandSave(alias, origins, tokens, true).Text()
+	return err == nil
+}
+
+// tokenNames are the names of the tokens that a's commands get, each once.
+func tokenNames(a vault.Account) []string {
+	return slices.Compact(slices.Sorted(maps.Values(a.Tokens)))
 }

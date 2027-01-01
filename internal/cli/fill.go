@@ -32,6 +32,8 @@ type Dependencies struct {
 	OpenStore func(vault.Options) (vault.Store, error)
 	// store is the one the command line selected; see selectStore.
 	store storeSelection
+	// reach is what an acred command must add to reach that store, for remedies.
+	reach string
 	// OpenBrowser connects to the bound browser.
 	OpenBrowser func(ctx context.Context, binding Binding) (Browser, error)
 	// ProbeBrowser connects to the bound browser for doctor, writing nothing.

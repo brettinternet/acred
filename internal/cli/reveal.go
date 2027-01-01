@@ -69,7 +69,7 @@ func (o operations) view(ctx context.Context, alias string) (accountDetail, erro
 		case name == vault.FieldTOTP:
 			value.Secret, value.Command = true, account.TOTPCommand != ""
 		case name == vault.FieldPasskey:
-			// Its private key is never handed out.
+			// Its private key is never shown or copied.
 			value.Secret, value.Off = true, true
 		case name == vault.FieldPassword || slices.Contains(summary.SecretFields, name):
 			value.Secret, value.Command = true, name == vault.FieldPassword && account.PasswordCommand != ""
@@ -179,7 +179,8 @@ func (o operations) withheld() error {
 	return notPermitted(setting+" is deny · set it to confirm or allow", nil)
 }
 
-// askToReveal asks the person whether one secret value may be shown or copied.
+// askToReveal asks the person whether secrets may be handed out: one value to
+// show or copy, or all of them in a backup.
 func (o operations) askToReveal(ctx context.Context, change confirm.Change) error {
 	allow := " · set " + o.grant.secretsSetting + " to allow"
 	if _, err := change.Text(); err != nil {
@@ -199,6 +200,9 @@ func (o operations) askToReveal(ctx context.Context, change confirm.Change) erro
 	case errors.Is(err, extension.ErrQuestionOpen):
 		return notPermitted("another question is open; answer it, then try again", nil)
 	case errors.Is(err, errDeclined), errors.Is(err, errUnanswered):
+		if change.Operation == confirm.Backup {
+			return notPermitted("not approved", nil)
+		}
 		return notPermitted("not approved, so nothing was shown or copied", nil)
 	}
 	return notPermitted("acred cannot ask for a confirmation: "+err.Error(), nil)

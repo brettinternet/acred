@@ -193,12 +193,13 @@ Builds inject `main.buildVersion`, `main.buildCommit`, and `main.buildTime` via 
 - `acred-v<VERSION>-linux-x64.tar.gz`
 - `checksums.txt`
 
-A Linux archive contains `bin/acred`. A macOS archive contains:
+A Linux archive contains `bin/acred` and `bin/NOTICE`. A macOS archive contains:
 
 ```
 acred.app/Contents/Info.plist
 acred.app/Contents/MacOS/acred
 acred.app/Contents/Resources/AppIcon.icns
+acred.app/Contents/Resources/NOTICE
 acred.app/Contents/embedded.provisionprofile
 acred.app/Contents/_CodeSignature/CodeResources   signed releases only
 acred.app/Contents/CodeResources                  notarization ticket, signed releases only
