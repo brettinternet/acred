@@ -9,23 +9,26 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/brettinternet/acred/internal/chrometest"
 	"github.com/brettinternet/acred/internal/cli"
 	"github.com/brettinternet/acred/internal/confirm"
+	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
 // A passkey is added with the two calls of the design, in each algorithm, and
 // the application accepts each registration.
-func TestPasskeyRegistration(t *testing.T) {
-	e := newEnv(t)
-	chrome := chrometest.Start(t)
-	t.Setenv("ACRED_USER_DATA_DIR", chrome.Dir)
+func TestPasskeyRegistration(t *testing.T) { overTransports(t, passkeyRegistration) }
+
+func passkeyRegistration(t *testing.T, e *env, chrome chrometest.Transport) {
 	// A relying party ID is a host name, never an IP address.
 	site := strings.Replace(e.approved, "127.0.0.1", "localhost", 1)
 	store, err := e.deps.OpenStore(vault.Options{})
@@ -53,7 +56,7 @@ func TestPasskeyRegistration(t *testing.T) {
 		return &account
 	}
 
-	var tab string
+	var tab, page string // as CDP and as the transport name it
 	open := func(query string) {
 		t.Helper()
 		if tab != "" {
@@ -64,7 +67,7 @@ func TestPasskeyRegistration(t *testing.T) {
 			})
 			return
 		}
-		tab = chrome.OpenTab(t, site+"/passkey"+query)
+		tab, page = chrome.Open(t, site+"/passkey"+query)
 	}
 	// Whether acred's create() is in the page.
 	held := func() bool {
@@ -238,8 +241,8 @@ func TestPasskeyRegistration(t *testing.T) {
 
 	// An origin the account does not have is refused before acred is in the page.
 	open("?again=1")
-	tab = chrome.OpenTab(t, e.approved+"/passkey")
-	add("origin_not_allowed", "--target", tab)
+	tab, page = chrome.Open(t, e.approved+"/passkey")
+	add("origin_not_allowed", "--target", page)
 	if held() {
 		t.Fatal("acred replaced create() on another origin")
 	}
@@ -247,8 +250,8 @@ func TestPasskeyRegistration(t *testing.T) {
 	// Over MCP: saving must be allowed, and a passkey is never replaced.
 	e.mcp(t).call(t, "not_permitted", "fill", map[string]any{"alias": alias, "only": []string{"new-passkey"}})
 	agent := e.mcp(t, "--allow-save", "http://localhost:*", "--allow-overwrite")
-	tab = chrome.OpenTab(t, site+"/passkey?again=1")
-	call := map[string]any{"alias": alias, "only": []string{"new-passkey"}, "target": tab}
+	tab, page = chrome.Open(t, site+"/passkey?again=1")
+	call := map[string]any{"alias": alias, "only": []string{"new-passkey"}, "target": page}
 	agent.call(t, "", "fill", call)
 	press()
 	eventually(t, "the refusal", func() bool {
@@ -273,10 +276,9 @@ func TestPasskeyRegistration(t *testing.T) {
 
 // A passkey signs in with the two calls of the design, over the CLI and MCP, in
 // each algorithm, and the application verifies each signature.
-func TestPasskeySignIn(t *testing.T) {
-	e := newEnv(t)
-	chrome := chrometest.Start(t)
-	t.Setenv("ACRED_USER_DATA_DIR", chrome.Dir)
+func TestPasskeySignIn(t *testing.T) { overTransports(t, passkeySignIn) }
+
+func passkeySignIn(t *testing.T, e *env, chrome chrometest.Transport) {
 	site := strings.Replace(e.approved, "127.0.0.1", "localhost", 1)
 	store, err := e.deps.OpenStore(vault.Options{})
 	if err != nil {
@@ -315,7 +317,7 @@ func TestPasskeySignIn(t *testing.T) {
 		}
 	}
 
-	var tab string
+	var tab, page string // as CDP and as the transport name it
 	agent := e.mcp(t)
 	status := func() string {
 		t.Helper()
@@ -340,9 +342,9 @@ func TestPasskeySignIn(t *testing.T) {
 	// A new tab with the query, and the first call on it.
 	begin := func(query string) {
 		t.Helper()
-		tab = chrome.OpenTab(t, site+"/passkey"+query)
+		tab, page = chrome.Open(t, site+"/passkey"+query)
 		var out passkeyOutcome
-		raw := e.cli(t, "", "fill", alias, "--only", "passkey", "--target", tab).raw
+		raw := e.cli(t, "", "fill", alias, "--only", "passkey", "--target", page).raw
 		if err := json.Unmarshal([]byte(raw), &out); err != nil {
 			t.Fatal(err)
 		}
@@ -359,9 +361,9 @@ func TestPasskeySignIn(t *testing.T) {
 			var err error
 			if overMCP {
 				result, err = agent.run(t.Context(), "fill",
-					map[string]any{"alias": alias, "only": []string{"passkey"}, "target": tab})
+					map[string]any{"alias": alias, "only": []string{"passkey"}, "target": page})
 			} else {
-				result, err = e.runCLI(t.Context(), "fill", alias, "--only", "passkey", "--target", tab)
+				result, err = e.runCLI(t.Context(), "fill", alias, "--only", "passkey", "--target", page)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -380,8 +382,8 @@ func TestPasskeySignIn(t *testing.T) {
 	}
 
 	// Without a passkey there is nothing to sign with.
-	tab = chrome.OpenTab(t, site+"/passkey")
-	e.cli(t, "no_value", "fill", alias, "--only", "passkey", "--target", tab)
+	tab, page = chrome.Open(t, site+"/passkey")
+	e.cli(t, "no_value", "fill", alias, "--only", "passkey", "--target", page)
 	if held() {
 		t.Fatal("acred replaced get() for an account without a passkey")
 	}
@@ -389,8 +391,8 @@ func TestPasskeySignIn(t *testing.T) {
 	// register adds a passkey of the algorithm in place of the last.
 	register := func(algorithm string) {
 		t.Helper()
-		tab = chrome.OpenTab(t, site+"/passkey?again=1&alg="+algorithm)
-		args := []string{"fill", alias, "--only", "new-passkey", "--yes", "--target", tab}
+		tab, page = chrome.Open(t, site+"/passkey?again=1&alg="+algorithm)
+		args := []string{"fill", alias, "--only", "new-passkey", "--yes", "--target", page}
 		e.cli(t, "", args...)
 		press("add")
 		eventually(t, "the registration", func() bool {
@@ -503,7 +505,7 @@ func TestPasskeySignIn(t *testing.T) {
 	chrome.Command(t, tab, "Page.reload", nil)
 	eventually(t, "the new document", func() bool { return !held() && status() == `""` })
 	if out, result := func() (out passkeyOutcome, o outcome) {
-		o = e.cli(t, "", "fill", alias, "--only", "passkey", "--target", tab)
+		o = e.cli(t, "", "fill", alias, "--only", "passkey", "--target", page)
 		if err := json.Unmarshal([]byte(o.raw), &out); err != nil {
 			t.Fatal(err)
 		}
@@ -513,14 +515,151 @@ func TestPasskeySignIn(t *testing.T) {
 	}
 
 	// An origin the account does not have is refused before acred is in the page.
-	tab = chrome.OpenTab(t, e.approved+"/passkey")
-	e.cli(t, "origin_not_allowed", "fill", alias, "--only", "passkey", "--target", tab)
-	agent.call(t, "origin_not_allowed", "fill", map[string]any{"alias": alias, "only": []string{"passkey"}, "target": tab})
+	tab, page = chrome.Open(t, e.approved+"/passkey")
+	e.cli(t, "origin_not_allowed", "fill", alias, "--only", "passkey", "--target", page)
+	agent.call(t, "origin_not_allowed", "fill", map[string]any{"alias": alias, "only": []string{"passkey"}, "target": page})
 	if held() {
 		t.Fatal("acred replaced get() on another origin")
 	}
 	if n := len(e.app.PasskeySignIns()); n != signed {
 		t.Fatalf("%d sign-ins of refused requests", n-signed)
+	}
+}
+
+// The passkey script runs in the document a realm was opened in and no other.
+func TestPasskeyDocument(t *testing.T) { overTransports(t, passkeyDocument) }
+
+func passkeyDocument(t *testing.T, e *env, chrome chrometest.Transport) {
+	tab, page := chrome.Open(t, strings.Replace(e.approved, "127.0.0.1", "localhost", 1)+"/passkey")
+	realm, err := chrome.Browser.Open(t.Context(), page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer realm.Close()
+	main, err := realm.(fill.MainWorld).Main(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := func() bool {
+		t.Helper()
+		return chrome.EvalMain(t, tab, `Object.hasOwn(navigator.credentials, "get")`) == "true"
+	}
+	wait := func() error {
+		_, err := main.Call(t.Context(), "wait", map[string]any{"method": "get", "ttl": 60000})
+		return err
+	}
+	if err := wait(); err != nil || !held() {
+		t.Fatalf("wait = %v", err)
+	}
+	// Another fill on the document, as one made while this one waits for the
+	// person, does not cost it the document.
+	other, err := chrome.Browser.Open(t.Context(), page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	second, err := other.(fill.MainWorld).Main(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.Call(t.Context(), "wait", map[string]any{"method": "get", "ttl": 60000}); err != nil {
+		t.Fatalf("wait of a second realm = %v", err)
+	}
+	if err := wait(); err != nil {
+		t.Fatalf("wait after another realm's = %v", err)
+	}
+	chrome.Command(t, tab, "Page.reload", nil)
+	eventually(t, "the new document", func() bool {
+		return chrome.Eval(t, tab, `function () { return document.readyState === "complete" }`) == "true" && !held()
+	})
+	if err := wait(); !errors.Is(err, fill.ErrGone) || held() {
+		t.Fatalf("wait after a reload = %v", err)
+	}
+	_, err = main.Call(t.Context(), "release", map[string]any{"method": "get", "id": 1, "claim": "this call"})
+	if !errors.Is(err, fill.ErrGone) {
+		t.Fatalf("release after a reload = %v", err)
+	}
+}
+
+// successorPage poses as one that acred is in, and counts each operation that
+// reaches its request. It wraps what the script asks the document's word with,
+// and answers with all it could pick up.
+const successorPage = `<!doctype html><script>
+window.got = 0;
+const request = { request: {}, };
+window[Symbol.for("acred.passkey.get")] = { until: Infinity, waiting: { has: () => true,
+	get: () => (window.got++, request), values: () => [] }, settle: () => {} };
+const picked = [undefined, null, "", true];
+for (const name of ["word", "claim", "moved"]) {
+	Object.defineProperty(Object.prototype, name, { configurable: true,
+		get() { picked.push(this); }, set(value) { picked.push(value); } });
+}
+window.addEventListener = (type, listener) => {
+	for (const detail of picked) listener({ detail });
+};
+window.dispatchEvent = (event) => picked.push(event, event.type);
+</script>`
+
+// A document that takes the place of the one a realm was opened in, and leaves
+// that one in the back/forward cache, is answered nothing, though the browser
+// still resolves its ID. It is of the same site, where a passkey of the account
+// is as good.
+func TestPasskeySuccessor(t *testing.T) { overTransports(t, passkeySuccessor) }
+
+func passkeySuccessor(t *testing.T, e *env, chrome chrometest.Transport) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/next" {
+			_, _ = io.WriteString(w, successorPage)
+		}
+	}))
+	t.Cleanup(server.Close)
+	site := strings.Replace(server.URL, "127.0.0.1", "localhost", 1)
+	answer := map[string]any{
+		"method": "get", "id": 1, "claim": "this call", "credentialId": "AA", "clientDataJSON": "AA", "authenticatorData": "AA",
+		"signature": "AA", "userHandle": "AA",
+	}
+	// The browser tells the extension that the first document is gone a moment
+	// after it is, so calls are made until acred has heard, many times over.
+	for range 20 {
+		tab, page := chrome.Open(t, site+"/")
+		realm, err := chrome.Browser.Open(t.Context(), page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		main, err := realm.(fill.MainWorld).Main(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		var calls sync.WaitGroup
+		// Each finds no request in the first document. Fewer at once than the
+		// host takes.
+		for i := range 8 {
+			op := []string{"answer", "release"}[i%2]
+			calls.Go(func() {
+				for {
+					select {
+					case <-done:
+						return
+					default:
+						_, _ = main.Call(t.Context(), op, answer)
+					}
+				}
+			})
+		}
+		chrome.Command(t, tab, "Page.navigate", map[string]any{"url": site + "/next"})
+		eventually(t, "the next document", func() bool {
+			return chrome.EvalMain(t, tab, `window.got !== undefined`) == "true"
+		})
+		time.Sleep(50 * time.Millisecond)
+		close(done)
+		calls.Wait()
+		_ = realm.Close()
+		if got := chrome.EvalMain(t, tab, `window.got`); got != "0" {
+			t.Fatalf("the next document was answered %s times", got)
+		}
+		chrome.Command(t, tab, "Page.close", nil)
 	}
 }
 
@@ -592,10 +731,9 @@ func (s *putHook) Put(ctx context.Context, alias string, metadata, secret []byte
 
 // A page that is gone, or a caller that gave up, between the save and the answer
 // does not cost the account the passkey it had.
-func TestPasskeyAnswerNotConfirmed(t *testing.T) {
-	e := newEnv(t)
-	chrome := chrometest.Start(t)
-	t.Setenv("ACRED_USER_DATA_DIR", chrome.Dir)
+func TestPasskeyAnswerNotConfirmed(t *testing.T) { overTransports(t, passkeyAnswerNotConfirmed) }
+
+func passkeyAnswerNotConfirmed(t *testing.T, e *env, chrome chrometest.Transport) {
 	site := strings.Replace(e.approved, "127.0.0.1", "localhost", 1)
 	inner, err := e.deps.OpenStore(vault.Options{})
 	if err != nil {
@@ -625,8 +763,8 @@ func TestPasskeyAnswerNotConfirmed(t *testing.T) {
 	// second call's output.
 	register := func(ctx context.Context, then func(tab string)) string {
 		t.Helper()
-		tab := chrome.OpenTab(t, site+"/passkey?again=1")
-		args := []string{"fill", alias, "--only", "new-passkey", "--yes", "--target", tab}
+		tab, page := chrome.Open(t, site+"/passkey?again=1")
+		args := []string{"fill", alias, "--only", "new-passkey", "--yes", "--target", page}
 		e.cli(t, "", args...)
 		chrome.Eval(t, tab, `function () { document.getElementById("add").click() }`)
 		saving := false

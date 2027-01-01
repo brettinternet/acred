@@ -234,7 +234,8 @@ func LaunchWithoutDebugging(t *testing.T, address string, hosts ...string) (prof
 
 func startExtensionTransport(t *testing.T) Transport {
 	t.Helper()
-	x := StartExtension(t, "127.0.0.1")
+	// localhost too, where a passkey can be registered.
+	x := StartExtension(t, "127.0.0.1", "localhost")
 	return Transport{Chrome: x.Chrome, Browser: x.Client, Env: "ACRED_EXTENSION", Value: Instance}
 }
 

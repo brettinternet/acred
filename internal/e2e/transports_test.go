@@ -26,6 +26,20 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	}
 }
 
+// overTransports runs test once for each way of reaching a browser.
+func overTransports(t *testing.T, test func(*testing.T, *env, chrometest.Transport)) {
+	t.Helper()
+	for _, transport := range chrometest.Transports {
+		t.Run(transport.Name, func(t *testing.T) {
+			e := newEnv(t)
+			t.Chdir(t.TempDir())
+			browser := transport.Start(t)
+			t.Setenv(browser.Env, browser.Value)
+			test(t, e, browser)
+		})
+	}
+}
+
 func TestTransports(t *testing.T) {
 	for _, transport := range chrometest.Transports {
 		t.Run(transport.Name, func(t *testing.T) {

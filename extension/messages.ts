@@ -90,7 +90,7 @@ export interface Replies {
 export type HostRequest = { id: number } & (
   | { op: "pages"; args: { origins?: string[]; tab?: string } }
   | { op: "open"; args: { page: string; realm: string; tab?: string } }
-  | { op: "call"; args: { realm: string; op: string; arg?: unknown } }
+  | { op: "call"; args: { realm: string; op: string; arg?: unknown; main?: boolean } }
   | { op: "close"; args: { realm: string } }
 );
 

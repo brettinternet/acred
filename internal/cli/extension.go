@@ -187,7 +187,11 @@ func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 		client, err := extension.Dial(dialCtx, name)
 		cancel()
 		if err != nil {
-			warn(name+" is not connected", "start the browser of that instance, or ignore this if it was closed")
+			fix := "start the browser of that instance, or ignore this if it was closed"
+			if errors.Is(err, extension.ErrVersion) {
+				fix = extension.Fix(err)
+			}
+			warn(name+" is not connected", fix)
 		} else {
 			instance.Connected = true
 			if product, err := client.Product(ctx); err == nil && productShape.MatchString(product) {
@@ -208,7 +212,7 @@ func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 		result.Status, result.Code = statusFail, acrederr.BrowserUnavailable
 		result.Details["acred_script"] = fill.ScriptDigest()
 		result.Fix = "update the acred extension and acred to the same version, then reload the extension"
-		parts = append(parts, "the page script of "+strings.Join(differ, ", ")+" differs from acred's")
+		parts = append(parts, "the scripts of "+strings.Join(differ, ", ")+" differ from acred's")
 	}
 	setting, selectedBy := saveSetting(file)
 	result.Details["save"], result.Details["save_selected_by"] = setting, selectedBy

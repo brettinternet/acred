@@ -39,6 +39,7 @@ case "dom": Symbol.for = () => { throw new DOMException(words, "PageWordsError")
 case "class": Symbol.for = () => { throw new (class PageWords extends Error {})(); }; break;
 case "reject": then((resolve, reject) => reject(new Error(words))); break;
 case "number": then((resolve) => resolve(31337133713371337n)); break;
+case "bare": then((resolve) => resolve(words)); break;
 case "reply": then((resolve) => {
 	const reply = Object.create(null);
 	reply.requests = words;
@@ -124,8 +125,32 @@ func noPageWords(t *testing.T, o outcome, want string) {
 
 func TestPageWordsStayOutOfErrors(t *testing.T) {
 	e := newEnv(t)
-	chrome := chrometest.Start(t)
-	t.Setenv("ACRED_USER_DATA_DIR", chrome.Dir)
+	t.Chdir(t.TempDir())
+	pageWordsStayOut(t, e, chrometest.Transports[0].Start(t))
+}
+
+// The extension answers as CDP does, but where the comment on differs says.
+func TestPageWordsStayOutOfExtensionErrors(t *testing.T) {
+	e := newEnv(t)
+	t.Chdir(t.TempDir())
+	pageWordsStayOut(t, e, chrometest.Transports[1].Start(t))
+}
+
+func pageWordsStayOut(t *testing.T, e *env, chrome chrometest.Transport) {
+	t.Setenv(chrome.Env, chrome.Value)
+	// An injected function's result loses what JSON cannot hold, such as a cycle,
+	// and there is no start step. A coded failure after a signature says only that
+	// the answer was not confirmed.
+	differs := map[string]string{}
+	if chrome.Env == "ACRED_EXTENSION" {
+		differs = map[string]string{
+			"mode=cycle new-passkey":  `"waiting"`,
+			"mode=cycle passkey":      `"waiting"`,
+			"mode=global new-passkey": `"waiting"`,
+			"mode=global passkey":     `"waiting"`,
+			"mode=answer passkey":     "could not confirm that the page took the answer",
+		}
+	}
 	site, save := hostile(t, e)
 	agent := e.mcp(t, "--allow-save", "http://localhost:*", "--allow-overwrite")
 
@@ -141,6 +166,7 @@ func TestPageWordsStayOutOfErrors(t *testing.T) {
 		{"mode=reject", false, "the passkey script failed at wait"},
 		{"mode=number", false, "the passkey script failed at wait"},
 		{"mode=reply", false, "the page changed the request beyond reading"},
+		{"mode=bare", false, "the page changed the request beyond reading"},
 		{"mode=cycle", false, "the passkey script failed at wait"},
 		{"mode=global", false, "the passkey script failed at start"},
 		// The step that asks whether the request still waits: "take" for a sign-in.
@@ -160,20 +186,24 @@ func TestPageWordsStayOutOfErrors(t *testing.T) {
 			}
 			for _, over := range []string{"cli", "mcp"} {
 				t.Run(c.query+" "+field+" "+over, func(t *testing.T) {
+					want := c.want
+					if other, ok := differs[c.query+" "+field]; ok {
+						want = other
+					}
 					save(field == "passkey")
-					tab := chrome.OpenTab(t, site+"/?"+c.query)
+					tab, page := chrome.Open(t, site+"/?"+c.query)
 					call := func() outcome {
 						t.Helper()
 						var o outcome
 						var err error
 						if over == "mcp" {
-							args := map[string]any{"alias": "hostile", "target": tab}
+							args := map[string]any{"alias": "hostile", "target": page}
 							if only != nil {
 								args["only"] = only
 							}
 							o, err = agent.run(t.Context(), "fill", args)
 						} else {
-							args := []string{"fill", "hostile", "--target", tab}
+							args := []string{"fill", "hostile", "--target", page}
 							if only != nil {
 								args = append(args, "--only", field)
 							}
@@ -186,7 +216,7 @@ func TestPageWordsStayOutOfErrors(t *testing.T) {
 						return o
 					}
 					if !c.press {
-						noPageWords(t, call(), c.want)
+						noPageWords(t, call(), want)
 						return
 					}
 					noPageWords(t, call(), `"waiting"`)
@@ -197,7 +227,6 @@ func TestPageWordsStayOutOfErrors(t *testing.T) {
 						o = call()
 						return !strings.Contains(o.raw, `"waiting"`)
 					})
-					want := c.want
 					if c.query == "mode=pending" {
 						want += map[string]string{"new-passkey": "pending", "passkey": "take"}[field]
 					}
@@ -205,36 +234,5 @@ func TestPageWordsStayOutOfErrors(t *testing.T) {
 				})
 			}
 		}
-	}
-}
-
-// Through the extension only the page script runs, and a passkey is refused
-// before any script of it does.
-func TestPageWordsStayOutOfExtensionErrors(t *testing.T) {
-	e := newEnv(t)
-	t.Chdir(t.TempDir())
-	x := chrometest.StartExtension(t, "localhost")
-	t.Setenv("ACRED_EXTENSION", chrometest.Instance)
-	site, save := hostile(t, e)
-	agent := e.mcp(t, "--allow-save", "http://localhost:*", "--allow-overwrite")
-	save(true)
-	for _, c := range []struct{ query, want string }{
-		{"mode=deep", "the page script failed at detect"},
-		{"mode=error", "passkeys are not implemented through the extension"},
-	} {
-		t.Run(c.query, func(t *testing.T) {
-			x.OpenTab(t, site+"/?"+c.query)
-			if c.query == "mode=deep" {
-				noPageWords(t, e.cli(t, "browser_unavailable", "fill", "hostile"), c.want)
-				noPageWords(t, agent.call(t, "browser_unavailable", "fill", map[string]any{"alias": "hostile"}), c.want)
-				return
-			}
-			for _, field := range []string{"new-passkey", "passkey"} {
-				save(field == "passkey")
-				noPageWords(t, e.cli(t, "passkey_refused", "fill", "hostile", "--only", field), c.want)
-				noPageWords(t, agent.call(t, "passkey_refused", "fill",
-					map[string]any{"alias": "hostile", "only": []string{field}}), c.want)
-			}
-		})
 	}
 }

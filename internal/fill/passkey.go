@@ -250,7 +250,7 @@ func (f *Filler) hold(ctx context.Context, s *session, pageOrigin, method string
 	}
 	world, ok := s.realm.(MainWorld)
 	if !ok {
-		return none, passkeyRefused("passkeys are not implemented through the extension; use a browser with a debugging port")
+		return none, passkeyRefused("this browser connection offers no passkeys")
 	}
 
 	// The page's world is taken hold of between two readings of the origin, so

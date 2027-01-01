@@ -12,7 +12,7 @@ import type {
 } from "./messages";
 
 const HOST = "io.github.brettinternet.acred";
-const PROTOCOL = 4;
+const PROTOCOL = 5;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 // Below what the host reads, past which it would end.
@@ -71,9 +71,17 @@ export async function instanceName(): Promise<string> {
   return typeof name === "string" && name ? name : brand().split(" ").at(-1)!.toLowerCase();
 }
 
-// The digest of the page script's exact bytes, which are what is injected.
+// The digest of the exact bytes of page.js, which is injected as a file, and then
+// of passkey.js. The worker holds the latter's function from when it was loaded,
+// so one that the file no longer has gives no digest.
 export async function scriptDigest(): Promise<string> {
-  const bytes = await (await fetch(chrome.runtime.getURL("page.js"))).arrayBuffer();
+  const [page, passkey] = await Promise.all(
+    ["page.js", "passkey.js"].map(async (file) =>
+      (await fetch(chrome.runtime.getURL(file))).text(),
+    ),
+  );
+  if (!passkey!.includes(String(acredPasskey))) return "";
+  const bytes = new TextEncoder().encode(page! + passkey!);
   const sum = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(sum)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

@@ -430,7 +430,7 @@ func (r *relay) admit(c *hostConn, m message, args socketArgs) (out message, cod
 		}
 		forwarded = socketArgs{Realm: args.Realm}
 		if m.Op == opCall {
-			forwarded.Op, forwarded.Arg = args.Op, args.Arg
+			forwarded.Op, forwarded.Arg, forwarded.Main = args.Op, args.Arg, args.Main
 			// "fill" is the operation that writes secrets to the page.
 			c.realms[args.Realm] = wrote || args.Op == "fill"
 		} else {

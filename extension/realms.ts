@@ -1,9 +1,13 @@
-// Realms: the page script in one document each, for the host to call. Nothing
-// here may log a message or keep one: the arguments of a call hold secrets.
+// Realms: one document each, for the host to call, with the page script in the
+// isolated world and the passkey script in the page's own. Nothing here may log a
+// message or keep one: the arguments of a call hold secrets.
 
 import { Refusal, scriptDigest, toldDigest, type Operations } from "./host";
 import { overlaps, pattern } from "./origins";
 import { filling, type Fill } from "./person";
+
+// The function of passkey.js, to inject into a page.
+importScripts("passkey.js");
 
 interface Realm {
   tabId: number;
@@ -84,7 +88,7 @@ async function open({ page, realm, tab: asking }: Parameters<Operations["open"]>
     if (found !== toldDigest()) {
       throw new Refusal(
         "browser_unavailable",
-        "the extension's page script changed; reload the extension",
+        "the extension's scripts changed; reload the extension",
         { browser_script: found, acred_script: toldDigest() },
       );
     }
@@ -147,7 +151,53 @@ export function bind(port: chrome.runtime.Port): void {
   entry.connected!();
 }
 
-async function call({ realm, op, arg }: Parameters<Operations["call"]>[0]) {
+// Runs one operation of the passkey script in the page's own world, in the
+// realm's document. The function goes in whole each time, so the page is left no
+// name of it to replace. What it returns is the page's to choose, and the host's
+// to refuse; what it threw is not repeated.
+//
+// A document ID does not hold the script to its document: one that the browser
+// keeps to go back to still resolves, to whatever the tab shows now. So the
+// realm's content script, which only runs in that document, is told a word that
+// the function then requires of the document it finds itself in.
+async function inPage(entry: Realm, op: string, arg: object): Promise<unknown> {
+  const { tabId, documentId } = entry;
+  const target = { tabId, documentIds: [documentId!] };
+  const word = crypto.randomUUID();
+  await tell(entry, "word", word);
+  try {
+    const [injected] = await chrome.scripting.executeScript({
+      target,
+      world: "MAIN",
+      func: acredPasskey as () => void, // args are untyped
+      args: [op, { ...arg, word }],
+      injectImmediately: true,
+    });
+    // A script that threw has no result.
+    const result = injected?.result as unknown;
+    if (result !== null && result !== undefined) {
+      if (typeof result === "object" && "moved" in result) throw gone();
+      return result;
+    }
+  } catch (e) {
+    if (e instanceof Refusal) throw e;
+    // The error can be in the page's words.
+  }
+  // Rejects once the document is gone, and answers for none once it is left.
+  await tell(entry, "word", "");
+  throw new Refusal("browser_unavailable", `the passkey script failed at ${op}`);
+}
+
+// Sends an operation to the realm's content script, and waits for its answer.
+function tell(entry: Realm, op: string, arg: unknown): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const id = ++entry.next;
+    entry.calls.set(id, { op, resolve, reject });
+    entry.port!.postMessage({ id, op, arg });
+  });
+}
+
+async function call({ realm, op, arg, main }: Parameters<Operations["call"]>[0]) {
   const entry = realms.get(realm);
   const port = entry?.port;
   // The person can revoke the site while the realm is open.
@@ -157,10 +207,14 @@ async function call({ realm, op, arg }: Parameters<Operations["call"]>[0]) {
     close({ realm });
     throw revoked();
   }
+  if (!main) return tell(entry, op, arg);
   return new Promise((resolve, reject) => {
     const id = ++entry.next;
+    // Kept until it ends or the realm closes, which fails it.
     entry.calls.set(id, { op, resolve, reject });
-    port.postMessage({ id, op, arg });
+    void inPage(entry, op, arg as object)
+      .then(resolve, reject)
+      .finally(() => entry.calls.delete(id));
   });
 }
 

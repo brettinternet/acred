@@ -25,9 +25,20 @@ import (
 // with an error of the same kind, and nothing is signed or saved. In them c is a
 // challenge, and id the credential ID of the account's passkey.
 func TestPasskeyOptionsAsTheBrowserReadsThem(t *testing.T) {
+	overTransports(t, passkeyOptionsAsTheBrowserReadsThem)
+}
+
+// overTransports runs test once for each way of reaching a browser.
+func overTransports(t *testing.T, test func(*testing.T, chrometest.Transport)) {
+	t.Helper()
+	for _, transport := range chrometest.Transports {
+		t.Run(transport.Name, func(t *testing.T) { test(t, transport.Start(t)) })
+	}
+}
+
+func passkeyOptionsAsTheBrowserReadsThem(t *testing.T, chrome chrometest.Transport) {
 	site, accounts := passkeyAccount(t, &vault.MemoryStore{})
-	chrome := chrometest.Start(t)
-	filler := &fill.Filler{Browser: chrome.Client, Accounts: accounts}
+	filler := &fill.Filler{Browser: chrome.Browser, Accounts: accounts}
 
 	// What the browser answers, by itself, to each: the name of its error, or
 	// "accepted" while it waits for a passkey. Each is the members of publicKey
@@ -140,9 +151,9 @@ func TestPasskeyOptionsAsTheBrowserReadsThem(t *testing.T) {
 	// acred in the page before the call and answers it after.
 	run := func(t *testing.T, method, options, want string, fillOnce func(tab string)) string {
 		t.Helper()
-		tab := chrome.OpenTab(t, site)
+		tab, page := chrome.Open(t, site)
 		if fillOnce != nil {
-			fillOnce(tab)
+			fillOnce(page)
 		}
 		chrome.EvalMain(t, tab, `{
 			const c = new Uint8Array(32), id = new TextEncoder().encode("credential");
@@ -157,7 +168,7 @@ func TestPasskeyOptionsAsTheBrowserReadsThem(t *testing.T) {
 		deadline := time.Now().Add(10 * time.Second)
 		for {
 			if fillOnce != nil {
-				fillOnce(tab)
+				fillOnce(page)
 			}
 			if want == "accepted" {
 				return ended(500)
@@ -180,8 +191,8 @@ func TestPasskeyOptionsAsTheBrowserReadsThem(t *testing.T) {
 				want = "ok"
 			}
 			signed := false
-			got := run(t, method, whole, want, func(tab string) {
-				opts.TargetID = tab
+			got := run(t, method, whole, want, func(page string) {
+				opts.TargetID = page
 				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 				defer cancel()
 				result, err := filler.Fill(ctx, opts)
@@ -270,19 +281,23 @@ func (s *readHook) Get(ctx context.Context, alias string) ([]byte, []byte, error
 
 // One request of a page is signed by one call, and a call that died holding the
 // request does not keep it from a later one.
-func TestPasskeyRequestIsSignedOnce(t *testing.T) {
+func TestPasskeyRequestIsSignedOnce(t *testing.T) { overTransports(t, passkeyRequestIsSignedOnce) }
+
+func passkeyRequestIsSignedOnce(t *testing.T, chrome chrometest.Transport) {
 	store := &readHook{}
 	site, accounts := passkeyAccount(t, store)
-	chrome := chrometest.Start(t)
+	pages := map[string]string{} // by tab, the ID the transport gives it
 	// Two of them share the browser and the store, and nothing else.
 	fillOnce := func(tab string) (fill.Result, error) {
-		filler := &fill.Filler{Browser: chrome.Client, Accounts: accounts}
-		return filler.Fill(t.Context(), fill.Options{Alias: "site", Only: []string{vault.FieldPasskey}, TargetID: tab})
+		filler := &fill.Filler{Browser: chrome.Browser, Accounts: accounts}
+		return filler.Fill(t.Context(),
+			fill.Options{Alias: "site", Only: []string{vault.FieldPasskey}, TargetID: pages[tab]})
 	}
 	// begin returns a tab whose page waits for a passkey.
 	begin := func() string {
 		t.Helper()
-		tab := chrome.OpenTab(t, site)
+		tab, page := chrome.Open(t, site)
+		pages[tab] = page
 		if _, err := fillOnce(tab); err != nil {
 			t.Fatal(err)
 		}
@@ -317,17 +332,42 @@ func TestPasskeyRequestIsSignedOnce(t *testing.T) {
 	signed(tab)
 	refused(other)
 
-	// A call that died holding the request, as a killed process does.
+	// A call that died holding the request, as a killed process does: it takes
+	// the request, and its realm closes with nothing given back.
 	tab = begin()
-	acred := func(op, arg string) string {
-		return chrome.EvalMain(t, tab, "("+fill.PasskeyScript+`)("`+op+`", {method: "get", `+arg+`})`)
+	realm, err := chrome.Browser.Open(t.Context(), pages[tab])
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, err := realm.(fill.MainWorld).Main(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	acred := func(op string, args map[string]any) json.RawMessage {
+		t.Helper()
+		args["method"] = "get"
+		reply, err := main.Call(t.Context(), op, args)
+		if err != nil {
+			t.Fatalf("%s: %v", op, err)
+		}
+		return reply
 	}
 	var waiting struct{ Requests []struct{ ID int } }
-	if err := json.Unmarshal([]byte(acred("wait", "ttl: 60000")), &waiting); err != nil || len(waiting.Requests) != 1 {
-		t.Fatalf("waiting = %+v, %v", waiting, err)
+	reply := acred("wait", map[string]any{"ttl": 60000})
+	if err := json.Unmarshal(reply, &waiting); err != nil || len(waiting.Requests) != 1 {
+		t.Fatalf("waiting = %s, %v", reply, err)
 	}
-	acred("take", fmt.Sprintf(`id: %d, claim: "dead", ttl: 1000`, waiting.Requests[0].ID))
-	_, err := fillOnce(tab)
+	acred("take", map[string]any{"id": waiting.Requests[0].ID, "claim": "dead", "ttl": 1000})
+	if err := realm.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Its release, should it still come, ends in an error that fill drops.
+	_, err = main.Call(t.Context(), "release",
+		map[string]any{"method": "get", "id": waiting.Requests[0].ID, "claim": "dead"})
+	if err == nil {
+		t.Fatal("released over a closed realm")
+	}
+	_, err = fillOnce(tab)
 	refused(err)
 	time.Sleep(1100 * time.Millisecond)
 	signed(tab)

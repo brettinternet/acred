@@ -24,7 +24,7 @@ const (
 	// HostName names the native messaging host.
 	HostName = "io.github.brettinternet.acred"
 
-	protocolVersion = 4
+	protocolVersion = 5
 )
 
 const (
@@ -70,6 +70,9 @@ type socketArgs struct {
 	Realm   string          `json:"realm,omitempty"`   // call, close; given to open by the host
 	Op      string          `json:"op,omitempty"`      // call
 	Arg     json.RawMessage `json:"arg,omitempty"`     // call
+	// Main has a call run the passkey script in the page's own world, in place of
+	// the page script.
+	Main bool `json:"main,omitempty"` // call
 	// Tab marks an operation of a fill the person started, which may use the
 	// access their click gave to that tab. Only the host sets it, on its own
 	// connection: forward builds what it sends, so none comes from the socket.
@@ -78,7 +81,7 @@ type socketArgs struct {
 
 type hello struct {
 	Protocol int    `json:"protocol"`
-	Script   string `json:"script"` // the SHA-256 digest of the page script
+	Script   string `json:"script"` // the digest of the scripts, as fill.ScriptDigest
 	Name     string `json:"name"`
 	Product  string `json:"product"` // as CDP names it, such as Chromium/159.0.0.0
 }
