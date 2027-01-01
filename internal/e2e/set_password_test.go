@@ -464,6 +464,23 @@ func TestPersonFillsAgainAfterAChange(t *testing.T) {
 		t.Fatal("made another password")
 	}
 	p.untold(t, made)
+
+	// Choosing the account fills what was not filled, so another is made next.
+	p.visit(t, id, "/change", takesAway)
+	p.changePassword(t, alias)
+	approve(t)
+	p.shows(t, "The new password is saved, but", "Restore old password")
+	unset := p.stored(t, alias).Password
+	p.visit(t, id, "/login", "")
+	p.choose(t, alias)
+	p.closes(t)
+	p.visit(t, id, "/change", "")
+	p.changePassword(t, alias)
+	approve(t)
+	p.closes(t)
+	if p.stored(t, alias).Password == unset {
+		t.Fatal("filled the same password again, and made none")
+	}
 }
 
 // TestPersonChangesTwoPasswordsInTurn presses "Change password" for two accounts

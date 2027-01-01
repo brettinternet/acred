@@ -326,6 +326,10 @@ export async function fill(
       left = "values may still be in the page";
       const answered = await ask("fill", { tab: running.tab, alias });
       error = answered.error;
+      // What was saved and not filled is filled now, so "Change password" makes another.
+      if (answered.result?.filled?.some((field) => field.endsWith("password"))) {
+        unfilled.delete(answered.result.alias);
+      }
       choose =
         atOnce && ["ambiguous_account", "no_matching_account"].includes(error?.code as string);
       // A sign-in that got past its first page says how it ended. One that did
