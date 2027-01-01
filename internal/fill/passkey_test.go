@@ -517,3 +517,81 @@ func TestPasskeyNotUndone(t *testing.T) {
 		}
 	}
 }
+
+// A fill that named no account says nothing of the failure's own text once the
+// account was turned off for agents during the question, however that text
+// holds the name.
+func TestPasskeyOfADeniedAccountIsNotNamed(t *testing.T) {
+	const alias = "payroll"
+	fx := newFixture(t)
+	page := &pageWorld{fakeBrowser: fx.browser}
+	fx.filler.Browser = page
+	accounts := fx.filler.Accounts
+	for _, other := range []string{"site", "plain"} {
+		if err := accounts.Delete(t.Context(), other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := vault.Account{Alias: alias, Password: testPassword, CreatedVia: vault.CreatedViaCLI}
+	saved.Origins = []string{"https://example.com"}
+	if err := accounts.Save(t.Context(), saved, false); err != nil {
+		t.Fatal(err)
+	}
+	set := func(agents string) {
+		t.Helper()
+		summary, err := accounts.Lookup(t.Context(), alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := accounts.SetAgents(t.Context(), summary, agents); err != nil {
+			t.Fatal(err)
+		}
+	}
+	options := func(only string) Options {
+		return Options{
+			Only:      []string{only},
+			Authorize: func(vault.AccountSummary) error { return nil },
+			Replace:   func(context.Context, vault.AccountSummary) error { return nil },
+		}
+	}
+	if _, err := fx.filler.Fill(t.Context(), options(FieldNewPasskey)); err != nil {
+		t.Fatal(err)
+	}
+	unnamed := func(e *acrederr.Error) {
+		t.Helper()
+		data, err := json.Marshal([]any{e.Message, e.Details})
+		if err != nil || strings.Contains(string(data), alias) {
+			t.Errorf("failure = %s, %v", data, err)
+		}
+	}
+	for _, only := range []string{vault.FieldPassword, vault.FieldPasskey, FieldNewPasskey} {
+		set(vault.AgentsConfirm)
+		opts := options(only)
+		fx.browser.steps["detect"] = step{reply: scriptReply{Filled: []string{only}}}
+		opts.Approve = func(context.Context, vault.AccountSummary, string) error {
+			set(vault.AgentsDeny)
+			return &acrederr.Error{
+				Code: acrederr.NotPermitted, Message: "run acred fill " + alias + ", or remove '" + alias + "'",
+				Details: map[string]any{"advice": "acred account rm " + alias},
+				Err:     errors.New(alias),
+			}
+		}
+		_, err := fx.filler.Fill(t.Context(), opts)
+		e := wantError(t, err, acrederr.NotPermitted)
+		unnamed(e)
+		if cause := errors.Unwrap(e); cause != nil {
+			t.Errorf("cause = %v", cause)
+		}
+	}
+	// What became of the keys is still said.
+	set(vault.AgentsConfirm)
+	opts := options(FieldNewPasskey)
+	opts.Approve = func(context.Context, vault.AccountSummary, string) error { return nil }
+	page.gone, page.during = true, func() { set(vault.AgentsDeny) }
+	_, err := fx.filler.Fill(t.Context(), opts)
+	e := wantError(t, err, acrederr.PasskeyRefused)
+	unnamed(e)
+	if !strings.Contains(e.Message, "old passkey was kept") {
+		t.Errorf("message = %q", e.Message)
+	}
+}

@@ -375,7 +375,10 @@ type session struct {
 	realm     Realm
 	timeout   time.Duration
 	inPage    bool // the secret may be in the page
+	wrote     bool // the page was sent values to fill
 	submitted bool // the form was submitted
+	// passkey is what became of a passkey request or key, naming no account.
+	passkey string
 }
 
 // call runs one operation of the page script within the call deadline.
@@ -446,6 +449,49 @@ func ofAccount(alias string, err error) error {
 	return &refusal
 }
 
+// listed reports whether a list would still tell an agent of the account that was
+// picked: it is there, and is not turned off for agents.
+func (f *Filler) listed(ctx context.Context, alias string, timeout time.Duration) bool {
+	// The failure may be that the call ran out.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+	account, err := f.Accounts.Lookup(ctx, alias)
+	return err == nil && account.Agents != vault.AgentsDeny
+}
+
+// withheld is all an agent is told of a failure once it may not be told the name
+// of the account: the code, the inputs found, and what the session knows of the
+// page and the passkey. Nothing else of err is kept, its text and cause
+// included, since any of it may name the account.
+func (s *session) withheld(err error) error {
+	refusal := &acrederr.Error{Code: "error", Details: map[string]any{}}
+	if coded, ok := errors.AsType[*acrederr.Error](err); ok {
+		refusal.Code = coded.Code
+		if found, ok := coded.Details["found"]; ok {
+			refusal.Details["found"] = found
+		}
+	}
+	var became string
+	switch {
+	case s.passkey != "":
+		became = s.passkey
+	case refusal.Code == acrederr.SubmitBlocked:
+		became = "the browser blocked the submit"
+	case s.submitted:
+		became, refusal.Details["submitted"] = "the form was submitted", true
+	case s.wrote:
+		became = "the form may have been submitted"
+	default:
+		became, refusal.Details["submitted"] = "nothing was filled or submitted", false
+	}
+	if s.inPage {
+		became += "; the values may still be in the page"
+	}
+	refusal.Message = "the account was turned off for agents, removed, or renamed during this call, " +
+		"or can no longer be read; " + became
+	return refusal
+}
+
 // Fill fills an account's values into one tab and, unless told not to, submits.
 func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err error) {
 	s := &session{timeout: f.CallTimeout}
@@ -472,9 +518,16 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}
 
 	var account vault.AccountSummary
-	// The shortcut and the menu name no account, so a refusal says which.
+	// The shortcut and the menu name no account, so a refusal says which. An
+	// agent that named none is not told of one that was turned off for agents, or
+	// removed or renamed, since it was picked: no list would tell it.
 	defer func() {
-		if _, coded := errors.AsType[*acrederr.Error](err); coded && opts.Alias == "" && account.Alias != "" {
+		if err == nil || opts.Alias != "" || account.Alias == "" {
+			return
+		}
+		if !opts.Person && !f.listed(ctx, account.Alias, s.timeout) {
+			err = s.withheld(err)
+		} else if _, coded := errors.AsType[*acrederr.Error](err); coded {
 			err = ofAccount(account.Alias, err)
 		}
 	}()
@@ -717,6 +770,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 	}()
 
 	ctx, writing = call, true
+	s.wrote = true
 	reply, err = s.call(ctx, "fill", args)
 	if err != nil {
 		return Result{}, err
