@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,14 @@ type fakeClient struct {
 	told     error         // why the checks were told the store failed
 	fills    []fill.Options
 	refusals []error // of the next fills
+	values   []Value // of any account
+	secrets  map[string]Revealed
+}
+
+func (c *fakeClient) View(context.Context, string) ([]Value, error) { return c.values, nil }
+
+func (c *fakeClient) Reveal(_ context.Context, _, field string, _ bool) (Revealed, error) {
+	return c.secrets[field], nil
 }
 
 func (c *fakeClient) Accounts(context.Context) ([]vault.AccountSummary, error) {
@@ -62,6 +71,9 @@ func (c *fakeClient) Checks(_ context.Context, readErr error) []Check {
 	return c.checks
 }
 
+// sentToTerminal is what drive saw the program send to the clipboard.
+var sentToTerminal []string
+
 // drive runs cmd and what follows from it, leaving behind any command that does
 // not return at once, as a hung call and the next poll do not.
 func drive(t *testing.T, m *model, cmd tea.Cmd) {
@@ -78,6 +90,10 @@ func drive(t *testing.T, m *model, cmd tea.Cmd) {
 				drive(t, m, c)
 			}
 			return
+		}
+		// What would be written to the terminal as OSC 52.
+		if fmt.Sprintf("%T", msg) == "tea.setClipboardMsg" {
+			sentToTerminal = append(sentToTerminal, fmt.Sprint(msg))
 		}
 		_, next := m.Update(msg)
 		drive(t, m, next)
@@ -253,7 +269,9 @@ func TestHiddenCharactersAreEscaped(t *testing.T) {
 		browser: Browser{Name: hostile},
 		checks:  []Check{{Name: "store", Status: StatusFail, Message: hostile, Fix: hostile}},
 	})
-	for _, keys := range [][]string{nil, {"/", "a", "enter"}, {"s"}} {
+	m.client.(*fakeClient).values = []Value{{Name: hostile, Value: hostile}}
+	m.client.(*fakeClient).secrets = map[string]Revealed{hostile: {Value: hostile, Secret: true}}
+	for _, keys := range [][]string{nil, {"o"}, {"v"}, {"esc", "/", "a", "enter"}, {"s"}} {
 		press(t, m, keys...)
 		view := m.View().Content
 		for _, raw := range []string{"\x1b]", "\x1b[2J", "\x07", "\u202e", "\u200b"} {
@@ -274,6 +292,8 @@ func TestEveryRowFits(t *testing.T) {
 	list[1].Origins = []string{"https://" + long, "http://localhost:*"}
 	client := &fakeClient{
 		accounts: list,
+		values:   []Value{{Name: "username", Value: long}, {Name: long, Secret: true, Command: true, Off: true}},
+		secrets:  map[string]Revealed{long: {Value: long + long, Secret: true}},
 		browser:  Browser{Name: "Chrome 159", Pages: []fill.Page{{URL: "https://github.example"}}},
 		checks:   []Check{{Name: "store", Status: StatusFail, Code: acrederr.StoreUnavailable, Message: long, Fix: "run " + long}},
 	}
@@ -282,6 +302,7 @@ func TestEveryRowFits(t *testing.T) {
 			for name, keys := range map[string][]string{
 				"list": nil, "second": {"j"}, "filter": {"/", "a"}, "status": {"s"},
 				"status end": {"s", "G"}, "help": {"?"}, "help end": {"?", "G"},
+				"account": {"o"}, "account shown": {"o", "j", "v"}, "account copied": {"o", "j", "y"},
 			} {
 				for _, failed := range []bool{false, true} {
 					client.err, client.tabsErr = nil, nil
@@ -354,6 +375,116 @@ func TestFillAsksForWhatWasChosen(t *testing.T) {
 	press(t, m, "enter")
 	if text := screenText(m); !strings.Contains(text, "no_matching_tab · no tab") {
 		t.Fatalf("no failure:\n%s", text)
+	}
+}
+
+// A copied value is never drawn, a shown one is gone when its time is over or
+// the account is left, and a secret does not stay on the clipboard.
+func TestSecretsDoNotStay(t *testing.T) {
+	const password, code = "hunter2-made-up", "492817" // gitleaks:allow (test fixture)
+	client := &fakeClient{
+		accounts: accounts(t, "github"),
+		values:   []Value{{Name: "username", Value: "ann"}, {Name: "password", Secret: true}, {Name: "totp", Secret: true}},
+		secrets: map[string]Revealed{
+			"username": {Value: "ann"},
+			"password": {Value: password, Secret: true},
+		},
+	}
+	m := start(t, client)
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	pass := func(d time.Duration) {
+		now = now.Add(d)
+		_, cmd := m.Update(secondMsg{})
+		drive(t, m, cmd)
+	}
+	drawn := func(value string) bool {
+		text := screenText(m)
+		return strings.Contains(text, value) || strings.Contains(text, grouped(value))
+	}
+	sent := func(want ...string) {
+		t.Helper()
+		if !reflect.DeepEqual(sentToTerminal, want) {
+			t.Fatalf("sent %q, want %q", sentToTerminal, want)
+		}
+		sentToTerminal = nil
+	}
+	sentToTerminal = nil
+
+	press(t, m, "y", "p")
+	if drawn(password) || !strings.Contains(screenText(m), "terminal's clipboard · clears in 45s") {
+		t.Fatalf("after a copy:\n%s", screenText(m))
+	}
+	sent(password)
+	// A second copy starts the time again.
+	pass(30 * time.Second)
+	press(t, m, "p")
+	pass(30 * time.Second)
+	sent(password)
+	pass(15 * time.Second)
+	sent(" ")
+	// A username stays.
+	press(t, m, "p", "u")
+	pass(time.Minute)
+	sent(password, "ann")
+
+	// Shown, then gone: after 45 seconds, when its code ends, and on leaving.
+	for _, tc := range []struct {
+		field, value string
+		stays        time.Duration
+	}{{"password", password, 44 * time.Second}, {"totp", code, 19 * time.Second}} {
+		m.account.cursor = slices.IndexFunc(client.values, func(v Value) bool { return v.Name == tc.field })
+		client.secrets["totp"] = Revealed{Value: code, Secret: true, Until: now.Add(20 * time.Second)}
+		press(t, m, "v")
+		pass(tc.stays)
+		if !drawn(tc.value) {
+			t.Fatalf("%s is not shown:\n%s", tc.field, screenText(m))
+		}
+		pass(time.Second)
+		if drawn(tc.value) || m.shown != nil {
+			t.Fatalf("%s is still shown:\n%s", tc.field, screenText(m))
+		}
+	}
+	for _, leave := range [][]string{{"?", "esc"}, {"s", "esc", "y"}, {"esc", "y"}} {
+		m.account.cursor = 1
+		press(t, m, "v")
+		if !drawn(password) {
+			t.Fatalf("not shown:\n%s", screenText(m))
+		}
+		press(t, m, leave[0])
+		if drawn(password) || m.shown != nil {
+			t.Fatalf("%s keeps it:\n%s", leave[0], screenText(m))
+		}
+		press(t, m, leave[1:]...)
+		if drawn(password) {
+			t.Fatalf("%v brings it back:\n%s", leave, screenText(m))
+		}
+	}
+
+	// The space of the 45 seconds is Run's to write until it has had time to be
+	// written, since a program that quits drops it.
+	press(t, m, "p")
+	pass(45 * time.Second)
+	if !m.clipboard.Clear(0) {
+		t.Fatal("a quit would not clear what is being cleared")
+	}
+	pass(time.Second)
+	if m.clipboard.Clear(0) {
+		t.Fatal("a quit would clear again")
+	}
+
+	// Quitting leaves the clearing to Run, which writes it however many keys come.
+	press(t, m, "p")
+	q := tea.KeyPressMsg{Text: "q", Code: 'q'}
+	_, first := m.Update(q)
+	if _, second := m.Update(q); second != nil {
+		t.Fatalf("a second q runs %T", second())
+	}
+	if _, ok := first().(tea.QuitMsg); !ok {
+		t.Fatalf("q runs %T", first())
+	}
+	if !m.clipboard.Clear(0) {
+		t.Fatal("nothing is left for Run to clear")
 	}
 }
 

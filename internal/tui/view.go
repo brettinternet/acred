@@ -14,20 +14,32 @@ import (
 
 // View draws the screen, no row wider than the window.
 func (m *model) View() tea.View {
-	var body []string
+	var body, notice []string
+	left, height := m.statusLeft(), m.bodyRows()
+	// What the account says is read whole: where it was copied, and why not. The
+	// account is drawn above it, so that it covers no part of a shown value.
+	if m.screen == accountScreen && !m.filtering && m.revealing == nil &&
+		(m.failed != nil || m.done != "" || m.copied != nil) && spansWidth(left) > m.width-1 {
+		notice, left = m.notice(height, left), nil
+		height -= len(notice)
+	}
 	switch m.screen {
 	case statusScreen:
 		body = m.pageBody("status", m.statusLines())
 	case helpScreen:
 		body = m.pageBody("keyboard shortcuts", m.helpLines())
+	case accountScreen:
+		body = m.accountBody(height)
+		if notice != nil {
+			for len(body) < height {
+				body = append(body, "")
+			}
+			body = append(body[:height], notice...)
+		}
 	default:
 		body = m.listBody()
 		if m.panel != nil {
-			height := m.height - 2 // title and status
-			if m.gap() {
-				height--
-			}
-			body = m.overPanel(body, max(1, height))
+			body = m.overPanel(body, m.bodyRows())
 		}
 	}
 	rows := []string{m.titleRow()}
@@ -35,13 +47,13 @@ func (m *model) View() tea.View {
 		rows = append(rows, "")
 	}
 	rows = append(rows, body...)
-	height := max(1, m.height-1)
+	height = max(1, m.height-1)
 	rows = rows[:min(len(rows), height)]
 	for len(rows) < height {
 		rows = append(rows, "")
 	}
 	if m.height > 1 {
-		rows = append(rows, m.statusRow())
+		rows = append(rows, m.statusRow(left))
 	}
 	view := tea.NewView(strings.Join(rows, "\n"))
 	view.AltScreen = true
@@ -52,6 +64,33 @@ func (m *model) View() tea.View {
 }
 
 func (m *model) gap() bool { return m.height >= 16 }
+
+// bodyRows is the rows between the title and the status line.
+func (m *model) bodyRows() int {
+	rows := m.height - 2
+	if m.gap() {
+		rows--
+	}
+	return max(1, rows)
+}
+
+// notice is a status that is wider than its line, wrapped, in at most height
+// rows.
+func (m *model) notice(height int, status []span) []string {
+	var text strings.Builder
+	for _, part := range status[1:] {
+		text.WriteString(part.text)
+	}
+	var lines []string
+	for i, line := range wrapWords(displayText(text.String()), max(1, m.width-4)) {
+		mark := span{"   ", style{}}
+		if i == 0 {
+			mark = status[0]
+		}
+		lines = append(lines, fitSpans([]span{mark, {line, m.theme.text}}, m.width, style{}))
+	}
+	return lines[:min(len(lines), height)]
+}
 
 // listLayout describes the rows of the list below its title.
 type listLayout struct {
@@ -261,6 +300,18 @@ var savedBy = map[string]string{
 	vault.CreatedViaExtension: "saved in the browser",
 }
 
+// savedText says who saved a, and when.
+func savedText(a vault.AccountSummary) string {
+	saved := savedBy[a.CreatedVia]
+	if saved == "" {
+		saved = "saved"
+	}
+	if !a.SavedAt.IsZero() {
+		saved += " · " + a.SavedAt.Local().Format("Jan 2 15:04")
+	}
+	return saved
+}
+
 func (m *model) listBody() []string {
 	t := m.theme
 	layout := m.listLayout()
@@ -327,13 +378,7 @@ func (m *model) listBody() []string {
 		who = append(who, span{name + " · ", t.muted})
 	}
 	who = append(who, span{strings.Join(a.Origins, ", "), t.muted})
-	saved := savedBy[a.CreatedVia]
-	if saved == "" {
-		saved = "saved"
-	}
-	if !a.SavedAt.IsZero() {
-		saved += " · " + a.SavedAt.Local().Format("Jan 2 15:04")
-	}
+	saved := savedText(a)
 	// The fields are named here as well, as their column goes in a narrow window.
 	about := []span{{" ", style{}}}
 	if fields := fieldNames(a); fields != "" {
@@ -453,6 +498,13 @@ var helpColumns = [2][]helpSection{{
 		{"enter", "fill and submit"},
 		{"F", "fill with options"},
 	}},
+	{"Account", []helpEntry{
+		{"o y", "open"},
+		{"enter y", "copy"},
+		{"u p", "copy user, pass"},
+		{"t", "copy TOTP code"},
+		{"v", "show, hide"},
+	}},
 }, {
 	{"Accounts", []helpEntry{
 		{"/", "filter"},
@@ -518,36 +570,47 @@ func (m *model) failureSpans(err error) []span {
 	return append(spans, span{err.Error(), t.text})
 }
 
-func (m *model) statusRow() string {
+// statusLeft is what the status line says.
+func (m *model) statusLeft() []span {
+	t := m.theme
+	switch {
+	case m.revealing != nil && m.screen == accountScreen:
+		return m.revealingSpans()
+	// What has ended since the last key comes before a fill that still runs.
+	case m.failed != nil:
+		return m.failureSpans(m.failed)
+	case m.done != "":
+		return []span{{" ✓ ", t.success}, {m.done, t.text}}
+	case m.filling != nil:
+		return m.fillingSpans()
+	case m.message != "":
+		return []span{{" • ", t.accent}, {m.message, t.text}}
+	case m.copied != nil:
+		left := fmt.Sprintf(" · clears in %ds", secondsUntil(m.now(), m.copied.until))
+		return []span{{" ✓ ", t.success}, {m.copied.text + left, t.text}}
+	case m.reading:
+		return []span{{" Reading the store… ", t.muted}, {"esc", t.key}, {" cancel", t.muted}}
+	case m.storeErr != nil:
+		return m.failureSpans(m.storeErr)
+	case m.tabsErr != nil:
+		return m.failureSpans(m.tabsErr)
+	case m.awaitingChecks():
+		return []span{{" Checking…", t.muted}}
+	}
+	return nil
+}
+
+func (m *model) statusRow(left []span) string {
 	t := m.theme
 	if m.filtering {
 		text := truncateLeft(m.filter.view("▏"), max(1, m.width-2))
 		return fitSpans([]span{{" /", t.key}, {text, t.text}}, m.width, style{})
 	}
-	var left []span
-	switch {
-	case m.filling != nil:
-		left = m.fillingSpans()
-	case m.fillErr != nil:
-		left = m.failureSpans(m.fillErr)
-	case m.fillDone != "":
-		left = []span{{" ✓ ", t.success}, {m.fillDone, t.text}}
-	case m.message != "":
-		left = []span{{" • ", t.accent}, {m.message, t.text}}
-	case m.reading:
-		left = []span{{" Reading the store… ", t.muted}, {"esc", t.key}, {" cancel", t.muted}}
-	case m.storeErr != nil:
-		left = m.failureSpans(m.storeErr)
-	case m.tabsErr != nil:
-		left = m.failureSpans(m.tabsErr)
-	case m.awaitingChecks():
-		left = []span{{" Checking…", t.muted}}
-	}
 	var right []span
 	switch {
 	case m.screen == listScreen && len(m.visible()) > m.listLayout().rows:
 		right = []span{{fmt.Sprintf("%d/%d", m.cursor+1, len(m.visible())), t.faint}}
-	case m.screen != listScreen && m.maxScroll() > 0:
+	case m.screen != listScreen && m.screen != accountScreen && m.maxScroll() > 0:
 		position := fmt.Sprintf("%d%%", (clamp(m.scroll, 0, m.maxScroll())+m.pageRows())*100/len(m.pageLines()))
 		right = []span{{position, t.faint}}
 	}
@@ -561,6 +624,11 @@ func (m *model) statusRow() string {
 			help = append([]span{{"space", t.key}, {" change  ", t.muted}}, help...)
 		}
 		right = nil
+	case m.screen == accountScreen && m.revealing != nil:
+		help = nil
+	case m.screen == accountScreen:
+		help = []span{{"enter", t.key}, {" copy  ", t.muted}, {"v", t.key}, {" show  ", t.muted},
+			{"esc", t.key}, {" back", t.muted}}
 	case m.filling != nil:
 		help = nil
 		if m.screen == listScreen {

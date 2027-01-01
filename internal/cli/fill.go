@@ -44,9 +44,11 @@ type Dependencies struct {
 	MCPTransport mcp.Transport
 	// Stdin carries the native-host command's protocol.
 	Stdin io.Reader
-	// Confirmer asks the person about a change, or an agent's use of an account.
-	// Nil where there is no way to ask.
+	// Confirmer asks the person about a change, an agent's use of an account, or
+	// the terminal UI showing a secret. Nil where there is no way to ask.
 	Confirmer confirm.Confirmer
+	// codes keeps the TOTP codes handed out to a person. Nil keeps none.
+	codes *codes
 }
 
 func (d Dependencies) accounts() (*vault.Service, error) {

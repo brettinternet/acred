@@ -93,13 +93,17 @@ acred fill                                    # fill and submit whatever step th
 acred fill github                             # the same, naming the account
 acred fill github --only password --submit    # confirm the password
 acred doctor                                  # what is wrong with the store or browser, and the fix
-acred                                         # accounts and doctor's checks in a terminal UI; enter signs in
+acred                                         # terminal UI: enter signs in, o shows and copies values
 acred account list                            # saved accounts and usernames, without their secrets
 acred account edit github --agents confirm    # ask you before an agent signs in with it
 acred account rm github                       # remove one, after asking
 ```
 
 `--help` on any command lists the rest.
+
+In the terminal UI, `o` opens an account to show or copy its values. Over SSH and in tmux, a copy goes to
+the clipboard of the computer you sit at. A password takes Touch ID, which there is none of over SSH:
+start `acred tui --reveal allow` there ([showing and copying](docs/design.md#showing-and-copying)).
 
 ## Agents
 
@@ -153,7 +157,7 @@ On any other site it gets a refusal it can act on:
 }
 ```
 
-Its only other tool by default is `list_accounts`, and nothing reads a secret back:
+Its only other tool by default is `list_accounts`, and no tool reads a secret back:
 
 ```json
 {
@@ -218,7 +222,7 @@ Secrets saved this way pass through the model, except a password made with `gene
 
 ## Register a test user
 
-Save an account with a generated password, which is never shown, and fill the sign-up form:
+Save an account with a generated password, which is not printed, and fill the sign-up form:
 
 ```sh
 acred account add dev-user --site 'http://localhost:*' --generate-password

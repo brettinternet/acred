@@ -33,15 +33,19 @@ type filling struct {
 	started   time.Time
 	cancel    context.CancelFunc
 	cancelled bool
-	frame     int
 }
 
-func spinnerTick() tea.Cmd {
+// spin keeps the spinner turning, with one timer for all that runs.
+func (m *model) spin() tea.Cmd {
+	if m.spinning {
+		return nil
+	}
+	m.spinning = true
 	return tea.Tick(spinnerInterval, func(time.Time) tea.Msg { return spinnerMsg{} })
 }
 
-// startFill runs one fill. It holds running while it does, since a cancelled
-// fill still clears the page.
+// startFill runs one fill. acred waits for it to end, since a cancelled fill
+// still clears the page.
 func (m *model) startFill(options fill.Options) tea.Cmd {
 	if m.filling != nil {
 		return nil
@@ -49,22 +53,20 @@ func (m *model) startFill(options fill.Options) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.filling = &filling{options: options, started: time.Now(), cancel: cancel}
 	client := m.client
-	run := func() tea.Msg {
-		m.running.RLock()
-		defer m.running.RUnlock()
+	run := m.awaited(func() tea.Msg {
 		// Cancelled or quit before it began, so there is nothing to clear.
 		if ctx.Err() != nil {
 			return fillMsg{err: ctx.Err()}
 		}
 		result, err := client.Fill(ctx, options)
 		return fillMsg{result, err}
-	}
-	return tea.Batch(run, spinnerTick())
+	})
+	return tea.Batch(run, m.spin())
 }
 
-// awaitFills returns once no fill runs. The model's context must be cancelled
-// first, so that none starts after.
-func (m *model) awaitFills() {
+// awaitRunning returns once no fill runs and no value is being revealed. The
+// model's context must be cancelled first, so that none starts after.
+func (m *model) awaitRunning() {
 	m.running.Lock()
 	defer m.running.Unlock()
 }
@@ -76,18 +78,19 @@ func (m *model) filled(msg fillMsg) tea.Cmd {
 		return nil
 	}
 	ran.cancel()
-	m.filling, m.message, m.fillDone, m.fillErr = nil, "", "", nil
+	m.filling, m.message = nil, ""
 	switch {
 	case msg.err == nil:
-		m.fillDone = summary(ran.options, msg.result)
+		m.done, m.failed = summary(ran.options, msg.result), nil
 	case ran.cancelled:
 		m.message = "Cancelled"
 	default:
-		if tabs := candidates(msg.err); len(tabs) > 0 {
+		// The menu of tabs is on the list, and an open account is not left for it.
+		if tabs := candidates(msg.err); len(tabs) > 0 && m.screen != accountScreen {
 			m.screen, m.filtering = listScreen, false
 			m.panel = &panel{options: ran.options, tabs: tabs}
 		} else {
-			m.fillErr = msg.err
+			m.failed = msg.err
 		}
 	}
 	return m.reloadTabs()
@@ -210,7 +213,7 @@ func (m *model) panelKey(key string) tea.Cmd {
 		options, err := p.request()
 		m.panel = nil
 		if err != nil {
-			m.fillErr = err
+			m.failed = err
 			return nil
 		}
 		return m.startFill(options)
@@ -317,7 +320,7 @@ func (m *model) fillingSpans() []span {
 		verb = "Cancelling"
 	}
 	spans := []span{
-		{" " + spinnerFrames[f.frame%len(spinnerFrames)] + " ", t.accent},
+		{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent},
 		{fmt.Sprintf("%s %s · %ds", verb, f.options.Alias, int(time.Since(f.started).Seconds())), t.text},
 	}
 	if !f.cancelled {

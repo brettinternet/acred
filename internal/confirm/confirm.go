@@ -1,5 +1,6 @@
 // Package confirm asks the person at the computer, outside the browser and the
-// agent, whether to apply a change, or to let an agent use an account.
+// agent, whether to apply a change, to let an agent use an account, or to show or
+// copy a secret value.
 package confirm
 
 import (
@@ -9,7 +10,8 @@ import (
 	"strings"
 )
 
-// The operations of a Change.
+// The operations of a Change. Show and Copy change nothing, and hand one value
+// of an account to the person.
 const (
 	Save   = "save"
 	Remove = "remove"
@@ -19,16 +21,21 @@ const (
 	AddPasskey = "add-passkey"
 	// SetAgents lets agents do more with an account, up to Agents.
 	SetAgents = "set-agents"
+	// Show and Copy change nothing, and hand one value of an account to the
+	// person.
+	Show = "show"
+	Copy = "copy"
 )
 
 // Change is the whole of what is decided: it holds no value of the account.
 type Change struct {
 	Operation string   `json:"operation"` // one of the operations above
 	Alias     string   `json:"alias"`
-	Origins   []string `json:"origins"`
+	Origins   []string `json:"origins"`  // none of a Show or Copy
 	Replaces  bool     `json:"replaces"` // a save of an alias that has an account
 	// Agents is the new setting of SetAgents: allow or confirm.
 	Agents string `json:"agents,omitempty"`
+	Field  string `json:"field,omitempty"` // of a Show or Copy
 }
 
 // Confirmer asks the person about one change.
@@ -61,7 +68,7 @@ func (c Change) Text() (string, error) {
 		return "", ErrTooLong
 	}
 	unshowable := func(r rune) bool { return r <= ' ' || r > '~' || r == ',' || r == '"' }
-	if len(c.Origins) == 0 {
+	if c.Operation != Show && c.Operation != Copy && len(c.Origins) == 0 {
 		return "", errors.New("a change names no site")
 	}
 	for _, o := range c.Origins {
@@ -72,6 +79,13 @@ func (c Change) Text() (string, error) {
 	origins := strings.Join(c.Origins, ", ")
 	var text string
 	switch {
+	case (c.Operation == Show || c.Operation == Copy) && c.Field != "":
+		// A further field's name is quoted and escaped, as the alias is.
+		what := "the password"
+		if c.Field != "password" {
+			what = strconv.QuoteToASCII(c.Field)
+		}
+		text = c.Operation + " " + what + " of the account " + alias
 	case c.Operation == Remove:
 		text = "remove the account " + alias + " of " + origins
 	case c.Operation == Save && c.Replaces:

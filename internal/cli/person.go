@@ -150,13 +150,34 @@ var (
 	errUnanswered = errors.New("the person did not answer in time")
 )
 
+// overSSH says that the person is at another computer's screen.
+func overSSH() bool { return os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != "" }
+
+// errOverSSH is why nobody can be asked over SSH: the system may say that it can
+// ask, but the dialog would open on this computer.
+var errOverSSH = fmt.Errorf("%w over SSH", confirm.ErrUnavailable)
+
+// unaskable is why the person cannot be asked here, found without asking, or
+// nil. It is a confirm.ErrUnavailable.
+func (d Dependencies) unaskable() error {
+	if overSSH() {
+		return errOverSSH
+	}
+	if d.Confirmer == nil {
+		return confirm.ErrUnavailable
+	}
+	if c, ok := d.Confirmer.(interface{ Available() error }); ok && c.Available() != nil {
+		return confirm.ErrUnavailable
+	}
+	return nil
+}
+
 // ask puts one question to the person, one at a time among all of this user's
 // acreds, and returns nil only if they approved it within wait. The caller has
 // checked that the change can be shown.
 func (d Dependencies) ask(ctx context.Context, change confirm.Change, wait time.Duration) error {
-	// Over SSH the person is not at this computer's screen.
-	if d.Confirmer == nil || os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != "" {
-		return confirm.ErrUnavailable
+	if err := d.unaskable(); err != nil {
+		return err
 	}
 	release, err := extension.HoldQuestion()
 	if err != nil {
@@ -193,7 +214,7 @@ func (d Dependencies) approve(ctx context.Context, change confirm.Change) error 
 	case errors.Is(err, errDeclined), errors.Is(err, errUnanswered):
 		return notPermitted("the change was not confirmed; nothing was changed", nil)
 	case errors.Is(err, extension.ErrQuestionOpen):
-		return notPermitted("another change is waiting to be confirmed; answer it, then ask again", nil)
+		return notPermitted("another question is waiting to be confirmed; answer it, then ask again", nil)
 	case err != nil:
 		return notPermitted("acred cannot ask for a confirmation: "+err.Error(), nil)
 	}

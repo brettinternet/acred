@@ -1,6 +1,6 @@
 # Terminal UI
 
-Partly implemented: [opening it](#starting-it), the [list of accounts](#accounts) with their open tabs, its filter, help, [Status](#status), and [filling](#filling). Opening an account, copying, changing accounts, and `tui.reveal` are proposed, and their keys do nothing yet. [design.md](design.md) describes how acred behaves today and stays the design of record for its security. Where this document changes that behavior, it says so under [Changes to the contract](#changes-to-the-contract).
+Partly implemented: [opening it](#starting-it), the [list of accounts](#accounts) with their open tabs, its filter, help, [Status](#status), [filling](#filling), and [opening an account](#an-account) to show and copy its values. [Changing accounts](#changing-accounts) is proposed, and its keys do nothing yet. [design.md](design.md) describes how acred behaves today and stays the design of record for its security. Where this document changes that behavior, it says so under [Changes to the contract](#changes-to-the-contract).
 
 The terminal UI (TUI) is for a person who works with acred in a terminal, on this machine or over SSH: to see the accounts, sign in on an open tab, see or copy a value, change accounts, and find out what is wrong. Looking at an account and editing it work as they do [in the extension](extension-accounts.md).
 
@@ -14,7 +14,7 @@ The terminal UI (TUI) is for a person who works with acred in a terminal, on thi
 
 ## Starting it
 
-`acred` with no arguments opens the TUI when stdin and stdout are both terminals, and prints help otherwise, as it does now. `acred tui` opens it as well, and takes `--store` and the [browser binding](design.md#browser-binding) flags. Without a terminal, or with `--json`, `acred tui` is a usage error. A broken configuration file is a usage error for both.
+`acred` with no arguments opens the TUI when stdin and stdout are both terminals, and prints help otherwise, as it does now. `acred tui` opens it as well, and takes `--store`, [`--reveal`](#passwords-and-secret-fields), and the [browser binding](design.md#browser-binding) flags. Without a terminal, or with `--json`, `acred tui` is a usage error. A broken configuration file is a usage error for both.
 
 ## Over SSH
 
@@ -84,16 +84,20 @@ There is no passphrase, and no SSH server in acred.
 ## An account
 
 ```text
- acred › github
-   Username    ann
- ▎ Password    ••••••••
-   TOTP code   492 817                                                    18s
-   account     123456789012
-   pin         ••••••••                                        from a command
-   Sites       https://github.com
+ acred  keychain   Chrome 159
+
+ github
+
+   Username   ann
+ ▎ Password   ••••••••
+   TOTP code  492 817                                                       18s
+   account    123456789012
+   pin        ••••••••                                           from a command
+   Sites      https://github.com
 
  saved at the terminal · Dec 30 14:02
- ✓ Copied the TOTP code · clears in 45s     enter copy  v show  e edit  esc back
+
+ ✓ Copied the TOTP code · clears in 45s             enter copy  v show  esc back
 ```
 
 `o` or `y` opens it from the list, so `y` `p` copies a password.
@@ -104,16 +108,17 @@ There is no passphrase, and no SSH server in acred.
 | `enter` `y`     | Copy the value                                    |
 | `u` `p` `t`     | Copy the username, password, or TOTP code at once |
 | `v`             | Show the value, or hide it                        |
-| `e` `d`         | [Edit, remove](#changing-accounts)                |
+| `e` `d`         | [Edit, remove](#changing-accounts), proposed      |
 | `esc`           | Cancel what runs, else go back                    |
 
 - The username and the further fields that are not secret are in view. A secret is eight bullets whatever its length, and a TOTP code six.
 - Passwords and secret further fields are shown and copied as [`tui.reveal`](#passwords-and-secret-fields) says. The rest always can be.
 - What is shown or copied is what a fill would enter. A value that comes from a [command](design.md#other-credential-managers) runs it, and opening the account does not.
-- A TOTP code is the current one, and the TOTP secret is never shown or copied. It takes a period from the [TOTP queue](design.md#totp-queue), so that an agent signing in at the same moment gets another code, and so may wait for the next one. It has at least 10 seconds left. Showing or copying again while it is valid gives the same code.
+- A TOTP code is the current one, and the TOTP secret is never shown or copied. It takes a period from the [TOTP queue](design.md#totp-queue), so that an agent signing in at the same moment gets another code, and so may wait for the next one. It has at least 10 seconds left when it is first given. Showing or copying again while it is valid gives the same code.
 - A shown value hides after 45 seconds, when its code ends, when the person leaves the account, and when the TUI quits.
 - A copied password, secret further field, or TOTP code is cleared after 45 seconds, and when the TUI quits. The status line counts down. A username, and a further field that is not secret, stays.
 - A copied value is not drawn, and no error or log holds a value.
+- One value is shown, and one is waited for, at a time. Leaving the account cancels what is waited for.
 
 ### Passwords and secret fields
 
@@ -201,7 +206,7 @@ The checks of [`acred doctor`](design.md#doctor), with the same messages, codes,
 
 ## Changes to the contract
 
-To be made in `design.md` as each part is built:
+Those of showing and copying are in `design.md`. That of editing is to be made there when it is built:
 
 - **Clients.** Two new operations. `view` returns the username and what the metadata holds. `reveal` returns one value of one account. The TUI has a grant of its own, a person's, which has both. The grant of the other terminal commands has neither, so no command prints a stored secret. A password or secret further field takes what `tui.reveal` says, and is `not_permitted` without it. The extension gets the same two [by its own setting](extension-accounts.md#changes-to-the-contract), and the MCP server neither.
 - **An account changes only as a whole**, apart from [adding a passkey](design.md#registering), and a stored secret cannot be pointed at a new site without supplying it again. In the TUI the second part becomes: without supplying it again, or answering the question that names the site. `account add` keeps the rule as it is.
@@ -219,4 +224,4 @@ Before any of it was built:
 - `NSPasteboard` through purego without cgo, on a pasteboard of its own: text with the concealed type is written and read back, and a clear that compares `changeCount` spares a later copy.
 - Bubble Tea 2.2.0 logs raw input when `TEA_TRACE` is set, by its source.
 
-Not checked: the keychain over SSH with nobody logged in at the desktop, or with the screen locked; which terminals accept OSC 52; and whether the Touch ID dialog opens for a program inside tmux, whose server can be cut off from the desktop session. Where it does not, `confirm` refuses there too, as over SSH.
+Not checked: the keychain over SSH with nobody logged in at the desktop, or with the screen locked; which terminals accept OSC 52; and whether the Touch ID dialog opens for a program inside tmux, whose server can be cut off from the desktop session. acred asks there as elsewhere; where it turns out not to open, `confirm` should refuse there too, as over SSH. A tmux server started locally and attached to over SSH keeps the local environment, so acred does not see the SSH session, and the dialog opens on the Mac's screen.

@@ -61,6 +61,7 @@ which on macOS reports `store_unavailable` when it opens the store.
   [TypeScript](#extension). Its content script is `internal/fill/page.js`, copied at build.
 - `internal/e2e/demo`: the shell that `docs/demo.tape` records.
 - `internal/tui`: the terminal UI (Bubble Tea), over a `Client` interface that `internal/cli` implements.
+- `internal/clipboard`: copies to the clipboard of the computer the person sits at, and clears it.
 - `internal/cli`: `urfave/cli/v3` command tree, flags, human/JSON output, and exit codes (`0` ok,
   `1` runtime error, `2` usage error).
 
