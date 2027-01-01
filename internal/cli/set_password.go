@@ -300,6 +300,10 @@ func refillFromExtension(
 	if stored.Password == "" {
 		return nil, notPermitted("this account has no stored password to fill", nil)
 	}
+	// Nor is it asked about one before it, where there is none.
+	if in.Change && len(stored.Previous) == 0 {
+		return nil, &acrederr.Error{Code: acrederr.NoValue, Message: "this account has no previous password"}
+	}
 	// Under extension.save confirm it is asked about each time, as the next click
 	// of any fill is: the request does not say that a save was approved, and what
 	// it fills may hold a previous password.

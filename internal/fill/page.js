@@ -354,14 +354,86 @@ function acred(op, arg) {
     const run =
       /(old|alt(es)?)(user)?(pass|pwd|pw|psw|kennwort)|(pass(word|wd|wort)?|pwd|psw|kennwort)(old|alt)(?![a-z])/;
     return [el.name, el.id, label(el), el.placeholder].some((said) => {
-      // Without accents, and with the words of a camel-cased name apart.
-      const text = said
-        .normalize("NFD")
-        .replace(/\p{M}/gu, "")
-        .replace(/([a-z])([A-Z])/g, "$1 $2")
-        .toLowerCase();
+      const text = plain(said);
       return long.test(text) || short.test(text) || run.test(said.toLowerCase());
     });
+  }
+
+  // Without accents, and with the words of a camel-cased name apart.
+  const plain = (text) =>
+    text
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .toLowerCase();
+
+  // Whether one of el's texts is, as a whole, a phrase for the current password,
+  // and each of its labels and its placeholder is such a phrase or "password".
+  // A word found in a longer text accepts nothing: it may be a PIN's or an
+  // answer's.
+  function namesCurrent(el) {
+    const filler = "(?:your|the|enter|type|account|user|login)*";
+    const current =
+      "(?:current|old|existing|previous|(?:aktuell|bisherig|derzeitig|jetzig|vorherig|alt)(?:es|er|en|em|e)?" +
+      "|actuelle|actuel|ancienne|ancien|existante|existant|courant|precedente|precedent|anterieur" +
+      "|actual|anterior|antigu[oa]|viej[oa]|vigente|existente)";
+    const secret = "(?:password|passwd|passwort|pass|pwd|psw|pw|kennwort|motdepasse|contrasena)";
+    const whole = (words) => new RegExp(`^${filler}${words}${filler}$`);
+    const isCurrent = whole(`(?:${current}${filler}${secret}|${secret}${filler}${current})`);
+    const isPassword = whole(secret);
+    const bare = (text) =>
+      plain(text)
+        .replaceAll("(required)", "")
+        .replaceAll("mot de passe", "motdepasse")
+        .replace(/[\s\p{P}\p{S}]+/gu, "");
+    const ids = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
+    const said = [
+      ...[...(el.labels || [])].map(content),
+      ids.map((id) => el.getRootNode().getElementById(id)?.textContent ?? "").join(" "),
+      el.getAttribute("aria-label") ?? "",
+      el.placeholder,
+    ].filter((text) => text.trim());
+    // A form's prefix says nothing of what the input takes.
+    const named = [el.name, el.id].map((text) =>
+      text.replace(/^.*\[([^\]]+)\]$/, "$1").replace(/^([a-z]+-\d+-|id_)/i, ""),
+    );
+    return (
+      said.every((text) => isCurrent.test(bare(text)) || isPassword.test(bare(text))) &&
+      [...said, ...named].some((text) => isCurrent.test(bare(text)))
+    );
+  }
+
+  // Whether el says, in a word that is known, that it takes a new password.
+  const saysNew = (el) =>
+    /(?<![a-z])(new(?![a-z])|new(?=pass|pwd|pw)|neu(es|er|en|em|e)?(?![a-z])|nouveau|nouvel|nuev[oa])/.test(
+      plain(ownText(el)),
+    );
+
+  // Whether second is the confirmation of first, where both are marked as new and
+  // either may be the current one, in words that are not known: second has to
+  // start by saying that it repeats, and first be new or differ in nothing else.
+  function surelyRepeats(first, second) {
+    const repeats =
+      /^(confirm(ation|ez|ar|e|er|acion)?|repeat|retype|reenter|verify|verification|bestatig(en|ung)|wiederhol(en|ung|e)|repeter|repetez|ressaisir|retapez|repetir|repite|repita)$/;
+    const parts = (text) =>
+      plain(text)
+        .split(/\P{L}+/u)
+        .filter(Boolean)
+        .join(" ")
+        .replace(/\bre (type|enter)\b/g, "re$1")
+        .split(" ");
+    const begins =
+      [label(second), second.placeholder].some((text) => repeats.test(parts(text)[0])) ||
+      [second.name, second.id].some((text) => parts(text).some((part) => repeats.test(part)));
+    const rest = (el) =>
+      [label(el), el.placeholder, el.name, el.id]
+        .map((text) =>
+          parts(text)
+            .filter((part) => !repeats.test(part))
+            .join(" "),
+        )
+        .join("\n");
+    return begins && (saysNew(first) || rest(first) === rest(second));
   }
 
   // Chooses the inputs of a form that sets a password, as signing up, or with
@@ -405,12 +477,12 @@ function acred(op, arg) {
       const [other] = others;
       // Unmarked, it is the current one only if its own words say so: it may as
       // well take a PIN or an answer.
-      const told = !other || (others.length === 1 && (isCurrent(other) || saysCurrent(other)));
+      const told = !other || (others.length === 1 && (isCurrent(other) || namesCurrent(other)));
       if (!told) return unclear([...others, ...passwords]);
       current = other;
       // With no current one, the first of two may be it, marked as new to keep a
-      // browser from filling it, in words that are not known.
-      if (!current && passwords.length === 2 && !confirmation(passwords[1])) {
+      // browser from filling it.
+      if (!current && passwords.length === 2 && !surelyRepeats(...passwords)) {
         return unclear(passwords);
       }
       // One that cannot be filled must not be left to pass for filled.
@@ -419,7 +491,7 @@ function acred(op, arg) {
           el !== current &&
           !passwords.includes(el) &&
           el.form === first.form &&
-          (isCurrent(el) || (el.type === "password" && saysCurrent(el))) &&
+          (isCurrent(el) || (el.type === "password" && namesCurrent(el))) &&
           shown(el),
       );
       if (held.length) {
@@ -1054,13 +1126,6 @@ function acred(op, arg) {
   // still has the same fields holding it.
   async function verify() {
     if (selfSubmitted()) return;
-    const sent =
-      Boolean(realm.chosen.placed) && realm.chosen.passwords.some((el) => !el.isConnected);
-    const refusal = await changedSince();
-    return refusal && { ...refusal, sent };
-  }
-
-  async function changedSince() {
     const now = detect();
     const unchanged = !now.code && same(now);
     const { current, passwords } = realm.chosen;
@@ -1489,8 +1554,11 @@ function acred(op, arg) {
       const got = recheck();
       return got.code ? got : (tooShort() ?? got);
     }
+    // A refusal says whether a new password had been put into the page.
     case "fill":
-      return fill();
+      return Promise.resolve(fill()).then((got) =>
+        got?.code ? { ...got, placed: Boolean(realm.chosen.placed) } : got,
+      );
     case "submit":
       return submit();
     case "focus":

@@ -184,8 +184,9 @@ func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result
 	}()
 	s.wrote = true
 	if reply, err = s.call(ctx, "fill", args); err != nil {
-		// A page that sends itself takes the form, or the document, with it.
-		if reply.Sent || errors.Is(err, ErrGone) {
+		// A page may send what is in it, whatever it then does with the form. With
+		// no answer, it is not known that it had nothing yet.
+		if reply.Placed || reply.Code == "" {
 			err = maybeSent(err)
 		}
 		return Result{}, err
@@ -198,8 +199,8 @@ func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result
 	return result, nil
 }
 
-// maybeSent is the failure of a fill whose new password was in the page when the
-// form or the document went, so that the site may have it.
+// maybeSent is the failure of a fill after its new password was, or may have
+// been, in the page, so that the site may have it.
 func maybeSent(err error) error {
 	refused, ok := errors.AsType[*acrederr.Error](err)
 	if !ok {
@@ -209,7 +210,7 @@ func maybeSent(err error) error {
 	if errors.Is(err, ErrGone) {
 		said.Message = "the page changed"
 	}
-	said.Message += "; " + mayHaveSubmitted + "; " + lookFirst
+	said.Message += "; the site may have the new password; " + lookFirst
 	said.Details = maps.Clone(said.Details)
 	delete(said.Details, "submitted")
 	return &said

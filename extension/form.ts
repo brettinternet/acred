@@ -382,7 +382,7 @@ let opens: string | undefined; // the page that a new account is to open later
 let adding: string | undefined; // the site that was added as the form opened
 // What to do once the person is done: with the name of the account that was
 // edited, "" after another change, and nothing where none was made.
-let left: (saved?: string, note?: string) => void;
+let left: (saved?: string) => void;
 
 function show(given: Given): void {
   viewed = given.viewed;
@@ -424,11 +424,7 @@ function show(given: Given): void {
 let lone = false;
 
 // A form that is alone, as in a window opened on it, has nowhere to go back to.
-export function openForm(
-  given: Given,
-  done: (saved?: string, note?: string) => void,
-  alone = false,
-): void {
+export function openForm(given: Given, done: (saved?: string) => void, alone = false): void {
   left = done;
   lone = alone;
   show(given);
@@ -439,13 +435,13 @@ export function openForm(
   (!alias.value || username.disabled ? alias : username).focus();
 }
 
-function leave(saved?: string, note?: string): void {
+function leave(saved?: string): void {
   form.reset();
   rows.replaceChildren();
   $("saved").replaceChildren();
   for (const box of form.querySelectorAll("fieldset > .shows")) clear(box);
   $("form").hidden = true;
-  left(saved, note);
+  left(saved);
 }
 back.onclick = () => leave();
 
@@ -503,11 +499,10 @@ void reads().then((can) => {
   draw(totp.closest(".shows")!);
 });
 
-// Leaves for the list, which says what is to be said of what was saved. A window
-// that has the form alone becomes one of the list.
-function toList(note = ""): void {
-  if (!lone) return leave("", note);
-  location.hash = String(new URLSearchParams({ list: "", from: String(where().window), note }));
+// A window that has the form alone becomes one of the list, which says what is
+// to be said of what was saved.
+function toList(): void {
+  location.hash = String(new URLSearchParams({ list: "", from: String(where().window) }));
   location.reload();
 }
 
@@ -533,13 +528,13 @@ async function change(
     // A fill leaves the keyboard to the page, as a fill of the list does.
     if ((result as { filled?: boolean }).filled) window.close();
     // A password was made for a page, which was not filled with it.
-    else if (request.op === "save" && request.account.generate_password && at.page) {
-      toList("Saved; nothing was filled");
+    else if (lone && request.op === "save" && request.account.generate_password && at.page) {
+      toList();
     } else leave(edited ? (result as { alias: string }).alias : "");
     return;
   }
   // Saved, and not filled: the list says so, and what can be done.
-  if (error.details?.saved) return toList();
+  if (error.details?.saved) return lone ? toList() : leave("");
   fail(error.message);
   if (error.code === "duplicate_account") offer(error.details as typeof same);
   button.focus(); // what was typed is still there, so from where it was sent

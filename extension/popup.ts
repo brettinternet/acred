@@ -61,14 +61,14 @@ const away = (): Away | undefined =>
     : undefined;
 
 // Back on the list, which is read again where an account changed.
-function back(changed: boolean, note?: string): void {
+function back(changed: boolean): void {
   $("list").hidden = false;
   if (changed) {
     search.value = ""; // which could leave out what was saved
     // Not the list as it was.
     $("accounts").ariaBusy = $("others").ariaBusy = "true";
   }
-  void load(note);
+  void load();
 }
 
 // Opens the form on a new account, with a name that is free.
@@ -77,8 +77,8 @@ function add(): void {
   const name = site!.hostname;
   const free = !row(name) && !others.has(name) && /^[a-z0-9][a-z0-9._@+-]{0,63}$/i.test(name);
   $("list").hidden = true;
-  openForm({ name: free ? name : "", sites: [site!.origin], opens }, (saved, note) =>
-    back(saved !== undefined, note),
+  openForm({ name: free ? name : "", sites: [site!.origin], opens }, (saved) =>
+    back(saved !== undefined),
   );
 }
 
@@ -332,10 +332,11 @@ function offers({ alias, saved_at, replaced_at }: Unfilled): void {
 }
 
 async function showFailure(failure: Failure): Promise<void> {
-  const { alias, message, saved } = failure;
+  const { alias, message, saved, done } = failure;
   const shown = row(alias);
   // Named where no row in sight has the name.
-  fail(message, undefined, shown && !shown.closest("li")!.hidden ? "" : alias);
+  if (done) say(message);
+  else fail(message, undefined, shown && !shown.closest("li")!.hidden ? "" : alias);
   if (saved) offers(saved);
   shown?.focus();
   reveal();
@@ -368,7 +369,7 @@ async function follow({ op, alias }: Running): Promise<void> {
   if (failure) await showFailure(failure);
 }
 
-async function load(note = ""): Promise<void> {
+async function load(): Promise<void> {
   say("");
   retry.disabled = true;
   const { connected, error, missing, running, failure } = await send({ op: "state" });
@@ -381,7 +382,6 @@ async function load(note = ""): Promise<void> {
   await list();
   if (running) await follow(running);
   else if (failure) await showFailure(failure);
-  else if (note) say(note);
 }
 
 // The focus ring is for who uses the keyboard.
@@ -432,7 +432,7 @@ $("settings").onclick = async () => {
   await chrome.runtime.openOptionsPage();
   window.close();
 };
-retry.onclick = () => void load();
+retry.onclick = load;
 
 // The browser's access to the site, which agents need and the person's own fill
 // does not.
@@ -487,6 +487,6 @@ void (async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     await headed(webURL(tab?.url));
   }
-  if (account === null) await load(given.get("note") ?? "");
+  if (account === null) await load();
   else open(account, false, undefined, list());
 })();

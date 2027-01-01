@@ -68,7 +68,7 @@ async function answer(request: Request): Promise<Replies[Request["op"]]> {
     case "use":
       return change("use", request.account);
     case "change":
-      return changePassword(request.account, request);
+      return changePassword(request.account, request.replaced_at, request);
     case "refill":
       return change("refill", request.account, request);
     case "rename":

@@ -114,6 +114,7 @@ export interface Failure {
   alias: string;
   message: string;
   saved?: Unfilled;
+  done?: true; // nothing failed, and the message is said all the same
 }
 
 // What runs or failed. The worker pushes it over a port of this name.
@@ -148,7 +149,8 @@ export type Request =
   | { op: "import"; file?: { data: string } }
   | { op: "outcome" } // how the last import ended, which is then forgotten
   | { op: "use"; account: Use }
-  | { op: "change"; account: Change; window?: number; page?: string }
+  // replaced_at is when the password before it was replaced, as the account says.
+  | { op: "change"; account: Change; replaced_at?: string; window?: number; page?: string }
   | { op: "refill"; account: Refill; window?: number; page?: string }
   | { op: "rename"; name: string };
 

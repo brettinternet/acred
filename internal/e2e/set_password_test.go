@@ -265,6 +265,19 @@ func TestPersonSignsUp(t *testing.T) {
 	approve(t)
 	p.shows(t, "Saved; nothing was filled")
 
+	// So it is where the popup closed behind the question.
+	p.visit(t, id, "/register", `document.forms[0].remove()`)
+	p.generate(t, "behind")
+	question(t)
+	p.x.ClosePopup(t)
+	answer(t, true)
+	eventually(t, "the note, and no mark", func() bool {
+		return p.x.InPage(t, `Promise.all([chrome.action.getBadgeText({}), chrome.runtime.sendMessage({op: "state"})])
+			.then(([text, { failure }]) => [text, failure?.message ?? null])`) == `["","Saved; nothing was filled"]`
+	})
+	p.x.Click(t, p.approved+"/register")
+	p.shows(t, "Saved; nothing was filled")
+
 	// It leaves during the fill: saved, said, and filled again.
 	p.visit(t, id, "/register", takesAway)
 	p.generate(t, "unfilled")
@@ -375,17 +388,19 @@ func TestPersonFillsAgainAfterAChange(t *testing.T) {
 		t.Fatal("changed the password for a page that cannot be filled")
 	}
 
-	// The page sends itself once it has the new password, which the site may
-	// have taken: that is said before the old one is offered back.
+	// The page sends what it has of the new password, and hides its form: the
+	// site may have taken it, which is said before the old one is offered back.
 	p.visit(t, id, "/change", `window.form = document.forms[0];
-		form.querySelector("[autocomplete=new-password]").addEventListener("input", () => form.remove(), { once: true })`)
+		form.querySelector("[autocomplete=new-password]").addEventListener("input", () => {
+			fetch(location.href);
+			form.style.display = "none";
+		}, { once: true })`)
 	p.changePassword(t, alias)
 	approve(t)
-	p.shows(t, "The new password is saved, but", "the form may have been submitted", "Fill again",
+	p.shows(t, "The new password is saved, but", "the site may have the new password", "Fill again",
 		"Restore old password")
 	made := p.generated(t, alias, vault.GeneratedLength)
-	p.formBack(t, id)
-	p.x.Eval(t, id, `function () { form.reset() }`)
+	p.x.Eval(t, id, `function () { form.style.display = ""; form.reset() }`)
 
 	// Under deny, what was saved is not filled, as nothing new is.
 	configureHost(t, "deny", "allow")
@@ -408,6 +423,31 @@ func TestPersonFillsAgainAfterAChange(t *testing.T) {
 		t.Fatal("made another password")
 	}
 	p.untold(t, made)
+}
+
+// TestPersonChangesTwoPasswordsInTurn presses "Change password" for two accounts
+// in turn on a page that never takes them: each keeps the one it made, and the
+// one the site has.
+func TestPersonChangesTwoPasswordsInTurn(t *testing.T) {
+	p := newRecorded(t)
+	p.save(t, vault.Account{Alias: "second", Origins: []string{p.approved}, Username: "second", Password: password})
+	id := p.x.OpenTab(t, p.approved+"/change")
+	made := map[string]string{}
+	for range 7 {
+		for _, name := range []string{alias, "second"} {
+			p.visit(t, id, "/change", takesAway)
+			p.changePassword(t, name)
+			approve(t)
+			p.shows(t, "The new password is saved, but", "Restore old password")
+			got := p.stored(t, name)
+			if made[name] == "" {
+				made[name] = got.Password
+			}
+			if got.Password != made[name] || len(got.Previous) != 1 || got.Previous[0].Password != password {
+				t.Fatalf("%q made another password", name)
+			}
+		}
+	}
 }
 
 // TestPersonChangesPasswordInAWindow has the window that the popup opens act on
