@@ -227,12 +227,30 @@ func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 		}
 	}
 	parts = append(parts, filling)
-	// The host gets none of the shell's variables, and without the file it asks
-	// for nothing.
+	// The host gets none of the shell's variables, so it may read the usual file
+	// where doctor read another. What would differ there is reported.
 	usual := filepath.Join(os.Getenv("HOME"), ".config", "acred", "config.yaml")
-	if setting == fillConfirm && file.path != usual {
-		warn("the browser, which gets none of your shell's variables, may not read "+file.path,
-			"set "+fillKey+" in "+usual+" too")
+	host := loadConfigAt(usual, false)
+	var keys, there []string
+	for _, s := range []struct {
+		key string
+		of  func(configFile) (string, string)
+	}{{saveKey, saveSetting}, {fillKey, fillSetting}} {
+		value, _ := s.of(file)
+		if hosts, _ := s.of(host); value != hosts {
+			keys = append(keys, s.key)
+			there = append(there, s.key+" is "+hosts)
+		}
+	}
+	const unseen = "the browser, which gets none of your shell's variables, may read "
+	switch {
+	case host.problem != nil:
+		// The host refuses every request of the extension's pages.
+		warn(unseen+"another file, and then lists, fills, saves, and removes nothing for you: "+host.problem.message,
+			host.problem.fix)
+	case len(keys) > 0:
+		warn(unseen+usual+" instead, where "+strings.Join(there, " and "),
+			"set "+strings.Join(keys, " and ")+" in "+usual+" to what doctor reports")
 	}
 	result.Message = strings.Join(parts, "; ")
 	return result
