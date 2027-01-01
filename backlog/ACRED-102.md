@@ -1,12 +1,12 @@
 ---
 id: ACRED-102
 title: Sign one passkey request once, and read odd options as a browser does
-status: in-progress
+status: done
 type: bug
 priority: low
 blocked_by: [ACRED-83]
 created: 2027-01-01T00:47:15Z
-updated: 2027-01-01T04:33:25Z
+updated: 2027-01-01T04:45:11Z
 ---
 
 Two small faults in signing in with a passkey, from the first verification of ACRED-83 at cda9709. Neither signs for another origin or relying party.
@@ -22,18 +22,18 @@ Two small faults in signing in with a passkey, from the first verification of AC
 ## Acceptance criteria
 
 - [x] Two fills at once of one request of a page that does not tamper with acred give one signature, and the other call fails with an error that says what happened
-  Evidence: ran 6add3d5c1c5e: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPasskeyRequestIsSignedOnce$" ./internal/fill 2>&1); echo "$out"; echo "$out" | grep -q -- "--- PASS: TestPasskeyRequestIsSignedOnce"'
+  Evidence: ran bd30a2076806: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPasskeyRequestIsSignedOnce$" ./internal/fill 2>&1); echo "$out"; echo "$out" | grep -q -- "--- PASS: TestPasskeyRequestIsSignedOnce"'
 - [x] Options that the browser cannot read, and extensions that ask for a failure or for another signature, are rejected without a signature as in Chromium
-  Evidence: ran 6add3d5c1c5e: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPasskeyOptionsAsTheBrowserReadsThem$" ./internal/fill 2>&1); echo "$out" | tail -5; echo "$out" | grep -q -- "--- PASS: TestPasskeyOptionsAsTheBrowserReadsThem" && echo "$out" | grep -q -- "--- PASS: TestPasskeyOptionsAsTheBrowserReadsThem/get_allowCredentials:_5 "'
+  Evidence: ran bd30a2076806: sh -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPasskeyOptionsAsTheBrowserReadsThem$" ./internal/fill 2>&1); echo "$out" | tail -5; echo "$out" | grep -q -- "--- PASS: TestPasskeyOptionsAsTheBrowserReadsThem" && echo "$out" | grep -q -- "--- PASS: TestPasskeyOptionsAsTheBrowserReadsThem/get_allowCredentials:_5 "'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 6add3d5c1c5e: mise exec -- task ci
+  Evidence: ran bd30a2076806: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 6add3d5c1c5e: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(f|Now)?\("' # No test removed or skipped. Changed: hostile_test mode=pending expects "failed at take" for a sign-in (its step was renamed), passkey_test fake sends rp only when set
+  Evidence: ran bd30a2076806: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(f|Now)?\("' # No test removed or skipped. Changed: hostile_test mode=pending expects "failed at take" for a sign-in (its step was renamed), passkey_test fake sends rp only when set
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 6add3d5c1c5e: docs/design.md (Registering, Signing in with one) states the browser reading of options, the two refused and the ignored extensions, the calls left to the browser, the 30 s claim, and when a second signature can follow; README and command help say nothing these change
+  Evidence: claimed bd30a2076806: Read by the supervisor at 6add3d5 against passkey.js and signIn, with the sentences that the check of c9c7305 found untrue.
 
 ## Notes
 
