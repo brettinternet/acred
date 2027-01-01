@@ -167,6 +167,14 @@ func (p person) formBack(t *testing.T, tab string) {
 	p.x.Eval(t, tab, `function () { document.body.append(form) }`)
 }
 
+// window has the popup make way for a window, by the button of that ID.
+func (p person) window(t *testing.T, button string) {
+	t.Helper()
+	popup := p.x.Popup(t)
+	p.x.Eval(t, popup, fmt.Sprintf(`function () { document.getElementById(%q).click() }`, button))
+	eventually(t, "the window", func() bool { return p.x.PopupOpen(t) && p.x.Popup(t) != popup })
+}
+
 // approve answers yes to the one question, which is returned.
 func approve(t *testing.T) confirm.Change {
 	t.Helper()
@@ -289,6 +297,32 @@ func TestPersonSignsUp(t *testing.T) {
 	approve(t)
 	p.left(t, id, "confirm", "unfilled@example.com", made, made)
 	p.untold(t, short, made)
+
+	// From the popup, its window, and a form alone, the account keeps the page
+	// to open, and its tab, which is another thing, is filled.
+	for _, view := range []string{"popup", "list-window", "window"} {
+		p.visit(t, id, "/register", "")
+		p.x.ClosePopup(t)
+		p.x.Eval(t, id, `function () { history.replaceState(null, "", "/signin") }`)
+		p.x.Click(t, p.approved+"/signin")
+		switch view {
+		case "list-window":
+			p.shows(t, "unfilled")
+			p.window(t, view)
+		case "window":
+			p.change(t, "")
+			p.window(t, view)
+		}
+		p.generate(t, view)
+		approve(t)
+		eventually(t, "the account", func() bool { return p.stored(t, view) != nil })
+		made := p.generated(t, view, vault.GeneratedLength)
+		p.left(t, id, "confirm", view+"@example.com", made, made)
+		p.closes(t)
+		if got := p.stored(t, view).Page; got != p.approved+"/signin" {
+			t.Fatalf("%s: the page to open is %q", view, got)
+		}
+	}
 }
 
 // TestPersonChangesPassword has a new password saved and filled, with the old
@@ -296,6 +330,10 @@ func TestPersonSignsUp(t *testing.T) {
 func TestPersonChangesPassword(t *testing.T) {
 	p := newRecorded(t)
 	id := p.x.OpenTab(t, p.approved+"/change")
+	opens := p.approved + "/login"
+	p.save(t, vault.Account{
+		Alias: alias, Origins: []string{p.approved}, Username: username, Password: password, Page: opens,
+	})
 
 	// Declined: the password and the page stay.
 	p.visit(t, id, "/change", "")
@@ -346,6 +384,9 @@ func TestPersonChangesPassword(t *testing.T) {
 	made := p.generated(t, alias, vault.GeneratedLength)
 	p.left(t, id, "username", "", password, made, made)
 	notAsked(t)
+	if got := p.stored(t, alias).Page; got != opens {
+		t.Fatalf("the page to open is %q", got)
+	}
 	if previous := p.stored(t, alias).Previous; len(previous) != 1 || previous[0].Password != password {
 		t.Fatal("the old password is not kept")
 	}
@@ -456,16 +497,9 @@ func TestPersonChangesPasswordInAWindow(t *testing.T) {
 	// With access to the host, which the browser keeps when the tab comes back.
 	p := newRecorded(t, "http://127.0.0.1/*")
 	id := p.x.OpenTab(t, p.approved+"/change")
-	// window has the popup make way for a window, by the button of that ID.
-	window := func(button string) {
-		t.Helper()
-		popup := p.x.Popup(t)
-		p.x.Eval(t, popup, fmt.Sprintf(`function () { document.getElementById(%q).click() }`, button))
-		eventually(t, "the window", func() bool { return p.x.PopupOpen(t) && p.x.Popup(t) != popup })
-	}
 	p.visit(t, id, "/change", "")
 	p.shows(t, alias)
-	window("list-window")
+	p.window(t, "list-window")
 
 	// A tab that has left the page is refused, and nothing is saved.
 	popup := p.x.Popup(t)
@@ -489,7 +523,7 @@ func TestPersonChangesPasswordInAWindow(t *testing.T) {
 	// A window that holds only the form becomes one that has the offers.
 	p.visit(t, id, "/register", takesAway)
 	p.change(t, "")
-	window("window")
+	p.window(t, "window")
 	p.generate(t, "unfilled")
 	approve(t)
 	p.shows(t, "The new password is saved, but", "Fill again")
