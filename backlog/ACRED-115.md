@@ -1,11 +1,11 @@
 ---
 id: ACRED-115
 title: Say in doctor when the browser may not read the file with extension.save
-status: todo
+status: in-progress
 type: bug
 priority: low
 created: 2027-01-01T03:22:12Z
-updated: 2027-01-01T03:22:12Z
+updated: 2027-01-01T04:19:58Z
 ---
 
 `acred doctor` reads `ACRED_CONFIG` and `XDG_CONFIG_HOME`. The browser starts the host with none of the variables of the shell, so the host may read another file, and doctor then reports a value of `extension.save` that is not in effect.
@@ -16,10 +16,14 @@ updated: 2027-01-01T03:22:12Z
 
 ## Acceptance criteria
 
-- [ ] acred doctor warns when extension.save comes from a file that the browser does not read, as it does for extension.fill
+- [x] acred doctor warns when extension.save comes from a file that the browser does not read, as it does for extension.fill
+  Evidence: ran 373fef88a161: mise exec -- go test ./internal/cli -run '^TestDoctorSettingsTheHostMayNotRead$' -count=1 -v
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran a66a26c31cd0: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran a66a26c31cd0: sh -c 'base=$(git merge-base main HEAD); test -z "$(git diff --diff-filter=D --name-only $base HEAD)" && ! git diff $base HEAD -- "*_test.go" | grep -E "^-[^-]|^\+.*Skip"'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran a66a26c31cd0: sh -c 'grep -q "The check warns where such a file sets either key" docs/design.md && mise exec -- task check:format' # docs/design.md: doctor paragraph and the extension.fill bullet describe the implemented warning; no help text mentions it; README unaffected. Command checks formatting and the new sentence.

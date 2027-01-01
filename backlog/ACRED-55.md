@@ -1,7 +1,7 @@
 ---
 id: ACRED-55
 title: Follow a sign-in through all its pages
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [cli, mcp, extension, totp, security]
@@ -15,7 +15,7 @@ files:
   - internal/e2e/
   - docs/
 created: 2026-12-31T18:05:39Z
-updated: 2026-12-31T18:57:07Z
+updated: 2027-01-01T04:15:25Z
 ---
 
 One click, key press, or call signs in all the way, when a site asks for the username, the password, and the code on pages of their own.
