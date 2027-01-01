@@ -72,6 +72,9 @@ func (s *Service) move(ctx context.Context, summary AccountSummary, account Acco
 	// What has been written is finished, whoever stops waiting.
 	finish := context.WithoutCancel(ctx)
 	if err := s.Store.Put(ctx, alias, meta, sec); err != nil {
+		if _, ok := errors.AsType[notBegun](err); ok {
+			return none, err
+		}
 		// A store can fail after it has written.
 		switch _, read := s.Store.Metadata(finish, alias); {
 		case read == nil:
@@ -107,13 +110,16 @@ func bothNames(err error, old, alias string) error {
 // Explain puts message before err and keeps its code, where wrapping it would
 // leave the message out of what a caller is told.
 func Explain(message string, err error) error {
+	return &UnfinishedRename{prefixed(message, err)}
+}
+
+// prefixed is Explain of a failure that is not a rename's.
+func prefixed(message string, err error) error {
 	coded, ok := errors.AsType[*acrederr.Error](err)
 	if !ok {
-		return &UnfinishedRename{fmt.Errorf("%s: %w", message, err)}
+		return fmt.Errorf("%s: %w", message, err)
 	}
-	return &UnfinishedRename{
-		&acrederr.Error{Code: coded.Code, Message: message + ": " + coded.Error(), Details: coded.Details, Err: err},
-	}
+	return &acrederr.Error{Code: coded.Code, Message: message + ": " + coded.Error(), Details: coded.Details, Err: err}
 }
 
 // UnfinishedRename is a rename that may have left the account under both names,

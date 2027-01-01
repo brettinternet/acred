@@ -411,7 +411,7 @@ func TestFileStoreChangeThatCannotBeSynced(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(s.dir, 0o700) })
 	if err := s.Put(ctx, "github", meta(2), []byte("v2")); !errors.Is(err, ErrSaved) ||
-		!acrederr.IsCode(err, acrederr.StoreDenied) {
+		!acrederr.IsCode(err, acrederr.StoreDenied) || !strings.Contains(err.Error(), "the account is saved") {
 		t.Fatalf("Put = %v", err)
 	}
 	if _, secret, err := s.Get(ctx, "github"); err != nil || string(secret) != "v2" {

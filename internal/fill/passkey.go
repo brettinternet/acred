@@ -258,7 +258,8 @@ func (f *Filler) unconfirmed(
 // gone is the failure of an unconfirmed registration whose key no account holds
 // any more, so there is nothing to keep or to take out. Where cause is
 // vault.ErrUnsettled, the key may never have been saved, and the page was not
-// given it.
+// given it; without an older passkey, a renamed account looks the same as a
+// removed one.
 func (s *session) gone(alias, todo string, replaced, stopped bool, cause error) error {
 	unsettled := errors.Is(cause, vault.ErrUnsettled)
 	s.passkey = "the passkey that was saved went with the account"
@@ -276,6 +277,14 @@ func (s *session) gone(alias, todo string, replaced, stopped bool, cause error) 
 	}
 	message := fmt.Sprintf("account %q was removed or replaced while a passkey was added; %s; %s",
 		alias, s.passkey, todo)
+	if unsettled && !replaced {
+		s.passkey = "no account has the name any more, renamed or removed; the page was not given the new " +
+			"passkey, since the store did not say that it was saved"
+		message = fmt.Sprintf("no account has the name %q any more, since it was renamed or removed while a "+
+			"passkey was added; the page was not given the new passkey, since the store did not say that it was "+
+			"saved; look for the account in acred account list, and add it with acred account add only if it is "+
+			"not there; then run the command again and press the site's button", alias)
+	}
 	// What the store said of the save that may yet take is kept.
 	if stopped && !unsettled {
 		return passkeyRefused("%s", message)

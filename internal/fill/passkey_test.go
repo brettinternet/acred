@@ -777,7 +777,9 @@ func TestPasskeyFirstSaveStoreFailure(t *testing.T) {
 		"first unsettled, unwritten": {cause: vault.ErrUnsettled, says: "saved again without a new passkey"},
 		// A store that does not show the save says nothing of the account.
 		"unsettled, removed":       {hadOne: true, meanwhile: "remove", cause: vault.ErrUnsettled, says: "the account is gone"},
-		"first unsettled, removed": {meanwhile: "remove", cause: vault.ErrUnsettled, says: "the account is gone"},
+		"first unsettled, removed": {meanwhile: "remove", cause: vault.ErrUnsettled, says: `no account has the name "plain"`},
+		// Without an older passkey that cannot be told from a removal.
+		"first unsettled, renamed": {meanwhile: "rename", cause: vault.ErrUnsettled, says: "renamed or removed"},
 		"unsettled, renamed":       {hadOne: true, meanwhile: "rename", cause: vault.ErrUnsettled, says: `"moved" was kept`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -861,9 +863,14 @@ func TestPasskeyFirstSaveStoreFailure(t *testing.T) {
 			}
 			// What the store said of the first save holds only if nothing was saved after it.
 			if err == nil || !strings.Contains(err.Error(), tc.says) ||
-				strings.Contains(err.Error(), "the store's words") != (tc.again || tc.meanwhile == "remove") ||
+				strings.Contains(err.Error(), "the store's words") != (tc.again || tc.meanwhile == "remove" ||
+					tc.meanwhile != "" && !tc.hadOne) ||
 				slices.Contains(page.ops, "answer") || !slices.Contains(page.ops, "refuse") {
 				t.Fatalf("register: %v, %v", err, page.ops)
+			}
+			// Adding it again before looking for it could make a second account.
+			if tc.meanwhile != "" && !tc.hadOne && strings.Contains(err.Error(), "no longer shows") {
+				t.Fatalf("advice = %v", err)
 			}
 			if tc.meanwhile == "remove" {
 				if strings.Contains(err.Error(), "that was saved") || strings.Contains(err.Error(), "was kept") {

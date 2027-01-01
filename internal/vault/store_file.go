@@ -482,7 +482,7 @@ func (s *fileStore) Put(ctx context.Context, alias string, metadata, secret []by
 	}
 	// The item has its name by now, and is read as it was written.
 	if err := syncDir(s.dir); err != nil {
-		return saved(err)
+		return saved(prefixed("the "+itemKind(alias)+" is saved, though the save may not outlast a crash", err))
 	}
 	return nil
 }
@@ -568,7 +568,7 @@ func (s *fileStore) Delete(ctx context.Context, alias string) error {
 	}
 	s.sweep()
 	if err := syncDir(s.dir); err != nil {
-		return Explain("the "+itemKind(alias)+" is removed, though the removal may not outlast a crash", err)
+		return prefixed("the "+itemKind(alias)+" is removed, though the removal may not outlast a crash", err)
 	}
 	return nil
 }

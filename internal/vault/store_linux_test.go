@@ -374,12 +374,40 @@ func TestSecretServiceUnansweredDelete(t *testing.T) {
 	}
 }
 
-// A removal whose first look is not answered has removed nothing, and says so.
+// A removal or a rename whose save is not answered before it begins has changed
+// nothing, and says that only.
 func TestSecretServiceUnansweredBeforeDelete(t *testing.T) {
 	f := &fakeSecretService{searchErr: context.DeadlineExceeded}
 	err := f.store().Delete(t.Context(), "github")
 	if !errors.Is(err, ErrNoAnswer) || !strings.Contains(err.Error(), "the removal did not begin, so nothing changed") {
 		t.Fatalf("Delete = %v", err)
+	}
+
+	f = &fakeSecretService{}
+	s := f.store()
+	s.useCacheDir(t.TempDir())
+	service := &Service{Store: s}
+	account := Account{Alias: "github", Password: testPassword, CreatedVia: CreatedViaCLI}
+	account.Origins = []string{"https://github.com"}
+	summary, err := service.SaveIf(t.Context(), account, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The account is read, and the new name looked for, before the save.
+	searches := 0
+	var count func()
+	count = func() {
+		if searches++; searches == 3 {
+			f.searchErr = context.DeadlineExceeded
+			return
+		}
+		f.afterSearch = count
+	}
+	f.afterSearch = count
+	_, err = service.Rename(t.Context(), summary, "work", nil)
+	if !errors.Is(err, ErrNoAnswer) || !strings.Contains(err.Error(), "the save did not begin, so nothing changed") ||
+		strings.Contains(err.Error(), "may exist") {
+		t.Fatalf("Rename = %v", err)
 	}
 }
 

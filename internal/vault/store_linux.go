@@ -324,13 +324,15 @@ func (s *secretServiceStore) write(
 		// Mapped here, where the caller's cancel does not hide it.
 		return storeError(ctx, change(ctx, c, items))
 	})
-	if !begun && ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-		return fmt.Errorf("the %s was cancelled before it wrote, so nothing changed: %w", what, err)
+	switch {
+	case begun || err == nil:
+		return err
+	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
+		err = fmt.Errorf("the %s was cancelled before it wrote, so nothing changed: %w", what, err)
+	case errors.Is(err, ErrNoAnswer):
+		err = prefixed(fmt.Sprintf("the %s did not begin, so nothing changed", what), err)
 	}
-	if !begun && errors.Is(err, ErrNoAnswer) {
-		return Explain(fmt.Sprintf("the %s did not begin, so nothing changed", what), err)
-	}
-	return err
+	return notBegun{err}
 }
 
 // with runs fn on an unlocked client and maps its failure.

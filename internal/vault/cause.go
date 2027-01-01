@@ -42,6 +42,12 @@ func MayBeWritten(err error) bool {
 	return errors.Is(err, ErrSaved) || errors.Is(err, ErrUnsettled) || errors.Is(err, errOutranked)
 }
 
+// notBegun marks the failure of a save or removal that the store did not begin,
+// so that nothing was written.
+type notBegun struct{ error }
+
+func (e notBegun) Unwrap() error { return e.error }
+
 // Remedy is a store failure that names its own fix. No part of it holds a
 // secret or the content of a file.
 type Remedy struct {
