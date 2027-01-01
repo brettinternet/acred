@@ -38,6 +38,9 @@ type accountView struct {
 	// username is what a person is shown as the username. It is unexported so
 	// that no JSON document holds it: an agent is not given it.
 	username string
+	// opens is the page that a person is shown, and no JSON document holds, as a
+	// path can say what an agent need not know.
+	opens string
 }
 
 func viewOf(s vault.AccountSummary) accountView {
@@ -55,7 +58,7 @@ func viewOf(s vault.AccountSummary) accountView {
 		Agents: agents,
 		Match:  s.Match, agentSites: s.AgentSites(),
 		Alias: s.Alias, Origins: s.Origins, Fields: fields, Values: s.Values, CreatedVia: s.CreatedVia,
-		username: username,
+		username: username, opens: s.SavedPage(),
 	}
 }
 
@@ -963,16 +966,21 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 	// Usernames are for a person, so a pipe, such as an agent reads, gets none.
 	usernames := deps.IsTerminal != nil && deps.IsTerminal(out)
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	row := func(name, username, sites, fields, agents, via string) {
+	// The page to open is for a person too, and has a column where one has it.
+	opens := usernames && slices.ContainsFunc(views, func(v accountView) bool { return v.opens != "" })
+	row := func(name, username, sites, fields, agents, via, page string) {
 		if usernames {
 			name += "\t" + username
 		}
+		if opens {
+			via += "\t" + page
+		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", name, sites, fields, agents, via)
 	}
-	row("NAME", "USERNAME", "SITES", "FIELDS", "AGENTS", "CREATED_VIA")
+	row("NAME", "USERNAME", "SITES", "FIELDS", "AGENTS", "CREATED_VIA", "OPENS")
 	for _, v := range views {
 		agents := cmp.Or(v.Agents, vault.AgentsAllow)
-		row(shown(v.Alias), shown(v.username), listedSites(v), listedFields(v), agents, v.CreatedVia)
+		row(shown(v.Alias), shown(v.username), listedSites(v), listedFields(v), agents, v.CreatedVia, shown(v.opens))
 	}
 	return incomplete(unreadable, w.Flush())
 }
