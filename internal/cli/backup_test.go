@@ -432,7 +432,8 @@ func TestRestoreTakesDocumentsAsDocumented(t *testing.T) {
 				"passkey": {"rp_id": "example.com", "credential_id": "AQ==", "algorithm": -48},
 				"created_via": "cli",
 				"saved_at": "2026-12-31T12:00:00.5Z",
-				"agents": "deny"
+				"agents": "deny",
+				"match": {"https://example.com": "host"}
 			}`),
 			Secret: []byte(`{
 				"password": "<password>",
@@ -449,7 +450,8 @@ func TestRestoreTakesDocumentsAsDocumented(t *testing.T) {
 				"username_from_command": true,
 				"totp": {"digits": 6, "period_seconds": 30},
 				"created_via": "cli",
-				"saved_at": "2026-12-31T12:00:00Z"
+				"saved_at": "2026-12-31T12:00:00Z",
+				"match": {"https://example.com": "a-later-choice"}
 			}`),
 			Secret: []byte(`{"username_command": "echo a", "password_command": "echo b", "totp_command": "echo 123456"}`),
 		},
@@ -503,6 +505,10 @@ func TestRestoreTakesDocumentsAsDocumented(t *testing.T) {
 	restore(ExitOK, items)
 	if got := snapshot(t, h.store); len(got) != 2 {
 		t.Fatalf("restored %d accounts", len(got))
+	}
+	summary, err := (&vault.Service{Store: h.store}).Lookup(t.Context(), "commands")
+	if err != nil || summary.Choice("https://example.com") != vault.MatchHost {
+		t.Fatalf("choice = %v, %v", summary.Match, err)
 	}
 }
 
