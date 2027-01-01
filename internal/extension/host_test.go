@@ -317,9 +317,24 @@ func TestOnlyThePersonsFillCarriesTheTab(t *testing.T) {
 
 // A signalled host lasts for the fills that wrote to a page, and passes the
 // browser nothing of them but what clears it. It waits for no fill once the
-// browser is gone, and for none that wrote nothing.
+// browser is gone, and for none that wrote nothing. Nor does one that is
+// signalled before the extension's greeting wait for it.
 func TestStoppedHostPassesOnlyWhatClears(t *testing.T) {
 	dir := testHome(t)
+	signalled, signal := context.WithCancel(t.Context())
+	signal()
+	silent, browser := io.Pipe()
+	defer browser.Close()
+	ended := make(chan error, 1)
+	go func() { ended <- Host{Dir: dir, UID: os.Getuid()}.Serve(signalled, Origin, silent, io.Discard) }()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Fatalf("Serve signalled before the greeting = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the signalled host waits for the greeting")
+	}
 	e, _ := startHost(t, Host{Dir: dir, UID: os.Getuid()}, Origin, "chromium")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

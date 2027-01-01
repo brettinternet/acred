@@ -86,12 +86,25 @@ type hostConn struct {
 // Serve runs the host for the caller the browser named, over the browser's
 // native messaging streams, until the browser closes them or ctx ends. When ctx
 // ends first, it gives up the socket, then lasts up to stopTimeout longer for
-// the running fills to clear what they wrote.
+// the running fills to clear what they wrote. Before the greeting it has neither,
+// and ends at once.
 func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Writer) error {
 	if caller != Origin {
 		return errors.New("refusing a caller that is not the acred extension")
 	}
-	first, err := readFrame(in, fromBrowserLimit)
+	// Not waited for: a read of the browser's stream cannot be interrupted.
+	var first message
+	var err error
+	greeted := make(chan struct{})
+	go func() {
+		first, err = readFrame(in, fromBrowserLimit)
+		close(greeted)
+	}()
+	select {
+	case <-ctx.Done():
+		return nil
+	case <-greeted:
+	}
 	if err != nil {
 		return err
 	}
