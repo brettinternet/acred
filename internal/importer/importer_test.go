@@ -39,6 +39,7 @@ func TestSpoiledFilesAreRefusedWithoutTheirValues(t *testing.T) {
 		"broken CSV":       {[]byte("url,username,password\nhttps://a.example,ann,\"" + canary + "\"x\n"), "line 2"},
 		"deep JSON":        {[]byte(`{"encrypted":false,"items":` + deep + `}`), "too deeply"},
 		"many values":      {[]byte(`{"encrypted":false,"items":[` + strings.Repeat("{},", 3<<20) + `{}]}`), "too many values"},
+		"many columns":     {[]byte("url,password\n" + strings.Repeat(",", maxValues+1)), "too many values"},
 		"many entries":     {[]byte("url,password\n" + strings.Repeat("a,b\n", maxEntries+1)), "entries"},
 		"too large":        {make([]byte, maxData+1), "too large"},
 		"ZIP bomb":         {archive(t, "export.data", strings.Repeat(" ", maxData+1)), "unpacks to over"},
@@ -82,7 +83,7 @@ func TestOnlyExportDataOfAFileIsRead(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	file, err := ReadFile(path)
+	file, err := ReadFile(t.Context(), path)
 	if err != nil || len(file.Other) != 1 || file.Other[0] != (Other{"n", "secure note"}) || !file.OnDisk {
 		t.Fatalf("%+v, %v", file, err)
 	}

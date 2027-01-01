@@ -100,6 +100,7 @@ acred account edit github --agents confirm    # ask you before an agent signs in
 acred account rm github                       # remove one, after asking
 acred backup accounts.acred                   # every account, in one encrypted file
 acred restore accounts.acred                  # bring them back, here or on another machine
+acred import passwords.csv                    # add the logins another password manager exported
 ```
 
 `--help` on any command lists the rest.
@@ -327,6 +328,27 @@ acred account add
 
 The accounts are only as protected as the key file, so deliver it apart from the data, for example as
 a CI or container secret. See [file store](docs/design.md#file-store).
+
+## Bring your accounts over
+
+`acred import <file>` reads the export of another password manager, lists what it would add, change,
+and leave out, and asks before it writes. Imported accounts are `deny` for agents until you allow
+them (`--agents allow`, or `acred account edit <name> --agents allow` for one).
+
+| From            | Export                                                                             |
+| --------------- | ---------------------------------------------------------------------------------- |
+| Chrome, Brave   | Password manager → Settings → Export passwords                                     |
+| Edge            | Passwords → Export passwords                                                       |
+| Firefox         | `about:logins` → ⋯ menu → Export Passwords                                         |
+| Apple Passwords | File → Export All Passwords to File                                                |
+| LastPass        | Extension → Account → Fix a problem yourself → Export vault items                  |
+| KeePassXC       | Database → Export → CSV File                                                       |
+| Bitwarden       | Tools → Export vault → `.json`, or `acred import <(bw export --format json --raw)` |
+| Vaultwarden     | The same, in its web vault                                                         |
+| 1Password       | Desktop app → File → Export → your account → 1PUX                                  |
+
+The export holds every password in the clear. Delete it once you have imported it. See
+[import](docs/design.md#import).
 
 ## Back up your accounts
 

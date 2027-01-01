@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 )
 
 // Limits on a JSON document, checked before any of it is decoded.
@@ -173,8 +172,11 @@ func parseBitwarden(data []byte) (File, error) {
 
 // left adds what to what the login leaves, once.
 func (l *Login) left(what string) {
-	if !slices.Contains(l.Left, what) {
-		l.Left = append(l.Left, what)
+	if !l.seen[what] {
+		if l.seen == nil {
+			l.seen = map[string]bool{}
+		}
+		l.seen[what], l.Left = true, append(l.Left, what)
 	}
 }
 

@@ -7,6 +7,7 @@ package importer
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -47,6 +48,8 @@ type Login struct {
 	Left []string
 	// Skip says why the login is not to be imported, if it is not.
 	Skip string
+
+	seen map[string]bool // what is in Left
 }
 
 // Format redacts the values under every verb.
@@ -70,14 +73,33 @@ const instead = "export a CSV file, a Bitwarden .json file that is not encrypted
 var (
 	errUnknown   = errors.New("acred cannot import this file; " + instead)
 	errEncrypted = errors.New("the export is encrypted, which acred cannot read; " + instead)
-	// ErrBackup is a backup of acred's, which restore takes.
-	ErrBackup   = errors.New("the file is a backup of acred's; bring it back with acred restore <file>")
-	errTooLarge = fmt.Errorf("the file is too large to import: over %d MiB", maxData>>20)
-	errEntries  = fmt.Errorf("the file has more than %d entries, which is too many to import", maxEntries)
+	errBackup    = errors.New("the file is a backup of acred's; bring it back with acred restore <file>")
+	errTooLarge  = fmt.Errorf("the file is too large to import: over %d MiB", maxData>>20)
+	errEntries   = fmt.Errorf("the file has more than %d entries, which is too many to import", maxEntries)
 )
 
-// ReadFile reads the export at path, which may be a pipe. It only reads it.
-func ReadFile(path string) (File, error) {
+// ReadFile reads the export at path, which may be a pipe. It only reads it. A
+// read that ctx ends is left pending until the process exits, as one of a pipe
+// that nothing writes to.
+func ReadFile(ctx context.Context, path string) (File, error) {
+	type result struct {
+		file File
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		file, err := open(path)
+		done <- result{file, err}
+	}()
+	select {
+	case r := <-done:
+		return r.file, r.err
+	case <-ctx.Done():
+		return File{}, ctx.Err()
+	}
+}
+
+func open(path string) (File, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return File{}, fmt.Errorf("cannot read the file: %w", err)
@@ -121,7 +143,7 @@ func Parse(data []byte) (File, error) {
 	case isZip(data):
 		return parse1PUX(bytes.NewReader(data), int64(len(data)))
 	case bytes.HasPrefix(data, []byte("acred-backup-")):
-		return File{}, ErrBackup
+		return File{}, errBackup
 	// A KeePass database.
 	case bytes.HasPrefix(data, []byte{0x03, 0xd9, 0xa2, 0x9a}):
 		return File{}, errEncrypted

@@ -25,6 +25,10 @@ var (
 // parseCSV reads a CSV file by the names of its columns, without regard to case.
 // It takes one that names a url and a password column.
 func parseCSV(data []byte) (File, error) {
+	// Each comma is a value to hold, whatever line it is on.
+	if bytes.Count(data, []byte(",")) > maxValues {
+		return File{}, errors.New("the CSV file holds too many values to import")
+	}
 	r := csv.NewReader(bytes.NewReader(data))
 	r.FieldsPerRecord = -1 // checked here, so that one line does not stop the rest
 	header, err := r.Read()
