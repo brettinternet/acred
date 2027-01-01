@@ -85,10 +85,8 @@ func passkeyOptionsAsTheBrowserReadsThem(t *testing.T, chrome chrometest.Transpo
 			`rpId: "example.com"`,
 		},
 		"AbortError": {`({publicKey: {challenge: c}, signal: AbortSignal.abort()})`},
-		"NotAllowedError": {
-			`extensions: {payment: {}}`, `extensions: {payment: {isPayment: true}}`,
-		},
 	}
+	// What a payment passkey needs.
 	const platform = `authenticatorSelection: {authenticatorAttachment: "platform", residentKey: "required", ` +
 		`userVerification: "required"}, extensions: {payment: {isPayment: true}}`
 	// The rest of a good registration.
@@ -125,22 +123,29 @@ func passkeyOptionsAsTheBrowserReadsThem(t *testing.T, chrome chrometest.Transpo
 		"SecurityError": {`rp: {name: "n", id: null}`, `rp: {name: "n", id: ""}`, `rp: {name: "n", id: 5}`},
 		"NotSupportedError": {
 			`pubKeyCredParams: [{type: "other", alg: -7}]`,
-			`extensions: {enforceCredentialProtectionPolicy: true}`, `extensions: {payment: {isPayment: true}}`,
+			`extensions: {enforceCredentialProtectionPolicy: true}`,
 		},
+		// The virtual authenticator below refuses it, as Touch ID does once it is turned down.
+		"NotAllowedError": {platform},
 	}
-	// Browsers differ on the payment passkey that platform asks for, which Chrome
-	// gives to its platform authenticator at once, with no dialog of its own to
-	// wait in. Google Chrome on a Mac has one, Touch ID, which refuses where no one
-	// can answer it. Chromium on a Mac has none, and waits.
+	// A browser without the payment extension, as Chrome on Linux, ignores it as
+	// one it does not know, and goes on to wait for a passkey.
+	payment := []string{`extensions: {payment: {}}`, `extensions: {payment: {isPayment: true}}`}
 	tab, _ := chrome.Open(t, site)
-	ends := "accepted"
-	if chrome.EvalMain(t, tab, `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()`) == "true" {
-		ends = "NotAllowedError"
+	const has = `PublicKeyCredential.getClientCapabilities().then((has) => has["extension:payment"])`
+	switch got := chrome.EvalMain(t, tab, has); got {
+	case "true":
+		gets["NotAllowedError"] = payment
+		creates["NotSupportedError"] = append(creates["NotSupportedError"], payment[1])
+	case "false":
+		gets["accepted"] = append(gets["accepted"], payment...)
+		creates["accepted"] = append(creates["accepted"], payment[1])
+	default:
+		t.Fatalf("the browser does not say whether it has the payment extension: %q", got)
 	}
-	creates[ends] = append(creates[ends], platform)
-	// Where acred does not do as the browser: what it refuses all the same, and
-	// what it leaves to the browser, where the page's call goes on waiting.
-	// Otherwise it signs or saves what the browser accepts.
+	// Where acred does not do as the browser, or as every browser: what it refuses
+	// all the same, and what it leaves to the browser, where the page's call goes on
+	// waiting. Otherwise it signs or saves what the browser accepts.
 	differs := map[string]map[string]string{
 		"get": {
 			`challenge: new Uint8Array(0)`:                  "NotSupportedError",
@@ -148,11 +153,14 @@ func passkeyOptionsAsTheBrowserReadsThem(t *testing.T, chrome chrometest.Transpo
 			`allowCredentials: [{type: "other", id}]`:       "NotAllowedError", // its passkey is not listed
 			`({publicKey: {challenge: c}, password: true})`: "accepted",
 			`({publicKey: {challenge: c}, federated: {}})`:  "accepted",
+			payment[0]: "NotAllowedError",
+			payment[1]: "NotAllowedError",
 		},
 		"create": {
 			`challenge: new Uint8Array(0)`:                               "NotSupportedError",
 			`user: {id: new Uint8Array(0), name: "n", displayName: "n"}`: "NotSupportedError",
-			platform: "NotSupportedError",
+			payment[1]: "NotSupportedError",
+			platform:   "NotSupportedError",
 		},
 	}
 
@@ -166,16 +174,27 @@ func passkeyOptionsAsTheBrowserReadsThem(t *testing.T, chrome chrometest.Transpo
 		if fillOnce != nil {
 			fillOnce(page)
 		}
-		chrome.EvalMain(t, tab, `{
+		call := `{
 			const c = new Uint8Array(32), id = new TextEncoder().encode("credential");
-			window.ended = navigator.credentials.`+method+`(`+options+`)
+			window.ended = navigator.credentials.` + method + `(` + options + `)
 				.then(() => "ok", (error) => error.name);
 			void 0;
-		}`)
-		ended := func(ms int) string {
-			return strings.Trim(chrome.EvalMain(t, tab, fmt.Sprintf(`Promise.race([window.ended,
-				new Promise((resolve) => setTimeout(() => resolve("accepted"), %d))])`, ms)), `"`)
+		}`
+		race := func(ms int) string {
+			return fmt.Sprintf(`Promise.race([window.ended,
+				new Promise((resolve) => setTimeout(() => resolve("accepted"), %d))])`, ms)
 		}
+		if fillOnce == nil && strings.Contains(options, platform) {
+			// Chrome on a Mac gives this to Touch ID with no dialog of its own. That
+			// asks on the person's screen and waits, or fails at once if the screen is
+			// locked. So it goes to an authenticator that cannot verify the person.
+			return strings.Trim(chrome.EvalMainWithAuthenticator(t, tab, map[string]any{
+				"protocol": "ctap2", "transport": "internal",
+				"hasResidentKey": true, "hasUserVerification": true, "isUserVerified": false,
+			}, call+race(10000)), `"`)
+		}
+		chrome.EvalMain(t, tab, call)
+		ended := func(ms int) string { return strings.Trim(chrome.EvalMain(t, tab, race(ms)), `"`) }
 		deadline := time.Now().Add(10 * time.Second)
 		for {
 			if fillOnce != nil {

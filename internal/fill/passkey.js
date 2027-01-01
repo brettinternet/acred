@@ -141,9 +141,10 @@ function acredPasskey(op, arg) {
       });
     };
 
-    // The browser refuses these after the signal, so reading does not. acred has
-    // to as well: one asks for a failure, the other for another kind of
-    // signature. It ignores the extensions it does not know.
+    // The browser refuses these after the signal, so reading does not, and a
+    // browser without the payment extension never refuses that. acred has to: one
+    // asks for a failure, the other for another kind of signature. It ignores the
+    // extensions it does not know.
     const unmet = ({ extensions }) => {
       const refusal = (name) => new DOMException("acred does not have the extension", name);
       if (method === "get") {
