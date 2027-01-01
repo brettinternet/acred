@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-64, ACRED-76]
 files: [internal/importer/, internal/cli/, docs/, README.md]
 created: 2026-12-31T18:42:34Z
-updated: 2027-01-01T07:08:39Z
+updated: 2027-01-01T07:35:49Z
 ---
 
 Write every account to a file that other password managers can import.
@@ -54,15 +54,15 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 ## Acceptance criteria
 
 - [x] acred export writes every account to one Bitwarden JSON file, and acred import reads it back with the same usernames, passwords, TOTP secrets, and named fields
-  Evidence: ran ac50de384c0f: go test ./internal/cli ./internal/vault ./internal/importer -count=1 -v -run '^(TestExportIsReadBackByImport|TestSaveValidation|TestEditKeepsWhatIsOverTheLimits|TestBitwardenWritesNothingThatParseRefuses)$'
+  Evidence: ran ac50de384c0f: go test ./internal/cli ./internal/vault ./internal/importer -count=1 -run '^(TestExportIsReadBackByImport|TestSaveValidation|TestEditKeepsWhatIsOverTheLimits|TestBitwardenWritesNothingThatParseRefuses)$'
 - [x] It warns that the file is not encrypted and asks, and takes the approval for showing secrets; without both no secret is read and no file is written
-  Evidence: ran ac50de384c0f: go test ./internal/cli -count=1 -v -run '^(TestExportIsReadBackByImport|TestExportRefused)$'
+  Evidence: ran ac50de384c0f: go test ./internal/cli -count=1 -run '^(TestExportIsReadBackByImport|TestExportRefused)$'
 - [x] Everything that the file cannot hold is listed, values from commands included, and no command runs
-  Evidence: ran ac50de384c0f: go test ./internal/cli -count=1 -v -run '^TestExportListsWhatTheFileCannotHoldAndRunsNoCommand$'
+  Evidence: ran ac50de384c0f: go test ./internal/cli -count=1 -run '^TestExportListsWhatTheFileCannotHoldAndRunsNoCommand$'
 - [x] An existing file is never replaced, and the new one can be read by its owner only
-  Evidence: ran ac50de384c0f: go test ./internal/cli -count=1 -v -run '^(TestExportIsReadBackByImport|TestExportRefused)$'
+  Evidence: ran ac50de384c0f: go test ./internal/cli -count=1 -run '^(TestExportIsReadBackByImport|TestExportRefused)$'
 - [x] It needs a terminal, and the terminal UI, the extension, and the MCP server do not have it
-  Evidence: ran ac50de384c0f: go test ./internal/cli -count=1 -v -run '^(TestExportRefused|TestOperationsOutsideTheGrant)$'
+  Evidence: ran ac50de384c0f: go test ./internal/cli -count=1 -run '^(TestExportRefused|TestOperationsOutsideTheGrant)$'
 
 ## Definition of done
 
