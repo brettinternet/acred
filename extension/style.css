@@ -148,8 +148,15 @@ main > p:not([hidden]) + form {
   align-content: end;
 }
 
+/* Room for the focus ring of a button at its end, which would be cut. */
 #form main {
-  padding-bottom: 0;
+  padding-bottom: 3px;
+}
+
+/* A very long name scrolls in the heading, and leaves the form its room. */
+#title {
+  max-height: 3lh;
+  overflow-y: auto;
 }
 
 #rename + [role="status"] {
@@ -214,6 +221,11 @@ button.main:disabled {
 
 .main:focus-visible {
   outline-offset: 1px;
+}
+
+/* Its ring is outside it, and comes into sight with it. */
+.main {
+  scroll-margin-block: 3px;
 }
 
 main label {
@@ -363,13 +375,17 @@ li span {
   min-width: max(56px, 3.75em);
 }
 
-#accounts .side small:empty {
-  display: none;
+#accounts .side.alone {
+  align-content: center;
 }
 
-/* An empty one still holds its room where there is no host. */
-#accounts .side .mark:only-child {
-  display: block;
+#accounts .alone > small {
+  align-self: center;
+  grid-area: 1 / 1;
+}
+
+#accounts [aria-busy="true"] .alone > :not(.mark) {
+  visibility: hidden;
 }
 
 #other {

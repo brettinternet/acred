@@ -3,7 +3,7 @@
 import { openForm, windowed } from "./form";
 import { PROGRESS, type Failure, type Listed, type Progress, type Running } from "./messages";
 import { pattern, webURL } from "./origins";
-import { $, element, fail, isolated, say, send, spelled } from "./ui";
+import { $, element, fail, isolated, reveal, say, send, spelled } from "./ui";
 
 let site: URL | null = null; // the URL of the tab, if it is a web page
 
@@ -59,7 +59,8 @@ async function list(): Promise<void> {
       const fill = element("button", "");
       fill.dataset.alias = alias;
       // Another host than this page's, where a person sees it before clicking.
-      const side = element("span", "", { className: "side" });
+      // Without TOTP, "Filling…" takes the host's place, so that the row keeps its height.
+      const side = element("span", "", { className: totp ? "side" : "side alone" });
       if (savedFor) side.append(element("small", savedFor));
       side.append(element("small", totp ? "TOTP" : "", { className: "mark" }));
       fill.append(named, side);
@@ -99,6 +100,7 @@ async function showFailure(failure: Failure): Promise<void> {
   const shown = row(alias);
   fail(message, undefined, shown ? "" : alias);
   shown?.focus();
+  reveal();
   await send({ op: "seen" });
 }
 

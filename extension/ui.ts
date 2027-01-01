@@ -56,6 +56,13 @@ export function isolated(text: string): HTMLElement {
 
 const result = () => document.querySelector<HTMLElement>("[role=status]:not([hidden] *)")!;
 
+// Brings the focused control back into sight once a message has taken its room,
+// since focusing what already has the focus does not scroll. What is also given
+// comes into sight too, where there is room for both.
+export function reveal(also?: HTMLElement): void {
+  for (const shown of [also, document.activeElement]) shown?.scrollIntoView({ block: "nearest" });
+}
+
 // Says something in the place kept for it, or nothing.
 export function say(text: string): void {
   result().className = "";
