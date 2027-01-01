@@ -8,7 +8,7 @@ labels: [extension]
 parent: ACRED-51
 blocked_by: [ACRED-68]
 created: 2026-12-31T20:45:31Z
-updated: 2027-01-01T03:30:55Z
+updated: 2027-01-01T03:38:15Z
 ---
 
 When a person fills a form that changes a password, and only the current one is marked, nothing is filled.
@@ -29,6 +29,6 @@ When a person fills a form that changes a password, and only the current one is 
 - [x] task ci passes on the final commit
   Evidence: ran 846559ddd022: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 846559ddd022: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go"); echo "$d" | grep -c "^+"; ! echo "$d" | grep -E "^-([^-]|$)|^\+.*\.Skip"'
+  Evidence: ran 846559ddd022: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go"); echo "$d" | grep -c "^+"; ! echo "$d" | grep -E "^-([^-]|$)|^\+.*\.Skip"' # verifier rerun: 116 added test lines, none removed or skipped
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed 846559ddd022: By reading: docs/design.md Detection states the widened person's-fill rule; README line on change-password pages and the person table stay true; no help text describes the refused case.

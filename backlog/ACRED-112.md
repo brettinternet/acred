@@ -6,7 +6,7 @@ type: bug
 priority: low
 labels: [security]
 created: 2027-01-01T02:34:47Z
-updated: 2027-01-01T03:31:18Z
+updated: 2027-01-01T03:36:54Z
 ---
 
 When no tab matches, or more than one does, `details.candidates` and the message give the redacted URL of each tab. A page chooses its own path with `history.pushState`, so a hostile page can put words in front of an agent there.
@@ -21,8 +21,7 @@ When no tab matches, or more than one does, `details.candidates` and the message
 
 ## Acceptance criteria
 
-- [x] A tab whose path the page made into a sentence cannot put that sentence before an agent, and two tabs of one origin can still be told apart
-  Evidence: ran 2ef859378746: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -count=1 -v ./internal/fill ./internal/cli -run '^(TestRedactURL|TestMCPErrors)$'
+- [ ] A tab whose path the page made into a sentence cannot put that sentence before an agent, and two tabs of one origin can still be told apart
 
 ## Definition of done
 
