@@ -267,6 +267,22 @@ function acred(op, arg) {
     return { fields: found };
   }
 
+  // The inputs that set a new password without saying so: the one or two
+  // password inputs without a mark that follow, in its form, the one marked for
+  // the current password. Where the next one repeats it, as a confirmation, the
+  // marked one may be a new password, and none is told apart.
+  function unmarkedNew(passwords) {
+    const [current, ...rest] = passwords;
+    const marked = (el) => autocomplete(el).includes("current-password");
+    const told =
+      rest.length > 0 &&
+      rest.length < 3 &&
+      marked(current) &&
+      rest.every((el) => !marked(el) && el.form === current.form) &&
+      !confirmation(rest[0]);
+    return told ? rest : [];
+  }
+
   const norm = (text) => (text || "").replace(/\s+/g, " ").trim().toLowerCase();
 
   // The texts a named field's name may equal.
@@ -350,7 +366,13 @@ function acred(op, arg) {
     }));
     const claimed = new Set(matched.flatMap((m) => m.found));
     const free = inputs.filter((el) => !claimed.has(el));
-    const passwords = free.filter(isPassword);
+    // A person's fill takes the current password alone from a form that changes
+    // it, whether or not its new inputs are marked. A list without the password
+    // has no use for telling them apart.
+    const typed = free.filter(isPassword);
+    const wantsPassword = !arg.only || arg.only.includes("password");
+    const unmarked = arg.person && wantsPassword ? unmarkedNew(typed) : [];
+    const passwords = typed.filter((el) => !unmarked.includes(el));
     const created = free.filter((el) => asksForNew(el) && !isCode(el));
     const asksNew = passwords.length === 0 && created.length > 0;
     const users = free.filter(isUser);
@@ -435,6 +457,7 @@ function acred(op, arg) {
       const form = (anchor ?? username)?.form;
       const sets =
         arg.only.includes("new-password") ||
+        unmarked.length > 0 ||
         every.some((el) => asksForNew(el) && el.form === form && (el.form || shown(el)));
       if (sets) username = ownUsername(form);
     }
@@ -568,6 +591,7 @@ function acred(op, arg) {
     return {
       username: filled.includes("username") ? username : undefined,
       passwords: password ? [password] : [],
+      unmarked,
       otp: filled.includes("totp") ? otp : undefined,
       named,
       filled: [...filled, ...named.map((n) => n.field.name)],
@@ -608,7 +632,10 @@ function acred(op, arg) {
     // hidden sign-up view around.
     const forms = new Set(all.map((el) => el.form));
     const created = every.filter(
-      (el) => asksForNew(el) && forms.has(el.form) && (el.form || shown(el)),
+      (el) =>
+        (asksForNew(el) || got.unmarked?.includes(el)) &&
+        forms.has(el.form) &&
+        (el.form || shown(el)),
     );
     if (!arg.only && created.length) return newOnly(created, instead(got, created));
     // A person finishes a form that asks for more than is filled, and sends it.
