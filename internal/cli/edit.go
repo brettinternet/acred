@@ -97,6 +97,11 @@ func (o operations) edit(ctx context.Context, alias string, replaces time.Time, 
 	if o.grant.oneQuestion {
 		question := editQuestion(old, account, change)
 		question.Websites = websites
+		// Agents that may do more may do it on every website the account already
+		// has for them.
+		if more {
+			question.Websites = account.Inheriting(&summary).NewlyForAgents(nil)
+		}
 		if newCommand {
 			question.Command, question.Tokens = true, command.Tokens
 		}

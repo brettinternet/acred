@@ -71,7 +71,9 @@ function fill(box: Element, value: string, command = false): void {
   delete input.dataset.kept;
   if (command) input.value = "From a command";
   else {
-    input.value = input.dataset.was = secret ? BULLETS : value;
+    input.value = secret ? BULLETS : value;
+    // As the input holds it, which is without the line breaks of an old value.
+    input.dataset.was = input.value;
     if (secret) input.dataset.kept = "";
   }
   draw(box, false);
@@ -106,7 +108,8 @@ form.addEventListener("input", ({ target }) => {
 form.addEventListener("beforeinput", (event) => {
   const input = event.target as HTMLInputElement;
   const box = input.matches(".value") && input.closest(".shows");
-  if (!box) return;
+  // Enter in an input of one line asks for a line break, and saves.
+  if (!box || event.inputType === "insertLineBreak") return;
   const text = event.data ?? event.dataTransfer?.getData("text/plain") ?? "";
   if (isSecret(box) && /[\r\n]/.test(text.replace(/[\r\n]+$/, ""))) {
     event.preventDefault();
@@ -435,7 +438,10 @@ other.onclick = async () => {
   }
   const typed = [username, password, totp].map((input) => [input, input.value] as const);
   const added = [...rows.children];
-  const wanted = sites();
+  const wanted = siteRows().flatMap((row) =>
+    siteOf(row).value ? [[exact(siteOf(row).value), matchOf(row).value as Match] as const] : [],
+  );
+  rows.replaceChildren(); // out of the form, whose reset would empty them
   show({ viewed: result });
   for (const [input, value] of typed) {
     if (!value || input.disabled) continue;
@@ -446,10 +452,15 @@ other.onclick = async () => {
   for (const row of added) {
     const name = row.querySelector<HTMLInputElement>(".name")!.value;
     // The typed value takes the place of a saved one of its name.
-    saved.querySelector(`[data-field=${CSS.escape(name)}]`)?.remove();
+    if (name) saved.querySelector(`[data-field="${CSS.escape(name)}"]`)?.remove();
     rows.append(row);
   }
-  for (const site of wanted) if (!sites().includes(site)) addSite(site);
+  for (const [site, match] of wanted) {
+    const row = siteRows().find((each) => siteOf(each).value === site);
+    if (!row) addSite(site, match);
+    // A choice that was made stays, and "website" is what a new form offers.
+    else if (match !== "website") matchOf(row).value = match;
+  }
   say("");
   submit.focus();
 };

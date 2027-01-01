@@ -281,7 +281,8 @@ func TestPersonEditsAccount(t *testing.T) {
 	f.x.Eval(t, f.page, `function () { document.querySelector("[data-field=password] .restore").click() }`)
 	// Emptied, and left so.
 	empty("[data-field=answer] .value")
-	f.focus(t, "#submit")
+	// Enter in a secret that is left alone saves, and keeps it.
+	f.focus(t, "#password")
 	f.press(t, f.page, "Enter")
 	p.shows(t, "Waiting for approval…")
 	want := confirm.Change{

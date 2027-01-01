@@ -114,6 +114,12 @@ func TestPopupAcrossAWebsite(t *testing.T) {
 			elements.alias.value = "second";
 			elements.username.value = "other";
 			elements.password.value = "typed anew";
+			const site = document.querySelector("#sites select");
+			site.value = "host";
+			document.getElementById("more").click();
+			const row = document.getElementById("fields").lastElementChild;
+			row.querySelector(".name").value = "pin";
+			row.querySelector(".value").value = "2468";
 			document.getElementById("submit").click();
 			return true;
 		}`) == "true"
@@ -121,13 +127,16 @@ func TestPopupAcrossAWebsite(t *testing.T) {
 	p.says(t, "This website already has an account with this username: apex.")
 	p.shows(t, "Save anyway", "Update apex")
 	p.x.Eval(t, popup, `function () { document.getElementById("other").click() }`)
-	// The account's own form, with what was typed, and its site and the tab's.
-	want := fmt.Sprintf(`["Edit apex","%s","%s","typed anew"]`, apex, gist)
+	// The account's own form, with what was typed, its site, and the tab's, which
+	// keeps the choice made for it.
+	want := fmt.Sprintf(`["Edit apex","%s","website","%s","host","pin","2468","typed anew"]`, apex, gist)
 	var got string
 	eventually(t, "the account's form", func() bool {
 		got = p.x.Eval(t, popup, `function () {
-			const sites = [...document.querySelectorAll("#sites input")].map((input) => input.value);
-			return [document.getElementById("title").textContent, ...sites, document.getElementById("password").value];
+			const sites = [...document.querySelectorAll("#sites .site")].flatMap((row) =>
+				[row.querySelector("input").value, row.querySelector("select").value]);
+			const fields = [...document.querySelectorAll("#fields input:not([type=checkbox])")].map((input) => input.value);
+			return [document.getElementById("title").textContent, ...sites, ...fields, document.getElementById("password").value];
 		}`)
 		return got == want
 	})

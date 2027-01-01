@@ -132,10 +132,11 @@ func TestExtensionEditAsksUnderAllow(t *testing.T) {
 	t.Run("asks", func(t *testing.T) {
 		h := startBrowserHost(t, "allow", true)
 		h.hold()
-		for change, asked := range map[string]map[string]any{
+		asked := map[string]map[string]any{
 			"site":  adding,
 			"agent": {"match": map[string]string{"https://bank.example": "website-agents"}},
-		} {
+		}
+		for change, asked := range asked {
 			id := h.send("save", h.edit(asked))
 			q := h.question()
 			q.answer <- false
@@ -148,6 +149,19 @@ func TestExtensionEditAsksUnderAllow(t *testing.T) {
 		h.wants(h.send("save", h.edit(map[string]any{"agents": "deny"})), "")
 		id := h.send("save", h.edit(map[string]any{"agents": "allow"}))
 		h.question().answer <- true
+		h.wants(id, "")
+		// Agents let do more again are asked about with the whole website that
+		// the account has for them already.
+		id = h.send("save", h.edit(asked["agent"]))
+		h.question().answer <- true
+		h.wants(id, "")
+		h.wants(h.send("save", h.edit(map[string]any{"agents": "deny"})), "")
+		id = h.send("save", h.edit(map[string]any{"agents": "allow"}))
+		q := h.question()
+		if !slices.Equal(q.change.Websites, []string{"bank.example"}) {
+			t.Fatalf("asked %+v", q.change)
+		}
+		q.answer <- true
 		h.wants(id, "")
 	})
 	t.Run("nobody to ask", func(t *testing.T) {
