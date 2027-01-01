@@ -7,7 +7,7 @@ priority: low
 labels: [cdp]
 blocked_by: [ACRED-92, ACRED-69]
 created: 2026-12-31T23:12:19Z
-updated: 2027-01-01T03:29:08Z
+updated: 2027-01-01T03:44:49Z
 ---
 
 `page_unresponsive` says that the values may still be in the page, also when the clearing that follows it worked.
@@ -19,13 +19,13 @@ updated: 2027-01-01T03:29:08Z
 ## Acceptance criteria
 
 - [x] After a call that ran out, the message says that the secret was cleared if the page confirmed it, and that it may still be there if not
-  Evidence: ran 62b3a51fd480: bash -o pipefail -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser -v -run "^(TestAfterDetection|TestInterruptedFillClears)\$" ./internal/fill | grep -E "^ *--- PASS: (TestInterruptedFillClears/(cdp|extension)/(timed_out|page_sends_after_it_was_blocked|page_submits_itself)|TestAfterDetection/dialog_at_fill)" | wc -l | grep -qx " *9"'
+  Evidence: ran 28ae1a1afb32: bash -o pipefail -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser -v -run "^(TestAfterDetection|TestInterruptedFillClears|TestPageScript)\$" ./internal/fill | grep -E "^ *--- PASS: (TestInterruptedFillClears/(cdp|extension)/(timed_out|page_sends_after_it_was_blocked|page_submits_itself)|TestAfterDetection/dialog_at_fill|TestPageScript/(cdp|extension)/restored-code-after-submit)" | wc -l | grep -qx " *11"'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 62b3a51fd480: task ci
+  Evidence: ran 28ae1a1afb32: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 62b3a51fd480: bash -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -qE "^-func Test|^[+].*t[.]Skip"'
+  Evidence: ran 28ae1a1afb32: bash -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -qE "^-func Test|^[+].*t[.]Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 62b3a51fd480: Read README, docs/, help and comments for claims about the message of page_unresponsive and of a lost connection: only docs/design.md (Filling: deadline paragraph) was made untrue and is updated. No command or help text changed.
+  Evidence: claimed 28ae1a1afb32: Read README, docs/, help and comments for claims about the message of page_unresponsive, of a lost connection, and of a secret the page puts back: only docs/design.md (Filling: deadline paragraph) was made untrue and is updated; Cleanup says nothing of put-back values. No command or help text changed.
