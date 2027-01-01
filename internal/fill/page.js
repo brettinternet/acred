@@ -237,12 +237,13 @@ function acred(op, arg) {
     // "Password check" and "Password verification" may be of something else.
     const again = (word) =>
       wordKinds.confirm.test(word) ||
-      (wordKinds.weak.test(word) && !/^(check|re|verification|verificacion)$/.test(word));
+      (wordKinds.weak.test(word) && !/^(check|re|verification|verificacion)$/.test(word)) ||
+      word === "repeti";
     // "Repetirclave" as two words. "Clave" is no part that splitWord knows.
     const unkeyed = (word) => {
-      const rest = word.replace(/^clave|clave$/, "");
-      const split = rest !== word && splitWord(rest, 2);
-      return split ? [...split, "clave"] : word;
+      const parts = word.split(/^(clave)|(clave)$/).filter(Boolean);
+      const split = parts.map((part) => (part === "clave" ? [part] : splitWord(part, 2)));
+      return parts.length > 1 && split.every(Boolean) ? split.flat() : word;
     };
     // A name or ID may run them together, such as confirmNewPassword or re_password.
     const run =
@@ -255,18 +256,19 @@ function acred(op, arg) {
       // Whether every word is known, and they name a confirmation.
       const known = () => phrase(text, true) === "confirm";
       const repeating = words.filter(again);
-      if (!repeating.length) {
-        // "Vérification du mot de passe", and not the code of one.
-        return (
-          words.some((word) => /^verifica(tion|cion)$/.test(word)) &&
-          words.some((word) => /^(motdepasse|mdp|contraseni?a)$/.test(word)) &&
-          known()
-        );
-      }
-      if (repeating.length === words.length) return true;
-      // "Clave de confirmación" is a code, and "clave del producto" a key.
-      const key = /^(verificacion|confirma[ct]ion|codigo|producto|licencia)$/;
-      if (words.includes("clave") && !words.some((word) => key.test(word))) return true;
+      if (repeating.length && repeating.length === words.length) return true;
+      // "Verificación de contraseña" repeats it, and a "código de verificación" does
+      // not. Spelled as in English, such a word counts only beside one that is not.
+      const foreign = words.some((word) => /^(motdepasse|mdp|contraseni?a|clave)$/.test(word));
+      const noun = (word) =>
+        /^(verificacion|repeticion|reingreso)$/.test(word) ||
+        (foreign && /^(verification|repetition)$/.test(word));
+      if (!repeating.length && !noun(words[0]) && !(words.some(noun) && known())) return false;
+      // "Clave de confirmación" is a code, and "confirmación de clave" repeats one.
+      const key = /\b(codigo|producto|licencia|clave (de )?(confirmacion|verifica[ct]ion))\b/.test(
+        words.join(" "),
+      );
+      if (words.includes("clave") && !key) return true;
       // "Pass" may be a passport or a ticket where the words are not English, so it
       // counts only where the rest is known.
       const doubtful = (word) => word === "pass" && !repeating.some((other) => english.test(other));
@@ -458,7 +460,10 @@ function acred(op, arg) {
       .join(" ")
       .replace(/\bmot de passe\b/g, "motdepasse")
       .replace(/\bre (type|enter)\b/g, "re$1")
-      .replace(/\b(noch (ein)?mal|(de|a) nouveau|de nuevo|otra vez|vuelv[ae] a)\b/g, "again");
+      .replace(
+        /\b(noch (ein)?mal|(de|a) nouveau|de nuevo|otra vez|(vuelv[ae]|volver) a)\b/g,
+        "again",
+      );
     return whole
       .split(" ")
       .filter(Boolean)
