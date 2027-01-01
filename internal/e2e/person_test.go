@@ -97,6 +97,12 @@ func TestPersonFillsWhatIsAllowed(t *testing.T) {
 	choose("/change")
 	p.left(t, id, "password", "Ann", password, "", "")
 
+	// So is it where the new password's inputs have no mark.
+	fresh("/change")
+	p.x.Eval(t, id, unmarkNew)
+	choose("/change")
+	p.left(t, id, "password", username, password, "", "")
+
 	// Where the site marks no input for the username, a form that sets a
 	// password gets none, and the cursor goes on the first empty input. A new
 	// password input is never left empty beside one that was filled.
@@ -162,6 +168,11 @@ func TestPersonFillsWhatIsAllowed(t *testing.T) {
 	}
 }
 
+// unmarkNew takes the marks off a page's new password inputs.
+const unmarkNew = `function () {
+	for (const el of document.querySelectorAll('[autocomplete="new-password"]')) el.removeAttribute("autocomplete");
+}`
+
 // An agent's fill neither fills a new password unasked nor holds back a form
 // that asks for more than the account has. Its refusal says how to register.
 func TestAgentFillIsNotAPersons(t *testing.T) {
@@ -203,6 +214,15 @@ func TestAgentFillIsNotAPersons(t *testing.T) {
 				}
 				posted++
 				eventually(t, "the post of "+path, func() bool { return len(e.app.Posts()) == posted })
+			}
+			// Without marks on the new inputs there is no telling which is which.
+			id := chrome.OpenTab(t, e.approved+"/change")
+			chrome.Eval(t, id, unmarkNew)
+			if got := fill(t, acrederr.AmbiguousField, id); strings.Contains(got.raw, `"retry"`) {
+				t.Errorf("unmarked change: %s", got.raw)
+			}
+			if values := chrome.Eval(t, id, chrometest.Values); strings.Trim(values, `[]",`) != "" {
+				t.Errorf("unmarked change: values = %s", values)
 			}
 		})
 	}
