@@ -104,7 +104,7 @@ func passkeyOptionsAsTheBrowserReadsThem(t *testing.T, chrome chrometest.Transpo
 			`authenticatorSelection: null`, `authenticatorSelection: {userVerification: null}`,
 			`authenticatorSelection: {authenticatorAttachment: null}`, `attestation: 5`,
 			`extensions: {credProps: 1}`, `extensions: {unknown: 1}`,
-			`extensions: {enforceCredentialProtectionPolicy: false}`, `extensions: {payment: {}}`, platform,
+			`extensions: {enforceCredentialProtectionPolicy: false}`, `extensions: {payment: {}}`,
 			`timeout: -1`, `timeout: {}`,
 			`({publicKey: {` + good + `}, identity: 5})`, `({publicKey: {` + good + `}, uiMode: 5})`,
 		},
@@ -128,6 +128,16 @@ func passkeyOptionsAsTheBrowserReadsThem(t *testing.T, chrome chrometest.Transpo
 			`extensions: {enforceCredentialProtectionPolicy: true}`, `extensions: {payment: {isPayment: true}}`,
 		},
 	}
+	// Browsers differ on the payment passkey that platform asks for, which Chrome
+	// gives to its platform authenticator at once, with no dialog of its own to
+	// wait in. Google Chrome on a Mac has one, Touch ID, which refuses where no one
+	// can answer it. Chromium on a Mac has none, and waits.
+	tab, _ := chrome.Open(t, site)
+	ends := "accepted"
+	if chrome.EvalMain(t, tab, `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()`) == "true" {
+		ends = "NotAllowedError"
+	}
+	creates[ends] = append(creates[ends], platform)
 	// Where acred does not do as the browser: what it refuses all the same, and
 	// what it leaves to the browser, where the page's call goes on waiting.
 	// Otherwise it signs or saves what the browser accepts.

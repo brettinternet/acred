@@ -986,6 +986,8 @@ A request whose options the browser's own `create()` cannot read, such as a `cha
 
 acred ignores the extensions it does not know, as WebAuthn allows, even where Chromium refuses a request over one. It refuses two, with Chromium's error, since the page asks for a failure or for another kind of signature: `enforceCredentialProtectionPolicy` and a `payment` that has `isPayment` in `create()`, and any `payment` in `get()`.
 
+Browsers differ on a payment passkey whose `create()` asks for what one needs: a platform authenticator, a discoverable credential, and user verification. Chromium 159 shows no dialog of its own for it and hands it to its platform authenticator. Google Chrome on a Mac has one, Touch ID, and in headless Chrome 159, where no one can answer it, the call fails at once with `NotAllowedError`. Chromium 159 on the same Mac says it has no such authenticator, and its call waits. acred refuses the request with `NotSupportedError` in either, before any authenticator sees it.
+
 A request that fails one of the checks above fails in the page too, as a browser's refusal does, and `create()` is put back. The browser takes an empty challenge or user ID, and acred refuses both. acred writes the origin it checked into the signed data, never one the page reports. It takes hold of the page's world between two readings of the origin, and reads the request and answers only through that hold, so a navigation in between stops it.
 
 The site is told that a user was present, which every site requires, and, only if the site requires it, verified. Nobody is there at that moment, and WebAuthn allows neither claim without the act. The consent is given beforehand, by adding the passkey or by permitting the agent to save one, but the site is told more than a password tells it. The signature counter is always 0, which means there is none, as with synced passkeys, so agents that sign in at once have nothing to keep in step. The passkey is said to be [eligible for backup, and not to be backed up](#backup-flags). The page is told it is a discoverable credential of an authenticator on this device (`platform`, transport `internal`).
@@ -1538,6 +1540,8 @@ Checked with ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 (arm64):
 
 - With `CHROME_PATH` naming it, `task test:browser` passes: the page script tests, and the end-to-end sign-ins through Chrome DevTools MCP 1.17.0 and Playwright MCP 0.0.88, both headless.
 - Started headed by hand with a fixed debugging port and driven by Chrome DevTools MCP 1.17.0 through `--browserUrl`, it was signed in to by the CLI and `acred mcp` through `--cdp-endpoint`, against the test application with an in-memory store.
+
+Checked with Google Chrome 159.0.8154.113 on macOS 27.2.1 (arm64): `task test:browser` passes with `CHROME_PATH` unset. The tests of the extension are skipped, since Chrome loads no unpacked one.
 
 Checked in a Debian 13 container (linux/arm64) with Debian's Chromium 156.0.8078.159 and Google Chrome 159.0.8154.112: `task test:browser` passes with Chromium alone, with both installed (which uses Chrome), and with `CHROME_PATH` naming Chromium.
 
