@@ -190,6 +190,8 @@ var setForms = []struct{ name, sets, want, html string }{
 	{"new-main-password", "change", "- - -", f(l(`Current password`, pw(``)), l(`New password`, pw(`name="new_main_password"`)), l(`Confirm new password`, pw(``)))},
 	{"current-su-password", "change", "- - -", f(l(`Current SU password`, pw(``)), l(`New password`, pw(``)), l(`Confirm new password`, pw(``)))},
 	{"spaced-label", "change", "o n n", f(l(`Current password`+strings.Repeat(" ", 300), pw(``)), l(`New password`, pw(``)), l(`Confirm new password`, pw(``)))},
+	{"title-hints", "change", "o n n", f(l(`Current password`, pw(cur+` title="Needed to set a new password"`)), l(`New password`, pw(nw+` title="Must differ from your current password"`)), l(`Confirm new password`, pw(nw)))},
+	{"create-named-current", "change", "- - -", f(l(`Create password`, pw(`name="current_password"`)), l(`New password`, pw(nw)), l(`Confirm new password`, pw(nw)))},
 	{"title-says-new", "change", "- - -", f(l(`Current password`, pw(cur+` title="New password"`)), l(`New password`, pw(nw)), l(`Confirm new password`, pw(nw)))},
 }
 

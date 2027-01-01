@@ -511,10 +511,15 @@ function acred(op, arg) {
   // says "password", and one of them, or its name or ID, is such a phrase. What
   // else its name, ID, or title holds does not matter.
   function namesCurrent(el) {
+    // One that is to be created or chosen is new, whatever its name.
+    if (told(el).some((text) => /\b(create|choose)\b/i.test(text))) return false;
     const read = told(el).map((text) => phrase(text, false));
     // A form's prefix says nothing of what the input takes.
     const named = [el.name, el.id].map((text) =>
-      text.replace(/^.*\[([^\]]+)\]$/, "$1").replace(/^([a-z]+-\d+-|id_)/i, ""),
+      (text.endsWith("]") ? text.slice(text.lastIndexOf("[") + 1, -1) : text).replace(
+        /^([a-z]+-\d+-|id_)/i,
+        "",
+      ),
     );
     const isNamed = (text) => phrase(text, true) === "current" && wordsOf(text).some(isSecret);
     return (
@@ -523,18 +528,25 @@ function acred(op, arg) {
     );
   }
 
+  // Whether el's title is, as a whole, a phrase of that kind. A word in it says
+  // nothing, as in "Must differ from your current password".
+  const titled = (el, kind) => phrase(el.title, false) === kind;
+
   // Whether a text of el has a word for the current password anywhere, "old" and
   // "alt" only alone or run together with a word for a password.
   function saysCurrent(el) {
     const sign =
       /current|existing|existent|previous|aktuell|bisherig|derzeitig|jetzig|vorherig|actuel|ancien|existant|courant|precedent|actual|anterior|antigu|vigente|(?<![a-z])(old|alt(es|e|en|er|em)?|viej[oa])(?![a-z])|(old|alt(es)?)(user)?(pass|pwd|pw|psw|kennwort)|(pass(word|wd|wort)?|pwd|psw|kennwort)(old|alt)(?![a-z])/;
-    return [el.name, el.id, el.title, ...told(el)].some((text) => sign.test(plain(text)));
+    return (
+      titled(el, "current") || [el.name, el.id, ...told(el)].some((text) => sign.test(plain(text)))
+    );
   }
 
   // Whether el says, in a word that is known, that it takes a new password.
   const saysNew = (el) =>
+    titled(el, "new") ||
     /(?<![a-z])(new(?![a-z])|new(?=pass|pwd|pw)|neu(es|er|en|em|e)?(?![a-z])|nouveau|nouvel|nuev[oa])/.test(
-      plain(`${ownText(el)} ${el.title}`),
+      plain(ownText(el)),
     );
 
   // Whether second is the confirmation of first, where both are marked as new and
