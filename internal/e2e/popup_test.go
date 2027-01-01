@@ -605,26 +605,28 @@ func TestContentScriptAsksNothing(t *testing.T) {
 
 // TestPopupTextSize holds the popup, the form in a window, and the settings to
 // the text size of docs/extension-ui.md, which Chrome's stylesheet for an
-// extension's pages would shrink to 75%.
+// extension's pages would shrink to 75%, at the browser's medium font size and
+// its very large one, where a list that scrolls still hides neither a message of
+// three lines nor the focused account.
 func TestPopupTextSize(t *testing.T) {
 	p := newPerson(t)
 	login := p.approved + "/login"
 	p.x.OpenTab(t, login)
-	sized := func(view, page string) {
+	sized := func(view, page, want string) {
 		t.Helper()
 		var got string
-		eventually(t, view+" at 15px on 20px", func() bool {
+		eventually(t, view+" at "+want, func() bool {
 			got = p.x.Eval(t, page, `function () {
 				const style = getComputedStyle(document.body);
-				return style.fontSize + "/" + style.lineHeight;
+				return style.fontSize + "/" + Math.round(parseFloat(style.lineHeight)) + "px";
 			}`)
-			return got == `"15px/20px"`
+			return got == fmt.Sprintf("%q", want)
 		})
 	}
 	p.x.Click(t, login)
 	p.shows(t, alias)
 	popup := p.x.Popup(t)
-	sized("the popup", popup)
+	sized("the popup", popup, "15px/20px")
 	p.x.Eval(t, popup, `function () {
 		document.getElementById("add").click();
 		document.getElementById("window").click();
@@ -632,6 +634,41 @@ func TestPopupTextSize(t *testing.T) {
 	eventually(t, "the form in a window", func() bool {
 		return p.x.Eval(t, p.x.Popup(t), `function () { return location.hash !== "" }`) == "true"
 	})
-	sized("the form in a window", p.x.Popup(t))
-	sized("the settings", p.x.OpenTab(t, extension.Origin+"options.html"))
+	sized("the form in a window", p.x.Popup(t), "15px/20px")
+	sized("the settings", p.x.OpenTab(t, extension.Origin+"options.html"), "15px/20px")
+	p.x.ClosePopup(t)
+
+	// As the person chooses it in Chrome's settings.
+	browser := p.x.OpenTab(t, "chrome://settings/appearance")
+	p.x.EvalMain(t, browser,
+		`new Promise((done) => chrome.settingsPrivate.setPref("webkit.webprefs.default_font_size", 24, "", done))`)
+	for i := range 12 {
+		p.save(t, vault.Account{Alias: fmt.Sprintf("more-%02d", i), Origins: []string{p.approved}, Password: password})
+	}
+	// Last in the list, and refused with a message of three lines.
+	p.save(t, vault.Account{
+		Alias: "work", Origins: []string{p.approved}, PasswordCommand: "true",
+		Tokens: map[string]string{"OP_TOKEN": "op-work"},
+	})
+	p.x.OpenTab(t, login+"?large")
+	p.x.Click(t, login+"?large")
+	p.shows(t, alias)
+	popup = p.x.Popup(t)
+	sized("the popup", popup, "22.5px/30px")
+	p.choose(t, "work")
+	var got string
+	eventually(t, "the message and the focused account in sight", func() bool {
+		got = p.x.Eval(t, popup, `function () {
+			const whole = (e) => {
+				const r = e.getBoundingClientRect();
+				return [r.top + 1, r.bottom - 1].every((y) => e.contains(document.elementFromPoint(r.left + 20, y)));
+			};
+			const status = document.querySelector("#list [role=status]");
+			const list = document.querySelector("#list .middle");
+			const row = document.activeElement;
+			const lines = (status.clientHeight - 16) / parseFloat(getComputedStyle(status).lineHeight);
+			return [list.scrollHeight > list.clientHeight, lines >= 2.9, row.dataset.alias ?? "", whole(status), whole(row)];
+		}`)
+		return got == `[true,true,"work",true,true]`
+	})
 }

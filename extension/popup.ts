@@ -197,6 +197,11 @@ async function access(): Promise<void> {
 }
 
 void (async () => {
+  // Chrome allows a popup 600px, which its Page zoom makes more or fewer of the page's.
+  void chrome.tabs.getZoomSettings().then(({ defaultZoomFactor = 1 }) => {
+    const tallest = `${Math.floor(600 / defaultZoomFactor)}px`;
+    document.documentElement.style.setProperty("--tallest", tallest);
+  });
   if (windowed) {
     document.body.className = "page";
     openForm(new URLSearchParams(location.hash.slice(1)), () => window.close());
