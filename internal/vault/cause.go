@@ -22,6 +22,11 @@ var (
 	ErrNotUnlocked  = errors.New("vault: the keyring was not unlocked")
 	ErrNoAnswer     = errors.New("vault: the Secret Service did not answer")
 
+	// ErrSaved is a failed save whose item was written and is in use.
+	ErrSaved = errors.New("vault: the item was saved")
+	// ErrUnsettled is a failed save of which it is not known whether it takes.
+	ErrUnsettled = errors.New("vault: whether the item is saved is not known")
+
 	// ErrDamaged is a stored item that cannot be read as it was saved. It can
 	// still be deleted.
 	ErrDamaged = errors.New("vault: the item is damaged, changed, or sealed with another key")
