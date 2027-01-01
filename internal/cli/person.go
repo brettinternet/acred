@@ -82,6 +82,13 @@ type listedAccount struct {
 	Site string `json:"site,omitempty"`
 }
 
+// otherAccount is what the popup is told of an account that may not be filled on
+// the page: no username, which a view of it gives.
+type otherAccount struct {
+	Alias   string   `json:"alias"`
+	Origins []string `json:"origins"`
+}
+
 // unreadItem is what the extension is told of an account or token that cannot be
 // read: enough to name it, and no path or reason.
 type unreadItem struct {
@@ -91,9 +98,14 @@ type unreadItem struct {
 
 // listResult is what the host answers a list with.
 type listResult struct {
-	Accounts   []listedAccount `json:"accounts"`
-	Unreadable []unreadItem    `json:"unreadable,omitempty"`
-	Refused    *refusedHere    `json:"refused,omitempty"`
+	Accounts []listedAccount `json:"accounts"`
+	Others   []otherAccount  `json:"others"`
+	// Omitted counts the other accounts that did not fit in the answer.
+	Omitted int `json:"omitted,omitempty"`
+	// Add says that the page's origin could be saved as a site.
+	Add        bool         `json:"add,omitempty"`
+	Unreadable []unreadItem `json:"unreadable,omitempty"`
+	Refused    *refusedHere `json:"refused,omitempty"`
 }
 
 // savedAccount is what the host answers a save with.
@@ -144,31 +156,7 @@ func (d Dependencies) answer(
 		}
 		return revealForExtension(ctx, ops, request.Op, request.Args)
 	case "list":
-		// No page means no accounts, never all of them.
-		if request.URL == "" {
-			return nil, &usageError{msg: "list names no page"}
-		}
-		// The refusal of an address repeats it.
-		page, err := origin.Normalize(request.URL)
-		if err != nil {
-			return nil, &usageError{msg: "acred cannot use the address of this site"}
-		}
-		listing, err := ops.summaries(ctx, page)
-		if err != nil {
-			return nil, err
-		}
-		listed := make([]listedAccount, len(listing.Accounts))
-		for i, a := range listing.Accounts {
-			v := viewOf(a)
-			listed[i] = listedAccount{
-				v.Alias, v.username, v.Origins, slices.Contains(v.Fields, vault.FieldTOTP), a.SavedFor(page),
-			}
-		}
-		unread := make([]unreadItem, len(listing.Unreadable))
-		for i, u := range listing.Unreadable {
-			unread[i] = unreadItem{u.Name, u.Token}
-		}
-		return listResult{listed, unread, ops.refusal(ctx, page)}, nil
+		return listForExtension(ctx, ops, request.URL, setting != saveDeny)
 	case "fill":
 		open := func(ctx context.Context) (Browser, error) { return opened(connect(ctx)) }
 		// The file alone says whether the person is asked: nothing that the
@@ -186,6 +174,85 @@ func (d Dependencies) answer(
 		return saveFromExtension(ctx, ops, request.Args)
 	}
 	return nil, errors.New("the extension asked for an operation acred does not have")
+}
+
+// listForExtension is the popup's list, from one read of the store: the accounts
+// that may be filled on the page, and the name and sites of all the others. With
+// no page, as in a tab that shows no website, all are others, of which the
+// answer holds as many as fit it. saves says that extension.save lets something
+// be saved.
+func listForExtension(ctx context.Context, ops recorded, address string, saves bool) (any, error) {
+	var page string
+	if address != "" {
+		// The refusal of an address repeats it.
+		var err error
+		if page, err = origin.Normalize(address); err != nil {
+			return nil, &usageError{msg: "acred cannot use the address of this site"}
+		}
+	}
+	listing, err := ops.summaries(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	var fitting []vault.AccountSummary
+	if page != "" {
+		fitting = vault.Fitting(listing.Accounts, page, true)
+	}
+	others := []otherAccount{}
+	for _, a := range listing.Accounts {
+		if page == "" || !a.Fit(page, true).Allowed() {
+			others = append(others, otherAccount{a.Alias, a.Origins})
+		}
+	}
+	listed := make([]listedAccount, len(fitting))
+	for i, a := range fitting {
+		v := viewOf(a)
+		listed[i] = listedAccount{
+			v.Alias, v.username, v.Origins, slices.Contains(v.Fields, vault.FieldTOTP), a.SavedFor(page),
+		}
+	}
+	unread := make([]unreadItem, len(listing.Unreadable))
+	for i, u := range listing.Unreadable {
+		unread[i] = unreadItem{u.Name, u.Token}
+	}
+	result := listResult{
+		Accounts: listed, Others: others, Unreadable: unread,
+		Add: saves && page != "" && checkSites("", []string{page}, vault.AccountSummary{}) == nil,
+	}
+	if page != "" {
+		result.Refused = ops.refusal(ctx, page)
+	}
+	if err := result.cut(extension.AnswerRoom); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// cut leaves of the other accounts, in their order, as many as the encoded
+// result has room for, and counts the rest. All else of it stays whole.
+func (r *listResult) cut(room int) error {
+	others := r.Others
+	// Without them, and with the longest count there can be.
+	r.Others, r.Omitted = []otherAccount{}, len(others)
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	size, fit := len(data), 0
+	for ; fit < len(others); fit++ {
+		data, err := json.Marshal(others[fit])
+		if err != nil {
+			return err
+		}
+		if fit > 0 {
+			size++ // the comma
+		}
+		if size += len(data); size > room {
+			break
+		}
+	}
+	r.Others, r.Omitted = others[:fit], len(others)-fit
+	return nil
 }
 
 // extensionGrant is that of a person at the browser, who lists, fills, and views,

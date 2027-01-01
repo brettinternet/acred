@@ -112,7 +112,7 @@ func run(path string) error {
 		}
 		return nil
 	}
-	if err := ask("hello", map[string]any{"protocol": 7, "script": "none", "name": "handcheck", "product": "none/0"}); err != nil {
+	if err := ask("hello", map[string]any{"protocol": 8, "script": "none", "name": "handcheck", "product": "none/0"}); err != nil {
 		return err
 	}
 

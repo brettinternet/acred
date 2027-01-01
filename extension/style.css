@@ -247,6 +247,7 @@ main label {
 }
 
 main input,
+search input,
 select {
   width: 100%;
   min-height: 32px;
@@ -486,8 +487,45 @@ li span {
   min-width: 0;
 }
 
-#accounts {
+#accounts,
+#others {
   padding: 0 8px;
+}
+
+search {
+  padding: 0 16px 8px;
+}
+
+/* What is hidden from sight in it stays in what scrolls, and makes the page no
+   taller. */
+#list > .middle {
+  position: relative;
+}
+
+#omitted {
+  padding: 4px 16px 8px;
+}
+
+#list h2 {
+  padding: 12px 16px 4px;
+}
+
+#found.quiet:not(:empty) {
+  padding: 4px 16px 8px;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+#away {
+  display: grid;
+  gap: 8px;
+  margin: 0 8px 12px 0;
 }
 
 #unread {
@@ -495,7 +533,8 @@ li span {
 }
 
 /* Out of date, but its size is still the best guess. */
-#accounts[aria-busy="true"] {
+#accounts[aria-busy="true"],
+#others[aria-busy="true"] {
   visibility: hidden;
 }
 
@@ -531,13 +570,16 @@ li span {
   text-overflow: ellipsis;
 }
 
-#accounts button {
+#accounts button,
+#others button {
   min-height: 40px;
 }
 
 /* What Enter fills. The mark has its place in every row, so that nothing moves. */
 #accounts button:first-child:focus,
-#accounts [aria-busy="true"] {
+#accounts [aria-busy="true"],
+#others button:focus,
+search:focus-within ~ .middle button.next {
   background: var(--wash);
 }
 
@@ -547,17 +589,28 @@ li span {
   visibility: hidden;
 }
 
-#accounts button:first-child:enabled:focus::after {
+#accounts button:first-child:enabled:focus::after,
+search:focus-within ~ .middle #accounts button.next:enabled::after {
   visibility: visible;
 }
 
+/* Where the system's colors replace these, the gray is not seen. */
+@media (forced-colors: active) {
+  search:focus-within ~ .middle button.next {
+    outline: 2px solid;
+    outline-offset: -2px;
+  }
+}
+
 /* The browser also rings what the popup itself focuses as it opens. */
-:root:not(.keys) :is(#accounts button, #values button, #refused button, .main):focus-visible {
+:root:not(.keys)
+  :is(#accounts button, #others button, #values button, #refused button, .main):focus-visible {
   outline: none;
 }
 
 /* Whole inside the row, whose neighbors may cover its edge. */
-#accounts button:focus-visible {
+#accounts button:focus-visible,
+#others button:focus-visible {
   outline-offset: -2px;
 }
 
@@ -582,6 +635,39 @@ li span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A row of another site opens the account, and says where it is for, which wraps
+   rather than being cut: a lookalike may differ anywhere in it. */
+#others button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-right: 4px;
+  white-space: normal;
+  text-align: start;
+}
+
+#others b {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+#others small {
+  flex: 1;
+  min-width: 35%;
+  line-height: 1.2;
+  text-align: end;
+}
+
+#others button::after {
+  flex: none;
+  width: 32px;
+  color: var(--quiet);
+  content: "›" / "";
+  text-align: center;
 }
 
 #accounts button + button {

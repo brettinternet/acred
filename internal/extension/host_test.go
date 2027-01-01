@@ -122,7 +122,12 @@ func TestSocketRefusesAnotherUser(t *testing.T) {
 
 func TestSocketCarriesOnlyTheTransport(t *testing.T) {
 	dir := testHome(t)
-	startHost(t, Host{Dir: dir, UID: os.Getuid()}, Origin, "chromium")
+	// What a person asks of acred is the browser's alone.
+	person := func(context.Context, Request, func(context.Context) (*Client, error)) (any, error) {
+		t.Error("the socket reached what answers a person")
+		return nil, nil
+	}
+	startHost(t, Host{Dir: dir, UID: os.Getuid(), Person: person}, Origin, "chromium")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	c, err := Dial(ctx, "chromium")
@@ -136,10 +141,13 @@ func TestSocketCarriesOnlyTheTransport(t *testing.T) {
 		args socketArgs
 	}{
 		{"list_accounts", socketArgs{}},
+		{opList, socketArgs{}},
 		// What a person asks from the extension's pages.
 		{"view", socketArgs{}},
 		{"show", socketArgs{}},
 		{"copy", socketArgs{}},
+		{opFill, socketArgs{}},
+		{"save", socketArgs{}},
 		{opHello, socketArgs{}},
 		{opCall, socketArgs{Realm: "1", Op: "origin"}},
 		{opClose, socketArgs{Realm: "1"}},

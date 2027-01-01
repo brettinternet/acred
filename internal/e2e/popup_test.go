@@ -199,7 +199,7 @@ func TestPersonFillsFromThePopup(t *testing.T) {
 
 	p.x.Click(t, login)
 	shown := p.shows(t, alias, username, p.approved, "TOTP")
-	for _, hidden := range []string{password, seed, "elsewhere", "tenantid", "acme-corp", "badgecode", "4711-4711"} {
+	for _, hidden := range []string{password, seed, "tenantid", "acme-corp", "badgecode", "4711-4711"} {
 		if strings.Contains(shown, hidden) {
 			t.Fatalf("the popup shows %q: %s", hidden, shown)
 		}
@@ -376,7 +376,7 @@ func TestPersonShortcutAndRefusal(t *testing.T) {
 	other := p.unapproved + "/login"
 	p.goTo(t, id, other)
 	p.x.Click(t, other)
-	p.shows(t, "No accounts")
+	p.shows(t, "No accounts", "Other accounts", "second", "elsewhere")
 	// Only the extension's own page can ask for an account that was not listed.
 	popup = p.x.Popup(t)
 	p.x.EvalMain(t, popup, fmt.Sprintf(`chrome.runtime.sendMessage({op: "fill", alias: %q})`, alias))

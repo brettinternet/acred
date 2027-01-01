@@ -15,17 +15,26 @@ const LABELS: Record<string, string> = {
 
 const SHOWN_FOR = 45_000; // how long a shown value stays
 
+// Of an account that may not be filled on the page: that page's site, and the
+// origin to add to the account, where it could be saved.
+export interface Away {
+  site: string;
+  origin?: string;
+}
+
 // Where an account view goes. In a window there is no list to go back to, and
 // the form takes its place at once.
 export interface Ways {
   back?: () => void;
-  edit: (viewed: Viewed) => void;
+  edit: (viewed: Viewed, add?: string) => void; // add: the form with that site
   now?: boolean; // the form at once, over a list to go back to
+  away?: Promise<Away | undefined>;
 }
 
 const values = $("values");
 const edit = $<HTMLButtonElement>("edit");
 const close = $<HTMLButtonElement>("close");
+const addSite = $<HTMLButtonElement>("add-site");
 
 let opened = 0; // so that a slow answer does not draw over a later one
 let hiders: (() => void)[] = []; // one for each value that may be shown
@@ -36,11 +45,11 @@ const hideAll = () => hiders.forEach((hide) => hide());
 addEventListener("pagehide", hideAll);
 
 // While a value is waited for, only "Back" and "Hide" do anything. The others
-// keep the focus, so they are not disabled.
+// among the values keep the focus, so they are not disabled.
 function mark(): void {
   for (const button of values.querySelectorAll("button"))
     button.ariaDisabled = waiting && button.textContent !== "Hide" ? "true" : null;
-  edit.disabled = waiting;
+  edit.disabled = addSite.disabled = waiting;
 }
 values.addEventListener(
   "click",
@@ -209,11 +218,31 @@ function leave(): void {
   $("account").hidden = true;
 }
 
+// Says that the account is not for the page, and offers to add its site.
+function offer(viewed: Viewed, { site, origin }: Away, edit: Ways["edit"]): void {
+  $("away-site").replaceChildren(isolated(site));
+  addSite.hidden = !origin;
+  addSite.disabled = false;
+  addSite.onclick = (event) => {
+    // The second click of a double click on the row that opened this.
+    if (event.detail > 1) return;
+    leave();
+    edit(viewed, origin);
+  };
+  $("away").hidden = false;
+}
+
+// The Enter that opened the account, held down, presses nothing in it.
+$("account").onkeydown = (event) => {
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
+};
+
 export async function openAccount(alias: string, ways: Ways): Promise<void> {
   leave();
   const own = opened;
   $("account-name").replaceChildren(isolated(alias));
   values.replaceChildren();
+  $("away").hidden = true;
   $("form").hidden = true;
   $("account").hidden = false;
   say("");
@@ -225,6 +254,7 @@ export async function openAccount(alias: string, ways: Ways): Promise<void> {
   };
   edit.disabled = true;
   const { result, error } = await send({ op: "view", alias });
+  const away = await ways.away;
   if (own !== opened) return;
   if (error) {
     fail(error.message);
@@ -232,6 +262,7 @@ export async function openAccount(alias: string, ways: Ways): Promise<void> {
     return;
   }
   values.replaceChildren(...shown(result));
+  if (away) offer(result, away, ways.edit);
   edit.disabled = false;
   edit.onclick = () => {
     leave();

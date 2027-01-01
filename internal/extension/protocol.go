@@ -24,7 +24,7 @@ const (
 	// HostName names the native messaging host.
 	HostName = "io.github.brettinternet.acred"
 
-	protocolVersion = 7
+	protocolVersion = 8
 )
 
 const (
@@ -33,6 +33,10 @@ const (
 	// The other direction may be longer: a browser can list many long URLs.
 	fromBrowserLimit = 8 << 20
 )
+
+// AnswerRoom is the longest that the result of a person's request encodes to: a
+// frame to the browser, less what is around the result.
+const AnswerRoom = toBrowserLimit - 64
 
 // The operations the socket carries, the extension's first message, and the one
 // of its requests that the host treats apart.

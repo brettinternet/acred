@@ -1,11 +1,12 @@
-// The accounts of the site in the active tab, to fill or to open.
+// The accounts of the site in the active tab, to fill or to open, and below them
+// those of other sites, to open only.
 
-import { openAccount } from "./account";
+import { openAccount, type Away } from "./account";
 import { openForm, windowed } from "./form";
 import {
   PROGRESS,
   type Failure,
-  type Listed,
+  type Other,
   type Progress,
   type Refused,
   type Running,
@@ -14,17 +15,49 @@ import { pattern, webURL } from "./origins";
 import { $, element, fail, isolated, reveal, say, send, spelled } from "./ui";
 
 let site: URL | null = null; // the URL of the tab, if it is a web page
+// As the list was last read: the names of the accounts of other sites, whether
+// it was read for the site in the heading, which the tab may have left, whether
+// that site could be saved, and whether no account is of it.
+let here = false;
+let others = new Set<string>();
+let addable = false;
+let noneHere = true;
+let offered = false; // the line of a refused agent has "Add account"
+let wanted: string | undefined; // the account to focus once the list is drawn
+
+const search = $<HTMLInputElement>("query");
+const searching = () => !document.querySelector("search")!.hidden;
+const middle = document.querySelector<HTMLElement>("#list > .middle")!;
 
 const allowed = $<HTMLInputElement>("allowed");
 const retry = $<HTMLButtonElement>("retry");
 
+// Only those of this site, which alone can be filled.
 const rows = () => [...$("accounts").querySelectorAll<HTMLButtonElement>("button:first-child")];
 const row = (alias: string) => rows().find((button) => button.dataset.alias === alias);
+
+// The rows that the search has not left out, of this site and then of others.
+const results = () => [
+  ...middle.querySelectorAll<HTMLButtonElement>("li:not([hidden]) > button:first-child"),
+];
+
+// A site as the heading and the rows have it.
+const short = (origin: string) => origin.replace(/^https:\/\//, "");
+
+// What to say of an account of another site, if the list was read for this one.
+const away = (): Away | undefined =>
+  site && here
+    ? { site: short(site.origin), origin: addable ? site.origin : undefined }
+    : undefined;
 
 // Back on the list, which is read again where an account changed.
 function back(changed: boolean): void {
   $("list").hidden = false;
-  if (changed) $("accounts").ariaBusy = "true"; // not the list as it was
+  if (changed) {
+    search.value = ""; // which could leave out what was saved
+    // Not the list as it was.
+    $("accounts").ariaBusy = $("others").ariaBusy = "true";
+  }
   void load();
 }
 
@@ -32,25 +65,32 @@ function back(changed: boolean): void {
 function add(): void {
   // Only a name that a save takes: ValidateNewAlias in internal/vault.
   const name = site!.hostname;
-  const free = !row(name) && /^[a-z0-9][a-z0-9._@+-]{0,63}$/i.test(name);
+  const free = !row(name) && !others.has(name) && /^[a-z0-9][a-z0-9._@+-]{0,63}$/i.test(name);
   $("list").hidden = true;
   openForm({ name: free ? name : "", sites: [site!.origin] }, (saved) => back(saved !== undefined));
 }
 
 // Opens an account, whose form returns to it, and which returns to the list.
-// With a site to add, its form is opened at once with that site, unsaved.
-function open(alias: string, changed = false, add?: string): void {
+// With a site to add, its form is opened at once with that site, unsaved. read
+// is the list being read again, where what was saved may be in another part now.
+function open(alias: string, changed = false, add?: string, read?: Promise<void>): void {
   $("list").hidden = true;
   void openAccount(alias, {
     back: () => back(changed),
     now: add !== undefined,
-    edit: (viewed) => {
-      const given = { viewed, add };
+    away: Promise.resolve(read).then(() => (row(alias) ? undefined : away())),
+    edit: (viewed, chosen) => {
+      const given = { viewed, add: chosen ?? add };
       add = undefined; // "Edit" again is of the account as it is
       openForm(given, (saved) => {
-        if (saved === "")
-          back(true); // removed, or saved as a new one
-        else open(saved ?? alias, changed || saved !== undefined);
+        // Removed, saved as a new one, or saved with "Add this site".
+        if (saved === "" || (chosen && saved !== undefined)) {
+          wanted = saved;
+          back(true);
+          return;
+        }
+        const again = saved === undefined ? read : list();
+        open(saved ?? alias, changed || saved !== undefined, undefined, again);
       });
     },
   });
@@ -77,20 +117,87 @@ function stuck(error?: { message: string }): void {
   $("stuck").hidden = !error;
   if (!error) return;
   refused();
-  $("accounts").hidden = $("empty").hidden = $("add").hidden = $("unread").hidden = true;
+  for (const id of [
+    "accounts",
+    "empty",
+    "nowhere",
+    "others-title",
+    "others",
+    "omitted",
+    "add",
+    "unread",
+  ])
+    $(id).hidden = true;
+  document.querySelector("search")!.hidden = true;
+  $("found").textContent = "";
   fail(error.message, $("reason"));
   retry.focus();
 }
 
+// What the search looks in: the name and the sites.
+const words = (alias: string, origins: string[]) =>
+  [alias, ...origins.map(short)].join("\n").toLowerCase();
+
+// Leaves in both parts of the list what the search finds, in a popup that keeps
+// its size meanwhile, and marks what Enter in the search uses.
+function filter(): void {
+  // A site is found as the account's view has it, too.
+  const query = short(search.value.trim().toLowerCase());
+  const popup = $("list");
+  if (query && popup.offsetHeight) popup.style.minHeight ||= `${popup.offsetHeight}px`;
+  let found = 0;
+  for (const part of [$("accounts"), $("others")]) {
+    let here = 0;
+    for (const item of part.querySelectorAll("li")) {
+      item.hidden = !item.dataset.words!.includes(query);
+      if (!item.hidden) here++;
+    }
+    part.hidden = !here;
+    found += here;
+  }
+  $("others-title").hidden = $("others").hidden;
+  const kept = !!query || !noneHere;
+  $("empty").hidden = kept || !site || offered;
+  $("nowhere").hidden = kept || !!site || others.size > 0 || !$("unread").hidden;
+  // Said to a screen reader, and shown where there is nothing else to see.
+  $("found").className = found ? "unseen" : "quiet";
+  $("found").textContent = !query
+    ? ""
+    : found
+      ? `${found} account${found === 1 ? "" : "s"} found`
+      : "No accounts found";
+  middle.querySelector(".next")?.classList.remove("next");
+  results()[0]?.classList.add("next");
+}
+
+// A row of another site, which opens the account and never fills.
+function otherRow({ alias, origins }: Other): HTMLElement {
+  const name = element("b", "");
+  name.append(isolated(alias));
+  const where = element("small", "", { className: "quiet" });
+  where.append(isolated(short(origins[0] ?? "")));
+  const button = element("button", "");
+  button.append(name, where);
+  button.onclick = () => open(alias);
+  const item = element("li", "");
+  item.dataset.words = words(alias, origins);
+  item.append(button);
+  return item;
+}
+
 async function list(): Promise<void> {
   const { result, error } = await send({ op: "list" });
-  $("accounts").ariaBusy = null;
+  $("accounts").ariaBusy = $("others").ariaBusy = null;
   stuck(error);
   if (error) return;
-  $("accounts").hidden = !result.accounts.length;
+  others = new Set(result.others.map(({ alias }) => alias));
+  here = result.page === site?.origin;
+  addable = !!result.add;
+  noneHere = !result.accounts.length;
+  $("others").replaceChildren(...result.others.map(otherRow));
   $("accounts").replaceChildren(
     ...result.accounts.map((account) => {
-      const { alias, username, totp, site: savedFor } = account;
+      const { alias, username, origins, totp, site: savedFor } = account;
       const named = element("span", "");
       const name = element("b", "");
       name.append(isolated(alias));
@@ -118,12 +225,11 @@ async function list(): Promise<void> {
       const more = element("button", "⋯", { ariaLabel: `Open ${spelled(alias)}`, title: "Open" });
       more.onclick = () => open(alias);
       const item = element("li", "");
+      item.dataset.words = words(alias, origins);
       item.append(fill, more);
       return item;
     }),
   );
-  const none = !result.accounts.length;
-  $("empty").hidden = !none;
   // What is left out is named, so that the list is not taken for the whole.
   const unread = result.unreadable ?? [];
   $("unread").hidden = !unread.length;
@@ -136,20 +242,34 @@ async function list(): Promise<void> {
     ". Run acred account list.",
   );
   $("none").hidden = unread.length > 0;
-  $("add").hidden = none;
+  $("add").hidden = noneHere || !site;
+  // Said during a search too, which does not look in those left out.
+  const omitted = result.omitted ?? 0;
+  $("omitted").hidden = !omitted;
+  $("omitted").textContent = `${omitted} other account${omitted === 1 ? "" : "s"} not shown`;
+  const many = result.accounts.length + result.others.length + omitted > 8;
+  document.querySelector("search")!.hidden = !many;
+  if (!many) search.value = "";
+  // Whole again, for the size to be taken before the search leaves any out.
+  $("list").style.minHeight = "";
+  $("accounts").hidden = !result.accounts.length;
+  $("others").hidden = $("others-title").hidden = !result.others.length;
   refused(result.refused);
-  // The line has the button already.
-  if (none && result.refused?.add === "account") {
-    $("empty").hidden = true;
-    $("refused").querySelector("button")!.focus();
-    return;
-  }
-  (none ? $("first") : rows()[0]!).focus();
+  offered = noneHere && result.refused?.add === "account";
+  filter();
+  // Enter fills the first account of this site, as it did before there were
+  // others. Where the line of a refused agent has "Add account", that is it.
+  const first =
+    (wanted && row(wanted)) ||
+    (search.value ? search : rows()[0]) ||
+    (offered ? $("refused").querySelector("button")! : undefined);
+  wanted = undefined;
+  (first ?? (site ? $("first") : searching() ? search : results()[0]))?.focus();
 }
 
 const disable = (running: boolean) => {
   for (const button of document.querySelectorAll<HTMLButtonElement>(
-    "#accounts button, #add, #first, #refused button",
+    "#accounts button, #others button, #add, #first, #refused button",
   )) {
     button.disabled = running;
   }
@@ -158,7 +278,8 @@ const disable = (running: boolean) => {
 async function showFailure(failure: Failure): Promise<void> {
   const { alias, message } = failure;
   const shown = row(alias);
-  fail(message, undefined, shown ? "" : alias);
+  // Named where no row in sight has the name.
+  fail(message, undefined, shown && !shown.closest("li")!.hidden ? "" : alias);
   shown?.focus();
   reveal();
   await send({ op: "seen" });
@@ -213,12 +334,10 @@ async function load(): Promise<void> {
   retry.disabled = false;
   $("setup").hidden = !missing;
   document.querySelector("footer")!.hidden = missing;
-  $("nowhere").hidden = !connected || !!site;
   if (missing) $("site").textContent = "Set up acred";
   else if (!connected) stuck({ message: `Not connected: ${error || "no answer"}` });
   if (!connected) return;
-  if (site) await list();
-  else stuck();
+  await list();
   if (running) await follow(running);
   else if (failure) await showFailure(failure);
 }
@@ -226,12 +345,45 @@ async function load(): Promise<void> {
 // The focus ring is for who uses the keyboard.
 addEventListener("keydown", () => document.documentElement.classList.add("keys"), { once: true });
 
-$("accounts").onkeydown = (event) => {
-  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+// The arrows go through "Add account" and both parts of the list as one, and a
+// letter typed on a row goes to the search.
+middle.onkeydown = (event) => {
+  const focused = document.activeElement as HTMLElement;
+  const item = focused.closest("li");
+  const { key } = event;
+  if (key === "Enter" && event.repeat) {
+    event.preventDefault();
+  } else if (key === "ArrowDown" || key === "ArrowUp") {
+    const targets = [...($("empty").hidden ? [] : [$("first")]), ...results()];
+    const at = targets.indexOf((item?.firstElementChild as HTMLElement | null) ?? focused);
+    if (at < 0) return;
+    event.preventDefault();
+    const next = targets[at + (key === "ArrowDown" ? 1 : -1)];
+    if (next) next.focus();
+    else if (key === "ArrowUp" && searching()) search.focus();
+  } else if (searching() && item && key.length === 1 && key !== " " && !event.metaKey) {
+    // AltGr, which types, is Control and Alt. The input then takes the letter.
+    if (!event.ctrlKey || event.altKey) search.focus();
+  }
+};
+
+search.oninput = () => {
+  filter();
+  middle.scrollTop = 0;
+};
+search.onkeydown = (event) => {
+  if (event.isComposing) return;
+  if (event.key === "Escape" && search.value) {
+    // The first Escape empties the search, and only the next is the browser's,
+    // which closes the popup.
+    search.value = "";
+    filter();
+  } else if (event.key === "ArrowDown") ($("empty").hidden ? results()[0] : $("first"))?.focus();
+  else if (event.key === "Enter") {
+    // Not a row of a list that is about to be replaced.
+    if (!$("accounts").ariaBusy && !event.repeat) results()[0]?.click();
+  } else return;
   event.preventDefault();
-  const item = document.activeElement?.closest("li");
-  const next = event.key === "ArrowDown" ? item?.nextElementSibling : item?.previousElementSibling;
-  (next?.firstChild as HTMLElement | null | undefined)?.focus();
 };
 
 $("add").onclick = $("first").onclick = add;
@@ -282,7 +434,7 @@ void (async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   site = webURL(tab?.url);
   if (site) {
-    $("site").textContent = site.protocol === "https:" ? site.host : site.origin;
+    $("site").textContent = short(site.origin);
     await access();
   }
   await load();
