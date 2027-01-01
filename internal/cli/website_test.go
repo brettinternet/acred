@@ -207,25 +207,40 @@ func TestAddOffersTheSameUsername(t *testing.T) {
 	h := newHarness(t)
 	h.prompt.answers = []string{"ann", testSeed, "1234"}
 	restore := h.approveSaves()
-	h.run(t, ExitOK, "account", "add", "work", "--site", saved, "--field", "tenant=acme", "--secret-field", "pin",
-		"--password-command", "echo from-command")
+	others := []string{"https://one.test", "https://two.test", "https://three.test", "https://four.test"}
+	args := []string{"account", "add", "work", "--site", saved, "--field", "tenant=acme", "--secret-field", "pin",
+		"--password-command", "echo from-command"}
+	for _, site := range others {
+		args = append(args, "--site", site)
+	}
+	h.run(t, ExitOK, args...)
 	restore()
 	// Asked either way, it names what is not kept unless given again, and no value.
-	const lost = `Not kept unless you give it again: the TOTP secret, the field "pin", the field "tenant", the password command.`
+	const lost = `Not kept unless you give it again: the TOTP secret, the field "pin", the field "tenant", the password command`
 	asks := func(want string) {
 		t.Helper()
 		if !slices.Contains(h.prompt.prompts, want) {
 			t.Errorf("asked %q, want %q", h.prompt.prompts, want)
 		}
 	}
+	// By name, the sites not given again are named too, a few of them.
+	const sites = ", the sites https://one.test, https://two.test, https://three.test, and 1 more."
 	h.prompt.prompts, h.prompt.answers = nil, []string{"n"}
 	h.run(t, ExitError, "account", "add", "work", "--site", saved)
-	asks(`Account "work" exists. ` + lost + " Replace it? [y/N] ")
+	asks(`Account "work" exists. ` + lost + sites + " Replace it? [y/N] ")
+	// With no --site, it asks once it has one.
+	h.prompt.prompts, h.prompt.answers = nil, []string{others[0], "n"}
+	h.run(t, ExitError, "account", "add", "work")
+	asks(`Account "work" exists. ` + lost + ", the sites https://example.com, https://two.test, https://three.test, and 1 more. Replace it? [y/N] ")
+	if h.prompt.prompts[0] != "Site: " || len(h.prompt.prompts) != 2 {
+		t.Errorf("asked %q", h.prompt.prompts)
+	}
 	h.prompt.prompts, h.prompt.answers, h.prompt.replaceSame = nil, []string{"ann", testPassword + "2", ""}, "y"
 	h.run(t, ExitOK, "account", "add", "second", "--site", elsewhere)
-	asks(`Account "work" has this username on this website. ` + lost + " Replace it instead? [y/N] ")
+	// The offer keeps every site.
+	asks(`Account "work" has this username on this website. ` + lost + ". Replace it instead? [y/N] ")
 	got := h.account(t, "work")
-	if got.Password != testPassword+"2" || !reflect.DeepEqual(got.Origins, []string{saved, elsewhere}) {
+	if got.Password != testPassword+"2" || !reflect.DeepEqual(got.Origins, slices.Concat([]string{saved}, others, []string{elsewhere})) {
 		t.Fatalf("account = %+v %v", got, got.Origins)
 	}
 	if _, err := (&vault.Service{Store: h.store}).Lookup(t.Context(), "second"); err == nil {

@@ -474,13 +474,8 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	}
 	defer deps.Prompter.Close()
 
-	// The account that the person agreed to replace, or nil if there was none.
-	var replaced *vault.AccountSummary
-	if hasAlias {
-		if replaced, err = confirmReplace(ctx, deps.Prompter, accounts, alias); err != nil {
-			return err
-		}
-	}
+	// The sites and the name come first, so that the question of a replacement
+	// can say which sites it leaves out, before any secret is typed.
 	if len(origins) == 0 {
 		o, err := askSite(ctx, deps.Prompter, allowHTTP)
 		if err != nil {
@@ -492,9 +487,11 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		if alias, err = askAlias(ctx, deps.Prompter, accounts, origins[0]); err != nil {
 			return err
 		}
-		if replaced, err = confirmReplace(ctx, deps.Prompter, accounts, alias); err != nil {
-			return err
-		}
+	}
+	// The account that the person agreed to replace, or nil if there was none.
+	replaced, err := confirmReplace(ctx, deps.Prompter, accounts, alias, origins)
+	if err != nil {
+		return err
 	}
 	account.Alias, account.Origins = alias, origins
 	if match != "" {
@@ -521,7 +518,8 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		if !ok {
 			return nil
 		}
-		question := replaceQuestion(ctx, accounts, same,
+		// It keeps all its sites.
+		question := replaceQuestion(ctx, accounts, same, same.Origins,
 			fmt.Sprintf("Account %q has this username on this website.", same.Alias), "Replace it instead?")
 		yes, err := askYesNo(ctx, deps.Prompter, question)
 		if err != nil || !yes {
@@ -628,10 +626,11 @@ func askAlias(ctx context.Context, prompter Prompter, accounts *vault.Service, s
 	}
 }
 
-// confirmReplace asks before an existing account is replaced, and returns the
-// one the person agreed to replace, or nil if there is none.
+// confirmReplace asks before an existing account is replaced by one for the
+// sites, and returns the one the person agreed to replace, or nil if there is
+// none.
 func confirmReplace(
-	ctx context.Context, prompter Prompter, accounts *vault.Service, alias string,
+	ctx context.Context, prompter Prompter, accounts *vault.Service, alias string, sites []string,
 ) (*vault.AccountSummary, error) {
 	old, err := accounts.Lookup(ctx, alias)
 	switch {
@@ -640,7 +639,7 @@ func confirmReplace(
 	case err != nil:
 		return nil, err
 	}
-	question := replaceQuestion(ctx, accounts, old, fmt.Sprintf("Account %q exists.", alias), "Replace it?")
+	question := replaceQuestion(ctx, accounts, old, sites, fmt.Sprintf("Account %q exists.", alias), "Replace it?")
 	yes, err := askYesNo(ctx, prompter, question)
 	if err == nil && !yes {
 		err = fmt.Errorf("account %q was not changed", alias)
@@ -648,10 +647,11 @@ func confirmReplace(
 	return &old, err
 }
 
-// replaceQuestion asks about replacing old, after what lead says of it, and
-// names what the new save does not keep unless it is given again, never a value.
+// replaceQuestion asks about replacing old with an account for the sites, after
+// what lead says of it, and names what the new save does not keep unless it is
+// given again, never a value.
 func replaceQuestion(
-	ctx context.Context, accounts *vault.Service, old vault.AccountSummary, lead, ask string,
+	ctx context.Context, accounts *vault.Service, old vault.AccountSummary, sites []string, lead, ask string,
 ) string {
 	// Only the secret says which values commands print. One that cannot be read,
 	// as of a damaged item, still has its names in the metadata.
@@ -674,6 +674,17 @@ func replaceQuestion(
 	}
 	if account.TOTPCommand != "" {
 		lost = append(lost, "the TOTP command")
+	}
+	// Last, since a list of sites has commas of its own.
+	left := slices.DeleteFunc(slices.Clone(old.Origins), func(o string) bool { return slices.Contains(sites, o) })
+	const named = 3
+	switch {
+	case len(left) == 1:
+		lost = append(lost, "the site "+left[0])
+	case len(left) > named:
+		lost = append(lost, fmt.Sprintf("the sites %s, and %d more", strings.Join(left[:named], ", "), len(left)-named))
+	case len(left) > 0:
+		lost = append(lost, "the sites "+strings.Join(left, ", "))
 	}
 	if len(lost) > 0 {
 		lead += " Not kept unless you give it again: " + strings.Join(lost, ", ") + "."
