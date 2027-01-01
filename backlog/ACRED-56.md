@@ -1,7 +1,7 @@
 ---
 id: ACRED-56
 title: Use one account across a whole website
-status: in-progress
+status: done
 type: feature
 priority: high
 labels: [security, extension, cli, mcp]
@@ -17,7 +17,7 @@ files:
   - docs/
   - internal/tui/
 created: 2026-12-31T18:05:39Z
-updated: 2027-01-01T02:32:27Z
+updated: 2027-01-01T02:57:43Z
 ---
 
 An account saved on `github.com` is offered to a person on `gist.github.com` too, as in other password managers. Agents stay on the exact sites of the account unless the person lets them go further, for one host or for the whole website.
@@ -88,16 +88,26 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 
 ## Acceptance criteria
 
-- [ ] An account saved on github.com is listed and fills in the popup on gist.github.com, and the other way round, with no change to the account
-- [ ] The popup shows which host an account was saved for when it is not the page's
-- [ ] By default an agent on another host of the website is refused, or the person is asked and the site is added to the account, and no secret is read before that
-- [ ] Two names under a shared domain such as github.io never match each other, and an http page, another port, and an IP address match exactly or not at all
-- [ ] Each site can be set to only this host, the whole website, or the whole website for agents too, when it is added and later, and the last takes an approval that names the domain
-- [ ] Saving a second account with the same username on the same website offers the first one instead
-- [ ] docs/design.md gives the rule for a person and the rule for an agent, and why they differ
+- [x] An account saved on github.com is listed and fills in the popup on gist.github.com, and the other way round, with no change to the account
+  Evidence: ran 13e0888d3122: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 ./internal/e2e -run 'TestPersonFillsAcrossAWebsite|TestPopupAcrossAWebsite'
+- [x] The popup shows which host an account was saved for when it is not the page's
+  Evidence: ran 13e0888d3122: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 ./internal/e2e -run 'TestPersonFillsAcrossAWebsite|TestPopupAcrossAWebsite'
+- [x] By default an agent on another host of the website is refused, or the person is asked and the site is added to the account, and no secret is read before that
+  Evidence: ran 13e0888d3122: mise exec -- go test -v -count=1 ./internal/cli ./internal/fill -run 'TestAnotherHostOfTheWebsiteNeedsApproval|TestApprovalAddsOneSite|TestAccountOrPageMovedDuringTheQuestion|TestWebsiteForAgents|TestMCPAccountGlobs|TestSignInWithPasskey'
+- [x] Two names under a shared domain such as github.io never match each other, and an http page, another port, and an IP address match exactly or not at all
+  Evidence: ran 13e0888d3122: mise exec -- go test -v -count=1 ./internal/vault -run TestFit
+- [x] Each site can be set to only this host, the whole website, or the whole website for agents too, when it is added and later, and the last takes an approval that names the domain
+  Evidence: ran 13e0888d3122: mise exec -- go test -v -count=1 ./internal/cli ./internal/vault -run 'TestWebsiteForAgents|TestSaveKeepsTheChoiceOfASite'
+- [x] Saving a second account with the same username on the same website offers the first one instead
+  Evidence: ran 13e0888d3122: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium sh -c 'mise exec -- go test -v -count=1 ./internal/cli -run TestAddOffersTheSameUsername && mise exec -- go test -v -tags browser -count=1 ./internal/e2e -run TestPopupAcrossAWebsite'
+- [x] docs/design.md gives the rule for a person and the rule for an agent, and why they differ
+  Evidence: ran 13e0888d3122: sh -c 'grep -n "^### One account across a website" docs/design.md && grep -nF "The two rules differ because a person and an agent tell sites apart differently." docs/design.md'
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 13e0888d3122: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 13e0888d3122: sh -c 'b=$(git merge-base main HEAD) && test -z "$(git diff --diff-filter=D --name-only $b HEAD)" && ! git diff $b HEAD -- "*_test.go" | grep -qE "^\+.*\.Skip\("'
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 13e0888d3122: Judged by the verifiers (verify-acred-56-r2, -r3): README, design.md, tui.md, extension-ui.md, and command help read against the code; the question of account add read against replaceQuestion at 7ca8f1f. Rebased since over backlog files alone: no other difference.
