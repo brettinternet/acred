@@ -7,7 +7,7 @@ priority: low
 labels: [security]
 blocked_by: [ACRED-83]
 created: 2026-12-31T19:42:41Z
-updated: 2027-01-01T04:02:00Z
+updated: 2027-01-01T04:02:36Z
 ---
 
 Add and use an account's passkey in a browser reached through the extension.
@@ -25,8 +25,8 @@ The design is under Passkeys in `docs/design.md`, proposed and not implemented (
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 489cf496a314: mise exec -- task ci
+  Evidence: ran 05be868d57a0: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran 05be868d57a0: sh -c 'b=$(git merge-base main HEAD); names() { git grep -hoE "^func Test[A-Za-z0-9_]+" "$1" -- "*_test.go" | sed "s/.*func //" | sort; }; gone=$(names "$b" | while read -r n; do names HEAD | grep -qx "$n" || echo "$n"; done); test -z "$gone" && ! git diff "$b" HEAD -- "*_test.go" | grep -E "^\+.*\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 489cf496a314: docs/design.md (Passkeys, The script in the page's world, Browser extension, doctor, trust boundaries, Verification, Not done) and docs/development.md updated; rg for 'through the extension'/'CDP only' passkey statements in README, docs, and help finds none left false; popup/TUI offer no passkeys and design.md says so
+  Evidence: claimed 05be868d57a0: Rebased on acred-102-sign-once: docs/design.md (Passkeys, The script in the page's world incl. claims, Browser extension, Verification, Not done) and docs/development.md describe what is implemented; popup and terminal UI offer no passkeys and design.md says so
