@@ -4,6 +4,8 @@
 package e2e_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -713,4 +715,23 @@ func TestPopupTextSize(t *testing.T) {
 	p.shows(t, "Save anyway")
 	focus(`document.activeElement.id === "submit"`)
 	hidden(`["submit", "other"].map((id) => document.getElementById(id)).concat(document.querySelector("#form [role=status]"))`)
+}
+
+// A damaged account takes no other from the popup, which names it.
+func TestPopupNamesWhatCannotBeRead(t *testing.T) {
+	p := newPerson(t)
+	sum := sha256.Sum256([]byte("elsewhere"))
+	file := filepath.Join(chrometest.HostStore().Path, hex.EncodeToString(sum[:])+".acred")
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Cut short, it still shows whose it is.
+	if err := os.WriteFile(file, data[:len("acred-file-1\n")+4+len("elsewhere")+2], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	login := p.approved + "/login"
+	p.x.OpenTab(t, login)
+	p.x.Click(t, login)
+	p.shows(t, alias, "Cannot read elsewhere. Run acred account list.")
 }

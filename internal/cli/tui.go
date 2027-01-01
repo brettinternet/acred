@@ -163,9 +163,9 @@ func (c tuiClient) operations() operations {
 	return operations{c.deps, g}
 }
 
-func (c tuiClient) Accounts(ctx context.Context) ([]vault.AccountSummary, error) {
-	accounts, err := c.operations().summaries(ctx, "")
-	return accounts, withOSStatus(err)
+func (c tuiClient) Accounts(ctx context.Context) (vault.Listing, error) {
+	listing, err := c.operations().summaries(ctx, "")
+	return listing, withOSStatus(err)
 }
 
 // withOSStatus puts the macOS status of a keychain failure in its message, where

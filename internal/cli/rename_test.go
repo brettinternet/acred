@@ -84,7 +84,8 @@ func TestRenameKeepsTheAccount(t *testing.T) {
 					t.Fatalf("output = %q", out)
 				}
 				// Without the token, which is no account.
-				records, err := accounts.List(t.Context(), "")
+				listing, err := accounts.List(t.Context(), "")
+				records := listing.Accounts
 				if err != nil || len(records) != 1 || records[0].Alias != step[1] {
 					t.Fatalf("accounts = %v, %v", records, err)
 				}

@@ -41,6 +41,7 @@ func checkAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 		return err
 	}
 	var summaries []vault.AccountSummary
+	var unreadable []vault.Unreadable
 	if cmd.Args().Present() {
 		summary, err := accounts.Lookup(ctx, cmd.Args().First())
 		if acrederr.IsCode(err, acrederr.UnknownAccount) {
@@ -50,8 +51,12 @@ func checkAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 			return err
 		}
 		summaries = []vault.AccountSummary{summary}
-	} else if summaries, err = accounts.List(ctx, ""); err != nil {
-		return err
+	} else {
+		listing, err := accounts.List(ctx, "")
+		if err != nil {
+			return err
+		}
+		summaries, unreadable = listing.Accounts, listing.Unreadable
 	}
 
 	checks, failed := []commandCheck{}, false
@@ -89,7 +94,11 @@ func checkAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 
 	switch {
 	case cmd.Bool("json"):
-		err = writeJSON(out, map[string][]commandCheck{"checks": checks})
+		err = writeJSON(out, struct {
+			Checks     []commandCheck   `json:"checks"`
+			Unreadable []unreadableView `json:"unreadable,omitempty"`
+		}{checks, unreadableViews(unreadable)})
+	case len(checks) == 0 && len(unreadable) > 0:
 	case len(checks) == 0:
 		_, err = fmt.Fprintln(errOut, "No commands to check.")
 	default:
@@ -100,8 +109,11 @@ func checkAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, 
 		}
 		err = w.Flush()
 	}
+	if !cmd.Bool("json") {
+		sayUnreadable(errOut, unreadable)
+	}
 	if err == nil && failed {
 		return errReported
 	}
-	return err
+	return incomplete(unreadable, err)
 }

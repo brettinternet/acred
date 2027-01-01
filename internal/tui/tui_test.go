@@ -23,19 +23,20 @@ import (
 )
 
 type fakeClient struct {
-	accounts []vault.AccountSummary
-	err      error
-	browser  Browser
-	tabsErr  error
-	checks   []Check
-	hang     chan struct{} // the store does not return until this is closed
-	reads    int           // of the store, by Accounts and by the checks
-	told     error         // why the checks were told the store failed
-	fills    []fill.Options
-	refusals []error // of the next fills and saves
-	saves    []Form
-	values   []Value // of any account
-	secrets  map[string]Revealed
+	accounts   []vault.AccountSummary
+	unreadable []vault.Unreadable
+	err        error
+	browser    Browser
+	tabsErr    error
+	checks     []Check
+	hang       chan struct{} // the store does not return until this is closed
+	reads      int           // of the store, by Accounts and by the checks
+	told       error         // why the checks were told the store failed
+	fills      []fill.Options
+	refusals   []error // of the next fills and saves
+	saves      []Form
+	values     []Value // of any account
+	secrets    map[string]Revealed
 }
 
 func (c *fakeClient) View(context.Context, string) ([]Value, error) { return c.values, nil }
@@ -44,12 +45,12 @@ func (c *fakeClient) Reveal(_ context.Context, _, field string, _ bool) (Reveale
 	return c.secrets[field], nil
 }
 
-func (c *fakeClient) Accounts(context.Context) ([]vault.AccountSummary, error) {
+func (c *fakeClient) Accounts(context.Context) (vault.Listing, error) {
 	c.reads++
 	if c.hang != nil {
 		<-c.hang
 	}
-	return c.accounts, c.err
+	return vault.Listing{Accounts: c.accounts, Unreadable: c.unreadable}, c.err
 }
 
 func (c *fakeClient) Fill(_ context.Context, options fill.Options) (fill.Result, error) {
@@ -147,7 +148,8 @@ func accounts(t *testing.T, aliases ...string) []vault.AccountSummary {
 			t.Fatal(err)
 		}
 	}
-	list, err := service.List(t.Context(), "")
+	listing, err := service.List(t.Context(), "")
+	list := listing.Accounts
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,6 +182,21 @@ func TestListCountsTheTabsAnAccountFits(t *testing.T) {
 		if got := row(alias); got != want {
 			t.Errorf("row = %q, want %q", got, want)
 		}
+	}
+}
+
+// A list that leaves one out says so, also where it is then empty.
+func TestListNamesWhatCannotBeRead(t *testing.T) {
+	for _, list := range [][]vault.AccountSummary{accounts(t, "github"), nil} {
+		m := start(t, &fakeClient{accounts: list, unreadable: []vault.Unreadable{{Name: "bank"}}})
+		text := screenText(m)
+		if !strings.Contains(text, "cannot read bank") || strings.Contains(text, "No accounts") {
+			t.Errorf("%d read:\n%s", len(list), text)
+		}
+	}
+	long := start(t, &fakeClient{unreadable: []vault.Unreadable{{Name: strings.Repeat("n", 64)}}})
+	if text := screenText(long); !strings.Contains(text, "nnn… · s says why") {
+		t.Errorf("a long name:\n%s", text)
 	}
 }
 

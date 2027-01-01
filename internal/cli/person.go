@@ -73,6 +73,13 @@ type listedAccount struct {
 	Site string `json:"site,omitempty"`
 }
 
+// unreadItem is what the extension is told of an account or token that cannot be
+// read: enough to name it, and no path or reason.
+type unreadItem struct {
+	Name  string `json:"name,omitempty"`
+	Token bool   `json:"token,omitempty"`
+}
+
 // savedAccount is what the host answers a save with.
 type savedAccount struct {
 	Alias   string   `json:"alias"`
@@ -123,18 +130,25 @@ func (d Dependencies) answer(
 		if err != nil {
 			return nil, &usageError{msg: "acred cannot use the address of this site"}
 		}
-		accounts, err := ops.summaries(ctx, page)
+		listing, err := ops.summaries(ctx, page)
 		if err != nil {
 			return nil, err
 		}
-		listed := make([]listedAccount, len(accounts))
-		for i, a := range accounts {
+		listed := make([]listedAccount, len(listing.Accounts))
+		for i, a := range listing.Accounts {
 			v := viewOf(a)
 			listed[i] = listedAccount{
 				v.Alias, v.username, v.Origins, slices.Contains(v.Fields, vault.FieldTOTP), a.SavedFor(page),
 			}
 		}
-		return map[string][]listedAccount{"accounts": listed}, nil
+		unread := make([]unreadItem, len(listing.Unreadable))
+		for i, u := range listing.Unreadable {
+			unread[i] = unreadItem{u.Name, u.Token}
+		}
+		return struct {
+			Accounts   []listedAccount `json:"accounts"`
+			Unreadable []unreadItem    `json:"unreadable,omitempty"`
+		}{listed, unread}, nil
 	case "fill":
 		open := func(ctx context.Context) (Browser, error) { return opened(connect(ctx)) }
 		// The file alone says whether the person is asked: nothing that the
@@ -497,7 +511,7 @@ func (o operations) secondCopy(ctx context.Context, account vault.Account) error
 	if err != nil {
 		return ctx.Err()
 	}
-	same, ok := vault.SameUsername(saved, account.Username, account.Origins)
+	same, ok := vault.SameUsername(saved.Accounts, account.Username, account.Origins)
 	if !ok {
 		return nil
 	}

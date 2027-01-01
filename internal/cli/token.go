@@ -184,13 +184,20 @@ func listTokens(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 	if err != nil {
 		return err
 	}
-	names, err := accounts.Tokens(ctx)
+	names, unreadable, err := accounts.Tokens(ctx)
 	if err != nil {
 		return err
 	}
+	if cmd.Bool("json") {
+		return incomplete(unreadable, writeJSON(out, struct {
+			Tokens     []string         `json:"tokens"`
+			Unreadable []unreadableView `json:"unreadable,omitempty"`
+		}{names, unreadableViews(unreadable)}))
+	}
+	defer sayUnreadable(errOut, unreadable)
 	switch {
-	case cmd.Bool("json"):
-		return writeJSON(out, map[string][]string{"tokens": names})
+	case len(names) == 0 && len(unreadable) > 0:
+		return errReported
 	case len(names) == 0:
 		_, err = fmt.Fprintln(errOut, "No tokens. Add one with: acred token add <name>")
 		return err
@@ -200,7 +207,7 @@ func listTokens(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		names[i] = shown(name)
 	}
 	_, err = fmt.Fprintln(out, strings.Join(names, "\n"))
-	return err
+	return incomplete(unreadable, err)
 }
 
 // errUnknownToken is without the name, as unknownAlias is.

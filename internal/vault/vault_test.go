@@ -118,10 +118,10 @@ func TestLookupAndListNeverReadSecrets(t *testing.T) {
 	if _, err := svc.Lookup(ctx, "github"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.List(ctx, ""); err != nil {
+	if _, err := listed(ctx, svc, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.List(ctx, "https://github.com/login"); err != nil {
+	if _, err := listed(ctx, svc, "https://github.com/login"); err != nil {
 		t.Fatal(err)
 	}
 	if store.gets != 0 {
@@ -233,7 +233,7 @@ func TestAllowHTTPOriginSurvivesReload(t *testing.T) {
 	if err := svc.Save(ctx, a, true); err != nil {
 		t.Fatal(err)
 	}
-	list, err := svc.List(ctx, "http://dev.example:8080/login")
+	list, err := listed(ctx, svc, "http://dev.example:8080/login")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,21 +262,21 @@ func TestListFiltersAndSorts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	all, err := svc.List(ctx, "")
+	all, err := listed(ctx, svc, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := aliases(all); got != "alpha,local,zeta" {
 		t.Fatalf("List = %s", got)
 	}
-	local, err := svc.List(ctx, "http://localhost:5173/login")
+	local, err := listed(ctx, svc, "http://localhost:5173/login")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := aliases(local); got != "local" {
 		t.Fatalf("List(localhost) = %s", got)
 	}
-	if _, err := svc.List(ctx, "not a url"); err == nil {
+	if _, err := listed(ctx, svc, "not a url"); err == nil {
 		t.Fatal("List accepted an invalid URL")
 	}
 }
@@ -308,11 +308,11 @@ func TestStoredPublicSuffixWildcard(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list, err := svc.List(ctx, "")
+	list, err := listed(ctx, svc, "")
 	if err != nil || len(list) != 1 || fmt.Sprint(list[0].Origins) != "[https://*.github.io]" {
 		t.Fatalf("List = %+v, %v", list, err)
 	}
-	if matched, err := svc.List(ctx, "https://evil.github.io"); err != nil || len(matched) != 0 || list[0].Matches("https://evil.github.io") {
+	if matched, err := listed(ctx, svc, "https://evil.github.io"); err != nil || len(matched) != 0 || list[0].Matches("https://evil.github.io") {
 		t.Fatalf("List(evil.github.io) = %+v, %v", matched, err)
 	}
 	a.Origins = list[0].Origins
@@ -359,7 +359,7 @@ func TestUnknownKeysFailToRead(t *testing.T) {
 				if err == nil {
 					t.Fatal("Lookup read metadata with an unknown key")
 				}
-				if _, err := svc.List(ctx, ""); err == nil {
+				if _, err := listed(ctx, svc, ""); err == nil {
 					t.Fatal("List read metadata with an unknown key")
 				}
 				return
@@ -475,7 +475,7 @@ func TestMemoryStoreConcurrent(t *testing.T) {
 				if sum, err := svc.Lookup(ctx, a.Alias); err == nil {
 					_, _ = svc.Reveal(ctx, sum)
 				}
-				if _, err := svc.List(ctx, ""); err != nil {
+				if _, err := listed(ctx, svc, ""); err != nil {
 					t.Error(err)
 					return
 				}
@@ -532,7 +532,7 @@ func TestStoredFormatCharacterAliasCanBeRemoved(t *testing.T) {
 	if err := s.Store.Put(t.Context(), alias, meta, sec); err != nil {
 		t.Fatal(err)
 	}
-	if list, err := s.List(t.Context(), ""); err != nil || aliases(list) != alias {
+	if list, err := listed(t.Context(), s, ""); err != nil || aliases(list) != alias {
 		t.Fatalf("List = %q, %v", aliases(list), err)
 	}
 	if err := s.Delete(t.Context(), alias); err != nil {
@@ -641,7 +641,7 @@ func TestAccountOfEarlierBuild(t *testing.T) {
 	if err := store.Put(ctx, "old", []byte(meta), []byte(`{"username":"ann","password":"`+testPassword+`"}`)); err != nil { // gitleaks:allow (test fixture)
 		t.Fatal(err)
 	}
-	list, err := svc.List(ctx, "https://example.com/")
+	list, err := listed(ctx, svc, "https://example.com/")
 	if err != nil || aliases(list) != "old" || len(list[0].Fields) != 0 {
 		t.Fatalf("List = %+v, %v", list, err)
 	}
@@ -695,7 +695,7 @@ func TestNamedFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, err := service.List(t.Context(), "")
+	listed, err := listed(t.Context(), service, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -774,4 +774,13 @@ func TestShellQuoteOfHiddenCharactersNamesTheSame(t *testing.T) {
 	if err != nil || string(got) != name {
 		t.Fatalf("bash reads %q as %q, %v", quoted, got, err)
 	}
+}
+
+// listed is the accounts of a listing that must read every one.
+func listed(ctx context.Context, s *Service, pageURL string) ([]AccountSummary, error) {
+	listing, err := s.List(ctx, pageURL)
+	if err != nil {
+		return nil, err
+	}
+	return listing.Whole()
 }

@@ -239,11 +239,13 @@ func (f *Filler) holder(
 	if now, err := f.Accounts.Lookup(ctx, saved.Alias); err == nil && has(now) {
 		return now, true, false
 	}
-	accounts, err := f.Accounts.List(ctx, "")
-	if i := slices.IndexFunc(accounts, has); err == nil && i >= 0 {
-		return accounts[i], true, false
+	listing, err := f.Accounts.List(ctx, "")
+	if i := slices.IndexFunc(listing.Accounts, has); err == nil && i >= 0 {
+		return listing.Accounts[i], true, false
 	}
-	return saved, false, err == nil
+	// One that cannot be read may be the one that has it.
+	_, unread := listing.Whole()
+	return saved, false, err == nil && unread == nil
 }
 
 // changed refuses a registration for the account, which is no longer as this

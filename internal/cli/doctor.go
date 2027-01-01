@@ -90,7 +90,8 @@ func diagnose(ctx context.Context, deps Dependencies, binding Binding, bindingEr
 	checks := []check{checkConfig(file)}
 	// A broken file settles no setting, and none may fall back to its default.
 	if file.problem == nil {
-		checks = append(checks, checkStore(ctx, deps, readErr), checkBrowser(ctx, deps, binding, bindingErr))
+		checks = append(checks, checkStore(ctx, deps, readErr)...)
+		checks = append(checks, checkBrowser(ctx, deps, binding, bindingErr))
 		if c := checkExtension(ctx, file, deps.Confirmer != nil); c != nil {
 			checks = append(checks, *c)
 		}
@@ -153,9 +154,10 @@ func writeChecks(w io.Writer, checks []check) error {
 }
 
 // checkStore asks the selected store for a metadata listing, and checks its key
-// if acred holds one. It never calls Get. With readErr it reports that failure
+// if acred holds one. It never calls Get. Each account or token that cannot be
+// read is a finding of its own. With readErr it reports that failure
 // instead: a person who declined to unlock a keyring is not asked again.
-func checkStore(ctx context.Context, deps Dependencies, readErr error) check {
+func checkStore(ctx context.Context, deps Dependencies, readErr error) []check {
 	selected := deps.store
 	info := selected.Info()
 	result := check{
@@ -189,51 +191,66 @@ func checkStore(ctx context.Context, deps Dependencies, readErr error) check {
 	}
 	say := func(text string) { result.Message = fmt.Sprintf("%s (%s): %s", info.Name, source, text) }
 
+	failed := func(err error) check {
+		result := result
+		result.Status, result.Code = statusFail, acrederr.StoreUnavailable
+		text := "the store failed"
+		_, unread := errors.AsType[*vault.UnreadableError](err)
+		// The message of a store's own error is fixed text; any other is not shown,
+		// but that of an item that cannot be read, which account list shows.
+		if ae, ok := errors.AsType[*acrederr.Error](err); ok {
+			result.Code, text = ae.Code, ae.Message
+			if status, ok := ae.Details["os_status"]; ok {
+				text = fmt.Sprintf("%s (OSStatus %v)", text, status)
+			}
+		} else if unread {
+			// As account list has it: the store did answer.
+			result.Code, text = payloadOf(err).Code, err.Error()
+		}
+		if remedy, ok := errors.AsType[*vault.Remedy](err); ok {
+			text, result.Fix = remedy.Problem, remedy.Fix
+		} else if !unread {
+			result.Fix = storeFix(info, err)
+			if !fileStore && noKeyring(err) && vault.Available(vault.StoreFile) {
+				result.Fix += useFileStore
+			}
+		}
+		result.Message = fmt.Sprintf("%s (%s): %s", info.Name, source, text)
+		return result
+	}
+
 	accounts, err := deps.accounts()
+	var listing vault.Listing
 	switch {
 	case readErr != nil:
 		err = readErr
-	case err != nil:
-	case fileStore:
+	case err == nil:
 		// Decoding too, so that a damaged account is found.
-		_, err = accounts.List(ctx, "")
-	default:
-		_, err = accounts.Store.List(ctx)
+		listing, err = accounts.List(ctx, "")
+	}
+	if err == nil && len(listing.Unreadable) > 0 {
+		found := make([]check, len(listing.Unreadable))
+		for i, u := range listing.Unreadable {
+			found[i] = failed(&vault.UnreadableError{Err: u.Err})
+		}
+		return found
 	}
 	if err == nil {
 		err = accounts.CheckKey()
 	}
-	if err == nil {
-		switch {
-		case fileStore:
-			say("answers a metadata listing; " + protection + " " + selected.KeyFile +
-				", and any process that can read it can read a token")
-		case info.SameUserAccess == "denied":
-			say("answers a metadata listing; keeps a stored token from other processes of your user")
-		default:
-			say("answers a metadata listing; other processes of your user can read a token")
-		}
-		return result
+	if err != nil {
+		return []check{failed(err)}
 	}
-	result.Status, result.Code = statusFail, acrederr.StoreUnavailable
-	text := "the store failed"
-	// The message of a store's own error is fixed text; any other is not shown.
-	if ae, ok := errors.AsType[*acrederr.Error](err); ok {
-		result.Code, text = ae.Code, ae.Message
-		if status, ok := ae.Details["os_status"]; ok {
-			text = fmt.Sprintf("%s (OSStatus %v)", text, status)
-		}
+	switch {
+	case fileStore:
+		say("answers a metadata listing; " + protection + " " + selected.KeyFile +
+			", and any process that can read it can read a token")
+	case info.SameUserAccess == "denied":
+		say("answers a metadata listing; keeps a stored token from other processes of your user")
+	default:
+		say("answers a metadata listing; other processes of your user can read a token")
 	}
-	if remedy, ok := errors.AsType[*vault.Remedy](err); ok {
-		text, result.Fix = remedy.Problem, remedy.Fix
-	} else {
-		result.Fix = storeFix(info, err)
-		if !fileStore && noKeyring(err) && vault.Available(vault.StoreFile) {
-			result.Fix += useFileStore
-		}
-	}
-	say(text)
-	return result
+	return []check{result}
 }
 
 // noKeyring reports that there is no keyring to use, unlike one that is locked

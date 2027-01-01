@@ -240,7 +240,10 @@ can get around both settings.
 --url lists what an agent may fill on the page without asking. SITES says the
 choice for a site where it is not website (see acred account edit).
 
-Usernames are listed only when the output is a terminal, and not with --json.`,
+Usernames are listed only when the output is a terminal, and not with --json.
+
+An account or token that cannot be read is reported after the others, with what
+to do, and the exit status is 1. With --json it is in "unreadable".`,
 				Flags: []urfave.Flag{
 					storeFlag(),
 					&urfave.StringFlag{Name: "url", Usage: "only accounts that may be filled on this page"},
@@ -524,7 +527,7 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 		if err != nil {
 			return ctx.Err()
 		}
-		same, ok := vault.SameUsername(saved, account.Username, account.Origins)
+		same, ok := vault.SameUsername(saved.Accounts, account.Username, account.Origins)
 		if !ok {
 			return nil
 		}
@@ -843,6 +846,43 @@ func parseSeed(seed string) (*totp.Config, error) {
 	return &config, nil
 }
 
+// unreadableView is how --json gives an account or token that cannot be read.
+type unreadableView struct {
+	Kind    string `json:"kind"`           // account or token
+	Name    string `json:"name,omitempty"` // if the item shows it
+	File    string `json:"file,omitempty"` // of the file store, if the file cannot be read
+	Code    string `json:"code"`
+	Message string `json:"message"` // why, and what to do
+}
+
+func unreadableViews(unreadable []vault.Unreadable) []unreadableView {
+	views := make([]unreadableView, len(unreadable))
+	for i, u := range unreadable {
+		kind, why := "account", payloadOf(u.Err)
+		if u.Token {
+			kind = "token"
+		}
+		views[i] = unreadableView{kind, u.Name, u.File, why.Code, why.Message}
+	}
+	return views
+}
+
+// sayUnreadable tells the person of each item that a listing left out.
+func sayUnreadable(errOut io.Writer, unreadable []vault.Unreadable) {
+	for _, u := range unreadable {
+		writeError(errOut, errOut, false, payloadOf(u.Err))
+	}
+}
+
+// incomplete is the error of a command whose list leaves something out, which it
+// says, so that a script does not take the list for the whole.
+func incomplete(unreadable []vault.Unreadable, err error) error {
+	if err == nil && len(unreadable) > 0 {
+		return errReported
+	}
+	return err
+}
+
 func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, out, errOut io.Writer) error {
 	if cmd.Args().Present() {
 		return &usageError{msg: "account list takes no arguments"}
@@ -858,14 +898,21 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 	if err != nil {
 		return err
 	}
-	views, err := operations{deps, terminalGrant}.list(ctx, pageURL)
+	views, unreadable, err := operations{deps, terminalGrant}.list(ctx, pageURL)
 	if err != nil {
 		return err
 	}
 	if cmd.Bool("json") {
-		return writeJSON(out, map[string][]accountView{"accounts": views})
+		return incomplete(unreadable, writeJSON(out, struct {
+			Accounts   []accountView    `json:"accounts"`
+			Unreadable []unreadableView `json:"unreadable,omitempty"`
+		}{views, unreadableViews(unreadable)}))
 	}
+	defer sayUnreadable(errOut, unreadable) // after the table, where it is seen
 	if len(views) == 0 {
+		if len(unreadable) > 0 {
+			return errReported
+		}
 		msg := "No accounts. Add one with: acred account add"
 		if cmd.IsSet("url") {
 			msg = "No accounts match that URL."
@@ -887,7 +934,7 @@ func listAccounts(ctx context.Context, cmd *urfave.Command, deps Dependencies, o
 		agents := cmp.Or(v.Agents, vault.AgentsAllow)
 		row(shown(v.Alias), shown(v.username), listedSites(v), listedFields(v), agents, v.CreatedVia)
 	}
-	return w.Flush()
+	return incomplete(unreadable, w.Flush())
 }
 
 // removeAccount removes an account once the person agrees, or --yes says so.

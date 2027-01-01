@@ -356,6 +356,10 @@ li span {
   padding: 0 8px;
 }
 
+#unread {
+  padding: 4px 16px 8px;
+}
+
 /* Out of date, but its size is still the best guess. */
 #accounts[aria-busy="true"] {
   visibility: hidden;

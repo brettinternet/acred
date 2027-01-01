@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -223,24 +224,62 @@ func (s *Service) DeleteIf(ctx context.Context, alias string, check func(Account
 // List returns account summaries sorted by alias without reading any secret.
 // A non-empty pageURL keeps only the accounts that an agent may fill on its
 // origin without asking; see Fitting for a person.
-func (s *Service) List(ctx context.Context, pageURL string) ([]AccountSummary, error) {
+func (s *Service) List(ctx context.Context, pageURL string) (Listing, error) {
 	return s.ListOf(ctx, pageURL, func(string) bool { return true })
+}
+
+// Listing is what a listing read of the accounts, and what it could not read.
+type Listing struct {
+	Accounts []AccountSummary // sorted by alias
+	// Unreadable are the accounts and tokens that cannot be read, sorted by name
+	// and file. A caller tells of them or refuses, and drops none without a word.
+	Unreadable []Unreadable
+}
+
+// Unreadable is a stored item that a listing could not read.
+type Unreadable struct {
+	Name  string // of the account or token, or empty if the item does not show it
+	Token bool
+	File  string // of the file store's item, or empty
+	Err   error  // why, and what to do about it
+}
+
+// Whole is the accounts, for a caller that none may be kept from: one that
+// cannot be read is an *UnreadableError. A token is not an account.
+func (l Listing) Whole() ([]AccountSummary, error) {
+	if err := everyAccount(l.Unreadable); err != nil {
+		return nil, err
+	}
+	return l.Accounts, nil
+}
+
+// everyAccount refuses if one of unreadable is an account.
+func everyAccount(unreadable []Unreadable) error {
+	for _, u := range unreadable {
+		if !u.Token {
+			return &UnreadableError{u.Err}
+		}
+	}
+	return nil
 }
 
 // ListOf is List of the accounts whose name keep accepts. The metadata of the
 // others is not decoded, and a store that reads them one by one passes over one
-// it cannot read, so that no error names them.
-func (s *Service) ListOf(ctx context.Context, pageURL string, keep func(alias string) bool) ([]AccountSummary, error) {
+// it cannot read, so that no error names them. An item that cannot be read does
+// not stop the listing: it is in Unreadable, whatever pageURL, since its sites
+// cannot be read either. The error is a failure of the whole.
+func (s *Service) ListOf(ctx context.Context, pageURL string, keep func(alias string) bool) (Listing, error) {
+	var none Listing
 	var pageOrigin string
 	if pageURL != "" {
 		var err error
 		if pageOrigin, err = origin.Normalize(pageURL); err != nil {
-			return nil, err
+			return none, err
 		}
 	}
-	records, err := s.records(ctx, keep)
+	records, unreadable, err := s.records(ctx, keep)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	summaries := make([]AccountSummary, 0, len(records))
 	for _, r := range records {
@@ -252,26 +291,32 @@ func (s *Service) ListOf(ctx context.Context, pageURL string, keep func(alias st
 		}
 		sum, err := s.summary(r.Alias, r.Metadata)
 		if err != nil {
-			return nil, &UnreadableError{err}
+			unreadable = append(unreadable, Unreadable{Name: r.Alias, Err: remedied(r.Alias, s.Reach, err)})
+			continue
 		}
 		if pageOrigin == "" || sum.Fit(pageOrigin, false).Allowed() {
 			summaries = append(summaries, sum)
 		}
 	}
 	slices.SortFunc(summaries, func(a, b AccountSummary) int { return strings.Compare(a.Alias, b.Alias) })
-	return summaries, nil
+	slices.SortFunc(unreadable, func(a, b Unreadable) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.File, b.File))
+	})
+	return Listing{summaries, unreadable}, nil
 }
 
 // records is the store's listing, for a caller that takes only the names keep
 // accepts, and may list others, so the caller still asks keep of each. A store
-// that reads them one by one passes over one it cannot read that keep refuses.
-func (s *Service) records(ctx context.Context, keep func(alias string) bool) ([]Record, error) {
+// that reads them one by one passes over one it cannot read that keep refuses,
+// and returns the others it cannot read beside those it can.
+func (s *Service) records(ctx context.Context, keep func(alias string) bool) ([]Record, []Unreadable, error) {
 	if store, ok := s.Store.(interface {
-		listOf(context.Context, func(string) bool) ([]Record, error)
+		listOf(context.Context, func(string) bool) ([]Record, []Unreadable, error)
 	}); ok {
 		return store.listOf(ctx, keep)
 	}
-	return s.Store.List(ctx)
+	records, err := s.Store.List(ctx)
+	return records, nil, err
 }
 
 func mapNotFound(alias string, err error) error {

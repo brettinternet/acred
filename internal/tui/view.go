@@ -115,6 +115,9 @@ func (m *model) listLayout() listLayout {
 		available--
 	}
 	layout := listLayout{}
+	if len(m.unreadable) > 0 {
+		available--
+	}
 	if available >= 10 {
 		layout.gap = true
 		available--
@@ -338,12 +341,21 @@ func (m *model) listBody() []string {
 	if layout.gap {
 		rows = append(rows, "")
 	}
+	if len(m.unreadable) > 0 {
+		mark := []span{{" ", style{}}, {"▲ ", t.warning}}
+		why := []span{{" · ", t.faint}, {"s", t.key}, {" says why", t.muted}}
+		// A long name gives up its room, not the way to what it says.
+		what := ansi.Truncate(unreadableText(m.unreadable), max(1, m.width-spansWidth(mark)-spansWidth(why)), "…")
+		rows = append(rows, fitSpans(append(append(mark, span{what, t.text}), why...), m.width, style{}))
+	}
 
 	switch {
 	case !m.loaded && m.reading:
 		return append(rows, m.emptyRow(span{"Reading accounts…", t.muted}))
 	case !m.loaded:
 		return append(rows, m.emptyRow(span{"Accounts not read · ", t.muted}, span{"r", t.key}, span{" to try again", t.muted}))
+	case len(m.accounts) == 0 && len(m.unreadable) > 0:
+		return rows
 	case len(m.accounts) == 0:
 		return append(rows, m.emptyRow(span{"No accounts · ", t.muted}, span{"a", t.key}, span{" to add", t.muted}))
 	case len(shown) == 0:
@@ -396,6 +408,24 @@ func (m *model) listBody() []string {
 	}
 	return append(rows, "", fitSpans(who, m.width, style{}),
 		fitSpans(append(about, span{saved, t.faint}), m.width, style{}))
+}
+
+// unreadableText names what the list leaves out.
+func unreadableText(unreadable []vault.Unreadable) string {
+	names := make([]string, len(unreadable))
+	for i, u := range unreadable {
+		switch {
+		case u.Token && u.Name != "":
+			names[i] = "token " + displayText(u.Name)
+		case u.Token:
+			names[i] = "a token"
+		case u.Name != "":
+			names[i] = displayText(u.Name)
+		default:
+			names[i] = "an account"
+		}
+	}
+	return "cannot read " + strings.Join(names, ", ")
 }
 
 // pageRows is the lines of the status or help screen that are in view.

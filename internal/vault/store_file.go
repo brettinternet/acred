@@ -268,24 +268,31 @@ func (s *fileStore) find(ctx context.Context, alias string) (entry, error) {
 
 // List returns every account's metadata, sorted by alias. It needs no key.
 func (s *fileStore) List(ctx context.Context) ([]Record, error) {
-	return s.listOf(ctx, func(string) bool { return true })
+	records, unreadable, err := s.listOf(ctx, func(string) bool { return true })
+	// A Store's listing is everything or an error.
+	if err == nil && len(unreadable) > 0 {
+		return nil, &UnreadableError{unreadable[0].Err}
+	}
+	return records, err
 }
 
 // listOf is List of the accounts whose name keep accepts. A file that cannot be
-// read fails it only if it is one of those, or does not show whose it is.
-func (s *fileStore) listOf(ctx context.Context, keep func(alias string) bool) ([]Record, error) {
+// read is returned beside them if it is one of those, or does not show whose it
+// is.
+func (s *fileStore) listOf(ctx context.Context, keep func(alias string) bool) ([]Record, []Unreadable, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	exists, err := s.checkDir()
 	if err != nil || !exists {
-		return nil, err
+		return nil, nil, err
 	}
 	names, err := os.ReadDir(s.dir)
 	if err != nil {
-		return nil, osError("cannot list accounts", err)
+		return nil, nil, osError("cannot list accounts", err)
 	}
 	var records []Record
+	var unreadable []Unreadable
 	for _, name := range names {
 		if !isEntryName(name.Name()) {
 			continue
@@ -294,20 +301,27 @@ func (s *fileStore) listOf(ctx context.Context, keep func(alias string) bool) ([
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // removed since the directory was read
 		}
-		if entryName(e.alias) == name.Name() && !keep(e.alias) {
+		shows := entryName(e.alias) == name.Name()
+		if shows && !keep(e.alias) {
 			continue
 		}
 		// One that names no token is still a token's by its suffix.
-		if err != nil && filepath.Ext(name.Name()) == tokenSuffix && !keep(tokenPrefix) {
+		token := filepath.Ext(name.Name()) == tokenSuffix
+		if err != nil && token && !keep(tokenPrefix) {
 			continue
 		}
 		if err != nil {
-			return nil, &UnreadableError{err}
+			u := Unreadable{Token: token, File: filepath.Join(s.dir, name.Name()), Err: err}
+			if shows {
+				u.Name = strings.TrimPrefix(e.alias, tokenPrefix)
+			}
+			unreadable = append(unreadable, u)
+			continue
 		}
 		records = append(records, Record{Alias: e.alias, Metadata: e.metadata})
 	}
 	slices.SortFunc(records, func(a, b Record) int { return strings.Compare(a.Alias, b.Alias) })
-	return records, nil
+	return records, unreadable, nil
 }
 
 // Metadata returns one account's metadata. It needs no key, so it is not yet

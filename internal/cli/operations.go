@@ -96,39 +96,42 @@ func refuse(operation string) error {
 	return notPermitted("this client may not "+operation+" accounts", map[string]any{"operation": operation})
 }
 
-// list returns what may be shown of the accounts, filtered by pageURL if set.
-func (o operations) list(ctx context.Context, pageURL string) ([]accountView, error) {
-	summaries, err := o.summaries(ctx, pageURL)
+// list returns what may be shown of the accounts, filtered by pageURL if set,
+// and what cannot be read.
+func (o operations) list(ctx context.Context, pageURL string) ([]accountView, []vault.Unreadable, error) {
+	listing, err := o.summaries(ctx, pageURL)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	views := make([]accountView, len(summaries))
-	for i, s := range summaries {
+	views := make([]accountView, len(listing.Accounts))
+	for i, s := range listing.Accounts {
 		views[i] = viewOf(s)
 	}
-	return views, nil
+	return views, listing.Unreadable, nil
 }
 
 // summaries is list, with all that a listing reads of each account.
-func (o operations) summaries(ctx context.Context, pageURL string) ([]vault.AccountSummary, error) {
+func (o operations) summaries(ctx context.Context, pageURL string) (vault.Listing, error) {
+	var none vault.Listing
 	if !o.grant.list {
-		return nil, refuse("list")
+		return none, refuse("list")
 	}
 	accounts, err := o.deps.accounts()
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	var page string
 	if pageURL != "" {
 		if page, err = origin.Normalize(pageURL); err != nil {
-			return nil, err
+			return none, err
 		}
 	}
-	summaries, err := accounts.ListOf(ctx, "", o.grant.accounts.match)
+	listing, err := accounts.ListOf(ctx, "", o.grant.accounts.match)
 	if err != nil || page == "" {
-		return summaries, err
+		return listing, err
 	}
-	return vault.Fitting(summaries, page, o.grant.person), nil
+	listing.Accounts = vault.Fitting(listing.Accounts, page, o.grant.person)
+	return listing, nil
 }
 
 // unnamed is err as an agent that named no account is told it. An account that

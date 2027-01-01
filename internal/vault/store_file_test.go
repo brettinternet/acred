@@ -150,8 +150,16 @@ func TestFileStoreTampering(t *testing.T) {
 		// A listing of other accounts passes over one it can tell is not asked for,
 		// so that its name is not told.
 		others := func(alias string) bool { return alias != "github" }
-		if _, err := (&Service{Store: s}).ListOf(ctx, "", others); (err == nil) != (path == file) {
+		listing, err := (&Service{Store: s}).ListOf(ctx, "", others)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := listing.Whole(); (err == nil) != (path == file) {
 			t.Errorf("ListOf of the others = %v", err)
+		}
+		// A backup is not made of what is left.
+		if _, err := (&Service{Store: s}).Export(ctx, "", nil); err == nil {
+			t.Errorf("Export with %s", path)
 		}
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
@@ -165,7 +173,7 @@ func TestFileStoreTampering(t *testing.T) {
 	service := &Service{Store: s}
 	_, lookupErr := service.Lookup(ctx, "github")
 	fails("Lookup of broken metadata", lookupErr)
-	_, listErr := service.List(ctx, "")
+	_, listErr := listed(ctx, service, "")
 	fails("List of broken metadata", listErr)
 	// Metadata rewritten with a correct length still breaks the seal.
 	forged := bytes.Replace(original, meta(1), meta(2), 1)

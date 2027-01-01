@@ -71,7 +71,10 @@ func (s *Service) Export(ctx context.Context, reach string, check func(Account) 
 	}
 	defer unlock()
 	account := func(name string) bool { return !strings.HasPrefix(name, tokenPrefix) }
-	records, err := s.records(ctx, account)
+	records, unreadable, err := s.records(ctx, account)
+	if err == nil {
+		err = everyAccount(unreadable)
+	}
 	if err != nil {
 		return nil, err
 	}

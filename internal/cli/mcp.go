@@ -88,6 +88,8 @@ type listAccountsInput struct {
 
 type listAccountsResult struct {
 	Accounts []accountView `json:"accounts"`
+	// Unreadable is there if the list leaves out what cannot be read.
+	Unreadable *errorPayload `json:"unreadable,omitempty"`
 }
 
 type fillInput struct {
@@ -110,11 +112,11 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 			"passkey says it holds one, which fill signs in with; " +
 			"agents confirm says that each fill of it waits for the person to approve. " +
 			"An https origin with a *. label covers every host under it. " +
+			"unreadable, if given, says that an account or token cannot be read and is not listed. " +
 			"Never returns secrets.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, "optionally url", func(ctx context.Context, in listAccountsInput) (listAccountsResult, error) {
-		views, err := mcpListAccounts(ctx, ops, in.URL)
-		return listAccountsResult{Accounts: views}, err
+		return mcpListAccounts(ctx, ops, in.URL)
 	})
 
 	addTool(server, &mcp.Tool{
@@ -150,22 +152,30 @@ func newMCPServer(ctx context.Context, build BuildInfo, deps Dependencies, bindi
 	return server
 }
 
-func mcpListAccounts(ctx context.Context, ops operations, pageURL string) ([]accountView, error) {
+func mcpListAccounts(ctx context.Context, ops operations, pageURL string) (listAccountsResult, error) {
+	var none listAccountsResult
 	if pageURL != "" {
 		if _, err := origin.Normalize(pageURL); err != nil {
 			// Not err, which quotes a URL that may carry a password.
-			return nil, &usageError{msg: "url must be an http or https URL"}
+			return none, &usageError{msg: "url must be an http or https URL"}
 		}
 	}
-	views, err := ops.list(ctx, pageURL)
+	views, unreadable, err := ops.list(ctx, pageURL)
 	if err != nil {
-		return nil, ops.unnamed(err)
+		return none, ops.unnamed(err)
 	}
 	for i, v := range views {
 		views[i] = v.forAgent()
 	}
 	// An agent is not told of an account that is turned off for agents.
-	return slices.DeleteFunc(views, func(v accountView) bool { return v.Agents == vault.AgentsDeny }), nil
+	result := listAccountsResult{
+		Accounts: slices.DeleteFunc(views, func(v accountView) bool { return v.Agents == vault.AgentsDeny }),
+	}
+	if len(unreadable) > 0 {
+		said := payloadOf(ops.unnamed(&vault.UnreadableError{Err: unreadable[0].Err}))
+		result.Unreadable = &said
+	}
+	return result, nil
 }
 
 // cancelWith cancels a request when ctx is done. The SDK does not: closing a
