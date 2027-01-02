@@ -1,7 +1,7 @@
 ---
 id: ACRED-146
 title: List the accounts with an open tab first in the terminal UI
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [cli]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-143]
 refs: [docs/tui.md]
 files: [internal/tui/, docs/tui.md]
 created: 2027-01-02T03:55:07Z
-updated: 2027-01-02T08:28:06Z
+updated: 2027-01-02T08:28:45Z
 ---
 
 Split the list in two: the accounts that an open tab fits, then the others.
@@ -37,20 +37,20 @@ The account wanted is nearly always one whose page is open. The popup lists thos
 ## Acceptance criteria
 
 - [x] Accounts that an open tab fits are listed first, under a heading, and the cursor starts on the first of them
-  Evidence: ran 2aad20d3a127: mise exec go -- go test ./internal/tui -count=1 -run 'TestTabsMoveNoRowUntilAsked|TestFirstTabsLeaveAListThatWasMovedIn|TestListCountsTheTabsAnAccountFits' # run by the verifier, round 2
+  Evidence: ran 13d13074b778: mise exec go -- go test ./internal/tui -count=1 -run 'TestTabsMoveNoRowUntilAsked|TestFirstTabsLeaveAListThatWasMovedIn|TestListCountsTheTabsAnAccountFits' # run by the verifier, round 2
 - [x] A tab that opens or closes changes the marks and moves no row until R or a fill
-  Evidence: ran 2aad20d3a127: mise exec go -- go test ./internal/tui -count=1 -run 'TestTabsMoveNoRowUntilAsked|TestRWaitsForItsOwnReadOfTheTabs' # run by the verifier, round 2
+  Evidence: ran 13d13074b778: mise exec go -- go test ./internal/tui -count=1 -run 'TestTabsMoveNoRowUntilAsked|TestRWaitsForItsOwnReadOfTheTabs' # run by the verifier, round 2
 - [x] Scrolling, the filter, and [ ] work across both parts, and no row is wider or lower than the window
-  Evidence: ran 2aad20d3a127: mise exec go -- go test ./internal/tui -count=1 -run 'TestPartsAreMovedInAndFiltered|TestEveryRowFits' # run by the verifier, round 2
+  Evidence: ran 13d13074b778: mise exec go -- go test ./internal/tui -count=1 -run 'TestPartsAreMovedInAndFiltered|TestEveryRowFits' # run by the verifier, round 2
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 2aad20d3a127: mise exec -- task ci # run by the supervisor outside the sandbox
+  Evidence: ran 13d13074b778: mise exec -- task ci # run by the supervisor outside the sandbox
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 2aad20d3a127: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"'
+  Evidence: ran 13d13074b778: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 2aad20d3a127: sh -c 'mise exec -- task check:format && grep -q "No row moves as tabs open and close" docs/tui.md && ! grep -q "TAB says" docs/tui.md && grep -q "those with one first" docs/design.md' # run by the verifier, round 2
+  Evidence: ran 13d13074b778: sh -c 'mise exec -- task check:format && grep -q "No row moves as tabs open and close" docs/tui.md && ! grep -q "TAB says" docs/tui.md && grep -q "those with one first" docs/design.md' # run by the verifier, round 2
 
 ## Notes
 
