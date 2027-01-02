@@ -45,9 +45,9 @@ type Browser interface {
 	// Open returns a private realm that runs the page script in the page's
 	// current document.
 	Open(ctx context.Context, pageID string) (Realm, error)
-	// ScriptDigest is the digest, as ScriptDigest makes it, of the scripts the
-	// browser runs.
-	ScriptDigest() string
+	// CheckScripts refuses with browser_unavailable a browser that runs other
+	// scripts than those of ScriptDigest.
+	CheckScripts() error
 }
 
 // Framed is a Browser that reaches the frames of a page.

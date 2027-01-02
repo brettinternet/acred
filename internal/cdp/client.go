@@ -314,8 +314,8 @@ func (c *Client) NewTab(ctx context.Context, address string) (string, error) {
 	return res.TargetID, nil
 }
 
-// ScriptDigest is that of the script acred holds: CDP runs what it is sent.
-func (c *Client) ScriptDigest() string { return fill.ScriptDigest() }
+// CheckScripts refuses nothing: CDP runs what it is sent.
+func (c *Client) CheckScripts() error { return nil }
 
 // Open opens a private isolated world in the main frame of a page. targetID
 // may name the page or the tab that holds it.

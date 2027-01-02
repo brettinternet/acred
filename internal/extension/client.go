@@ -19,10 +19,6 @@ const closeTimeout = 2 * time.Second
 
 var errClosed = errors.New("extension connection closed")
 
-// ErrVersion is a host of another build of acred: the one the browser goes on
-// running after acred is updated, or a newer one than this acred.
-var ErrVersion = errors.New("the extension and its host are of another version of acred than this one")
-
 var (
 	_ fill.Browser = (*Client)(nil)
 	_ fill.Access  = (*Client)(nil)
@@ -52,15 +48,14 @@ type Client struct {
 
 // Fix is what to do about a Dial that failed with err.
 func Fix(err error) string {
-	if errors.Is(err, ErrVersion) {
-		return "update whichever is older, the extension or acred, reload an unpacked extension " +
-			"on the browser's extensions page, and start the browser again"
+	if m, ok := errors.AsType[*Mismatch](err); ok {
+		return m.Fix
 	}
 	return connectFix
 }
 
 // connectFix is what to do when no browser answers. The popup knows of causes
-// that acred cannot, such as a host that refused the extension's protocol.
+// that acred cannot, such as a name that another browser has.
 const connectFix = "start the browser in which the acred extension has that name, after `acred extension install`; " +
 	"the extension's popup shows why a browser is not connected"
 
@@ -125,17 +120,21 @@ func (c *Client) greet(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("no greeting from the host: %w", err)
 	}
-	if json.Unmarshal(first.Result, &c.greeting) != nil || c.greeting.Protocol != protocolVersion {
-		return ErrVersion
+	err = json.Unmarshal(first.Result, &c.greeting)
+	// A host that refused the extension answers with an error. Its words are not
+	// repeated: this acred may be one from after an update, which the extension
+	// matches and the host does not.
+	if first.Error != nil && c.greeting.Protocol != protocolVersion && c.greeting.Acred == Release {
+		return mismatch(c.greeting)
+	}
+	if err != nil || first.Error != nil || c.greeting.Protocol != protocolVersion {
+		return hostMismatch(c.greeting)
 	}
 	return nil
 }
 
 // Close closes the connection, which closes its realms.
 func (c *Client) Close() error { return c.conn.Close() }
-
-// ScriptDigest is the one the extension reported of the scripts it runs.
-func (c *Client) ScriptDigest() string { return c.greeting.Script }
 
 // Product is how the browser names itself.
 func (c *Client) Product(context.Context) (string, error) { return c.greeting.Product, nil }

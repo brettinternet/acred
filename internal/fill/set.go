@@ -51,7 +51,7 @@ func (f *Filler) SetPassword(ctx context.Context, in NewPassword) (result Result
 	if s.timeout <= 0 {
 		s.timeout = defaultCallTimeout
 	}
-	if err := checkScript(f.Browser.ScriptDigest()); err != nil {
+	if err := f.Browser.CheckScripts(); err != nil {
 		return Result{}, err
 	}
 	// Deferred first, so that it runs after the clearing. A failure still says

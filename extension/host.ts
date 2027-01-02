@@ -99,17 +99,26 @@ export function serve(by: Operations): void {
 
 // An open native port keeps the worker running.
 export async function connect(): Promise<void> {
-  if (host || connecting) return;
+  // A host that refused the hello stays, to tell a terminal why, and is replaced:
+  // acred may have been updated since.
+  if ((host && !state.error) || connecting) return;
   connecting = true;
   try {
     clearTimeout(retry);
     retry = undefined;
+    const refused = host;
+    if (refused) drop();
+    refused?.disconnect();
     const version = navigator.userAgent.match(/Chrome\/([0-9.]+)/)?.[1] ?? "0";
+    const manifest = chrome.runtime.getManifest();
+    const { installType } = await chrome.management.getSelf();
     const args = {
       protocol: PROTOCOL,
       script: (script = await scriptDigest()),
       name: await instanceName(),
       product: `${brand()}/${version}`,
+      release: manifest.version_name ?? manifest.version,
+      unpacked: installType === "development",
     };
     const port = chrome.runtime.connectNative(HOST);
     host = port;
@@ -122,14 +131,18 @@ export async function connect(): Promise<void> {
       drop();
       // A refusal of the hello says more than the host's exit that follows it.
       state = { connected: false, error: state.error || reason || "the host exited" };
-      retry = setTimeout(connect, delay);
-      delay = Math.min(delay * 2, 30000);
+      if (retry === undefined) later();
     });
     state = { connected: false, error: "" };
     port.postMessage({ id: 1, op: "hello", args } satisfies ExtensionRequest & { id: number });
   } finally {
     connecting = false;
   }
+}
+
+function later(): void {
+  retry = setTimeout(connect, delay);
+  delay = Math.min(delay * 2, 30000);
 }
 
 // A pending retry keeps its delay, however often this is called meanwhile.
@@ -160,15 +173,16 @@ function drop(): void {
 async function receive(port: chrome.runtime.Port, message: HostRequest | HostAnswer) {
   if (!message.op) {
     const { id, result, error } = message;
+    if (port !== host) return;
     if (id !== 1) {
-      if (port !== host) return;
       waiting.get(id)?.resolve(error ? { error } : { result });
       waiting.delete(id);
       return;
     }
     // The answer to the hello.
     state = { connected: !error, error: error?.message ?? "" };
-    if (!error) delay = 1000;
+    if (error) later();
+    else delay = 1000;
     return;
   }
   const { id } = message;

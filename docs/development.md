@@ -38,10 +38,11 @@ which on macOS reports `store_unavailable` when it opens the store.
 | `task race`                     | Run Go tests with `-race`                                                         |
 | `task test:browser`             | Run the page script and end-to-end tests in headless Chrome or Chromium           |
 | `task docs:demo`                | Record `docs/demo.gif` (requires ttyd and Chrome or Chromium)                     |
-| `task docs:popup`               | Record the popup's pictures in `docs/` (requires Chromium)                        |
+| `task docs:popup`               | Record the popup's pictures in `docs/` and `docs/store/` (requires Chromium)      |
 | `task docs:icon`                | Render the app and extension icons (requires Xcode 26+)                           |
 | `task test:compiled`            | Run the compiled Linux program with a throwaway keyring (Docker on macOS)         |
 | `task extension:build`          | Build the browser extension into `bin/extension`, to load unpacked                |
+| `task extension:package`        | Build the extension's [Chrome Web Store](#chrome-web-store) zip, VERSION=0.2.0    |
 | `task extension:check`          | Type-check the extension and the page scripts                                     |
 | `task extension:dev`            | Build acred and the extension, then serve the sign-in test application            |
 | `task smoke`                    | Exercise `bin/acred` in an isolated temp directory                                |
@@ -73,8 +74,9 @@ Keep all application packages under `internal/`.
 
 The sources are strict TypeScript. `scripts/build-extension.sh`, which `task extension:build` and the
 browser tests run, bundles `worker.ts`, `popup.ts`, `options.ts`, and `content.ts` with `bun build`,
-unminified, and copies the manifest, pages, style, icons, `internal/fill/page.js`, and `passkey.js` byte for byte.
-Nothing is added at run time.
+unminified, and copies the pages, style, icons, `internal/fill/page.js`, and `passkey.js` byte for byte.
+It writes the release into the manifest, from `VERSION` or else `git describe`, which the extension
+[names](design.md#releases-that-do-not-match) where it does not match acred. Nothing is added at run time.
 
 | File          | Holds                                                                |
 | ------------- | -------------------------------------------------------------------- |
@@ -88,6 +90,27 @@ Nothing is added at run time.
 `task extension:check`, part of `task check`, installs the pinned `typescript` and `chrome-types` from
 `extension/bun.lock` and type-checks the sources, and `page.js` and `passkey.js`, which stay JavaScript, with
 `checkJs` and without strict mode. The build needs neither.
+
+### Chrome Web Store
+
+The extension is not published. What a listing needs is ready: the [text, answers, and
+screenshots](store/listing.md), the [privacy policy](privacy.md), and the zip, built from the tag of a
+release that is out:
+
+```sh
+mise exec -- task extension:package VERSION=0.2.0   # dist/extension/acred-extension-v0.2.0.zip
+```
+
+- The zip has the 14 files of the extension and no more, or the task fails.
+- The version is `MAJOR.MINOR.PATCH`. The store takes only numbers and refuses an upload that is not newer, so there is no zip of a
+  prerelease.
+- The manifest has no `key`. The store [refuses one](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/x_NBS6_-NKs)
+  ("key field is not allowed in manifest") and gives the extension an ID of its own. acred answers only
+  the ID that `key` in `extension/manifest.json` gives an unpacked build, so the zip connects to acred
+  only once the two IDs are made one. Loaded unpacked as it is, it has an ID made from its path.
+- The browser tests load the contents of such a zip, with that `key` and their sites added to the manifest.
+
+A change to what the extension handles, or to its permissions, changes the listing and the privacy policy too.
 
 ## Words
 
@@ -131,8 +154,8 @@ CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium task test:browser
 On Linux, `ci.yaml` runs them a second time against a Chromium snapshot.
 
 Google Chrome ignores `--load-extension`, so the tests of the extension transport skip in it and run
-only in a Chromium: set `CHROME_PATH` to one, as `ci.yaml` does. They build acred and the extension, give the browser and
-its native host a temporary `HOME`, and grant the loopback test sites in the built manifest, because a headless browser cannot make the click that grants a site.
+only in a Chromium: set `CHROME_PATH` to one, as `ci.yaml` does. They build acred and the extension's [zip](#chrome-web-store), give the browser and
+its native host a temporary `HOME`, and grant the loopback test sites in the unpacked manifest, because a headless browser cannot make the click that grants a site.
 The tests of "Scan" give the popup a stand-in for `BarcodeDetector`, which not every browser has, and one test
 scans a real QR code, which skips in a browser without it.
 

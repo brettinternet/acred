@@ -351,8 +351,11 @@ func checkBrowser(ctx context.Context, deps Dependencies, binding Binding, bindi
 	}
 	if err != nil {
 		if binding.Extension != "" {
-			return fail("no browser answers through the extension of that name",
-				extension.Fix(err))
+			text := "no browser answers through the extension of that name"
+			if m, ok := errors.AsType[*extension.Mismatch](err); ok {
+				text = m.Error()
+			}
+			return fail(text, extension.Fix(err))
 		}
 		return fail(browserFailure(binding.Binding, err))
 	}

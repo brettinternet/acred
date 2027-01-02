@@ -93,6 +93,14 @@ tasks:
     desc: Build the browser extension into bin/extension, to load unpacked
     cmd: mise exec bun -- sh scripts/build-extension.sh bin/extension
 
+  extension:package:
+    desc: Build the Chrome Web Store zip of a release into dist/extension (VERSION=0.2.0)
+    requires:
+      vars: [VERSION]
+    env:
+      VERSION: "{{.VERSION}}"
+    cmd: mise exec bun -- sh scripts/package-extension.sh "dist/extension/acred-extension-v{{.VERSION}}.zip"
+
   extension:dev:
     desc: Build acred and the extension, then serve the sign-in test application
     cmds:

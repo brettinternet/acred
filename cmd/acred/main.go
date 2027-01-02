@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/brettinternet/acred/internal/cli"
+	"github.com/brettinternet/acred/internal/extension"
 )
 
 // Set by release and local builds through -ldflags.
@@ -24,6 +25,7 @@ func main() {
 func run() int {
 	ctx, stop := signalContext()
 	defer stop()
+	extension.Release = buildVersion
 	return cli.Run(ctx, os.Args, cli.BuildInfo{
 		Version:   buildVersion,
 		Commit:    buildCommit,

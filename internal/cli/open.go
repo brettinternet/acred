@@ -94,6 +94,8 @@ func (c tuiClient) connectToOpen(alias string) func(context.Context) (Browser, e
 			switch {
 			case err == nil:
 				return browser, nil
+			case mismatched(err): // which more time does not change
+				return nil, err
 			case time.Now().After(end):
 				// It has none, or one under another name.
 				return nil, extension.Unavailable(c.binding.Extension, err,
@@ -101,6 +103,11 @@ func (c tuiClient) connectToOpen(alias string) func(context.Context) (Browser, e
 			}
 		}
 	}
+}
+
+func mismatched(err error) bool {
+	_, ok := errors.AsType[*extension.Mismatch](err)
+	return ok
 }
 
 // notStarted is the failure of the system's command that opens a page.

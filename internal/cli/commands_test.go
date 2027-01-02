@@ -88,7 +88,7 @@ type laterPage struct {
 
 func (b *fakeBrowser) Pages(context.Context) ([]fill.Page, error) { return b.pages, nil }
 func (b *fakeBrowser) Close() error                               { return nil }
-func (b *fakeBrowser) ScriptDigest() string                       { return fill.ScriptDigest() }
+func (b *fakeBrowser) CheckScripts() error                        { return nil }
 
 func (b *fakeBrowser) Open(_ context.Context, id string) (fill.Realm, error) {
 	b.opened = id

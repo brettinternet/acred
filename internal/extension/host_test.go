@@ -44,11 +44,11 @@ type fakeExtension struct {
 
 func startHost(t *testing.T, h Host, caller, name string) (*fakeExtension, message) {
 	t.Helper()
-	return startHostRunning(t, h, caller, name, fill.ScriptDigest())
+	return startHostWith(t, h, caller, hello{Protocol: protocolVersion, Script: fill.ScriptDigest(), Name: name})
 }
 
-// startHostRunning is startHost for an extension with the given page script.
-func startHostRunning(t *testing.T, h Host, caller, name, script string) (*fakeExtension, message) {
+// startHostWith is startHost for an extension that greets with the given hello.
+func startHostWith(t *testing.T, h Host, caller string, greeting hello) (*fakeExtension, message) {
 	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -65,7 +65,7 @@ func startHostRunning(t *testing.T, h Host, caller, name, script string) (*fakeE
 		_ = outR.Close()
 		cancel()
 	})
-	args, err := json.Marshal(hello{Protocol: protocolVersion, Script: script, Name: name})
+	args, err := json.Marshal(greeting)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,10 +206,121 @@ func TestInstanceNames(t *testing.T) {
 	}
 }
 
+// setRelease makes this an acred of the release until the test ends.
+func setRelease(t *testing.T, release string) {
+	was := Release
+	t.Cleanup(func() { Release = was })
+	Release = release
+}
+
+// says checks that a refusal names what the person needs to update.
+func says(t *testing.T, message string, parts ...string) {
+	t.Helper()
+	for _, part := range parts {
+		if !strings.Contains(message, part) {
+			t.Errorf("%q does not say %q", message, part)
+		}
+	}
+}
+
+func TestHostRefusesAnotherProtocol(t *testing.T) {
+	setRelease(t, "0.3.0")
+	dial := func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		_, err := Dial(ctx, "chromium")
+		if !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
+			t.Fatalf("Dial = %v, want %s", err, acrederr.BrowserUnavailable)
+		}
+		return err
+	}
+	for _, tc := range []struct {
+		greeting hello
+		want     []string
+	}{
+		{hello{Release: "0.2.0"}, []string{"0.2.0", "Developer mode"}},
+		{hello{Release: "0.2.0-4-g1a2b3c4", Unpacked: true}, []string{"0.2.0-4-g1a2b3c4", "task extension:build"}},
+		// One that says no release, or what is none.
+		{hello{}, []string{"(unknown release)"}},
+		{hello{Release: "0.2.0; run this"}, []string{"(unknown release)"}},
+	} {
+		tc.greeting.Name, tc.greeting.Protocol = "chromium", protocolVersion-1
+		e, reply := startHostWith(t, Host{Dir: testHome(t), UID: os.Getuid()}, Origin, tc.greeting)
+		if reply.Error == nil || reply.Error.Code != acrederr.BrowserUnavailable {
+			t.Fatalf("hello = %+v, want %s", reply, acrederr.BrowserUnavailable)
+		}
+		want := append(tc.want, "0.3.0", "update acred")
+		says(t, reply.Error.Message, want...)
+		// A terminal is told the same, as often as it asks.
+		for range 2 {
+			says(t, dial().Error(), want...)
+		}
+		// An acred that was updated meanwhile says what the browser still runs.
+		Release = "0.4.0"
+		says(t, dial().Error(), "this is acred 0.4.0", "the browser runs acred 0.3.0")
+		Release = "0.3.0"
+		// Nothing of it is left once the browser has closed.
+		_ = e.in.Close()
+		if <-e.served == nil {
+			t.Fatal("a refused extension was served")
+		}
+		if err := dial(); strings.Contains(err.Error(), "do not match") {
+			t.Fatalf("Dial after the browser closed = %v", err)
+		}
+	}
+}
+
+// The extension connects again after a refusal, which its host may still be
+// ending, and an acred that it matches then has the name.
+func TestHostAfterARefusedOne(t *testing.T) {
+	h := Host{Dir: testHome(t), UID: os.Getuid()}
+	refused, _ := startHostWith(t, h, Origin, hello{Protocol: protocolVersion - 1, Name: "chromium"})
+	time.AfterFunc(lockTimeout/3, func() { _ = refused.in.Close() })
+	if _, reply := startHost(t, h, Origin, "chromium"); reply.Error != nil {
+		t.Fatalf("hello after a refused one = %v", reply.Error)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c, err := Dial(ctx, "chromium")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
+}
+
+// The browser goes on running the host of the acred from before an update.
+func TestDialRefusesAnotherHost(t *testing.T) {
+	dir := testHome(t)
+	listener, release, err := listen(dir, "chromium", os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = writeFrame(conn, message{Result: json.RawMessage(
+			`{"protocol": 1, "name": "chromium", "release": "0.1.0", "acred": "0.2.0"}`)}, fromBrowserLimit)
+	}()
+	setRelease(t, "0.3.0")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err = Dial(ctx, "chromium")
+	if !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
+		t.Fatalf("Dial = %v, want %s", err, acrederr.BrowserUnavailable)
+	}
+	says(t, err.Error(), "0.1.0", "0.2.0", "0.3.0", "update acred", "update the extension", "start the browser again")
+}
+
 func TestFillRefusesAnotherPageScript(t *testing.T) {
 	dir := testHome(t)
+	setRelease(t, "0.3.0")
 	other := strings.Repeat("0", 64)
-	startHostRunning(t, Host{Dir: dir, UID: os.Getuid()}, Origin, "chromium", other)
+	startHostWith(t, Host{Dir: dir, UID: os.Getuid()}, Origin,
+		hello{Protocol: protocolVersion, Script: other, Name: "chromium", Release: "0.2.0"})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	c, err := Dial(ctx, "chromium")
@@ -224,6 +335,7 @@ func TestFillRefusesAnotherPageScript(t *testing.T) {
 		refusal.Details["browser_script"] != other || refusal.Details["acred_script"] != fill.ScriptDigest() {
 		t.Fatalf("Fill = %v, want %s with both digests", err, acrederr.BrowserUnavailable)
 	}
+	says(t, refusal.Message, "0.2.0", "0.3.0", "update acred", "update the extension")
 }
 
 // A connection that is lost says nothing about the document, so a fill must not
