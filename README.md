@@ -6,9 +6,11 @@
 
 [![CI](https://github.com/brettinternet/acred/actions/workflows/ci.yaml/badge.svg)](https://github.com/brettinternet/acred/actions/workflows/ci.yaml)
 
-`acred` signs coding agents in to websites without handing them the password. It fills saved
-usernames, passwords, and TOTP codes in Chrome from your operating system's secret store, and only
-on the sites each account allows. There is no cloud service or vault to unlock.
+`acred` is autofill for coding agents. The agent asks, acred fills the login from your OS secret
+store, and the agent gets back "signed in" instead of your password.
+
+It fills usernames, passwords, and TOTP codes in Chrome, only on the sites each account allows. There
+is no cloud service or vault to unlock.
 
 ![One fill signs in with a password and a code, and another refuses a look-alike site](docs/demo.gif)
 
