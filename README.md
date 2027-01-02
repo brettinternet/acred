@@ -435,3 +435,4 @@ See [configuration](docs/design.md#configuration).
 
 - [Design](docs/design.md): field detection, failure codes, trust boundaries, platforms
 - [Development](docs/development.md): build, test, release, and [record the demo](docs/development.md#demo)
+- [Privacy policy](docs/privacy.md) of the browser extension

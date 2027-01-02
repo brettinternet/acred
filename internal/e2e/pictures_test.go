@@ -355,18 +355,43 @@ func TestPictures(t *testing.T) {
 		first, search, unlisted, opened,
 		firstDark, searchDark, unlistedDark, openedDark,
 	})
+	for name, panels := range map[string][]panel{
+		"1-sign-in":  {{"Sign in with the account of this site", first.png}, {"Light or dark", firstDark.png}},
+		"2-account":  {{"Open an account", view.png}, {"Show or copy a value, once you approve", shown.png}},
+		"3-save":     {{"Add an account", adding.png}, {"Change it", changed.png}},
+		"4-search":   {{"Every account", accounts.png}, {"Search them", search.png}},
+		"5-settings": {{"Needs acred on this computer", setup.png}, {"Choose the sites agents may use", settings.png}},
+	} {
+		p.storeShot(t, filepath.Join(docs, "store", name+".png"), panels)
+	}
 }
 
 // compose writes the panels, four to a row and each under its label, as one PNG.
 func (p person) compose(t *testing.T, path string, panels []panel) {
 	t.Helper()
-	dir := t.TempDir()
-	page := `<!doctype html><meta charset="utf-8"><style>
+	p.draw(t, path, panels, `
 body { margin: 0; padding: 26px 30px 30px; background: #d9d9d9; color: #222;
   font: 13px/18px system-ui; display: grid; grid-template-columns: repeat(4, 380px);
   gap: 32px 20px; align-items: start; }
-figure { margin: 0 } figcaption { margin-bottom: 9px } img { display: block; border-radius: 8px }
-</style>`
+figure { margin: 0 } figcaption { margin-bottom: 9px } img { display: block; border-radius: 8px }`, 1640, 0, pictureScale)
+}
+
+// storeShot writes two panels as a screenshot of the Chrome Web Store, which
+// takes 1280x800 and nothing else. A panel that is not too high has its own pixels.
+func (p person) storeShot(t *testing.T, path string, panels []panel) {
+	t.Helper()
+	p.draw(t, path, panels, `
+body { margin: 0; height: 800px; background: #d9d9d9; color: #222; font: 600 22px/28px system-ui;
+  display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 48px; }
+figure { margin: 0 } figcaption { margin-bottom: 12px }
+img { display: block; zoom: 1.5; max-height: 466px; border-radius: 8px }`, 1280, 800, 1)
+}
+
+// draw writes a page of the panels, each under its label, as a PNG.
+func (p person) draw(t *testing.T, path string, panels []panel, style string, width, height int, scale float64) {
+	t.Helper()
+	dir := t.TempDir()
+	page := `<!doctype html><meta charset="utf-8"><style>` + style + `</style>`
 	for i, shot := range panels {
 		name := fmt.Sprintf("%d.png", i)
 		if err := os.WriteFile(filepath.Join(dir, name), shot.png, 0o600); err != nil {
@@ -380,7 +405,7 @@ figure { margin: 0 } figcaption { margin-bottom: 9px } img { display: block; bor
 		t.Fatal(err)
 	}
 	tab := p.x.OpenTab(t, "file://"+index)
-	if err := os.WriteFile(path, p.clip(t, tab, 1640, 0), 0o644); err != nil {
+	if err := os.WriteFile(path, p.clipAt(t, tab, width, height, scale), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -388,6 +413,11 @@ figure { margin: 0 } figcaption { margin-bottom: 9px } img { display: block; bor
 // clip captures a page laid out width wide and height high, or as high as it is,
 // in light.
 func (p person) clip(t *testing.T, tab string, width, height int) []byte {
+	t.Helper()
+	return p.clipAt(t, tab, width, height, pictureScale)
+}
+
+func (p person) clipAt(t *testing.T, tab string, width, height int, scale float64) []byte {
 	t.Helper()
 	var body float64
 	eventually(t, "the page's size", func() bool {
@@ -402,7 +432,7 @@ func (p person) clip(t *testing.T, tab string, width, height int) []byte {
 	}
 	call := p.devtools(t, tab)
 	call("Emulation.setDeviceMetricsOverride", map[string]any{
-		"width": width, "height": height, "deviceScaleFactor": pictureScale, "mobile": false,
+		"width": width, "height": height, "deviceScaleFactor": scale, "mobile": false,
 	})
 	call("Emulation.setEmulatedMedia", map[string]any{
 		"features": []map[string]string{{"name": "prefers-color-scheme", "value": "light"}},

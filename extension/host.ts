@@ -105,11 +105,15 @@ export async function connect(): Promise<void> {
     clearTimeout(retry);
     retry = undefined;
     const version = navigator.userAgent.match(/Chrome\/([0-9.]+)/)?.[1] ?? "0";
+    const manifest = chrome.runtime.getManifest();
+    const { installType } = await chrome.management.getSelf();
     const args = {
       protocol: PROTOCOL,
       script: (script = await scriptDigest()),
       name: await instanceName(),
       product: `${brand()}/${version}`,
+      release: manifest.version_name ?? manifest.version,
+      unpacked: installType === "development",
     };
     const port = chrome.runtime.connectNative(HOST);
     host = port;

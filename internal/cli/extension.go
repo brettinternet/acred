@@ -17,7 +17,6 @@ import (
 
 	"github.com/brettinternet/acred/internal/acrederr"
 	"github.com/brettinternet/acred/internal/extension"
-	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -137,7 +136,7 @@ type probedInstance struct {
 	Name      string `json:"name"`
 	Connected bool   `json:"connected"`
 	Product   string `json:"product,omitempty"`
-	Script    string `json:"script,omitempty"` // only one that differs from acred's
+	Mismatch  string `json:"mismatch,omitempty"` // that its scripts are not acred's
 }
 
 // checkExtension reports the host manifests, the instances with a socket, and
@@ -180,26 +179,27 @@ func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 	result.Details["manifests"] = manifests
 
 	var instances []probedInstance
-	var differ []string
+	var differ *extension.Mismatch
 	for _, name := range names {
 		instance := probedInstance{Name: name}
 		dialCtx, cancel := context.WithTimeout(ctx, instanceTimeout)
 		client, err := extension.Dial(dialCtx, name)
 		cancel()
 		if err != nil {
-			fix := "start the browser of that instance, or ignore this if it was closed"
-			if errors.Is(err, extension.ErrVersion) {
-				fix = extension.Fix(err)
+			if m, ok := errors.AsType[*extension.Mismatch](err); ok {
+				warn(name+" is not connected: "+m.Error(), m.Fix)
+			} else {
+				warn(name+" is not connected", "start the browser of that instance, or ignore this if it was closed")
 			}
-			warn(name+" is not connected", fix)
 		} else {
 			instance.Connected = true
 			if product, err := client.Product(ctx); err == nil && productShape.MatchString(product) {
 				instance.Product = product
 			}
-			if digest := client.ScriptDigest(); digest != fill.ScriptDigest() {
-				instance.Script = fmt.Sprintf("%.64q", digest)
-				differ = append(differ, name)
+			if m, ok := errors.AsType[*extension.Mismatch](client.CheckScripts()); ok {
+				instance.Mismatch = m.Error()
+				parts = append(parts, name+": "+m.Error())
+				differ = m
 			} else {
 				parts = append(parts, name+" is connected")
 			}
@@ -208,11 +208,9 @@ func checkExtension(ctx context.Context, file configFile, canAsk bool) *check {
 		instances = append(instances, instance)
 	}
 	result.Details["instances"] = instances
-	if len(differ) > 0 {
+	if differ != nil {
 		result.Status, result.Code = statusFail, acrederr.BrowserUnavailable
-		result.Details["acred_script"] = fill.ScriptDigest()
-		result.Fix = "update the acred extension and acred to the same version, then reload the extension"
-		parts = append(parts, "the scripts of "+strings.Join(differ, ", ")+" differ from acred's")
+		result.Fix = differ.Fix
 	}
 	setting, selectedBy := saveSetting(file)
 	result.Details["save"], result.Details["save_selected_by"] = setting, selectedBy

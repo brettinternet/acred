@@ -129,8 +129,10 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 		return err
 	}
 	if greeting.Protocol != protocolVersion {
-		return refuse(errors.New("acred and its extension are different versions; update both"))
+		m := mismatch(greeting)
+		return refuse(errors.New(m.message + "; " + m.Fix))
 	}
+	greeting.Acred = Release
 	welcome, err := json.Marshal(greeting)
 	if err != nil {
 		return err

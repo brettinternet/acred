@@ -223,9 +223,18 @@ export type HostRequest = { id: number } & (
 // The host's answer to what the extension asked.
 export type HostAnswer = { id: number; op?: undefined; result?: unknown; error?: WireError };
 
+export interface Hello {
+  protocol: number;
+  script: string; // the digest of the scripts
+  name: string;
+  product: string;
+  release: string; // the extension's
+  unpacked: boolean; // loaded from a directory, and not from a store
+}
+
 // What the extension asks of the host: the hello, and what a person asks.
 export type ExtensionRequest =
-  | { op: "hello"; args: { protocol: number; script: string; name: string; product: string } }
+  | { op: "hello"; args: Hello }
   | { op: "list"; args: { url: string; path?: string } } // "" where the tab shows no website
   | { op: "view"; args: { alias: string } }
   | { op: "fill"; args: { tab: string; alias: string } }

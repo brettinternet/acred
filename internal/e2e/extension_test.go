@@ -133,6 +133,40 @@ func TestExtensionSiteAccessAndName(t *testing.T) {
 	e.cli(t, acrederr.BrowserUnavailable, "fill", "elsewhere")
 }
 
+// An extension of another release, whose page script is another, is refused at the
+// terminal and in the popup, with what it says it is and how it was loaded.
+func TestExtensionOfAnotherRelease(t *testing.T) {
+	p := newPersonWith(t, func() chrometest.Extension {
+		return chrometest.StartAlteredExtension(t, func(dir string) {
+			path := filepath.Join(dir, "page.js")
+			script, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, append(script, "// another\n"...), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "127.0.0.1")
+	})
+	said := []string{
+		"acred " + extension.Release, "extension " + chrometest.ExtensionRelease + " do not match", "task extension:build",
+	}
+	id, _ := chrometest.Transport{Chrome: p.x.Chrome, Browser: p.x.Client}.Open(t, p.approved+"/login")
+	refusal := p.cli(t, acrederr.BrowserUnavailable, "fill", "--extension", chrometest.Instance)
+	for _, part := range said {
+		if !strings.Contains(refusal.raw, part) {
+			t.Errorf("%s does not say %q", refusal.raw, part)
+		}
+	}
+	p.x.Click(t, p.approved+"/login")
+	p.choose(t, alias)
+	p.shows(t, said...)
+	p.screenshot(t, "another-release")
+	if got := p.x.Eval(t, id, chrometest.Values); got != `["",""]` {
+		t.Errorf("values = %s", got)
+	}
+}
+
 // revokeSite withholds the granted site, as a person can in the browser, while a
 // realm is open there, and grants it again.
 func revokeSite(t *testing.T, x chrometest.Extension, page string) {

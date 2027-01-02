@@ -87,7 +87,7 @@ func (b *fakeBrowser) Open(context.Context, string) (Realm, error) {
 
 func (b *fakeBrowser) Close() error { return nil }
 
-func (b *fakeBrowser) ScriptDigest() string { return ScriptDigest() }
+func (b *fakeBrowser) CheckScripts() error { return nil }
 
 func (b *fakeBrowser) Call(ctx context.Context, op string, arg any) (json.RawMessage, error) {
 	if b.left {

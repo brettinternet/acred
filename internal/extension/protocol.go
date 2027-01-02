@@ -100,6 +100,10 @@ type hello struct {
 	Script   string `json:"script"` // the digest of the scripts, as fill.ScriptDigest
 	Name     string `json:"name"`
 	Product  string `json:"product"` // as CDP names it, such as Chromium/159.0.0.0
+	Release  string `json:"release"` // the extension's
+	// Unpacked is an extension loaded from a directory, and not from a store.
+	Unpacked bool   `json:"unpacked"`
+	Acred    string `json:"acred,omitempty"` // the host's release, which the host adds
 }
 
 type pageList struct {

@@ -286,20 +286,6 @@ const unlisted = "the account was turned off for agents, removed, or renamed dur
 // cannot be told.
 const unread = "acred could not read the store%s, so it cannot tell whether the account changed"
 
-// checkScript refuses a browser that runs other scripts than those acred was
-// built with.
-func checkScript(digest string) error {
-	want := ScriptDigest()
-	if digest == want {
-		return nil
-	}
-	return &acrederr.Error{
-		Code:    acrederr.BrowserUnavailable,
-		Message: "acred and its extension are different versions; update both, then reload the extension",
-		Details: map[string]any{"browser_script": digest, "acred_script": want},
-	}
-}
-
 // FieldNewPassword names the inputs that set a password, as when registering.
 // It is filled with the account's password, and only when listed.
 const FieldNewPassword = "new-password" // gitleaks:allow (a field name)
@@ -729,7 +715,7 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 	if s.timeout <= 0 {
 		s.timeout = defaultCallTimeout
 	}
-	if err := checkScript(f.Browser.ScriptDigest()); err != nil {
+	if err := f.Browser.CheckScripts(); err != nil {
 		return Result{}, err
 	}
 	// Deferred first, so that it runs after the clearing.

@@ -1,6 +1,7 @@
 package chrometest
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -21,6 +22,9 @@ import (
 
 // Instance is the name the extension takes in a test browser.
 const Instance = "chromium"
+
+// ExtensionRelease is the release that the extension of the tests is packed as.
+const ExtensionRelease = "0.0.1"
 
 // Extension is a headless Chromium with the acred extension loaded and a host
 // manifest in its own profile.
@@ -75,7 +79,7 @@ func HostStore() vault.Options {
 // the profile's files: the host manifest naming that acred.
 //
 // A person grants a site with a click that a headless browser cannot make, so
-// the built manifest holds access to hosts from the start.
+// the unpacked manifest holds access to hosts from the start.
 func PrepareExtension(t *testing.T, hosts ...string) (dir string, profile map[string][]byte) {
 	t.Helper()
 	return prepareExtension(t, "./internal/chrometest/testhost", hosts)
@@ -101,20 +105,11 @@ func prepareExtension(t *testing.T, host string, hosts []string) (dir string, pr
 	}
 
 	dir = filepath.Join(work, "extension")
-	// As `task extension:build` does.
-	bundle := exec.Command("sh", filepath.Join(root(), "scripts", "build-extension.sh"), dir)
-	if out, err := bundle.CombinedOutput(); err != nil {
-		t.Fatalf("build the extension: %v\n%s", err, out)
-	}
+	unpackExtension(t, dir)
 	path := filepath.Join(dir, "manifest.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var manifest map[string]any
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		t.Fatal(err)
-	}
+	manifest := readManifest(t, path)
+	// The store gives the extension its ID, which an unpacked one has by this.
+	manifest["key"] = readManifest(t, filepath.Join(root(), "extension", "manifest.json"))["key"]
 	patterns := []string{}
 	for _, host := range hosts {
 		if !strings.Contains(host, "://") {
@@ -123,7 +118,8 @@ func prepareExtension(t *testing.T, host string, hosts []string) (dir string, pr
 		patterns = append(patterns, host+"/*")
 	}
 	manifest["host_permissions"] = patterns
-	if data, err = json.Marshal(manifest); err != nil {
+	data, err := json.Marshal(manifest)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
@@ -154,6 +150,38 @@ func prepareExtension(t *testing.T, host string, hosts []string) (dir string, pr
 	return dir, map[string][]byte{
 		"NativeMessagingHosts/" + extension.HostName + ".json": extension.HostManifest(acred),
 	}
+}
+
+// unpackExtension writes to dir what `task extension:package` packs for the
+// store, as ExtensionRelease.
+func unpackExtension(t *testing.T, dir string) {
+	t.Helper()
+	packed := dir + ".zip"
+	pack := exec.Command("sh", filepath.Join(root(), "scripts", "package-extension.sh"), packed)
+	pack.Env = append(os.Environ(), "VERSION="+ExtensionRelease)
+	if out, err := pack.CombinedOutput(); err != nil {
+		t.Fatalf("package the extension: %v\n%s", err, out)
+	}
+	files, err := zip.OpenReader(packed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = files.Close() }()
+	if err := os.CopyFS(dir, files); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readManifest(t *testing.T, path string) (manifest map[string]any) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	return manifest
 }
 
 // StartExtension runs such a Chromium until the test ends and connects to it
