@@ -259,6 +259,16 @@ func PrepareWithoutDebugging(t *testing.T, hosts ...string) func(address string)
 	return func(address string) (string, func() string) { return launch(t, address, dir, files) }
 }
 
+// LaunchAlteredExtension is LaunchWithoutDebugging with the built extension in
+// dir, or the host at acred in HOME, changed by alter before the browser runs.
+func LaunchAlteredExtension(t *testing.T, alter func(dir string), address string, hosts ...string) (stop func() string) {
+	t.Helper()
+	dir, files := PrepareExtension(t, hosts...)
+	alter(dir)
+	_, stop = launch(t, address, dir, files)
+	return stop
+}
+
 func launch(t *testing.T, address, dir string, files map[string][]byte) (profile string, stop func() string) {
 	t.Helper()
 	bin := Binary(t)

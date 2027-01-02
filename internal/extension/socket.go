@@ -12,10 +12,15 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // pathLimit is the longest socket path macOS takes; Linux takes a few more.
 const pathLimit = 103
+
+// lockTimeout is how long a host waits for the name of one that is ending, as
+// when the extension connects again after a refusal.
+const lockTimeout = 300 * time.Millisecond
 
 // SocketDir is where the sockets of one user's instances are. It depends on HOME
 // alone, which is all a browser can be counted on to pass the host it starts.
@@ -115,6 +120,10 @@ func listen(dir, name string, uid int) (net.Listener, func(), error) {
 		return nil, nil, err
 	}
 	lock, err := tryLock(filepath.Join(dir, name+".lock"))
+	for end := time.Now().Add(lockTimeout); errors.Is(err, syscall.EWOULDBLOCK) && time.Now().Before(end); {
+		time.Sleep(lockTimeout / 30)
+		lock, err = tryLock(filepath.Join(dir, name+".lock"))
+	}
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		err = errNameInUse
 	}

@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -165,6 +167,118 @@ func TestExtensionOfAnotherRelease(t *testing.T) {
 	if got := p.x.Eval(t, id, chrometest.Values); got != `["",""]` {
 		t.Errorf("values = %s", got)
 	}
+}
+
+// alterFile replaces the one match of old in the file at path, into the file to.
+func alterFile(t *testing.T, path, old, replacement, to string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pattern := regexp.MustCompile(old)
+	if n := len(pattern.FindAll(data, -1)); n != 1 {
+		t.Fatalf("%s has %d matches of %s, want 1", path, n, old)
+	}
+	if err := os.WriteFile(to, pattern.ReplaceAll(data, []byte(replacement)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// refusedWith waits until fill, at a terminal or over MCP, is refused with every
+// part, as it is once the extension has reached its host.
+func refusedWith(t *testing.T, fill func() outcome, parts ...string) {
+	t.Helper()
+	eventually(t, "a refusal with "+strings.Join(parts, ", "), func() bool {
+		refusal := fill().raw
+		for _, part := range parts {
+			if !strings.Contains(refusal, part) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// An extension of another protocol, which the host itself refuses, is refused at
+// the terminal and over MCP with both releases, until the browser has closed.
+func TestExtensionOfAnotherProtocol(t *testing.T) {
+	e := newEnv(t)
+	t.Chdir(t.TempDir())
+	stop := chrometest.LaunchAlteredExtension(t, func(dir string) {
+		worker := filepath.Join(dir, "worker.js")
+		alterFile(t, worker, `PROTOCOL = \d+`, "PROTOCOL = 1", worker)
+	}, e.approved+"/login", "127.0.0.1")
+	terminal := func() outcome {
+		return e.cli(t, acrederr.BrowserUnavailable, "fill", "--extension", chrometest.Instance)
+	}
+	agent := e.mcp(t, "--extension", chrometest.Instance)
+	said := []string{
+		"acred " + extension.Release + " and its extension " + chrometest.ExtensionRelease + " do not match",
+		"update acred", "task extension:build",
+	}
+	refusedWith(t, terminal, said...)
+	refusedWith(t, func() outcome { return agent.call(t, acrederr.BrowserUnavailable, "fill", map[string]any{}) }, said...)
+	stop()
+	if left := terminal().raw; strings.Contains(left, "do not match") {
+		t.Fatalf("a fill with the browser closed = %s", left)
+	}
+	if posts := e.app.Posts(); len(posts) != 0 {
+		t.Fatalf("posts = %v", posts)
+	}
+}
+
+// An extension that its host refused connects to an acred that was updated to
+// match it, with the browser still running.
+func TestExtensionConnectsToAnUpdatedAcred(t *testing.T) {
+	e := newEnv(t)
+	t.Chdir(t.TempDir())
+	// The host of another protocol, built before HOME, which holds go's cache, is
+	// that of the test.
+	_, file, _, _ := runtime.Caller(0)
+	module := filepath.Join(filepath.Dir(file), "..", "..")
+	protocol, work := filepath.Join(module, "internal", "extension", "protocol.go"), t.TempDir()
+	other := filepath.Join(work, "protocol.go")
+	alterFile(t, protocol, `protocolVersion = \d+`, "protocolVersion = 1", other)
+	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{protocol: other}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "overlay.json"), overlay, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(work, "acred")
+	build := exec.Command("go", "build", "-overlay", filepath.Join(work, "overlay.json"), "-o", old,
+		"./internal/chrometest/testhost")
+	build.Dir = module
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build acred: %v\n%s", err, out)
+	}
+
+	rename := func(from, to string) {
+		t.Helper()
+		if err := os.Rename(from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var acred string
+	chrometest.LaunchAlteredExtension(t, func(string) {
+		acred = filepath.Join(os.Getenv("HOME"), "acred")
+		rename(acred, acred+".new")
+		rename(old, acred)
+	}, e.approved+"/login", "127.0.0.1")
+	// This acred matches the extension already, and not the host that runs.
+	refusedWith(t, func() outcome {
+		return e.cli(t, acrederr.BrowserUnavailable, "fill", "--extension", chrometest.Instance)
+	}, "this is acred", "the browser runs acred", "do not match")
+	rename(acred+".new", acred)
+	eventually(t, "the extension to connect", func() bool {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		client, err := extension.Dial(ctx, chrometest.Instance)
+		return err == nil && client.Close() == nil
+	})
+	e.cli(t, "", "fill", "--extension", chrometest.Instance)
 }
 
 // revokeSite withholds the granted site, as a person can in the browser, while a

@@ -225,6 +225,15 @@ func says(t *testing.T, message string, parts ...string) {
 
 func TestHostRefusesAnotherProtocol(t *testing.T) {
 	setRelease(t, "0.3.0")
+	dial := func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		_, err := Dial(ctx, "chromium")
+		if !acrederr.IsCode(err, acrederr.BrowserUnavailable) {
+			t.Fatalf("Dial = %v, want %s", err, acrederr.BrowserUnavailable)
+		}
+		return err
+	}
 	for _, tc := range []struct {
 		greeting hello
 		want     []string
@@ -237,11 +246,46 @@ func TestHostRefusesAnotherProtocol(t *testing.T) {
 	} {
 		tc.greeting.Name, tc.greeting.Protocol = "chromium", protocolVersion-1
 		e, reply := startHostWith(t, Host{Dir: testHome(t), UID: os.Getuid()}, Origin, tc.greeting)
-		if reply.Error == nil || reply.Error.Code != acrederr.BrowserUnavailable || <-e.served == nil {
+		if reply.Error == nil || reply.Error.Code != acrederr.BrowserUnavailable {
 			t.Fatalf("hello = %+v, want %s", reply, acrederr.BrowserUnavailable)
 		}
-		says(t, reply.Error.Message, append(tc.want, "0.3.0", "update acred")...)
+		want := append(tc.want, "0.3.0", "update acred")
+		says(t, reply.Error.Message, want...)
+		// A terminal is told the same, as often as it asks.
+		for range 2 {
+			says(t, dial().Error(), want...)
+		}
+		// An acred that was updated meanwhile says what the browser still runs.
+		Release = "0.4.0"
+		says(t, dial().Error(), "this is acred 0.4.0", "the browser runs acred 0.3.0")
+		Release = "0.3.0"
+		// Nothing of it is left once the browser has closed.
+		_ = e.in.Close()
+		if <-e.served == nil {
+			t.Fatal("a refused extension was served")
+		}
+		if err := dial(); strings.Contains(err.Error(), "do not match") {
+			t.Fatalf("Dial after the browser closed = %v", err)
+		}
 	}
+}
+
+// The extension connects again after a refusal, which its host may still be
+// ending, and an acred that it matches then has the name.
+func TestHostAfterARefusedOne(t *testing.T) {
+	h := Host{Dir: testHome(t), UID: os.Getuid()}
+	refused, _ := startHostWith(t, h, Origin, hello{Protocol: protocolVersion - 1, Name: "chromium"})
+	time.AfterFunc(lockTimeout/3, func() { _ = refused.in.Close() })
+	if _, reply := startHost(t, h, Origin, "chromium"); reply.Error != nil {
+		t.Fatalf("hello after a refused one = %v", reply.Error)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c, err := Dial(ctx, "chromium")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
 }
 
 // The browser goes on running the host of the acred from before an update.

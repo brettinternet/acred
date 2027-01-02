@@ -1,6 +1,7 @@
 package extension
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -98,7 +99,8 @@ type hostConn struct {
 // native messaging streams, until the browser closes them or ctx ends. When ctx
 // ends first, it gives up the socket, clears what the running fills wrote, and
 // ends. Its end takes stopTimeout at the most. Before the greeting it has
-// neither socket nor fill, and ends at once.
+// neither socket nor fill, and ends at once. An extension of another protocol is
+// refused, and until the same end the socket says only that.
 func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Writer) error {
 	if caller != Origin {
 		return errors.New("refusing a caller that is not the acred extension")
@@ -128,20 +130,29 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 		_ = writeFrame(out, message{ID: first.ID, Error: refusal}, toBrowserLimit)
 		return err
 	}
-	if greeting.Protocol != protocolVersion {
-		m := mismatch(greeting)
-		return refuse(errors.New(m.message + "; " + m.Fix))
-	}
 	greeting.Acred = Release
 	welcome, err := json.Marshal(greeting)
 	if err != nil {
 		return err
 	}
+	var differ error
+	if greeting.Protocol != protocolVersion {
+		m := mismatch(greeting)
+		differ = errors.New(m.message + "; " + m.Fix)
+	}
 	listener, release, err := listen(h.Dir, greeting.Name, h.UID)
 	if err != nil {
-		return refuse(err)
+		// Without a socket, only the popup can say how they differ.
+		return refuse(cmp.Or(differ, err))
 	}
 	release = sync.OnceFunc(release)
+	if differ != nil {
+		defer release()
+		go h.tellRefused(listener, welcome, differ)
+		_ = refuse(differ)
+		waitForEnd(ctx, in)
+		return differ
+	}
 
 	r := &relay{
 		uid: h.UID, name: greeting.Name, welcome: welcome, browser: out, broken: make(chan struct{}),
@@ -226,6 +237,38 @@ func (h Host) Serve(ctx context.Context, caller string, in io.Reader, out io.Wri
 	case <-time.After(stopTimeout):
 	}
 	return err
+}
+
+// tellRefused answers each connection, until the listener is closed, with the
+// releases that do not match, and reads nothing of it. It passes nothing on.
+func (h Host) tellRefused(listener net.Listener, welcome json.RawMessage, differ error) {
+	m := message{Result: welcome, Error: &wireError{Code: acrederr.BrowserUnavailable, Message: differ.Error()}}
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		if checkPeer(conn, h.UID) == nil {
+			_ = conn.SetWriteDeadline(time.Now().Add(sendTimeout))
+			_ = writeFrame(conn, m, fromBrowserLimit)
+		}
+		_ = conn.Close()
+	}
+}
+
+// waitForEnd waits until the browser closes its stream, dropping what it sends,
+// or ctx ends.
+func waitForEnd(ctx context.Context, in io.Reader) {
+	// Not waited for: a read of the browser's stream cannot be interrupted.
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		_, _ = io.Copy(io.Discard, in)
+	}()
+	select {
+	case <-closed:
+	case <-ctx.Done():
+	}
 }
 
 // stop takes the fills of a signalled host out of their clients' hands, which may

@@ -55,7 +55,7 @@ func Fix(err error) string {
 }
 
 // connectFix is what to do when no browser answers. The popup knows of causes
-// that acred cannot, such as a host that refused the extension's protocol.
+// that acred cannot, such as a name that another browser has.
 const connectFix = "start the browser in which the acred extension has that name, after `acred extension install`; " +
 	"the extension's popup shows why a browser is not connected"
 
@@ -120,7 +120,14 @@ func (c *Client) greet(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("no greeting from the host: %w", err)
 	}
-	if json.Unmarshal(first.Result, &c.greeting) != nil || c.greeting.Protocol != protocolVersion {
+	err = json.Unmarshal(first.Result, &c.greeting)
+	// A host that refused the extension answers with an error. Its words are not
+	// repeated: this acred may be one from after an update, which the extension
+	// matches and the host does not.
+	if first.Error != nil && c.greeting.Protocol != protocolVersion && c.greeting.Acred == Release {
+		return mismatch(c.greeting)
+	}
+	if err != nil || first.Error != nil || c.greeting.Protocol != protocolVersion {
 		return hostMismatch(c.greeting)
 	}
 	return nil
