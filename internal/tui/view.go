@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -248,17 +247,25 @@ func (tb table) shortenSites(cells [][][]span, column int) {
 }
 
 func (tb table) header(t theme, width int) string {
+	return tb.row(tb.titles(t), style{}, span{" ", style{}}, width)
+}
+
+func (tb table) titles(t theme) [][]span {
 	cells := make([][]span, len(tb.columns))
 	for i, c := range tb.columns {
 		cells[i] = []span{{c.title, t.faint}}
 	}
-	return tb.row(cells, style{}, span{" ", style{}}, width)
+	return cells
 }
 
 func (tb table) row(cells [][]span, fill style, marker span, width int) string {
-	spans := []span{{" ", style{}}, marker, {" ", style{}}}
+	return tb.rowAfter([]span{{" ", style{}}, marker, {" ", style{}}}, cells, fill, width)
+}
+
+// rowAfter is a row whose cells follow lead.
+func (tb table) rowAfter(lead []span, cells [][]span, fill style, width int) string {
 	var out strings.Builder
-	text, used := clipSpans(spans, width, fill)
+	text, used := clipSpans(lead, width, fill)
 	out.WriteString(text)
 	first := true
 	for i, w := range tb.widths {
@@ -288,32 +295,12 @@ func (m *model) emptyRow(spans ...span) string {
 var accountColumns = []column{
 	{title: "NAME", max: 32},
 	{title: "USERNAME", min: 10, max: 24, rank: 3},
-	// At 18, the widest NAME and TAB leave room for AGENTS in 80 columns.
+	// At 18, the widest NAME leaves room for AGENTS in 80 columns.
 	{title: "SITE", min: 8, max: 40, soft: 18, rank: 1, stays: true},
 	{title: "AGENTS", min: 7, max: 7, rank: 2},
-	{title: "TAB", max: 10},
 }
 
 const siteColumn = 2 // of accountColumns
-
-// tabCell says how many open tabs the account may be filled on.
-func (m *model) tabCell(a vault.AccountSummary) []span {
-	t := m.theme
-	switch {
-	case m.tabsErr != nil:
-		return []span{{"—", t.faint}}
-	case !m.tabsSeen:
-		return []span{{"…", t.faint}}
-	}
-	switch n := len(m.tabsFor(a)); n {
-	case 0:
-		return nil
-	case 1:
-		return []span{{"● ", t.success}, {"open", t.muted}}
-	default:
-		return []span{{"● ", t.success}, {strconv.Itoa(n) + " tabs", t.muted}}
-	}
-}
 
 // agentsCell is what agents may do with a. The default is faint, so that the
 // others stand out.
@@ -381,30 +368,38 @@ func (m *model) listBody() []string {
 	}
 
 	cells := make([][][]span, len(shown))
+	marks, counts, digits := make([]span, len(shown)), make([]string, len(shown)), 1
 	for i, a := range shown {
 		cells[i] = [][]span{
 			{{a.Alias, t.text}},
 			{{username(a), t.text}},
 			{{strings.Join(a.Origins, ", "), t.muted}},
 			m.agentsCell(a),
-			m.tabCell(a),
 		}
+		marks[i], counts[i] = m.openMark(a)
+		digits = max(digits, len(counts[i]))
 	}
 	// Sized for every row, so that columns do not move while scrolling.
-	tb := newTable(accountColumns, cells, m.width)
+	tb := newTable(accountColumns, cells, m.width-digits)
 	tb.shortenSites(cells, siteColumn)
-	rows = append(rows, tb.header(t, m.width))
-	for i := m.offset; i < min(len(cells), m.offset+layout.rows); i++ {
-		if i == m.cursor {
-			rows = append(rows, tb.row(cells[i], t.selected, span{"▎", t.marker}, m.width))
-		} else {
-			rows = append(rows, tb.row(cells[i], style{}, span{" ", style{}}, m.width))
+	rows = append(rows, tb.rowAfter([]span{{strings.Repeat(" ", 3+digits), style{}}}, tb.titles(t), style{}, m.width))
+	lines := m.listLines()
+	for _, i := range lines[m.offset:min(len(lines), m.offset+layout.rows)] {
+		if i < 0 {
+			rows = append(rows, fitSpans([]span{{" ", style{}}, {m.headingText(i), t.muted}}, m.width, style{}))
+			continue
 		}
+		fill, marker := style{}, span{" ", style{}}
+		if i == m.cursor {
+			fill, marker = t.selected, span{"▎", t.marker}
+		}
+		count := span{fmt.Sprintf("%-*s ", digits, counts[i]), t.muted}
+		rows = append(rows, tb.rowAfter([]span{marker, marks[i], count}, cells[i], fill, m.width))
 	}
 	if !layout.detail {
 		return rows
 	}
-	for range layout.rows - min(layout.rows, len(cells)-m.offset) {
+	for range layout.rows - min(layout.rows, len(lines)-m.offset) {
 		rows = append(rows, "")
 	}
 	a := shown[m.cursor]
@@ -649,7 +644,7 @@ func (m *model) statusRow(left []span) string {
 				right = []span{{fmt.Sprintf("%d/%d", f.cursor+1, len(f.list.shown)), t.faint}}
 			}
 		}
-	case m.screen == listScreen && len(m.visible()) > m.listLayout().rows:
+	case m.screen == listScreen && len(m.listLines()) > m.listLayout().rows:
 		right = []span{{fmt.Sprintf("%d/%d", m.cursor+1, len(m.visible())), t.faint}}
 	case m.screen == activityScreen && len(m.visibleActivity()) > m.listLayout().rows:
 		right = []span{{fmt.Sprintf("%d/%d", m.log.cursor+1, len(m.visibleActivity())), t.faint}}

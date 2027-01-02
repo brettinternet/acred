@@ -55,10 +55,13 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 ```text
  acred  [Accounts] 3  Activity  Status            keychain  Chrome 159  ssh box
 
-   NAME             USERNAME     SITE                       AGENTS    TAB
- ▎ github           ann          https://github.com         allow     ● open
-   localhost-3000   admin        http://localhost:*         allow     ● 2 tabs
-   aws              ann          signin.aws.amazon.com      deny
+    NAME             USERNAME   SITE                            AGENTS
+ Open in Chrome
+▎●  github           ann        https://github.com              allow
+ ●2 localhost-3000   admin      http://localhost:*              allow
+
+ Other accounts
+    aws              ann        https://signin.aws.amazon.com   deny
 
  github  ann · https://github.com
  password totp · saved at the terminal · Dec 30 14:02
@@ -67,8 +70,10 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 ```
 
 - AGENTS is what [agents may do with the account](design.md#what-agents-may-do-with-an-account): `allow`, the default, which is faint, `confirm`, or `deny`. `/` finds accounts by the whole word, as `deny` those that agents may not use.
-- TAB says how many open tabs of the bound browser the account may be filled on [by you](design.md#one-account-across-a-website), which includes other hosts of a website. It is blank when there are none, `…` until the browser has answered once, and `—` when it does not answer.
-- As the window narrows, a long SITE is cut first, then USERNAME goes, and then AGENTS, which is still there at 80 columns. NAME and TAB stay. A site that is cut loses its `https://`. The two lines of detail, which name the fields of the selected account, appear only when there is room, as at 80×24.
+- `●` marks an account that may be filled [by you](design.md#one-account-across-a-website) on an open tab of the bound browser, which includes other hosts of a website. A number after it says on how many, if more than one. The mark is `…` until the browser has answered once, and `—` when it does not answer.
+- **The accounts that an open tab fits come first**, under "Open in" and the browser, and the rest under "Other accounts", each part in the order of the names. The cursor starts on the first of them. Where no tab fits, or the browser does not answer, as the list is put in order, there is one list without headings. The filter looks in both parts, and a part with nothing in it goes, with its heading.
+- **No row moves as tabs open and close**, since `f` sends a password: only the marks change. The list is put in order when the browser first answers, on `R`, and after a fill, and not if you move or filter before the tabs are read. After `R` and a fill the same account stays selected. When the store is read after a change, each account stays in its part, and a new one joins the part it fits if there are two.
+- As the window narrows, a long SITE is cut first, then USERNAME goes, and then AGENTS, which is still there at 80 columns. NAME and the mark stay. A site that is cut loses its `https://`. The two lines of detail, which name the fields of the selected account, appear only when there is room, as at 80×24.
 - Tabs are read again every 5 seconds, and after a fill. The store is read at the start, on `R`, and after a change, and never on a timer, since listing a locked Linux keyring asks for it to be unlocked.
 - Reading tabs writes nothing. Like `doctor`, it does not create `.acred/.gitignore`; a fill does.
 - With no accounts, the list says so and offers `a`.
@@ -78,6 +83,7 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 | Key                                        | Does                                                      |
 | ------------------------------------------ | --------------------------------------------------------- |
 | `j` `k` `↓` `↑` `gg` `G` `ctrl+d` `ctrl+u` | Move                                                      |
+| `[` `]`                                    | Previous or next part of the list                         |
 | `enter`                                    | [Open](#an-account), to see and copy its values           |
 | `f`                                        | [Sign in](#filling)                                       |
 | `F`                                        | Fill with options                                         |

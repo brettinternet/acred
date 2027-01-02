@@ -71,7 +71,7 @@ func TestTUIShowsOpenTabs(t *testing.T) {
 			before := strings.Join(written(), " ")
 
 			drawn, _, stop := startTUI(t, e)
-			eventually(t, "the open tab", func() bool { return strings.Contains(drawn.text(), "open") })
+			eventually(t, "the open tab", func() bool { return strings.Contains(drawn.text(), "Open in Chrom") })
 			text := drawn.text()
 			for _, want := range []string{username, "password totp", "127.0.0.1", "Chrom"} {
 				if !strings.Contains(text, want) {
@@ -148,7 +148,7 @@ func TestTUIFills(t *testing.T) {
 			return e, drawn, press
 		}
 		t.Run(transport.Name+" two steps", func(t *testing.T) {
-			e, _, press := start(t, "open", "/login")
+			e, _, press := start(t, "Open in Chrom", "/login")
 			press("f")
 			eventually(t, "the password", func() bool { return len(accepted(e.app, "/login")) == 1 })
 			// f does nothing until the first fill has ended, so press it
@@ -160,7 +160,7 @@ func TestTUIFills(t *testing.T) {
 			})
 		})
 		t.Run(transport.Name+" two tabs", func(t *testing.T) {
-			e, drawn, press := start(t, "2 tabs", "/login?password=left-in-url", "/login")
+			e, drawn, press := start(t, "●2 ", "/login?password=left-in-url", "/login")
 			press("f")
 			eventually(t, "the menu", func() bool { return strings.Contains(drawn.text(), "which tab?") })
 			if len(e.app.Posts()) != 0 || strings.Contains(drawn.text(), "left-in-url") {
@@ -170,7 +170,7 @@ func TestTUIFills(t *testing.T) {
 			eventually(t, "the sign-in", func() bool { return len(accepted(e.app, "/login")) == 1 })
 		})
 		t.Run(transport.Name+" new password", func(t *testing.T) {
-			e, drawn, press := start(t, "open", "/register")
+			e, drawn, press := start(t, "Open in Chrom", "/register")
 			// username, new-password, and submit.
 			press("F", " ", "j", "j", " ", "j", "j", " ", "\r")
 			defer func() {

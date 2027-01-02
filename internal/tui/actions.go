@@ -36,6 +36,7 @@ func (m *model) openActions() {
 	if m.account != nil && m.account.using {
 		return
 	}
+	m.chosen = m.chosen || m.screen == listScreen && len(m.accounts) > 0
 	m.actions = &actionList{at: m.placeBelow(), name: m.selectedName()}
 }
 
