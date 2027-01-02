@@ -246,11 +246,17 @@ var pages = map[string]string{
 			() => queueMicrotask(() => document.querySelector("[name=again]").hidden = false));
 	</script>`,
 
+	// The confirmation comes with the next frame, or before 50ms where none is
+	// drawn in time, as on a busy computer: what a fill waits for.
 	"register-added": `<input name="email" type="email">` + newPassword + `<script>
-		document.querySelector("[name=pw]").addEventListener("input", (e) => requestAnimationFrame(() => {
-			if (!document.querySelector("[name=again]")) e.target.insertAdjacentHTML("afterend", '` +
+		document.querySelector("[name=pw]").addEventListener("input", (e) => {
+			const add = () => {
+				if (!document.querySelector("[name=again]")) e.target.insertAdjacentHTML("afterend", '` +
 		`<input type="password" name="again" autocomplete="new-password">');
-		}));
+			};
+			requestAnimationFrame(add);
+			setTimeout(add, 40);
+		});
 	</script>`,
 
 	// The confirmation arrives while the submit button is still disabled, and
