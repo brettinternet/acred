@@ -680,3 +680,44 @@ func TestEnterOpensAndFSignsInThere(t *testing.T) {
 		t.Fatalf("no options in the account:\n%s", screenText(m))
 	}
 }
+
+// The menu of tabs comes when the fill ends. The enter that a person presses on
+// another account by then must not fill the one that the menu is of.
+func TestLateTabMenuIsNotAnsweredFromAnotherAccount(t *testing.T) {
+	tabs := []fill.Page{{ID: "T1", URL: "https://github.example/one"}, {ID: "T2", URL: "https://github.example/two"}}
+	for name, tc := range map[string]struct {
+		meanwhile []string
+		screen    screen
+		menu      bool
+	}{
+		"another open":          {[]string{"j", "enter"}, accountScreen, false},
+		"help of another":       {[]string{"j", "enter", "?"}, helpScreen, false},
+		"another selected":      {[]string{"j"}, listScreen, false},
+		"the same open":         {[]string{"enter"}, accountScreen, true},
+		"help of the same open": {[]string{"enter", "?"}, accountScreen, true},
+		"the same selected":     {nil, listScreen, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := &fakeClient{
+				accounts: accounts(t, "github", "gitlab"),
+				values:   []Value{{Name: "username", Value: "ann"}},
+				refusals: []error{&acrederr.Error{
+					Code: acrederr.AmbiguousTab, Message: "2 tabs", Details: map[string]any{"candidates": tabs},
+				}},
+			}
+			m := start(t, client)
+			_, ends := m.Update(tea.KeyPressMsg{Text: "f", Code: 'f'})
+			press(t, m, tc.meanwhile...)
+			drive(t, m, ends)
+			text := screenText(m)
+			if m.screen != tc.screen || strings.Contains(text, "which tab?") != tc.menu ||
+				strings.Contains(text, "ambiguous_tab · 2 tabs") == tc.menu {
+				t.Fatalf("screen %d:\n%s", m.screen, text)
+			}
+			press(t, m, "enter")
+			if filled := len(client.fills) == 2; filled != tc.menu {
+				t.Fatalf("fills = %+v", client.fills)
+			}
+		})
+	}
+}

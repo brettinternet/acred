@@ -127,15 +127,15 @@ func (m *model) filled(msg fillMsg) tea.Cmd {
 		m.message = ran.cancelledText()
 	default:
 		// The menu of tabs is on the list or the open account, and a form, file, or
-		// backup is not left for it.
-		if tabs := candidates(msg.err); len(tabs) > 0 && m.form == nil && m.fileView == nil && m.backup == nil {
-			if m.screen == helpScreen {
-				m.screen = m.helpFrom
-			}
-			if m.screen != accountScreen {
-				m.screen = listScreen
-			}
-			m.filtering = false
+		// backup is not left for it. Nor does it come up at another account, whose
+		// enter it would take for a fill of this one.
+		on, at := listScreen, m.alias
+		if m.screen == accountScreen || m.screen == helpScreen && m.helpFrom == accountScreen {
+			on, at = accountScreen, m.account.alias
+		}
+		if tabs := candidates(msg.err); len(tabs) > 0 && at == ran.options.Alias &&
+			m.form == nil && m.fileView == nil && m.backup == nil {
+			m.screen, m.filtering = on, false
 			m.panel = &panel{options: ran.options, tabs: tabs}
 		} else {
 			m.failed = msg.err
