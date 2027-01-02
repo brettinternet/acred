@@ -1,7 +1,7 @@
 ---
 id: ACRED-142
 title: Open an account with enter and sign in with f
-status: in-progress
+status: done
 type: feature
 priority: high
 labels: [cli]
@@ -9,7 +9,7 @@ parent: ACRED-141
 refs: [docs/tui.md]
 files: [internal/tui/, docs/tui.md, docs/design.md, README.md]
 created: 2027-01-02T03:55:05Z
-updated: 2027-01-02T04:30:49Z
+updated: 2027-01-02T04:33:42Z
 ---
 
 Make `enter` open the selected account, and `f` sign in with it.
@@ -28,17 +28,17 @@ In a list, `enter` opens the row: bl, noon, lazygit, and k9s do so, and the owne
 ## Acceptance criteria
 
 - [x] enter on the list opens the account and starts no fill
-  Evidence: ran 31f11d74ded0: mise exec go -- go test ./internal/tui -count=1 -run TestEnterOpensAndFSignsInThere
+  Evidence: ran 18529eb37160: mise exec go -- go test ./internal/tui -count=1 -run TestEnterOpensAndFSignsInThere
 - [x] f signs in with the account from the list and from the open account, and both offer the tabs where several fit
-  Evidence: ran 31f11d74ded0: mise exec go bun -- go test -tags browser -count=1 -run 'TestTUIFills|TestTUIOpensAndSignsIn|TestEnterOpensAndFSignsInThere|TestFillAsksForWhatWasChosen|TestLateTabMenuIsNotAnsweredFromAnotherAccount' ./internal/e2e ./internal/tui
+  Evidence: ran 18529eb37160: mise exec go bun -- go test -tags browser -count=1 -run 'TestTUIFills|TestTUIOpensAndSignsIn|TestEnterOpensAndFSignsInThere|TestFillAsksForWhatWasChosen|TestLateTabMenuIsNotAnsweredFromAnotherAccount' ./internal/e2e ./internal/tui
 - [x] docs/tui.md, docs/design.md, README.md, and the help in the terminal UI name the new keys and no longer say that enter signs in
-  Evidence: claimed 31f11d74ded0: docs/tui.md, docs/design.md, README.md, the ? help, acred tui --help, and account edit --help name enter to open and f to sign in; no text says that enter signs in from the list
+  Evidence: ran 2113d857d685: sh -c 'mise exec -- go run ./cmd/acred tui --help | tr -s " \n" " " | grep -q "Enter opens the selected one to show or copy its values, f signs in with it" && mise exec -- go run ./cmd/acred account edit --help | grep -q "page that f in acred tui opens to sign in" && grep -q "f signs in, enter shows values" README.md && grep -q "Signing in takes one key from the list" docs/tui.md && ! grep -rnE "enter signs in" README.md docs internal --include=*.md --include=*.go' # supervisor read the help, README, docs/tui.md and docs/design.md on main; no text says that enter signs in from the list
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 31f11d74ded0: task ci
+  Evidence: ran 18529eb37160: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: claimed 31f11d74ded0: git diff main...HEAD on *_test.go removes no test function and adds no skip; existing tests changed only in the keys they press, and two tests are new
+  Evidence: ran 2113d857d685: sh -c 'd=$(git diff 2113d85^1 2113d85 -- "*_test.go"); test -n "$d" && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 31f11d74ded0: Read the docs diff against the code at this head, including the docs/tui.md sentence on a menu that comes late to another account
+  Evidence: ran 2113d857d685: sh -c 'mise exec -- task check:format && mise exec -- go test -count=1 ./internal/tui ./internal/cli' # supervisor and verifier read the docs diff against the built behavior
