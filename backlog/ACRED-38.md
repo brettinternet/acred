@@ -1,13 +1,13 @@
 ---
 id: ACRED-38
 title: Prepare the extension for the Chrome Web Store
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [extension, release]
 blocked_by: [ACRED-40, ACRED-41, ACRED-47, ACRED-66]
 created: 2026-12-31T16:07:54Z
-updated: 2026-12-31T18:57:07Z
+updated: 2027-01-02T04:15:15Z
 ---
 
 Make everything about the extension ready for a store listing, short of uploading it.

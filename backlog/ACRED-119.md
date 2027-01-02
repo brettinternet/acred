@@ -5,7 +5,7 @@ status: done
 type: bug
 priority: medium
 created: 2027-01-01T04:03:51Z
-updated: 2027-01-02T03:33:08Z
+updated: 2027-01-02T04:11:27Z
 ---
 
 A browser test sometimes fails before it begins, with `signal: killed` and no more. `SkipWithoutExtensions` in `internal/chrometest/extension.go` runs the browser with `--version` for every test, and something kills that process.
@@ -22,13 +22,13 @@ A browser test sometimes fails before it begins, with `signal: killed` and no mo
 ## Acceptance criteria
 
 - [x] The browser tests run the browser with --version at most once in a process, and a failure of that command names it
-  Evidence: ran 0f7a3e8eab1b: sh -c 'set -eu; d=$(mktemp -d); printf "%s\n" "#!/bin/sh" "[ \"\$1\" != --version ] || { echo x >>\"\$0.n\$F\"; [ -z \"\$F\" ] || exit 1; }" "exec /Applications/Chromium.app/Contents/MacOS/Chromium \"\$@\"" >>$d/c; chmod +x $d/c; r="^(TestPageCannotFillOrList|TestContentScriptAsksNothing|TestPopupTextSize)\$"; F= CHROME_PATH=$d/c go test -tags browser -count=1 -v -run "$r" ./internal/e2e 2>&1 | tee -a $d/pass | grep -E "^(--- |FAIL|ok)"; [ $(grep -c "^--- PASS" $d/pass) = 3 ]; n=$(grep -c x $d/c.n); echo "--version calls: $n"; [ $n = 1 ]; F=1 CHROME_PATH=$d/c go test -tags browser -count=1 -v -run "$r" ./internal/e2e 2>&1 | tee -a $d/fail | grep -E -e --version -e "^(--- |FAIL|ok)"; [ $(grep -c "$d/c --version: exit status 1" $d/fail) = 3 ]; n=$(grep -c x $d/c.n1); echo "--version calls when it fails: $n"; [ $n = 1 ]'
+  Evidence: ran c7723d2804b9: sh -c 'set -eu; d=$(mktemp -d /tmp/acred-audit/a.XXXXXX); c=$d/c; printf "%s\n" "#!/bin/sh" "[ \"\$1\" != --version ] || { echo x >>\$L; case \$M in exit) exit 7;; kill) kill -9 \$\$;; esac; }" "exec /Applications/Chromium.app/Contents/MacOS/Chromium \"\$@\"" >>$c; chmod +x $c; t() { : >>$d/$1$2.n; s=0; M=$1 L=$d/$1$2.n CHROME_PATH=$3 mise exec go bun -- go test -tags browser -count=1 -run "$4" ./internal/$2 >>$d/$1$2.o 2>&1 || s=1; n=$(grep -c x $d/$1$2.n || :); k=$(grep -c "$3 --version: $5" $d/$1$2.o || :); echo "$1 $2: fail=$s calls=$n named=$k"; [ "$s $n $k" = "$6" ]; }; h=DiesWithTestProgram; f="ConnectionLost|RequestIsSignedOnce"; e="CannotFillOrList|ScriptAsksNothing|PopupTextSize"; for p in "chrometest $h 1" "fill $f 3" "e2e $e 3"; do set -- $p; p=$1; r=$2; w=$3; t pass $p $c "$r" x "0 1 0"; t exit $p $c "$r" "exit status 7" "1 1 $w"; t kill $p $c "$r" "signal: killed" "1 1 $w"; [ $p = chrometest ] || t missing $p $d/no "$r" fork/exec "1 0 $w"; done'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
   Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 0f7a3e8eab1b: sh -c 'set -eu; base=$(git merge-base main HEAD); git diff --stat "$base" HEAD; [ -z "$(git diff --name-only "$base" HEAD -- "*_test.go")" ]; [ "$(git grep -c "t\.Skip" "$base" -- internal/chrometest | cut -d: -f2-)" = "$(git grep -c "t\.Skip" HEAD -- internal/chrometest | cut -d: -f2-)" ]'
+  Evidence: ran c7723d2804b9: sh -c 'set -eu; [ -z "$(git diff --name-only aca25df^1 aca25df -- "*_test.go")" ]; [ "$(git diff aca25df^1 aca25df | grep -c "^[-+].*t\.Skip")" = 0 ]'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed 0f7a3e8eab1b: Read by the supervisor: only internal/chrometest/extension.go changed, which is support for tests; no document speaks of it.

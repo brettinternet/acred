@@ -1,7 +1,7 @@
 ---
 id: ACRED-142
 title: Open an account with enter and sign in with f
-status: todo
+status: in-progress
 type: feature
 priority: high
 labels: [cli]
@@ -9,7 +9,7 @@ parent: ACRED-141
 refs: [docs/tui.md]
 files: [internal/tui/, docs/tui.md, docs/design.md, README.md]
 created: 2027-01-02T03:55:05Z
-updated: 2027-01-02T03:55:06Z
+updated: 2027-01-02T04:30:49Z
 ---
 
 Make `enter` open the selected account, and `f` sign in with it.
@@ -27,12 +27,18 @@ In a list, `enter` opens the row: bl, noon, lazygit, and k9s do so, and the owne
 
 ## Acceptance criteria
 
-- [ ] enter on the list opens the account and starts no fill
-- [ ] f signs in with the account from the list and from the open account, and both offer the tabs where several fit
-- [ ] docs/tui.md, docs/design.md, README.md, and the help in the terminal UI name the new keys and no longer say that enter signs in
+- [x] enter on the list opens the account and starts no fill
+  Evidence: ran 31f11d74ded0: mise exec go -- go test ./internal/tui -count=1 -run TestEnterOpensAndFSignsInThere
+- [x] f signs in with the account from the list and from the open account, and both offer the tabs where several fit
+  Evidence: ran 31f11d74ded0: mise exec go bun -- go test -tags browser -count=1 -run 'TestTUIFills|TestTUIOpensAndSignsIn|TestEnterOpensAndFSignsInThere|TestFillAsksForWhatWasChosen|TestLateTabMenuIsNotAnsweredFromAnotherAccount' ./internal/e2e ./internal/tui
+- [x] docs/tui.md, docs/design.md, README.md, and the help in the terminal UI name the new keys and no longer say that enter signs in
+  Evidence: claimed 31f11d74ded0: docs/tui.md, docs/design.md, README.md, the ? help, acred tui --help, and account edit --help name enter to open and f to sign in; no text says that enter signs in from the list
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 31f11d74ded0: task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: claimed 31f11d74ded0: git diff main...HEAD on *_test.go removes no test function and adds no skip; existing tests changed only in the keys they press, and two tests are new
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: claimed 31f11d74ded0: Read the docs diff against the code at this head, including the docs/tui.md sentence on a menu that comes late to another account
