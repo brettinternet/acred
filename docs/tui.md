@@ -93,12 +93,12 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 | `b`                                        | [Back up](#backup) every account                          |
 | `1` `2` `3` `gt` `gT`                      | [Change tabs](#the-title-row)                             |
 | `/`                                        | Filter by name, username, site, and AGENTS                |
-| `R`                                        | Read the store and the tabs again                         |
+| `R`                                        | Read the store, the tabs, and the activity again          |
 | `?` `:`                                    | [Find a key or an action](#finding-an-action), and run it |
-| `esc` `ctrl+g`                             | Cancel what runs, else go back, else clear the filter     |
+| `esc` `ctrl+g`                             | Cancel what runs, else clear the filter, else go back     |
 | `q` `ctrl+c`                               | Quit. While typing in a field, only `ctrl+c`              |
 
-`q` quits from the lists and views. It does nothing while typing in a field or in the list of actions, while a file is read or a backup approved, while accounts or a backup are written, and on the screen of a made passphrase, which one key must not lose. `ctrl+c` quits everywhere, and asks first where a form or the choices of a file would be discarded. `ctrl+g` does what `esc` does everywhere. `gg` is `g` twice, and `gt` is `g`, then `t`; any other key after a first `g` does nothing.
+`q` quits from the lists and views. It does nothing while typing in a field or in the list of actions, while a file is read or a backup approved, while accounts or a backup are written, and on the screen of a made passphrase, which one key must not lose. `ctrl+c` quits everywhere, and asks first where a form or the choices of a file would be discarded. `ctrl+g` does what `esc` does everywhere. `gg` is `g` twice, and `gt` is `g`, then `t`; any other key after a first `g` does nothing. Wherever `j` and `k` move, so do the other keys of that row, and `ctrl+n` `ctrl+p`, `ctrl+f` `ctrl+b`, `pgdn` `pgup`, `home`, and `end`.
 
 ## Finding an action
 
@@ -168,20 +168,20 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 
 `enter` opens it from the list. `u`, `p`, and `t` copy from the list too, without opening it.
 
-Below the values are its sites, its [setting for agents](design.md#what-agents-may-do-with-an-account), the first three open tabs it may be filled on and the number of the others, and the last three entries of the [record of activity](#activity) for it. From 40 columns, a key is drawn beside what it acts on. Where the window is too low for all of it, moving to the last value brings the rest into view.
+Below the values are its sites, the [page to open](design.md#opening-the-page) if one is kept that is not the root, its [setting for agents](design.md#what-agents-may-do-with-an-account), the first three open tabs it may be filled on and the number of the others, and the last three entries of the [record of activity](#activity) for it. From 40 columns, a key is drawn beside what it acts on. Where the window is too low for all of it, moving to the last value brings the rest into view.
 
 ### Beside the list
 
 ```text
  acred  [Accounts] 3  Activity ▲ 1  Status                                                keychain  Chrome 159
 
-    NAME             USERNAME   SITE               AGENTS        │ github
+    NAME             USERNAME   SITE                      AGENTS │ github
  Open in Chrome                                                  │
-▎●  github           ann        github.com         allow         │   Username   ann                         u
- ●  localhost-3000   admin      http://localhos…   allow         │   Password   ••••••••                    p
+▎●  github           ann        https://github.com        allow  │   Username   ann                         u
+ ●  localhost-3000   admin      http://localhost:*        allow  │   Password   ••••••••                    p
                                                                  │   TOTP code  ••••••                      t
  Other accounts                                                  │
-    aws              ann        signin.aws.amaz…   deny          │   Site       https://github.com
+    aws              ann        signin.aws.amazon.com     deny   │   Site       https://github.com
                                                                  │   Agents     allow
                                                                  │   Open tab   github.com/login            f
                                                                  │
@@ -208,6 +208,7 @@ In a window of 110 columns or more, the selected account is in a pane at the rig
 | `f` `F`         | [Sign in, fill with options](#filling)            |
 | `e` `d`         | [Edit, remove](#changing-accounts)                |
 | `U`             | Use the selected previous password again          |
+| `R`             | Read again, as on the list                        |
 | `?` `:`         | [Find an action](#finding-an-action)              |
 | `esc`           | Cancel what runs, else go back                    |
 
@@ -284,7 +285,7 @@ One form adds and edits. Adding starts with nothing saved. A changed name rename
 - **Add** offers the site of an open tab that no account fits, if there is exactly one, and suggests the name as `account add` does. What a site becomes is shown as it is typed. A path typed with a site is the [page to open](design.md#opening-the-page), which an edit shows in the row of its site, and not a limit on where the account is filled. A name that is taken is refused at its field, since `e` is how an account is changed. Where an account of the website has the typed username, [it is offered instead](design.md#one-account-across-a-website).
 - **Edit** (`e`) opens filled in, and **what is not touched stays**. A saved secret is eight bullets marked `saved`, and its value is not in the form. The first key replaces the whole of it. Clearing a field removes it, and it then says `removed when saved`. `ctrl+r` puts back what was saved, in any field.
 - The right side says what a save will do with each value: `saved` stays, `typed`, `generated`, or `command` replaces it, and `removed when saved` drops it. A saved value whose type is changed, with nothing typed yet, stays, marked `saved value stays` or `saved command stays`. A passkey is there as `kept`, and cannot be typed. Where an edit leaves an account that has tokens without a command, which takes them from it, a `Tokens` row names them, `removed when saved`.
-- `tab` and `enter` move to the next field. On Username, Password, and TOTP secret, `ctrl+t` changes between typing the value and naming a command that prints it, and on Password also a [generated](design.md#accounts-and-secrets) one. A command is shown as it is typed, as on the command line. A saved one is marked `saved · command` and not shown, since it can hold a token.
+- `tab`, `enter`, and `↓` move to the next field, and `shift+tab` and `↑` to the previous one. On Username, Password, and TOTP secret, `ctrl+t` changes between typing the value and naming a command that prints it, and on Password also a [generated](design.md#accounts-and-secrets) one. A command is shown as it is typed, as on the command line. A saved one is marked `saved · command` and not shown, since it can hold a token.
 - `ctrl+o` shows and hides a secret that was typed. A saved one is shown in [the account](#an-account).
 - **`+ site`** and **`+ field`** add a line with `enter`. A field has a name and a value and starts as secret, because agents can list the ones that are not; `ctrl+t` changes that, and empties a value typed as secret. `ctrl+x` removes a site or a field; a saved one stays in view until the save, so that `ctrl+r` can put it back. An existing field keeps its name and whether it is secret.
 - A value is typed or pasted. A paste of several lines is refused.
@@ -304,7 +305,7 @@ When adding an account, `ctrl+t` on Username, Password, or TOTP secret also offe
 
 ## Activity
 
-The [record of activity](design.md#activity), newest first, with the time, client, operation, account name, site, fields, and result. `/` filters by what they say, and it is read again when the tab is opened and on `R`. As the window narrows, columns are left out, and the selected entry is shown whole below the list. A site is shown without its `https://`.
+The [record of activity](design.md#activity), newest first, with the time, client, operation, account name, site, fields, and result. `/` filters by what they say. [The title row](#the-title-row) says when it is read. As the window narrows, columns are left out, and the selected entry is shown whole below the list. A site is shown without its `https://`.
 
 `enter` on a failed entry opens its account as it is, which has its setting for agents. Where the site was not one of the account's (`origin_not_allowed`), it opens the account's form with the site added, and where an agent had no account for the site, or was not permitted to save one, and no listed account is for the site, the form of a new account with the site.
 
@@ -339,7 +340,7 @@ The [record of activity](design.md#activity), newest first, with the time, clien
 | `/`                                        | Filter by name, username, and site                                               |
 | `ctrl+s`                                   | Ask once, such as `Add 40 accounts and change 2? y/n`, and write what is taken   |
 | `?` `:`                                    | [Find an action](#finding-an-action)                                             |
-| `esc`                                      | Stop the writing, else go back                                                   |
+| `esc`                                      | Stop the writing, close the detail, clear the filter, or else go back            |
 
 - Each account is `different`, `new`, `already here`, or `skipped`, in that order. The new ones start as taken and the different ones as left; the others cannot be taken. Below the list, and in the detail, is which values differ, or why one is skipped, and never a value.
 - An entry of another manager's file that is not a login is listed as skipped, and columns that are not read are named above the list. An `http` site that is not this machine is skipped, since only `acred import --allow-http` takes it.
