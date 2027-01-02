@@ -263,10 +263,10 @@ func TestStoreThatDoesNotReturn(t *testing.T) {
 	defer close(client.hang)
 	m := start(t, client)
 	press(t, m, "j", "?")
-	if !strings.Contains(screenText(m), "keyboard shortcuts") {
-		t.Fatalf("no help:\n%s", screenText(m))
+	if !strings.Contains(screenText(m), "› ▏") {
+		t.Fatalf("no list of actions:\n%s", screenText(m))
 	}
-	press(t, m, "?")
+	press(t, m, "esc")
 	if !strings.Contains(screenText(m), "Reading accounts…") {
 		t.Fatalf("no list:\n%s", screenText(m))
 	}
@@ -286,19 +286,19 @@ func TestStoreIsReadOnlyAtTheStartAndOnR(t *testing.T) {
 	}
 	press(t, m, "j", "s", "?", "esc", "esc", "/", "m", "enter", "esc")
 	if client.reads != 2 {
-		t.Fatalf("the store was read %d times before r", client.reads)
+		t.Fatalf("the store was read %d times before R", client.reads)
 	}
 
 	// The selection stays on its account as others come and go.
 	client.accounts = accounts(t, "aws", "github", "mail")
-	press(t, m, "r")
+	press(t, m, "R")
 	if client.reads != 4 || m.alias != "mail" || m.cursor != 2 {
 		t.Fatalf("reads=%d selected %q at %d", client.reads, m.alias, m.cursor)
 	}
 
 	// A later failure leaves the list in view and marks the title.
 	client.err = &acrederr.Error{Code: acrederr.StoreDenied, Message: "the keyring is locked"}
-	press(t, m, "r")
+	press(t, m, "R")
 	text := screenText(m)
 	for _, want := range []string{"✗ file", "github", "store_denied · the keyring is locked"} {
 		if !strings.Contains(text, want) {
@@ -372,11 +372,12 @@ func TestEveryRowFits(t *testing.T) {
 		checks:   []Check{{Name: "store", Status: StatusFail, Code: acrederr.StoreUnavailable, Message: long, Fix: "run " + long}},
 	}
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ASCII} {
-		for _, size := range [][2]int{{80, 24}, {40, 12}} {
+		for _, size := range [][2]int{{80, 24}, {40, 12}, {24, 8}} {
 			for name, keys := range map[string][]string{
 				"list": nil, "second": {"j"}, "filter": {"/", "a"}, "status": {"s"},
-				"status end": {"s", "G"}, "help": {"?"}, "help end": {"?", "G"},
-				"account": {"enter"}, "account shown": {"enter", "j", "v"}, "account copied": {"enter", "j", "y"},
+				"status end": {"s", "G"}, "actions": {"?"}, "actions end": {"?", "ctrl+p", "ctrl+n", "ctrl+n"},
+				"actions of an account": {"j", "enter", ":"},
+				"account":               {"enter"}, "account shown": {"enter", "j", "v"}, "account copied": {"enter", "j", "y"},
 			} {
 				for _, failed := range []bool{false, true} {
 					client.err, client.tabsErr = nil, nil
@@ -387,7 +388,7 @@ func TestEveryRowFits(t *testing.T) {
 					if failed {
 						client.err = &acrederr.Error{Code: acrederr.StoreDenied, Message: long}
 						client.tabsErr = &acrederr.Error{Code: acrederr.BrowserUnavailable, Message: long}
-						press(t, m, "r")
+						press(t, m, "R")
 					}
 					press(t, m, keys...)
 					rows := strings.Split(m.View().Content, "\n")
@@ -717,12 +718,12 @@ func TestLateTabMenuIsNotAnsweredFromAnotherAccount(t *testing.T) {
 		screen    screen
 		menu      bool
 	}{
-		"another open":          {[]string{"j", "enter"}, accountScreen, false},
-		"help of another":       {[]string{"j", "enter", "?"}, helpScreen, false},
-		"another selected":      {[]string{"j"}, listScreen, false},
-		"the same open":         {[]string{"enter"}, accountScreen, true},
-		"help of the same open": {[]string{"enter", "?"}, accountScreen, true},
-		"the same selected":     {nil, listScreen, true},
+		"another open":        {[]string{"j", "enter"}, accountScreen, false},
+		"actions of another":  {[]string{"j", "enter", "?"}, accountScreen, false},
+		"another selected":    {[]string{"j"}, listScreen, false},
+		"the same open":       {[]string{"enter"}, accountScreen, true},
+		"actions of the same": {[]string{"enter", "?"}, accountScreen, false}, // what is typed there chooses no tab
+		"the same selected":   {nil, listScreen, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := &fakeClient{

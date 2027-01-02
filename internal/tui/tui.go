@@ -149,7 +149,6 @@ type screen int
 const (
 	listScreen screen = iota
 	statusScreen
-	helpScreen
 	accountScreen
 	formScreen
 	activityScreen
@@ -185,9 +184,10 @@ type model struct {
 	dark          bool
 	background    color.Color
 
-	screen   screen
-	helpFrom screen
-	scroll   int // of the status and help screens
+	screen  screen
+	scroll  int         // of the status screen and of a detail
+	actions *actionList // over the screen
+	prefix  string      // the first key of a sequence
 
 	// The store's answers. A list stays in view after a later read fails.
 	accounts   []vault.AccountSummary
@@ -444,6 +444,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		switch {
 		case m.ask != nil:
+		case m.actions != nil:
+			line, _, _ := strings.Cut(msg.Content, "\n")
+			m.actionsKey(doNothing, "", strings.TrimSuffix(line, "\r"))
 		case m.screen == formScreen:
 			m.message, m.failed = "", nil
 			cmd = m.paste(msg.Content)
@@ -463,8 +466,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.quitting {
 		return m, cmd
 	}
-	// Leaving the account hides what it showed.
-	if m.screen != accountScreen {
+	// Leaving the account hides what it showed, and so does the list of actions.
+	if m.screen != accountScreen || m.actions != nil {
 		m.conceal()
 	}
 	if tick := m.tick(); tick != nil {
@@ -489,136 +492,123 @@ func (m *model) quit() tea.Cmd {
 }
 
 func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
-	key := keyName(msg)
 	m.message, m.done, m.failed, m.whole = "", "", nil, false
-	if key == "ctrl+c" {
+	key, at := keyName(msg), m.place()
+	id := m.press(at, key)
+	switch {
+	case id == doQuitNow:
 		return m.interrupt()
+	case at == onQuestion:
+		return m.answer(id)
+	case at == onActions:
+		return m.actionsKey(id, key, msg.Text)
 	}
-	if m.ask != nil {
-		return m.answer(key)
+	return m.run(id, key, msg.Text)
+}
+
+// run does an action of the screen. One that is doNothing is of a key that is
+// typed there, if it takes text.
+func (m *model) run(id actionID, key, text string) tea.Cmd {
+	switch id {
+	case doQuit, doQuitNow:
+		return m.interrupt()
+	case doActions:
+		m.openActions()
+		return nil
 	}
 	switch {
 	case m.screen == formScreen:
-		return m.formKey(key, msg.Text)
+		return m.formKey(id, key, text)
 	case m.screen == fileScreen:
-		return m.fileKey(key, msg.Text)
+		return m.fileKey(id, key, text)
 	case m.screen == backupScreen:
-		return m.backupKey(key, msg.Text)
-	// As on the passphrase itself, only ctrl+c quits from its help.
-	case m.backup != nil:
-		switch key {
-		case "esc", "?":
-			m.screen, m.scroll = backupScreen, 0
-		default:
-			m.scrollPage(key)
-		}
-		return nil
-	// Nothing else leaves a view of a file, which would drop its choices.
-	case m.fileView != nil:
-		switch {
-		case key == "esc" || key == "?":
-			m.screen, m.scroll = fileScreen, 0
-		case key == "q":
-			return m.interrupt()
-		default:
-			m.scrollPage(key)
-		}
+		return m.backupKey(id, key, text)
+	case m.panel != nil:
+		return m.panelKey(id)
+	case m.filtering:
+		m.filterKey(id, key, text)
 		return nil
 	}
-	if m.panel != nil {
-		return m.panelKey(key)
-	}
-	if m.filtering {
-		switch key {
-		case "enter":
-			m.filtering = false
-		case "esc":
-			m.filtering = false
-			m.setFilter(lineInput{})
-		case "down", "ctrl+n":
-			m.move(1)
-		case "up", "ctrl+p":
-			m.move(-1)
-		default:
-			m.editFilter(key, msg.Text)
-		}
-		return nil
-	}
-	switch key {
-	case "q":
-		return m.quit()
-	case "r":
+	switch id {
+	case doRead:
 		// An open account that was not read is read again after the store.
 		cmd := tea.Batch(m.loadAccounts(), m.loadTabs())
 		if m.screen == activityScreen {
 			cmd = tea.Batch(cmd, m.loadActivity())
 		}
 		return cmd
-	case "?":
-		if m.screen == helpScreen {
-			m.screen = m.helpFrom
-		} else {
-			m.helpFrom, m.screen = m.screen, helpScreen
-		}
-		m.scroll = 0
-		return nil
-	case "s":
+	case doStatus:
 		if m.screen != statusScreen {
 			m.screen, m.scroll = statusScreen, 0
 		}
 		return nil
-	case "esc":
+	case doBack:
 		m.back()
 		return nil
 	}
-	if m.screen == accountScreen {
-		return m.accountKey(key)
-	}
-	if m.screen == activityScreen {
-		return m.activityKey(key)
-	}
-	if m.screen != listScreen {
-		m.scrollPage(key)
+	switch m.screen {
+	case accountScreen:
+		return m.accountKey(id)
+	case activityScreen:
+		return m.activityKey(id)
+	case statusScreen:
+		if delta, ok := moves(id, m.pageRows()); ok {
+			m.scroll = clamp(clamp(m.scroll, 0, m.maxScroll())+delta, 0, m.maxScroll())
+		}
 		return nil
 	}
-	if delta, ok := listMove(key, m.listLayout().rows); ok {
+	return m.listKey(id)
+}
+
+func (m *model) filterKey(id actionID, key, text string) {
+	if delta, ok := moves(id, 1); ok {
+		m.move(delta)
+		return
+	}
+	switch id {
+	case doKeepFilter:
+		m.filtering = false
+	case doBack:
+		m.filtering = false
+		m.setFilter(lineInput{})
+	case doNothing:
+		m.editFilter(key, text)
+	}
+}
+
+func (m *model) listKey(id actionID) tea.Cmd {
+	if delta, ok := moves(id, m.listLayout().rows); ok {
 		m.move(delta)
 		return nil
 	}
-	switch key {
-	case "/":
+	switch id {
+	case doFilter:
 		m.filtering = true
-	case "l":
+	case doActivity:
 		return m.openActivity()
-	case "a":
+	case doAdd:
 		return m.openForm(nil)
-	case "i":
+	case doImport:
 		m.openFile()
-	case "b":
+	case doBackup:
 		m.openBackup()
-	case "e", "d":
-		if shown := m.visible(); len(shown) > 0 {
-			if key == "e" {
-				return m.openForm(&shown[m.cursor])
-			}
-			m.askRemove(shown[m.cursor])
-		}
-	case "enter":
-		if shown := m.visible(); len(shown) > 0 {
-			return m.openAccount(shown[m.cursor])
-		}
-	case "f", "F":
-		if shown := m.visible(); len(shown) > 0 {
-			return m.fillKey(key, shown[m.cursor])
-		}
+	}
+	shown := m.visible()
+	if len(shown) == 0 {
+		return nil
+	}
+	a := shown[m.cursor]
+	switch id {
+	case doEdit:
+		return m.openForm(&a)
+	case doRemove:
+		m.askRemove(a)
+	case doOpen:
+		return m.openAccount(a)
+	case doSignIn, doFillOptions:
+		return m.fillKey(id, a)
 	}
 	return nil
-}
-
-func (m *model) scrollPage(key string) {
-	if delta, ok := listMove(key, m.pageRows()); ok {
-		m.scroll = clamp(clamp(m.scroll, 0, m.maxScroll())+delta, 0, m.maxScroll())
-	}
 }
 
 // interrupt quits, and asks first where a form would lose what was typed, or a
@@ -649,16 +639,16 @@ func (m *model) interrupt() tea.Cmd {
 
 // answer takes y or n for the question. A question that is not all in view is
 // not answered yes, and n then does what esc does.
-func (m *model) answer(key string) tea.Cmd {
+func (m *model) answer(id actionID) tea.Cmd {
 	q := m.ask
 	switch {
-	case key == "y" && m.readable():
+	case id == doYes && m.readable():
 		m.ask = nil
 		return q.yes()
-	case key == "n" && q.n != nil && m.readable():
+	case id == doNo && q.n != nil && m.readable():
 		m.ask = nil
 		return q.n()
-	case key == "n" || key == "esc":
+	case id == doNo || id == doBack:
 		m.ask = nil
 		if q.no != nil {
 			return q.no()
@@ -687,8 +677,6 @@ func (m *model) back() {
 	case m.awaitingChecks():
 		m.stopChecks()
 		m.message = "Cancelled"
-	case m.screen == helpScreen:
-		m.screen, m.scroll = m.helpFrom, 0
 	case m.screen == statusScreen:
 		m.screen, m.scroll = listScreen, 0
 	case m.screen == accountScreen:
@@ -699,30 +687,6 @@ func (m *model) back() {
 	default:
 		m.setFilter(lineInput{})
 	}
-}
-
-// listMove maps vim, less, and arrow navigation keys to a cursor delta.
-func listMove(key string, page int) (int, bool) {
-	page = max(1, page)
-	switch key {
-	case "j", "down", "ctrl+n":
-		return 1, true
-	case "k", "up", "ctrl+p":
-		return -1, true
-	case "ctrl+d":
-		return max(1, page/2), true
-	case "ctrl+u":
-		return -max(1, page/2), true
-	case "ctrl+f", "pgdown":
-		return page, true
-	case "ctrl+b", "pgup":
-		return -page, true
-	case "g", "home":
-		return -1 << 30, true
-	case "G", "end":
-		return 1 << 30, true
-	}
-	return 0, false
 }
 
 // visible is the accounts that the filter keeps, by name, username, and site,

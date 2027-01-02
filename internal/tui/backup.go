@@ -82,7 +82,7 @@ func (m *model) leaveBackup() tea.Cmd {
 		b.cancel()
 	}
 	m.backup = nil
-	if m.screen == backupScreen || m.screen == helpScreen {
+	if m.screen == backupScreen {
 		m.screen, m.scroll = listScreen, 0
 	}
 	return m.abandon(b.target)
@@ -172,9 +172,9 @@ func (m *model) copyMade() tea.Cmd {
 	})
 }
 
-func (m *model) backupKey(key, text string) tea.Cmd {
+func (m *model) backupKey(id actionID, key, text string) tea.Cmd {
 	b := m.backup
-	if key == "esc" {
+	if id == doBack {
 		if b.phase == backupWriting {
 			b.cancelled = true
 			b.cancel()
@@ -182,16 +182,17 @@ func (m *model) backupKey(key, text string) tea.Cmd {
 		}
 		return m.leaveBackup()
 	}
+	next := id == doBackupNext
 	switch b.phase {
 	case backupPath:
 		switch {
-		case key != "enter":
+		case !next:
 			b.path.edit(key, text)
 		case b.path.text != "":
 			return m.approveBackup()
 		}
 	case backupPassphrase:
-		if key != "enter" {
+		if !next {
 			b.input.edit(key, text)
 			return nil
 		}
@@ -211,7 +212,7 @@ func (m *model) backupKey(key, text string) tea.Cmd {
 		b.phase, b.first, b.input = backupAgain, b.input.text, lineInput{}
 	case backupAgain:
 		switch {
-		case key != "enter":
+		case !next:
 			b.input.edit(key, text)
 		case b.input.text == b.first:
 			return m.writeBackup(b.first)
@@ -221,13 +222,10 @@ func (m *model) backupKey(key, text string) tea.Cmd {
 		}
 	case backupMade:
 		switch {
-		case key == "y" && m.madeInView():
+		case id == doWritten && m.madeInView():
 			return m.writeBackup(b.made)
-		case key == "c":
+		case id == doCopyMade:
 			return m.copyMade()
-		// Where the line has no room for esc, the help names it.
-		case key == "?":
-			m.helpFrom, m.screen, m.scroll = backupScreen, helpScreen, 0
 		}
 	}
 	return nil
@@ -309,21 +307,21 @@ func (m *model) backupBusy() string {
 func (m *model) backupHelp() []span {
 	switch m.backup.phase {
 	case backupApproving, backupWriting:
-		return m.keys("esc", "cancel")
+		return m.keys(keyOf(doBack), "cancel")
 	case backupMade:
 		if !m.madeInView() {
-			return m.keys("esc", "back")
+			return m.keys(keyOf(doBack), "back")
 		}
 		return m.madeKeys()
 	}
-	return m.keys("enter", "next", "esc", "back")
+	return m.keys(keyOf(doBackupNext), "next", keyOf(doBack), "back")
 }
 
 // madeKeys are the keys of a made passphrase, without esc where the line has no
 // room for it.
 func (m *model) madeKeys() []span {
-	if keys := m.keys("y", "written down", "c", "copy", "esc", "back"); spansWidth(keys) <= m.width-2 {
+	if keys := m.keys(keyOf(doWritten), "written down", keyOf(doCopyMade), "copy", keyOf(doBack), "back"); spansWidth(keys) <= m.width-2 {
 		return keys
 	}
-	return m.keys("y", "wrote it", "c", "copy")
+	return m.keys(keyOf(doWritten), "wrote it", keyOf(doCopyMade), "copy")
 }

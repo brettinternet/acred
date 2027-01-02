@@ -51,36 +51,63 @@ There is no passphrase, and no SSH server in acred.
 - AGENTS is what [agents may do with the account](design.md#what-agents-may-do-with-an-account): `allow`, the default, which is faint, `confirm`, or `deny`. `/` finds accounts by the whole word, as `deny` those that agents may not use.
 - TAB says how many open tabs of the bound browser the account may be filled on [by you](design.md#one-account-across-a-website), which includes other hosts of a website. It is blank when there are none, `…` until the browser has answered once, and `—` when it does not answer.
 - As the window narrows, a long SITE is cut first, then USERNAME goes, and then AGENTS, which is still there at 80 columns. NAME and TAB stay. A site that is cut loses its `https://`. The two lines of detail, which name the fields of the selected account, appear only when there is room, as at 80×24.
-- Tabs are read again every 5 seconds, and after a fill. The store is read at the start, on `r`, and after a change, and never on a timer, since listing a locked Linux keyring asks for it to be unlocked.
+- Tabs are read again every 5 seconds, and after a fill. The store is read at the start, on `R`, and after a change, and never on a timer, since listing a locked Linux keyring asks for it to be unlocked.
 - Reading tabs writes nothing. Like `doctor`, it does not create `.acred/.gitignore`; a fill does.
 - With no accounts, the list says so and offers `a`.
 - An account or token that [cannot be read](design.md#an-account-that-cannot-be-read) is named in a line above the list, and [Status](#status) says why and what to do.
 - If the store fails at the start, Status opens in place of the list.
 
-| Key                                       | Does                                                  |
-| ----------------------------------------- | ----------------------------------------------------- |
-| `j` `k` `↓` `↑` `g` `G` `ctrl+d` `ctrl+u` | Move                                                  |
-| `enter`                                   | [Open](#an-account), to see and copy its values       |
-| `f`                                       | [Sign in](#filling)                                   |
-| `F`                                       | Fill with options                                     |
-| `a` `e` `d`                               | [Add, edit, remove](#changing-accounts)               |
-| `i`                                       | [Import or restore](#import-and-restore) a file       |
-| `b`                                       | [Back up](#backup) every account                      |
-| `s`                                       | [Status](#status)                                     |
-| `l`                                       | [Activity](#activity)                                 |
-| `/`                                       | Filter by name, username, site, and AGENTS            |
-| `r`                                       | Read the store and the tabs again                     |
-| `?`                                       | Help                                                  |
-| `esc`                                     | Cancel what runs, else go back, else clear the filter |
-| `q` `ctrl+c`                              | Quit. While typing in a field, only `ctrl+c`          |
+| Key                                        | Does                                                      |
+| ------------------------------------------ | --------------------------------------------------------- |
+| `j` `k` `↓` `↑` `gg` `G` `ctrl+d` `ctrl+u` | Move                                                      |
+| `enter`                                    | [Open](#an-account), to see and copy its values           |
+| `f`                                        | [Sign in](#filling)                                       |
+| `F`                                        | Fill with options                                         |
+| `a` `e` `d`                                | [Add, edit, remove](#changing-accounts)                   |
+| `i`                                        | [Import or restore](#import-and-restore) a file           |
+| `b`                                        | [Back up](#backup) every account                          |
+| `s`                                        | [Status](#status)                                         |
+| `l`                                        | [Activity](#activity)                                     |
+| `/`                                        | Filter by name, username, site, and AGENTS                |
+| `R`                                        | Read the store and the tabs again                         |
+| `?` `:`                                    | [Find a key or an action](#finding-an-action), and run it |
+| `esc` `ctrl+g`                             | Cancel what runs, else go back, else clear the filter     |
+| `q` `ctrl+c`                               | Quit. While typing in a field, only `ctrl+c`              |
 
-`q` quits from the lists and views. It does nothing while typing in a field, while a file is read or a backup approved, while accounts or a backup are written, and on the screen of a made passphrase, which one key must not lose. `ctrl+c` quits everywhere, and asks first where a form or the choices of a file would be discarded.
+`q` quits from the lists and views. It does nothing while typing in a field or in the list of actions, while a file is read or a backup approved, while accounts or a backup are written, and on the screen of a made passphrase, which one key must not lose. `ctrl+c` quits everywhere, and asks first where a form or the choices of a file would be discarded. `ctrl+g` does what `esc` does everywhere. `gg` is `g` twice; another key after the first `g` does nothing.
+
+## Finding an action
+
+```text
+╭ github ──────────────────────────────────────────────╮
+│ › 2fa▏                                               │
+│                                                      │
+│ ▎ Copy TOTP code                                   t │
+│   Show TOTP code                                   v │
+╰──────────────────────────────────────────────────────╯
+```
+
+`?` and `:` open a list of the actions and their keys over the screen, titled with the selected account. They do so on the lists and views, in an open account, and on a made passphrase. Where they are typed text, as in a form, the status line names the keys.
+
+| Key                       | Does                                 |
+| ------------------------- | ------------------------------------ |
+| typing                    | Filter by name, key, and other words |
+| `↓` `↑` `ctrl+n` `ctrl+p` | Move                                 |
+| `enter`                   | Run the action                       |
+| `esc` `ctrl+g`            | Close                                |
+
+- Each typed word is looked for on its own, in any order: `2fa` and `otp` find the TOTP code, `login` signing in, and `delete` removing. An action whose whole key was typed comes first.
+- The actions of the selected account come first, then the others of the screen, and then those of other screens, among them the keys of the form, the import, and the passphrase of a backup. Those name where they work beside the key, and `enter` does nothing on them.
+- From the accounts, copying the username, password, or TOTP code, and showing the password or TOTP code, run as well, in the account, which opens.
+- An action that cannot run says why in place of its key, such as `no TOTP`, and `enter` does nothing.
+- If the account or the screen under the list changes meanwhile, nothing runs there, and the actions say `changed`.
+- Opening the list hides a shown value and cancels one that is waited for, as leaving the account does. While a previous password is put back, it does not open.
 
 ## Filling
 
 `f` signs in with the selected or open account, [through all its pages](design.md#following-a-sign-in), as `acred fill <name>` does. Where no open tab fits the account, it [opens the account's page](design.md#opening-the-page) and signs in there, which `F` does not. One fill runs at a time, and `f` and `F` meanwhile do nothing; the status line shows a spinner, what is waited for, and the seconds that have passed, since a wait for a TOTP code can take 40. How it ended is read whole. [What is said for each way of opening a page](design.md#opening-the-page).
 
-- When the error is `ambiguous_tab`, the tabs it lists open as a menu, over the list or below the open account, and choosing one fills there. If another account was selected or opened meanwhile, the error is shown instead, and `f` on the first one offers the tabs again. A tab is shown by its address without query, fragment, and user info, [as a person is shown it](design.md#tab-and-account-selection). A screen too narrow for it cuts the middle, and where two rows would then read the same, shows each from near where they differ.
+- When the error is `ambiguous_tab`, the tabs it lists open as a menu, over the list or below the open account, and choosing one fills there. If another account was selected or opened meanwhile, or the [list of actions](#finding-an-action) is open, the error is shown instead, and `f` on the account of the fill offers the tabs again. A tab is shown by its address without query, fragment, and user info, [as a person is shown it](design.md#tab-and-account-selection). A screen too narrow for it cuts the middle, and where two rows would then read the same, shows each from near where they differ.
 - Where acred cannot safely submit, `f` fills what is clear and leaves the rest to the person, as [the extension does](design.md#filling-as-a-person). The line then says that the form was not submitted.
 - Any other failure stays in the status line, message and code, until the next key.
 - `F` offers the fields of the account that an input takes, so not `passkey`, and `new-password`, whether to submit, and the tab. The defaults are those of the CLI: none chosen is a sign-in, which submits, and a chosen field turns submit off until it is turned on. `space` changes an option, and `h` and `l` also change the tab. `password` and `new-password` are one value, so choosing one drops the other. `enter` fills.
@@ -118,6 +145,7 @@ There is no passphrase, and no SSH server in acred.
 | `f` `F`         | [Sign in, fill with options](#filling)            |
 | `e` `d`         | [Edit, remove](#changing-accounts)                |
 | `U`             | Use the selected previous password again          |
+| `?` `:`         | [Find an action](#finding-an-action)              |
 | `esc`           | Cancel what runs, else go back                    |
 
 - The username and the further fields that are not secret are in view. A secret is eight bullets whatever its length, and a TOTP code six.
@@ -213,7 +241,7 @@ When adding an account, `ctrl+t` on Username, Password, or TOTP secret also offe
 
 ## Activity
 
-The [record of activity](design.md#activity), newest first, with the time, client, operation, account name, site, fields, and result. `/` filters by what they say, and `r` reads it again. As the window narrows, columns are left out, and the selected entry is shown whole below the list. A site is shown without its `https://`.
+The [record of activity](design.md#activity), newest first, with the time, client, operation, account name, site, fields, and result. `/` filters by what they say, and `R` reads it again. As the window narrows, columns are left out, and the selected entry is shown whole below the list. A site is shown without its `https://`.
 
 `enter` on a failed entry opens its account as it is, which has its setting for agents. Where the site was not one of the account's (`origin_not_allowed`), it opens the account's form with the site added, and where an agent had no account for the site, or was not permitted to save one, and no listed account is for the site, the form of a new account with the site.
 
@@ -239,15 +267,16 @@ The [record of activity](design.md#activity), newest first, with the time, clien
 
 `i` does what [`acred import`](design.md#import) and [`acred restore`](design.md#restoring) do, with the accounts of the file in a list to look through first. It asks for the path, on the computer that acred runs on, which over SSH is not the one you sit at; a leading `~` works. The file says which it is, and for a backup the passphrase is asked for next. What is compared, asked, written, and refused is as the commands have it.
 
-| Key                                       | Does                                                                             |
-| ----------------------------------------- | -------------------------------------------------------------------------------- |
-| `j` `k` `↓` `↑` `g` `G` `ctrl+d` `ctrl+u` | Move                                                                             |
-| `space`                                   | Take an account, or leave it out                                                 |
-| `ctrl+t`                                  | For an import, what agents may do with those it adds: `deny`, `confirm`, `allow` |
-| `enter`                                   | All that is known of the account                                                 |
-| `/`                                       | Filter by name, username, and site                                               |
-| `ctrl+s`                                  | Ask once, such as `Add 40 accounts and change 2? y/n`, and write what is taken   |
-| `esc`                                     | Stop the writing, else go back                                                   |
+| Key                                        | Does                                                                             |
+| ------------------------------------------ | -------------------------------------------------------------------------------- |
+| `j` `k` `↓` `↑` `gg` `G` `ctrl+d` `ctrl+u` | Move                                                                             |
+| `space`                                    | Take an account, or leave it out                                                 |
+| `ctrl+t`                                   | For an import, what agents may do with those it adds: `deny`, `confirm`, `allow` |
+| `enter`                                    | All that is known of the account                                                 |
+| `/`                                        | Filter by name, username, and site                                               |
+| `ctrl+s`                                   | Ask once, such as `Add 40 accounts and change 2? y/n`, and write what is taken   |
+| `?` `:`                                    | [Find an action](#finding-an-action)                                             |
+| `esc`                                      | Stop the writing, else go back                                                   |
 
 - Each account is `different`, `new`, `already here`, or `skipped`, in that order. The new ones start as taken and the different ones as left; the others cannot be taken. Below the list, and in the detail, is which values differ, or why one is skipped, and never a value.
 - An entry of another manager's file that is not a login is listed as skipped, and columns that are not read are named above the list. An `http` site that is not this machine is skipped, since only `acred import --allow-http` takes it.
@@ -260,11 +289,11 @@ The [record of activity](design.md#activity), newest first, with the time, clien
 
 ## Backup
 
-`b` does what [`acred backup`](design.md#making-one) does. It asks for the path, takes the approval as [`tui.reveal`](#passwords-and-secret-fields) says, and then asks for the passphrase twice. Enter on an empty one has one made, which is shown until `y` says that you wrote it down; `c` copies it, [as a password is copied](#where-a-copy-goes). `?` there shows the keys, `esc` among them, where the window has no room to name it. Nothing is written before that. [Export](design.md#export) stays at the command line.
+`b` does what [`acred backup`](design.md#making-one) does. It asks for the path, takes the approval as [`tui.reveal`](#passwords-and-secret-fields) says, and then asks for the passphrase twice. Enter on an empty one has one made, which is shown until `y` says that you wrote it down; `c` copies it, [as a password is copied](#where-a-copy-goes). `?` there [lists the keys](#finding-an-action), `esc` among them, where the window has no room to name it. It runs only the copying: what leaves the passphrase takes its own key. Nothing is written before that. [Export](design.md#export) stays at the command line.
 
 ## Status
 
-The checks of [`acred doctor`](design.md#doctor), with the same messages, codes, and fixes, wrapped to the window. They run after each read of the store, so opening Status reads nothing, and `r` runs them again.
+The checks of [`acred doctor`](design.md#doctor), with the same messages, codes, and fixes, wrapped to the window. They run after each read of the store, so opening Status reads nothing, and `R` runs them again.
 
 ## Handling secrets
 

@@ -54,6 +54,8 @@ type account struct {
 	cancel  context.CancelFunc
 	opened  bool // the previous passwords are in view
 	using   bool // one of them is being made the password
+	// seek is the value that the cursor goes to once they are read.
+	seek string
 	// declined says that the person answered no to that.
 	declined bool
 }
@@ -189,6 +191,28 @@ func (m *model) viewed(msg viewMsg) {
 	}
 	a.values, a.loaded = msg.values, true
 	a.cursor = clamp(a.cursor, 0, max(0, len(a.rows())-1))
+	if a.seek != "" {
+		a.goTo(a.seek)
+		a.seek = ""
+	}
+}
+
+// goTo puts the cursor on a value that is not a previous one, now or once it is
+// read.
+func (a *account) goTo(field string) {
+	if !a.loaded {
+		a.seek = field
+		return
+	}
+	i := slices.IndexFunc(a.rows(), func(v Value) bool { return v.Name == field && v.Previous.IsZero() })
+	if i >= 0 {
+		a.cursor = i
+	}
+}
+
+// previousLine is the row that opens the previous passwords, or -1.
+func (a *account) previousLine() int {
+	return slices.IndexFunc(a.rows(), func(v Value) bool { return v.Name == "" })
 }
 
 // accountsRead keeps the open account in step with the store.
@@ -202,9 +226,6 @@ func (m *model) accountsRead() tea.Cmd {
 		m.dropAccount()
 		if m.screen == accountScreen {
 			m.screen = listScreen
-		}
-		if m.helpFrom == accountScreen {
-			m.helpFrom = listScreen
 		}
 		return nil
 	}
@@ -224,60 +245,65 @@ func (m *model) summaryOf(alias string) vault.AccountSummary {
 	return m.accounts[i]
 }
 
-func (m *model) accountKey(key string) tea.Cmd {
+func (m *model) accountKey(id actionID) tea.Cmd {
 	a := m.account
 	// While a password is put back, which may ask, nothing else starts.
-	if a.using && key != "esc" {
+	if a.using {
 		return nil
 	}
-	if delta, ok := listMove(key, m.pageRows()); ok {
+	if delta, ok := moves(id, m.pageRows()); ok {
 		a.cursor = clamp(a.cursor+delta, 0, max(0, len(a.rows())-1))
 		return nil
 	}
-	switch key {
-	case "e", "d":
+	switch id {
+	case doEdit, doRemove:
 		// Not one that the store has not been read to have.
 		s := m.summaryOf(a.alias)
 		if s.SavedAt.IsZero() {
 			return nil
 		}
-		if key == "e" {
+		if id == doEdit {
 			return m.openForm(&s)
 		}
 		m.askRemove(s)
 		return nil
-	case "f", "F":
-		return m.fillKey(key, m.summaryOf(a.alias))
-	case "u":
+	case doSignIn, doFillOptions:
+		return m.fillKey(id, m.summaryOf(a.alias))
+	case doCopyUsername:
 		return m.reveal(vault.FieldUsername, time.Time{}, false)
-	case "p":
+	case doCopyPassword:
 		return m.reveal(vault.FieldPassword, time.Time{}, false)
-	case "t":
+	case doCopyCode:
 		return m.reveal(vault.FieldTOTP, time.Time{}, false)
-	}
-	v, ok := a.selected()
-	if !ok {
-		return nil
-	}
-	if v.Name == "" {
-		if key == "enter" || key == "y" || key == "v" {
-			a.opened = !a.opened
+	case doShowPassword:
+		a.goTo(vault.FieldPassword)
+		return m.reveal(vault.FieldPassword, time.Time{}, true)
+	case doShowCode:
+		a.goTo(vault.FieldTOTP)
+		return m.reveal(vault.FieldTOTP, time.Time{}, true)
+	case doPrevious:
+		if i := a.previousLine(); i >= 0 {
+			a.cursor, a.opened = i, !a.opened
 			if !a.opened && m.shown != nil && !m.shown.previous.IsZero() {
 				m.shown = nil
 			}
 		}
 		return nil
 	}
-	switch key {
-	case "enter", "y":
+	v, ok := a.selected()
+	if !ok || v.Name == "" {
+		return nil
+	}
+	switch id {
+	case doCopy:
 		return m.reveal(v.Name, v.Previous, false)
-	case "v":
+	case doShow:
 		if m.shown.is(v) {
 			m.shown = nil
 			return nil
 		}
 		return m.reveal(v.Name, v.Previous, true)
-	case "U":
+	case doUseAgain:
 		if a.usable(v) {
 			return m.useAgain(v.Previous)
 		}
@@ -538,7 +564,7 @@ func (m *model) revealingSpans() []span {
 	spans := []span{{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}, {text, t.text}}
 	// With the panel open, esc closes that first.
 	if !r.cancelled && m.panel == nil {
-		spans = append(spans, span{"  ", style{}}, span{"esc", t.key}, span{" cancel", t.muted})
+		spans = append(spans, span{"  ", style{}}, span{keyOf(doBack), t.key}, span{" cancel", t.muted})
 	}
 	return spans
 }
@@ -553,7 +579,7 @@ func (m *model) accountBody(height int) []string {
 	}
 	switch {
 	case !a.loaded && a.err != nil:
-		return append(rows, m.emptyRow(span{"Account not read · ", t.muted}, span{"r", t.key}, span{" to try again", t.muted}))
+		return append(rows, m.emptyRow(span{"Account not read · ", t.muted}, span{keyOf(doRead), t.key}, span{" to try again", t.muted}))
 	case !a.loaded:
 		return append(rows, m.emptyRow(span{"Reading the account…", t.muted}))
 	}

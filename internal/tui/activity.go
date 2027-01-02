@@ -74,15 +74,15 @@ func (m *model) moveActivity(delta int) {
 	m.log.cursor = clamp(m.log.cursor+delta, 0, max(0, len(m.visibleActivity())-1))
 }
 
-func (m *model) activityKey(key string) tea.Cmd {
-	if delta, ok := listMove(key, m.listLayout().rows); ok {
+func (m *model) activityKey(id actionID) tea.Cmd {
+	if delta, ok := moves(id, m.listLayout().rows); ok {
 		m.moveActivity(delta)
 		return nil
 	}
-	switch key {
-	case "/":
+	switch id {
+	case doFilter:
 		m.filtering = true
-	case "enter":
+	case doFix:
 		if shown := m.visibleActivity(); len(shown) > 0 {
 			return m.fixRefusal(shown[m.log.cursor])
 		}
@@ -195,7 +195,7 @@ func (m *model) activityBody() []string {
 	case !m.log.loaded:
 		return append(rows, m.emptyRow(span{"Reading activity…", t.muted}))
 	case len(m.log.entries) == 0 && m.log.err != nil:
-		return append(rows, m.emptyRow(span{"Activity not read · ", t.muted}, span{"r", t.key}, span{" to try again", t.muted}))
+		return append(rows, m.emptyRow(span{"Activity not read · ", t.muted}, span{keyOf(doRead), t.key}, span{" to try again", t.muted}))
 	case len(m.log.entries) == 0:
 		return append(rows, m.emptyRow(span{"No activity", t.muted}))
 	case len(shown) == 0:
