@@ -6,7 +6,7 @@ priority: low
 labels: [docs]
 blocked_by: [ACRED-65]
 created: 2026-12-31T20:45:31Z
-updated: 2027-01-02T03:32:28Z
+updated: 2027-01-02T04:45:33Z
 ---
 
 `docs/demo.gif` shows `acred account ls` without the USERNAME column, and `docs/extension-ui.png` shows rows without usernames, both since ACRED-52. Later items change the popup again, so this waits for the last of them that changes its list.
@@ -16,13 +16,13 @@ updated: 2027-01-02T03:32:28Z
 ## Acceptance criteria
 
 - [x] docs/demo.gif and docs/extension-ui.png show what the build shows
-  Evidence: ran 607c664e467c: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task docs:popup && git diff --exit-code -- docs/extension-ui.png docs/extension-all-accounts.png'
+  Evidence: ran f12c39f7a46d: python3 /tmp/acred-audit/t7AP7Y/check.py
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
   Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 607c664e467c: sh -c 'test -z "$(git diff --diff-filter=D --name-only "$(git merge-base main HEAD)" HEAD -- "*_test.go")" && ! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^\+.*t\.(Skip|Skipf|SkipNow)\("'
+  Evidence: ran f12c39f7a46d: sh -c 'test -z "$(git diff --diff-filter=D --name-only dcb0177^1 dcb0177 -- "*_test.go")" && ! git diff dcb0177^1 dcb0177 -- "*_test.go" | grep -E "^\+.*t\.(Skip|Skipf|SkipNow)\(|^-func (Test|Fuzz|Benchmark)"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed 607c664e467c: Read by the supervisor on the landed commit: docs/development.md says what task docs:popup records and needs; the pictures in README and docs/extension-ui.md match their text.
