@@ -41,7 +41,7 @@ func (m *model) View() tea.View {
 	}
 	switch m.screen {
 	case statusScreen:
-		body = m.pageBody("status", m.statusLines())
+		body = m.scrolled(m.statusLines(), m.bodyRows())
 	case accountScreen:
 		if m.panel == nil {
 			body = m.accountBody(height)
@@ -94,7 +94,8 @@ func (m *model) View() tea.View {
 
 // aboveBody is the title, and the blank row below it in a window with room.
 func (m *model) aboveBody() []string {
-	rows := []string{m.titleRow()}
+	title, _ := m.titleRow()
+	rows := []string{title}
 	if m.gap() {
 		rows = append(rows, "")
 	}
@@ -136,24 +137,19 @@ func (m *model) readable() bool {
 	return spansWidth(left) <= m.width-1 || len(m.notice(1<<20, left)) <= m.bodyRows()
 }
 
-// listLayout describes the rows of the list below its title.
+// listLayout describes the rows of the list below the title.
 type listLayout struct {
-	gap    bool // blank row between the screen title and the table
 	rows   int  // visible table rows
 	detail bool // a blank row and two detail rows follow the table
 }
 
 func (m *model) listLayout() listLayout {
-	available := m.height - 4 // title, status, screen title, and table header
+	available := m.height - 3 // title, status, and table header
 	if m.gap() {
 		available--
 	}
 	layout := listLayout{}
 	if len(m.unreadable) > 0 {
-		available--
-	}
-	if available >= 10 {
-		layout.gap = true
 		available--
 	}
 	if available >= 11 {
@@ -162,28 +158,6 @@ func (m *model) listLayout() listLayout {
 	}
 	layout.rows = max(1, available)
 	return layout
-}
-
-// titleRow names the store and the bound browser on every screen, so that
-// nothing goes to one the person cannot see.
-func (m *model) titleRow() string {
-	t := m.theme
-	left := []span{{" ", style{}}, {"acred", t.key}, {"  ", style{}}}
-	if m.storeErr != nil {
-		left = append(left, span{"✗ ", t.failure})
-	}
-	left = append(left, span{m.options.Store, t.strong})
-	switch {
-	case m.tabsErr != nil:
-		left = append(left, span{"   ", style{}}, span{"✗ ", t.failure}, span{"browser", t.strong})
-	case m.browser.Name != "":
-		left = append(left, span{"   ", style{}}, span{m.browser.Name, t.muted})
-	}
-	var right []span
-	if host := m.options.SSHHost; host != "" {
-		right = []span{{"ssh " + host, t.muted}, {" ", style{}}}
-	}
-	return justify(m.width, style{}, left, right)
 }
 
 // column describes one table column. When a table is too wide, ranked
@@ -384,17 +358,7 @@ func (m *model) listBody() []string {
 	layout := m.listLayout()
 	shown := m.visible()
 
-	title := []span{{" ", style{}}, {"accounts", t.strong}}
-	switch {
-	case m.filter.text != "":
-		title = append(title, span{fmt.Sprintf("  %d/%d  /%s", len(shown), len(m.accounts), m.filter.text), t.muted})
-	case m.loaded:
-		title = append(title, span{fmt.Sprintf("  %d", len(shown)), t.muted})
-	}
-	rows := []string{fitSpans(title, m.width, style{})}
-	if layout.gap {
-		rows = append(rows, "")
-	}
+	var rows []string
 	if len(m.unreadable) > 0 {
 		mark := []span{{" ", style{}}, {"▲ ", t.warning}}
 		why := []span{{" · ", t.faint}, {keyOf(doStatus), t.key}, {" says why", t.muted}}
@@ -476,7 +440,7 @@ func unreadableText(unreadable []vault.Unreadable) string {
 	return "cannot read " + strings.Join(names, ", ")
 }
 
-// pageRows is the lines of the status screen that are in view.
+// pageRows is the lines in view of a page that has a title of its own.
 func (m *model) pageRows() int {
 	rows := m.height - 4 // title, status, screen title, and the blank below it
 	if m.gap() {
@@ -486,14 +450,19 @@ func (m *model) pageRows() int {
 }
 
 func (m *model) maxScroll() int {
-	return max(0, len(m.statusLines())-m.pageRows())
+	return max(0, len(m.statusLines())-m.bodyRows())
 }
 
 func (m *model) pageBody(name string, lines []string) []string {
 	title := []span{{" ", style{}}, {name, m.theme.strong}}
-	scroll := clamp(m.scroll, 0, max(0, len(lines)-m.pageRows()))
 	rows := []string{fitSpans(title, m.width, style{}), ""}
-	return append(rows, lines[scroll:min(len(lines), scroll+m.pageRows())]...)
+	return append(rows, m.scrolled(lines, m.pageRows())...)
+}
+
+// scrolled is the lines in view of a page that shows rows of them.
+func (m *model) scrolled(lines []string, rows int) []string {
+	scroll := clamp(m.scroll, 0, max(0, len(lines)-rows))
+	return lines[scroll:min(len(lines), scroll+rows)]
 }
 
 // wrapWords splits text into rows no wider than width cells, after a space or
@@ -653,12 +622,26 @@ func (m *model) statusRow(left []span) string {
 		text := truncateLeft(f.filter.view("▏"), max(1, m.width-2))
 		return fitSpans([]span{{" /", t.key}, {text, t.text}}, m.width, style{})
 	}
+	// What the title has no room for is said here.
+	_, untold := m.titleRow()
 	if m.filtering {
-		text := truncateLeft(m.currentFilter().view("▏"), max(1, m.width-2))
-		return fitSpans([]span{{" /", t.key}, {text, t.text}}, m.width, style{})
+		var right []span
+		if untold != "" {
+			count, _, _ := strings.Cut(untold, " ")
+			right = []span{{count, t.muted}, {" ", style{}}}
+		}
+		text := truncateLeft(m.currentFilter().view("▏"), max(1, m.width-4-spansWidth(right)))
+		return justify(m.width, style{}, []span{{" /", t.key}, {text, t.text}}, right)
 	}
 	var right []span
 	switch {
+	case untold != "":
+		// As much as justify leaves it beside what the left says.
+		count, filter, _ := strings.Cut(untold, " ")
+		if filter != "" {
+			count += " /" + truncateLeft(displayText(filter[1:]), m.width/2-5-len(count))
+		}
+		right = []span{{count, t.muted}}
 	case m.screen == formScreen || m.screen == backupScreen:
 	case m.screen == fileScreen:
 		if f := m.fileView; f.phase == fileList && !f.detail {
@@ -671,7 +654,7 @@ func (m *model) statusRow(left []span) string {
 	case m.screen == activityScreen && len(m.visibleActivity()) > m.listLayout().rows:
 		right = []span{{fmt.Sprintf("%d/%d", m.log.cursor+1, len(m.visibleActivity())), t.faint}}
 	case m.screen == statusScreen && m.maxScroll() > 0:
-		position := fmt.Sprintf("%d%%", (clamp(m.scroll, 0, m.maxScroll())+m.pageRows())*100/len(m.statusLines()))
+		position := fmt.Sprintf("%d%%", (clamp(m.scroll, 0, m.maxScroll())+m.bodyRows())*100/len(m.statusLines()))
 		right = []span{{position, t.faint}}
 	}
 	help := m.keys(keyOf(doActions), "help")

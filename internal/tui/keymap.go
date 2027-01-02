@@ -34,6 +34,7 @@ const (
 	inAccount = onAccount | onPrevious
 	inForm    = onForm | onFormAdd | onFormFrom
 	inFile    = onFileList | onFileDetail
+	onTabs    = onList | onActivity | onStatus
 	onScreens = onList | inAccount | onActivity | onStatus
 	onRows    = onScreens | onPanel | inFile
 	onTyping  = onFilter | inForm | onPicker | onFilePrompt | onFileFilter | onBackup | onActions
@@ -98,8 +99,11 @@ const (
 	doImport
 	doBackup
 	doFilter
+	doAccounts
 	doActivity
 	doStatus
+	doNextScreen
+	doPreviousScreen
 	doRead
 	doBack
 	doQuit
@@ -160,20 +164,23 @@ var catalog = [...]action{
 	doDetail:       {name: "Show detail", words: "view open", keys: []string{"enter"}, on: inFile, item: true},
 	doFix:          {name: "Open what fixes it", words: "refusal account", keys: []string{"enter"}, on: onActivity, item: true},
 
-	doCopyMade: {name: "Copy passphrase", keys: []string{"c"}, on: onMade},
-	doWritten:  {name: "Written down", words: "passphrase write", keys: []string{"y"}, on: onMade},
-	doWrite:    {name: "Write accounts", words: "save import restore", keys: []string{"ctrl+s"}, on: inFile},
-	doAgents:   {name: "Change agents", words: "allow confirm deny", keys: []string{"ctrl+t"}, on: inFile},
-	doAdd:      {name: "Add account", words: "new create", keys: []string{"a"}, on: onList},
-	doImport:   {name: "Import or restore", words: "file csv", keys: []string{"i"}, on: onList},
-	doBackup:   {name: "Back up", words: "backup file", keys: []string{"b"}, on: onList},
-	doFilter:   {name: "Filter", words: "search find", keys: []string{"/"}, on: onList | onActivity | onFileList},
-	doActivity: {name: "Activity", words: "log history", keys: []string{"l"}, on: onList},
-	doStatus:   {name: "Status", words: "doctor checks", keys: []string{"s"}, on: onScreens},
-	doRead:     {name: "Read again", words: "refresh reload", keys: []string{"R"}, on: onScreens},
-	doBack:     {name: "Back", words: "cancel clear close discard", keys: []string{"esc", "ctrl+g"}, on: anywhere},
-	doQuit:     {name: "Quit", words: "exit", keys: []string{"q"}, on: onRows},
-	doQuitNow:  {name: "Quit from anywhere", words: "exit", keys: []string{"ctrl+c"}, on: anywhere},
+	doCopyMade:       {name: "Copy passphrase", keys: []string{"c"}, on: onMade},
+	doWritten:        {name: "Written down", words: "passphrase write", keys: []string{"y"}, on: onMade},
+	doWrite:          {name: "Write accounts", words: "save import restore", keys: []string{"ctrl+s"}, on: inFile},
+	doAgents:         {name: "Change agents", words: "allow confirm deny", keys: []string{"ctrl+t"}, on: inFile},
+	doAdd:            {name: "Add account", words: "new create", keys: []string{"a"}, on: onList},
+	doImport:         {name: "Import or restore", words: "file csv", keys: []string{"i"}, on: onList},
+	doBackup:         {name: "Back up", words: "backup file", keys: []string{"b"}, on: onList},
+	doFilter:         {name: "Filter", words: "search find", keys: []string{"/"}, on: onList | onActivity | onFileList},
+	doAccounts:       {name: "Accounts", words: "list tab", keys: []string{"1"}, on: onTabs},
+	doActivity:       {name: "Activity", words: "log history tab", keys: []string{"2"}, on: onTabs},
+	doStatus:         {name: "Status", words: "doctor checks tab", keys: []string{"3"}, on: onTabs},
+	doNextScreen:     {name: "Next screen", words: "tab", keys: []string{"g t"}, on: onTabs},
+	doPreviousScreen: {name: "Previous screen", words: "tab", keys: []string{"g T"}, on: onTabs},
+	doRead:           {name: "Read again", words: "refresh reload", keys: []string{"R"}, on: onScreens},
+	doBack:           {name: "Back", words: "cancel clear close discard", keys: []string{"esc", "ctrl+g"}, on: anywhere},
+	doQuit:           {name: "Quit", words: "exit", keys: []string{"q"}, on: onRows},
+	doQuitNow:        {name: "Quit from anywhere", words: "exit", keys: []string{"ctrl+c"}, on: anywhere},
 
 	doDown:     {name: "Down", words: "move next", keys: []string{"j", "down", "ctrl+n"}, on: onRows | onFilter | inForm | onPicker | onFileFilter | onActions},
 	doUp:       {name: "Up", words: "move previous", keys: []string{"k", "up", "ctrl+p"}, on: onRows | onFilter | inForm | onPicker | onFileFilter | onActions},

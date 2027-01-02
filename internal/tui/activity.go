@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -20,46 +21,74 @@ type activityLog struct {
 	cursor  int
 	offset  int
 	filter  lineInput
+	run     int  // of the last read
+	unseen  int  // entries, the newest, that came since the screen was left
+	moved   bool // by the person; until then the newest entry is selected
 }
 
 type activityMsg struct {
+	run     int
 	entries []activity.Entry
 	err     error
 }
 
 func (m *model) loadActivity() tea.Cmd {
-	ctx, client := m.ctx, m.client
+	m.log.run++
+	ctx, client, run := m.ctx, m.client, m.log.run
 	return func() tea.Msg {
 		entries, err := client.Activity(ctx)
-		return activityMsg{entries, err}
+		return activityMsg{run, entries, err}
 	}
 }
 
 func (m *model) activityRead(msg activityMsg) {
-	m.log.loaded, m.log.err = true, msg.err
-	if msg.err != nil {
-		m.failed = msg.err
+	if msg.run != m.log.run {
 		return
 	}
+	m.log.loaded, m.log.err = true, msg.err
+	if msg.err != nil {
+		// Elsewhere it takes no place from what the person did there.
+		if m.screen == activityScreen {
+			m.failed = msg.err
+		}
+		return
+	}
+	added := addedEntries(m.log.entries, msg.entries)
 	m.log.entries = msg.entries
+	m.log.unseen = min(m.log.unseen+added, len(msg.entries))
+	if m.log.moved {
+		// The selection stays on its entry.
+		m.log.cursor += len(m.keptActivity(msg.entries[:added]))
+	}
 	m.moveActivity(0)
 }
 
-func (m *model) openActivity() tea.Cmd {
-	m.screen = activityScreen
-	m.log = activityLog{}
-	return m.loadActivity()
+// addedEntries is how many entries of a later read came after those of an
+// earlier one. The record grows at its newest end and is cut at the other.
+func addedEntries(before, after []activity.Entry) int {
+	if len(before) == 0 {
+		return len(after)
+	}
+	for added := range after {
+		n := min(len(before), len(after)-added)
+		if reflect.DeepEqual(before[:n], after[added:added+n]) {
+			return added
+		}
+	}
+	return len(after)
 }
 
 // visibleActivity is the entries that the filter keeps, by what their columns
 // say.
-func (m *model) visibleActivity() []activity.Entry {
+func (m *model) visibleActivity() []activity.Entry { return m.keptActivity(m.log.entries) }
+
+func (m *model) keptActivity(entries []activity.Entry) []activity.Entry {
 	want := strings.ToLower(m.log.filter.text)
 	if want == "" {
-		return m.log.entries
+		return entries
 	}
 	var kept []activity.Entry
-	for _, e := range m.log.entries {
+	for _, e := range entries {
 		texts := append([]string{e.Client, e.ClientName, e.Operation, e.Alias, e.Origin, e.Frame, e.Result}, e.Fields...)
 		if slices.ContainsFunc(texts, func(text string) bool {
 			return strings.Contains(strings.ToLower(text), want)
@@ -71,6 +100,7 @@ func (m *model) visibleActivity() []activity.Entry {
 }
 
 func (m *model) moveActivity(delta int) {
+	m.log.moved = m.log.moved || delta != 0
 	m.log.cursor = clamp(m.log.cursor+delta, 0, max(0, len(m.visibleActivity())-1))
 }
 
@@ -180,17 +210,7 @@ func (m *model) activityBody() []string {
 	layout := m.listLayout()
 	shown := m.visibleActivity()
 
-	title := []span{{" ", style{}}, {"activity", t.strong}}
-	switch {
-	case m.log.filter.text != "":
-		title = append(title, span{fmt.Sprintf("  %d/%d  /%s", len(shown), len(m.log.entries), m.log.filter.text), t.muted})
-	case m.log.loaded:
-		title = append(title, span{fmt.Sprintf("  %d", len(shown)), t.muted})
-	}
-	rows := []string{fitSpans(title, m.width, style{})}
-	if layout.gap {
-		rows = append(rows, "")
-	}
+	var rows []string
 	switch {
 	case !m.log.loaded:
 		return append(rows, m.emptyRow(span{"Reading activity…", t.muted}))

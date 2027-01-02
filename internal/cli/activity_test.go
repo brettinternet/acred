@@ -212,7 +212,7 @@ func TestActivityOfAFollowedSignIn(t *testing.T) {
 			continue
 		}
 		got = append(got, fmt.Sprintf("%s %s %s %v", e.Origin, strings.Join(e.Fields, ","), e.Result, e.Submitted))
-		if agentRefusal(e) {
+		if e.AgentRefused() {
 			t.Errorf("%s is a refusal", e.Result)
 		}
 	}

@@ -135,7 +135,7 @@ func TestTUIMakesAnAccountFromAnItem(t *testing.T) {
 					}
 				}
 			}
-			send("accounts")
+			send("Accounts")
 			send("TOTP", "a")
 			// To the username, then past its own sources to the manager.
 			send("Password", "\t", "\t")

@@ -259,9 +259,9 @@ func newModel(ctx context.Context, options Options) *model {
 	return m
 }
 
-// Init reads the store and the tabs.
+// Init reads the store, the tabs, and the record of activity.
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.loadAccounts(), m.loadTabs(), tabsTick())
+	return tea.Batch(m.loadAccounts(), m.loadTabs(), m.loadActivity(), tabsTick())
 }
 
 func tabsTick() tea.Cmd {
@@ -470,6 +470,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.screen != accountScreen || m.actions != nil {
 		m.conceal()
 	}
+	// However the person came to it, they see the entries there.
+	if m.screen == activityScreen {
+		m.log.unseen = 0
+	}
 	if tick := m.tick(); tick != nil {
 		cmd = tea.Batch(cmd, tick)
 	}
@@ -532,16 +536,16 @@ func (m *model) run(id actionID, key, text string) tea.Cmd {
 	switch id {
 	case doRead:
 		// An open account that was not read is read again after the store.
-		cmd := tea.Batch(m.loadAccounts(), m.loadTabs())
-		if m.screen == activityScreen {
-			cmd = tea.Batch(cmd, m.loadActivity())
+		return tea.Batch(m.loadAccounts(), m.loadTabs(), m.loadActivity())
+	case doAccounts, doActivity, doStatus:
+		return m.openTab(tabScreens[id])
+	case doNextScreen, doPreviousScreen:
+		step := 1
+		if id == doPreviousScreen {
+			step = len(tabs) - 1
 		}
-		return cmd
-	case doStatus:
-		if m.screen != statusScreen {
-			m.screen, m.scroll = statusScreen, 0
-		}
-		return nil
+		at := slices.IndexFunc(tabs[:], func(tab actionID) bool { return tabScreens[tab] == m.screen })
+		return m.openTab(tabScreens[tabs[(at+step)%len(tabs)]])
 	case doBack:
 		m.back()
 		return nil
@@ -552,7 +556,7 @@ func (m *model) run(id actionID, key, text string) tea.Cmd {
 	case activityScreen:
 		return m.activityKey(id)
 	case statusScreen:
-		if delta, ok := moves(id, m.pageRows()); ok {
+		if delta, ok := moves(id, m.bodyRows()); ok {
 			m.scroll = clamp(clamp(m.scroll, 0, m.maxScroll())+delta, 0, m.maxScroll())
 		}
 		return nil
@@ -584,8 +588,6 @@ func (m *model) listKey(id actionID) tea.Cmd {
 	switch id {
 	case doFilter:
 		m.filtering = true
-	case doActivity:
-		return m.openActivity()
 	case doAdd:
 		return m.openForm(nil)
 	case doImport:

@@ -242,7 +242,7 @@ func TestListNamesWhatCannotBeRead(t *testing.T) {
 		}
 	}
 	long := start(t, &fakeClient{unreadable: []vault.Unreadable{{Name: strings.Repeat("n", 64)}}})
-	if text := screenText(long); !strings.Contains(text, "nnn… · s says why") {
+	if text := screenText(long); !strings.Contains(text, "nnn… · 3 says why") {
 		t.Errorf("a long name:\n%s", text)
 	}
 }
@@ -284,7 +284,7 @@ func TestStoreIsReadOnlyAtTheStartAndOnR(t *testing.T) {
 		_, cmd := m.Update(tabsTickMsg{})
 		drive(t, m, cmd)
 	}
-	press(t, m, "j", "s", "?", "esc", "esc", "/", "m", "enter", "esc")
+	press(t, m, "j", "3", "?", "esc", "esc", "/", "m", "enter", "esc")
 	if client.reads != 2 {
 		t.Fatalf("the store was read %d times before R", client.reads)
 	}
@@ -321,7 +321,7 @@ func TestStatusOpensWhenTheStoreFailsAtTheStart(t *testing.T) {
 		t.Fatalf("the checks were told %v", client.told)
 	}
 	text := screenText(m)
-	for _, want := range []string{"status", "✗ store  store_denied", "the keyring is locked", "fix: run --unlock --now"} {
+	for _, want := range []string{"[Status] ✗", "✗ store  store_denied", "the keyring is locked", "fix: run --unlock --now"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}
@@ -345,7 +345,7 @@ func TestHiddenCharactersAreEscaped(t *testing.T) {
 	})
 	m.client.(*fakeClient).values = []Value{{Name: hostile, Value: hostile}}
 	m.client.(*fakeClient).secrets = map[string]Revealed{hostile: {Value: hostile, Secret: true}}
-	for _, keys := range [][]string{nil, {"enter"}, {"v"}, {"esc", "/", "a", "enter"}, {"s"}} {
+	for _, keys := range [][]string{nil, {"enter"}, {"v"}, {"esc", "/", "a", "enter"}, {"3"}} {
 		press(t, m, keys...)
 		view := m.View().Content
 		for _, raw := range []string{"\x1b]", "\x1b[2J", "\x07", "\u202e", "\u200b"} {
@@ -374,8 +374,8 @@ func TestEveryRowFits(t *testing.T) {
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ASCII} {
 		for _, size := range [][2]int{{80, 24}, {40, 12}, {24, 8}} {
 			for name, keys := range map[string][]string{
-				"list": nil, "second": {"j"}, "filter": {"/", "a"}, "status": {"s"},
-				"status end": {"s", "G"}, "actions": {"?"}, "actions end": {"?", "ctrl+p", "ctrl+n", "ctrl+n"},
+				"list": nil, "second": {"j"}, "filter": {"/", "a"}, "status": {"3"}, "activity": {"2"}, "filtered": {"/", "a", "enter"},
+				"status end": {"3", "G"}, "actions": {"?"}, "actions end": {"?", "ctrl+p", "ctrl+n", "ctrl+n"},
 				"actions of an account": {"j", "enter", ":"},
 				"account":               {"enter"}, "account shown": {"enter", "j", "v"}, "account copied": {"enter", "j", "y"},
 			} {
@@ -554,7 +554,7 @@ func TestSecretsDoNotStay(t *testing.T) {
 			t.Fatalf("%s is still shown:\n%s", tc.field, screenText(m))
 		}
 	}
-	for _, leave := range [][]string{{"?", "esc"}, {"s", "esc", "enter"}, {"esc", "enter"}} {
+	for _, leave := range [][]string{{"?", "esc"}, {"esc", "3", "1", "enter"}, {"esc", "enter"}} {
 		m.account.cursor = 1
 		press(t, m, "v")
 		if !drawn(password) {
