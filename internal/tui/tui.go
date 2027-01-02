@@ -661,6 +661,13 @@ func (m *model) answer(id actionID) tea.Cmd {
 // unwatched elsewhere.
 func (m *model) awaitingChecks() bool { return m.checking && m.screen == statusScreen }
 
+// escCancels reports that esc cancels what runs, as back does, and neither goes
+// back nor closes what is over the screen.
+func (m *model) escCancels() bool {
+	return m.place()&onScreens != 0 && (m.screen == accountScreen && m.revealing != nil && !m.revealing.cancelled ||
+		m.filling != nil && !m.filling.cancelled || m.reading || m.awaitingChecks())
+}
+
 // back cancels what runs and is waited for, else goes back, else clears the
 // filter.
 func (m *model) back() {

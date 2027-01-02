@@ -146,7 +146,8 @@ var catalog = [...]action{
 	doCopyUsername: {name: "Copy username", words: "user email", keys: []string{"u"}, on: inAccount, item: true, opens: true},
 	doCopyPassword: {name: "Copy password", keys: []string{"p"}, on: inAccount, item: true, opens: true},
 	doCopyCode:     {name: "Copy TOTP code", words: "2fa otp mfa", keys: []string{"t"}, on: inAccount, item: true, opens: true},
-	doShow:         {name: "Show value", words: "reveal hide", keys: []string{"v"}, on: onAccount, item: true},
+	// Not found by "hide": the list hides what is shown, so it only ever shows.
+	doShow:         {name: "Show value", words: "reveal", keys: []string{"v"}, on: onAccount, item: true},
 	doShowPassword: {name: "Show password", words: "reveal", as: doShow, on: inAccount, item: true, opens: true},
 	doShowCode:     {name: "Show TOTP code", words: "2fa otp mfa reveal", as: doShow, on: inAccount, item: true, opens: true},
 	doPrevious:     {name: "Previous passwords", words: "old history", keys: []string{"enter", "y", "v"}, on: onPrevious, item: true},

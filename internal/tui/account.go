@@ -562,8 +562,7 @@ func (m *model) revealingSpans() []span {
 		text = "Reading " + what + "…"
 	}
 	spans := []span{{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}, {text, t.text}}
-	// With the panel open, esc closes that first.
-	if !r.cancelled && m.panel == nil {
+	if !r.cancelled && m.escCancels() {
 		spans = append(spans, span{"  ", style{}}, span{keyOf(doBack), t.key}, span{" cancel", t.muted})
 	}
 	return spans

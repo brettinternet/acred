@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -607,7 +608,11 @@ func (m *model) statusLeft() []span {
 		left := fmt.Sprintf(" · clears in %ds", secondsUntil(m.now(), m.copied.until))
 		return []span{{" ✓ ", t.success}, {m.copied.text + left, t.text}}
 	case m.reading:
-		return []span{{" Reading the store… ", t.muted}, {keyOf(doBack), t.key}, {" cancel", t.muted}}
+		spans := []span{{" Reading the store… ", t.muted}}
+		if m.escCancels() {
+			spans = append(spans, m.keys(keyOf(doBack), "cancel")...)
+		}
+		return spans
 	case m.storeErr != nil:
 		return m.failureSpans(m.storeErr)
 	case m.tabsErr != nil:
@@ -670,8 +675,14 @@ func (m *model) statusRow(left []span) string {
 		right = []span{{position, t.faint}}
 	}
 	help := m.keys(keyOf(doActions), "help")
-	// What esc does. While a fill or a read of the store runs, the line says so
-	// on the left.
+	// What esc does, which the left may say already.
+	back := []string{keyOf(doBack), "back"}
+	if m.escCancels() {
+		back[1] = "cancel"
+		if slices.ContainsFunc(left, func(s span) bool { return s.text == keyOf(doBack) }) {
+			back = nil
+		}
+	}
 	switch {
 	case m.ask != nil:
 		help, right = nil, nil
@@ -694,7 +705,7 @@ func (m *model) statusRow(left []span) string {
 	case m.screen == accountScreen && (m.revealing != nil || m.filling != nil):
 		help = nil
 	case m.screen == accountScreen:
-		pairs := []string{keyOf(doCopy), "copy", keyOf(doShow), "show", keyOf(doBack), "back"}
+		pairs := []string{keyOf(doCopy), "copy", keyOf(doShow), "show"}
 		v, ok := m.account.selected()
 		switch {
 		case ok && v.Name == "":
@@ -702,15 +713,15 @@ func (m *model) statusRow(left []span) string {
 			if m.account.opened {
 				does = "close"
 			}
-			pairs = []string{keyOf(doPrevious), does, keyOf(doBack), "back"}
+			pairs = []string{keyOf(doPrevious), does}
 		case ok && m.account.usable(v):
 			pairs = append([]string{keyOf(doUseAgain), "use again"}, pairs...)
 			// Where they do not all fit, esc, which goes back everywhere, is left out.
-			if spansWidth(m.keys(pairs...))+4 > m.width {
-				pairs = pairs[:len(pairs)-2]
+			if spansWidth(m.keys(append(pairs, back...)...))+4 > m.width {
+				back = nil
 			}
 		}
-		help = m.keys(pairs...)
+		help = m.keys(append(pairs, back...)...)
 	case m.filling != nil:
 		if m.screen != listScreen {
 			help = nil
@@ -722,18 +733,14 @@ func (m *model) statusRow(left []span) string {
 			help = with
 		}
 	case m.screen == activityScreen:
-		help = m.keys(keyOf(doBack), "back")
+		help = m.keys(back...)
 		if shown := m.visibleActivity(); len(shown) > 0 {
 			if account, site := m.fix(shown[m.log.cursor]); account != nil || site != "" {
-				help = m.keys(keyOf(doFix), "open", keyOf(doBack), "back")
+				help = m.keys(append([]string{keyOf(doFix), "open"}, back...)...)
 			}
 		}
-	case m.reading:
-		help = nil
-	case m.awaitingChecks():
-		help = m.keys(keyOf(doBack), "cancel")
 	default:
-		help = m.keys(keyOf(doBack), "back")
+		help = m.keys(back...)
 	}
 	if len(right) > 0 && help != nil {
 		help = append([]span{{"   ", style{}}}, help...)

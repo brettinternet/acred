@@ -414,7 +414,7 @@ func (m *model) fillingSpans() []span {
 	}
 	mark := span{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}
 	after := []span{{fmt.Sprintf(" · %ds", int(time.Since(f.started).Seconds())), t.text}}
-	if !f.cancelled {
+	if !f.cancelled && m.escCancels() {
 		after = append(after, span{"  ", style{}}, span{keyOf(doBack), t.key}, span{" cancel", t.muted})
 	}
 	room := m.width - 1 - spansWidth(after) - spansWidth([]span{mark, {what, t.text}})

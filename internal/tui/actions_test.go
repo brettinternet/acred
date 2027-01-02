@@ -165,3 +165,64 @@ func TestSequencesAndTheKeysOfBl(t *testing.T) {
 		t.Fatal("ctrl+c after g does not quit")
 	}
 }
+
+// The list hides what was shown, so an action that is found by "hide" must not
+// put the secret on the screen again.
+func TestHideShowsNoSecret(t *testing.T) {
+	const password = "made-up-password" // gitleaks:allow (test fixture)
+	m := start(t, &fakeClient{
+		accounts: accounts(t, "github"),
+		values:   []Value{{Name: "username", Value: "ann"}, {Name: "password", Secret: true}},
+		secrets:  map[string]Revealed{"password": {Value: password, Secret: true}},
+	})
+	press(t, m, "enter", "j", "v")
+	if text := screenText(m); !strings.Contains(text, password) {
+		t.Fatalf("not shown:\n%s", text)
+	}
+	press(t, m, append([]string{"?"}, letters("hide")...)...)
+	for range m.actionRows() {
+		press(t, m, "enter")
+		if text := screenText(m); m.shown != nil || strings.Contains(text, password) {
+			t.Fatalf("shown again:\n%s", text)
+		}
+		if m.actions == nil {
+			press(t, m, append([]string{"?"}, letters("hide")...)...)
+		}
+		press(t, m, "ctrl+n")
+	}
+}
+
+// The status line names esc once, for what it does now.
+func TestEscIsNamedOnceForWhatItDoes(t *testing.T) {
+	fills := func(m *model) { m.filling = &filling{cancel: func() {}, started: time.Now()} }
+	reads := func(m *model) { m.reading, m.cancelRead = true, func() {} }
+	copies := func(m *model) { m.copied = &copied{text: "Copied", until: m.now().Add(time.Minute)} }
+	for name, tc := range map[string]struct {
+		keys []string
+		runs []func(*model)
+		want string
+	}{
+		"a fill":                      {nil, []func(*model){fills}, "esc cancel"},
+		"a fill in an account":        {[]string{"enter"}, []func(*model){fills}, "esc cancel"},
+		"a fill under the list":       {[]string{"?"}, []func(*model){fills}, "esc close"},
+		"a fill by a backup":          {[]string{"b"}, []func(*model){fills, copies}, "esc back"},
+		"a read":                      {nil, []func(*model){reads}, "esc cancel"},
+		"a read in an account":        {[]string{"enter"}, []func(*model){reads}, "esc cancel"},
+		"a read in activity":          {[]string{"l"}, []func(*model){reads}, "esc cancel"},
+		"a read in status":            {[]string{"s"}, []func(*model){reads}, "esc cancel"},
+		"a read under the list":       {[]string{"?"}, []func(*model){reads}, "esc close"},
+		"a read under the options":    {[]string{"F"}, []func(*model){reads}, "esc back"},
+		"a read and a copy":           {[]string{"enter"}, []func(*model){reads, copies}, "esc cancel"},
+		"nothing that runs, and back": {[]string{"enter"}, nil, "esc back"},
+	} {
+		m := start(t, &fakeClient{accounts: accounts(t, "github"), values: []Value{{Name: "username", Value: "ann"}}})
+		press(t, m, tc.keys...)
+		for _, run := range tc.runs {
+			run(m)
+		}
+		lines := strings.Split(screenText(m), "\n")
+		if line := lines[len(lines)-1]; strings.Count(line, "esc") != 1 || !strings.Contains(line, tc.want) {
+			t.Errorf("%s: %q, want %q once", name, line, tc.want)
+		}
+	}
+}
