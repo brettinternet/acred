@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -103,6 +104,36 @@ func (h *harness) guardSecrets(t *testing.T) {
 }
 
 var passwordAndCode = []string{"password", "totp"}
+
+// The page to open can say which tenant an account is of, and only a person is
+// told it.
+func TestAgentsAreNotGivenThePage(t *testing.T) {
+	h := newHarness(t)
+	err := (&vault.Service{Store: h.store}).Save(t.Context(), vault.Account{
+		Alias: "work", Origins: []string{"https://example.com"}, Username: "ann", Password: testPassword,
+		Page: "https://example.com/tenant-login", CreatedVia: vault.CreatedViaCLI,
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsonList, _ := h.run(t, ExitOK, "account", "list", "--json")
+	piped, _ := h.run(t, ExitOK, "account", "list")
+	s := serveMCP(t, h.deps)
+	listed := s.call(t, false, "list_accounts", nil)
+	// A fill with no tab to fill names the sites.
+	h.browser.pages = nil
+	refused := s.fail(t, "fill", map[string]any{"alias": "work"})
+	for of, got := range map[string]string{
+		"--json": jsonList, "piped": piped, "list_accounts": listed, "fill": fmt.Sprintf("work %+v", refused),
+	} {
+		if !strings.Contains(got, "work") || strings.Contains(got, "tenant") {
+			t.Errorf("%s = %s", of, got)
+		}
+	}
+	if refused.Code != acrederr.NoMatchingTab {
+		t.Errorf("fill = %+v", refused)
+	}
+}
 
 func TestAgentsDeny(t *testing.T) {
 	h := newHarness(t)
