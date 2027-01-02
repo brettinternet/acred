@@ -7,7 +7,7 @@ priority: low
 labels: [security]
 blocked_by: [ACRED-71]
 created: 2027-01-01T01:33:05Z
-updated: 2027-01-01T03:36:12Z
+updated: 2027-01-02T03:37:39Z
 ---
 
 The help of `acred account edit` says of `--agents` that none of it stops an agent with a shell. It leaves out an agent that debugs a browser with the acred extension, which can work the popup as a person, as `docs/design.md` says and as the verification of ACRED-71 reproduced for `acred mcp --account`.
@@ -23,8 +23,8 @@ The help of `acred account edit` says of `--agents` that none of it stops an age
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 40e3c397d388: mise exec -- bl heartbeat --session sup-01a2cd58-acred-109 -- mise exec -- task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 40e3c397d388: bash -c 'b="$(git merge-base main HEAD)"; test -z "$(git diff --name-only "$b" HEAD -- "*_test.go")"'
+  Evidence: ran c7723d2804b9: git diff --quiet '34ae833^1' 34ae833 -- '*_test.go'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: ran 40e3c397d388: bash -c 'set -o pipefail; for f in README.md docs/design.md internal/cli/account.go; do tr "\n" " " < $f | tr -s " " | grep -qE "debugs (a|the) browser" || exit 1; done; ! grep -n "None of this stops an agent with a shell" internal/cli/account.go'

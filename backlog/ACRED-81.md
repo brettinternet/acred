@@ -9,7 +9,7 @@ blocked_by: [ACRED-41, ACRED-49]
 related: [ACRED-40, ACRED-49]
 files: [extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:44:03Z
-updated: 2027-01-01T11:48:41Z
+updated: 2027-01-02T03:41:36Z
 ---
 
 Put "Open in window" in the popup's header on every view, as a small icon button, in place of the button in the form.
@@ -34,17 +34,17 @@ Keeping drafts, and a window that stays on top.
 ## Acceptance criteria
 
 - [x] The header of every view of the popup has a button that opens the same view in a window, by mouse and by keyboard
-  Evidence: ran 6114acad16cc: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run 'TestOpenInWindow|TestFormInAWindow|TestWindow|Scan|Popup' -v ./internal/e2e/
+  Evidence: ran c7723d2804b9: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -overlay /tmp/acred-audit/Sdu4YY/overlay.json -tags browser -count=1 -run '^TestProbeEveryView$' ./internal/e2e/
 - [x] The window is given the site and the name only, and nothing that was typed in the popup
-  Evidence: ran 6114acad16cc: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run 'TestOpenInWindow|TestFormInAWindow|TestWindow|Scan|Popup' -v ./internal/e2e/
+  Evidence: ran c7723d2804b9: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -overlay /tmp/acred-audit/Sdu4YY/overlay.json -tags browser -count=1 -run '^TestProbeEveryView$' ./internal/e2e/
 - [x] docs/extension-ui.md shows the button and says what happens with the browser fullscreen
   Evidence: ran 6114acad16cc: rg -q 'Open in window|With the browser fullscreen' docs/extension-ui.md # docs/extension-ui.md "Open in window" section shows the icon button; fullscreen: opens as a fullscreen window of its own (hand check 2026-12-31; not re-checked by hand)
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 6114acad16cc: mise exec -- task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 6114acad16cc: git diff --exit-code --diff-filter=DMR main...HEAD -- '*_test.go' # no test file of main deleted or renamed; no existing test of main modified
+  Evidence: ran c7723d2804b9: git diff --exit-code --diff-filter=DMR '83f457b^1' 83f457b -- '*_test.go'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: ran 6114acad16cc: rg -q 'open any view of the popup in a window' docs/design.md # docs/extension-ui.md and docs/design.md describe the built behavior; README and command help do not mention it

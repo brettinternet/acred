@@ -6,7 +6,7 @@ priority: low
 labels: [docs]
 blocked_by: [ACRED-65]
 created: 2026-12-31T20:45:31Z
-updated: 2027-01-01T17:44:40Z
+updated: 2027-01-02T03:32:28Z
 ---
 
 `docs/demo.gif` shows `acred account ls` without the USERNAME column, and `docs/extension-ui.png` shows rows without usernames, both since ACRED-52. Later items change the popup again, so this waits for the last of them that changes its list.
@@ -21,7 +21,7 @@ updated: 2027-01-01T17:44:40Z
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 607c664e467c: mise exec -- task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran 607c664e467c: sh -c 'test -z "$(git diff --diff-filter=D --name-only "$(git merge-base main HEAD)" HEAD -- "*_test.go")" && ! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^\+.*t\.(Skip|Skipf|SkipNow)\("'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

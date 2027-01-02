@@ -5,7 +5,7 @@ status: done
 type: bug
 priority: low
 created: 2027-01-01T02:56:40Z
-updated: 2027-01-01T03:37:30Z
+updated: 2027-01-02T03:37:07Z
 ---
 
 Two small things about the questions of `account add`, found by the last verifier of ACRED-56.
@@ -22,8 +22,8 @@ Two small things about the questions of `account add`, found by the last verifie
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran cefc2e503962: mise exec -- task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran cefc2e503962: sh -c 'test "$(git diff --numstat "$(git merge-base main HEAD)" HEAD -- "*_test.go" | awk "{d+=\$2} END {print d+0}")" = 0'
+  Evidence: ran c7723d2804b9: sh -c 'd=$(git diff c75edb1^1 c75edb1 -- "*_test.go") && test -n "$d" && ! printf "%s\n" "$d" | grep -qE "^-([^-]|$)|^\+.*\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed cefc2e503962: Read by the supervisor: the changed paragraph of docs/design.md matches replaceQuestion and what declining each question does.

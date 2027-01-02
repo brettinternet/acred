@@ -5,7 +5,7 @@ status: done
 type: bug
 priority: medium
 created: 2027-01-01T04:03:51Z
-updated: 2027-01-01T04:26:36Z
+updated: 2027-01-02T03:33:08Z
 ---
 
 A browser test sometimes fails before it begins, with `signal: killed` and no more. `SkipWithoutExtensions` in `internal/chrometest/extension.go` runs the browser with `--version` for every test, and something kills that process.
@@ -27,7 +27,7 @@ A browser test sometimes fails before it begins, with `signal: killed` and no mo
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 0f7a3e8eab1b: mise exec -- task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran 0f7a3e8eab1b: sh -c 'set -eu; base=$(git merge-base main HEAD); git diff --stat "$base" HEAD; [ -z "$(git diff --name-only "$base" HEAD -- "*_test.go")" ]; [ "$(git grep -c "t\.Skip" "$base" -- internal/chrometest | cut -d: -f2-)" = "$(git grep -c "t\.Skip" HEAD -- internal/chrometest | cut -d: -f2-)" ]'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

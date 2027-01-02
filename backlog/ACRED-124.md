@@ -5,7 +5,7 @@ status: done
 type: bug
 priority: low
 created: 2027-01-01T04:34:30Z
-updated: 2027-01-01T05:36:10Z
+updated: 2027-01-02T03:54:27Z
 ---
 
 A page that makes very many passkey requests at once keeps a call of acred busy far past the 5 seconds that a page is given.
@@ -19,13 +19,13 @@ A page that makes very many passkey requests at once keeps a call of acred busy 
 ## Acceptance criteria
 
 - [x] A page with thousands of waiting passkey requests is refused within the time limit of one call, over CDP and the extension
-  Evidence: ran ca3d2d7afa56: bash -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPasskeyManyRequestsAreRefused\$" ./internal/fill/ 2>&1); code=$?; echo "$out"; test $code = 0 && test "$(echo "$out" | grep -c -- "--- PASS: TestPasskeyManyRequestsAreRefused/")" = 6'
+  Evidence: ran c7723d2804b9: bash -c 'out=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestPasskeyManyRequestsAreRefused\$" ./internal/fill/ 2>&1); code=$?; echo "$out"; test $code = 0 && test "$(echo "$out" | grep -c -- "--- PASS: TestPasskeyManyRequestsAreRefused/")" = 6'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran ca3d2d7afa56: mise exec task -- task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran ca3d2d7afa56: bash -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go"); test -n "$d" && ! echo "$d" | grep -E "^-func Test|^\+.*\.Skip"'
+  Evidence: ran c7723d2804b9: bash -c 'd=$(git diff 5d5cd84^1 5d5cd84 -- "*_test.go"); test -n "$d" && ! echo "$d" | grep -E "^-func Test|^\+.*\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed ca3d2d7afa56: Read by the supervisor at 2202f8f: the two bullets on one waiting request in docs/design.md against passkey.go and passkey.js.

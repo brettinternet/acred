@@ -5,7 +5,7 @@ status: done
 type: bug
 priority: low
 created: 2027-01-01T00:50:10Z
-updated: 2027-01-01T03:45:24Z
+updated: 2027-01-02T03:37:07Z
 ---
 
 For a site over http on another computer, the popup says to use `acred account add`. That command refuses too without `--allow-http`, and says so only then.
@@ -19,13 +19,13 @@ For a site over http on another computer, the popup says to use `acred account a
 ## Acceptance criteria
 
 - [x] Following what the popup says for an http site on another computer saves the account without a second refusal
-  Evidence: ran 3cf75bbbf302: sh -c 'mise exec -- go test ./internal/cli -count=1 -run "^TestExtensionSaveHTTPSiteCommand$" -v 2>&1 | grep -c -- "--- PASS: TestExtensionSaveHTTPSiteCommand/" | grep -qx 3'
+  Evidence: ran c7723d2804b9: sh -c 'mise exec -- go test ./internal/cli -count=1 -run "^TestExtensionSaveHTTPSiteCommand$" -v | grep -c -- "--- PASS: TestExtensionSaveHTTPSiteCommand/" | grep -qx 3'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 3cf75bbbf302: mise exec -- task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 3cf75bbbf302: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -qE "^-([^-]|$)|^\+.*\.Skip"'
+  Evidence: ran c7723d2804b9: sh -c 'd=$(git diff 6eaa163^1 6eaa163 -- "*_test.go") && test -n "$d" && ! printf "%s\n" "$d" | grep -qE "^-([^-]|$)|^\+.*\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
   Evidence: claimed 3cf75bbbf302: Read by the supervisor: docs/extension-ui.md and docs/design.md match httpSite and checkSites; no command help changes.

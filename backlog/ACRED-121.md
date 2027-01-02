@@ -5,7 +5,7 @@ status: done
 type: bug
 priority: low
 created: 2027-01-01T04:05:18Z
-updated: 2027-01-01T05:55:01Z
+updated: 2027-01-02T03:55:36Z
 ---
 
 When an account is withheld from an agent because it changed during the call, the message that takes the place of the error says less than acred knows, or something that did not happen.
@@ -24,12 +24,12 @@ By the verifier of ACRED-103, by trying it, with `withheld` in `internal/fill/fi
 ## Acceptance criteria
 
 - [x] The message for a withheld account says that the form was submitted or that values may be in the page only where that may be so
-  Evidence: ran 3b0345940ce8: sh -c 'mise exec -- go test ./internal/fill/ -count=1 -v -run "Withheld|AccountGone|DeniedAccount|PasskeyNotUndone|PasskeyAccountDenied|PasskeyPutBack|AfterDetection"'
+  Evidence: ran c7723d2804b9: sh -c 'mise exec -- go test -count=1 -run "Withheld|AccountGone|DeniedAccount|PasskeyNotUndone|PasskeyAccountDenied|PasskeyPutBack|AfterDetection" ./internal/fill/ && mise exec -- go test -overlay /tmp/acred-audit/epcZi7/overlay.json -count=1 -run "^(TestAssertPage|TestAssertSlow)\$" ./internal/cli/'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 3b0345940ce8: mise exec -- task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran 3b0345940ce8: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip(Now|f)?\("'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

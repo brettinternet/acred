@@ -6,7 +6,7 @@ type: bug
 priority: low
 blocked_by: [ACRED-126, ACRED-49]
 created: 2027-01-01T06:14:07Z
-updated: 2027-01-01T08:12:29Z
+updated: 2027-01-02T03:34:06Z
 ---
 
 An edit says of every value what a save does with it, but not of the account's tokens.
@@ -25,7 +25,7 @@ An edit says of every value what a save does with it, but not of the account's t
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 0cec72580cb9: mise exec -- task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran 0cec72580cb9: bash -c 'set -o pipefail; git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | awk "/^-.*func Test/ || /^[+].*t[.]Skip/ {bad=1} END {exit bad}"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

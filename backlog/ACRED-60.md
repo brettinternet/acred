@@ -9,7 +9,7 @@ parent: ACRED-51
 blocked_by: [ACRED-49]
 files: [extension/, internal/e2e/, docs/]
 created: 2026-12-31T18:05:39Z
-updated: 2027-01-01T09:19:55Z
+updated: 2027-01-02T03:36:24Z
 ---
 
 Read the QR code that a site shows when a person turns on two-factor sign-in, and put it in the account's form.
@@ -47,18 +47,18 @@ The check that needs a person is a `Human:` entry of ACRED-51, named for this it
 ## Acceptance criteria
 
 - [x] With the site's QR code in view, Scan fills the TOTP secret, and the saved account signs in with codes from it
-  Evidence: ran c1fe5964b837: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v -run "^TestPersonScans(TOTP|InAWindow|AQRCode)$" ./internal/e2e/ | tee /dev/stderr | grep -c -- "^--- PASS: TestPersonScans" | grep -qx 3'
+  Evidence: ran c7723d2804b9: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -v -run "^TestPersonScans(TOTP|InAWindow|AQRCode)$" ./internal/e2e/ | tee /dev/stderr | grep -c -- "^--- PASS: TestPersonScans" | grep -qx 3'
 - [x] With no code, or several, the form says so and is not changed
-  Evidence: ran c1fe5964b837: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v -run "^TestPersonScansTOTP$" ./internal/e2e/ | tee /dev/stderr | grep -q -- "^--- PASS: TestPersonScansTOTP"'
+  Evidence: ran c7723d2804b9: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -v -run "^TestPersonScansTOTP$" ./internal/e2e/ | tee /dev/stderr | grep -q -- "^--- PASS: TestPersonScansTOTP"'
 - [x] Scan is left out where the browser cannot read QR codes
-  Evidence: ran c1fe5964b837: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v -run "^TestScanIsLeftOut$" ./internal/e2e/ | tee /dev/stderr | grep -q -- "^--- PASS: TestScanIsLeftOut"'
+  Evidence: ran c7723d2804b9: sh -c 'CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -v -run "^TestScanIsLeftOut$" ./internal/e2e/ | tee /dev/stderr | grep -q -- "^--- PASS: TestScanIsLeftOut"'
 - [x] The picture and what was read leave memory with the form, and are never sent, logged, or stored
-  Evidence: ran c1fe5964b837: sh -c '! grep -nE "sendMessage|storage|console|connect|fetch|postMessage" extension/scan.ts && test "$(grep -c "codes(" extension/form.ts)" = 1 && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -tags browser -count=1 -v -run "^TestPersonScans(TOTP|InAWindow)$" ./internal/e2e/ | tee /dev/stderr | grep -c -- "^--- PASS: TestPersonScans" | grep -qx 2' # Tests assert the URI and secret are in no address, storage, or worker state, and the form is emptied on leaving; scan.ts has no message, storage, or log call, and form.ts's Scan press is its only caller.
+  Evidence: ran c7723d2804b9: sh -c '! grep -nE "sendMessage|storage|console|connect|fetch|postMessage" extension/scan.ts && test "$(grep -c "codes(" extension/form.ts)" = 1 && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -overlay /tmp/acred-audit/cmfX07/overlay.json -tags browser -count=1 -v -run "^(TestPersonScansTOTP|TestPersonScansInAWindow|TestProbeHeap)$" ./internal/e2e/ | tee /dev/stderr | grep -cE -- "^--- PASS: (TestPersonScans|TestProbeHeap)" | grep -qx 3'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran c1fe5964b837: mise exec -- bl heartbeat --session sup-01a2cd58-acred-60 -- task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran c1fe5964b837: sh -c 'test -z "$(git diff --diff-filter=D --name-only "$(git merge-base main HEAD)" HEAD)" && ! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test"' # No test removed; popup_test.go's Tab count to Save now starts at the TOTP input, past Scan, and keeps its assertions. The one new t.Skip is the real-QR test where the browser has no BarcodeDetector.
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

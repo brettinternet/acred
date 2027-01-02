@@ -5,7 +5,7 @@ status: done
 type: bug
 priority: medium
 created: 2027-01-01T04:27:03Z
-updated: 2027-01-01T05:48:15Z
+updated: 2027-01-02T03:45:31Z
 ---
 
 When the connection to the debugging port is lost during a fill, acred says `navigated`, that the page changed, and to try again. The password may still be in the page, and nothing says so.
@@ -21,14 +21,14 @@ When the connection to the debugging port is lost during a fill, acred says `nav
 ## Acceptance criteria
 
 - [x] A fill over CDP whose connection is lost says so, and whether the values may still be in the page
-  Evidence: ran 69449d6e970b: sh -c 'mise exec go -- go test -count=1 -run "^(TestFillConnectionLost|TestAfterDetection|TestCallReleasedBySocketClose)$" ./internal/cdp ./internal/fill && o=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestConnectionLost$/^cut" ./internal/fill); s=$?; echo "$o"; [ $s = 0 ] && echo "$o" | grep -q -- "--- PASS: TestConnectionLost/cut " && echo "$o" | grep -q -- "--- PASS: TestConnectionLost/cut_from_the_tab "'
+  Evidence: ran c7723d2804b9: sh -c 'mise exec go -- go test -count=1 -run "^(TestFillConnectionLost|TestAfterDetection|TestCallReleasedBySocketClose)$" ./internal/cdp ./internal/fill && o=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestConnectionLost$/^cut" ./internal/fill); s=$?; echo "$o"; [ $s = 0 ] && echo "$o" | grep -q -- "--- PASS: TestConnectionLost/cut " && echo "$o" | grep -q -- "--- PASS: TestConnectionLost/cut_from_the_tab "'
 - [x] A page that navigates and a tab that is closed are still reported as navigated
-  Evidence: ran 69449d6e970b: sh -c 'mise exec go -- go test -count=1 -run "^(TestCallGone|TestCallReleasedByDetach|TestCallReleasedBySocketClose)$" ./internal/cdp && o=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestConnectionLost$/^(navigated|closed)" ./internal/fill); s=$?; echo "$o"; [ $s = 0 ] && [ "$(echo "$o" | grep -c -- "    --- PASS: TestConnectionLost/")" = 5 ]'
+  Evidence: ran c7723d2804b9: sh -c 'mise exec go -- go test -count=1 -run "^(TestCallGone|TestCallReleasedByDetach|TestCallReleasedBySocketClose)$" ./internal/cdp && o=$(CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go -- go test -tags browser -count=1 -v -run "^TestConnectionLost$/^(navigated|closed)" ./internal/fill); s=$?; echo "$o"; [ $s = 0 ] && [ "$(echo "$o" | grep -c -- "    --- PASS: TestConnectionLost/")" = 5 ]'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 69449d6e970b: task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran 69449d6e970b: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

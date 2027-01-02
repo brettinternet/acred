@@ -6,7 +6,7 @@ type: bug
 priority: low
 labels: [tests]
 created: 2027-01-01T12:03:06Z
-updated: 2027-01-01T12:47:56Z
+updated: 2027-01-02T03:34:13Z
 ---
 
 `task test:browser` fails on a Mac with the installed Google Chrome 159.0.8154.113 and passes with Chromium 159.0.8154.107.
@@ -29,7 +29,7 @@ updated: 2027-01-01T12:47:56Z
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 06194aa2e4ab: mise exec -- task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: claimed 06194aa2e4ab: Diff read by the supervisor: one test and the docs; the browser suite runs in both browsers as criterion 1
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled

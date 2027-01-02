@@ -5,7 +5,7 @@ status: done
 type: bug
 priority: low
 created: 2027-01-01T05:38:50Z
-updated: 2027-01-01T06:22:21Z
+updated: 2027-01-02T03:45:34Z
 ---
 
 Since ACRED-98 and ACRED-122, a fill whose connection is lost says what may be left in the page. Two messages about it are still not right.
@@ -22,12 +22,12 @@ Since ACRED-98 and ACRED-122, a fill whose connection is lost says what may be l
 - [x] A fill whose connection is lost at or after the submit says whether the form was or may have been submitted
   Evidence: ran a91614e74250: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser ./internal/fill ./internal/cdp -run '^(TestAfterDetection|TestScriptErrorClears|TestFillConnectionLost|TestConnectionLost)$'
 - [x] A passkey sign-in that could not be confirmed says nothing else of the page
-  Evidence: ran a91614e74250: mise exec -- go test -count=1 ./internal/fill -run '^TestSignInWithPasskey$'
+  Evidence: ran c7723d2804b9: mise exec -- go test -count=1 ./internal/fill -run '^TestSignInWithPasskey$' -v
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran a91614e74250: mise exec -- task ci
+  Evidence: ran c7723d2804b9: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran a91614e74250: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func Test|^\+.*\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
