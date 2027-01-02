@@ -190,8 +190,9 @@ type model struct {
 	prefix  string      // the first key of a sequence
 
 	// The store's answers. A list stays in view after a later read fails.
-	accounts   []vault.AccountSummary
-	unreadable []vault.Unreadable // what the list leaves out
+	accounts   []vault.AccountSummary // in the order of the list
+	open       int                    // how many of them, the first, are the part with open tabs
+	unreadable []vault.Unreadable     // what the list leaves out
 	loaded     bool
 	answered   bool
 	storeErr   error
@@ -209,6 +210,9 @@ type model struct {
 	tabsErr     error
 	readingTabs bool
 	tabsStale   bool // read again when the running read ends
+	tabsFresh   bool // read since the list was last to be put in order
+	arranging   bool // the list is to be put in order
+	chosen      bool // the selection is the person's, and not where it starts
 
 	filling *filling
 	done    string // what the last fill or copy did, until the next key
@@ -249,7 +253,7 @@ type model struct {
 }
 
 func newModel(ctx context.Context, options Options) *model {
-	m := &model{ctx: ctx, options: options, client: options.Client, width: 80, height: 24, dark: true}
+	m := &model{ctx: ctx, options: options, client: options.Client, width: 80, height: 24, dark: true, arranging: true}
 	// The wall clock alone: the other one stops while the computer sleeps, and
 	// what is shown or copied must not stay that much longer.
 	m.now = func() time.Time { return time.Now().Round(0) }
@@ -308,7 +312,7 @@ func (m *model) stopChecks() {
 
 func (m *model) stopRead() {
 	m.cancelRead()
-	m.reading = false
+	m.reading, m.arranging = false, false
 	m.generation++
 }
 
@@ -331,6 +335,12 @@ func (m *model) reloadTabs() tea.Cmd {
 		return nil
 	}
 	return m.loadTabs()
+}
+
+// rearrange reads the tabs afresh, and then puts the list in order.
+func (m *model) rearrange() tea.Cmd {
+	m.arranging, m.tabsFresh = true, false
+	return m.reloadTabs()
 }
 
 // Update handles one message. It calls nothing that may wait.
@@ -360,13 +370,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cancelRead()
 		m.reading, m.storeErr = false, msg.err
 		if msg.err == nil {
-			m.accounts, m.unreadable, m.loaded = msg.listing.Accounts, msg.listing.Unreadable, true
+			m.takeAccounts(msg.listing.Accounts)
+			m.unreadable, m.loaded = msg.listing.Unreadable, true
 			m.reselect()
 			cmd = m.accountsRead()
 		} else if !m.answered && m.screen != formScreen && m.screen != fileScreen && m.screen != backupScreen {
 			m.screen, m.filtering, m.scroll = statusScreen, false, 0
 		}
 		m.answered = true
+		m.arrange()
 		cmd = tea.Batch(cmd, m.loadChecks())
 	case checksMsg:
 		if msg.generation != m.checkRun {
@@ -382,6 +394,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.tabsStale {
 			m.tabsStale = false
 			cmd = m.loadTabs()
+		} else {
+			m.tabsFresh = true
+			m.arrange()
 		}
 	case fillMsg:
 		cmd = m.filled(msg)
@@ -536,7 +551,7 @@ func (m *model) run(id actionID, key, text string) tea.Cmd {
 	switch id {
 	case doRead:
 		// An open account that was not read is read again after the store.
-		return tea.Batch(m.loadAccounts(), m.loadTabs(), m.loadActivity())
+		return tea.Batch(m.loadAccounts(), m.rearrange(), m.loadActivity())
 	case doAccounts, doActivity, doStatus:
 		return m.openTab(tabScreens[id])
 	case doNextScreen, doPreviousScreen:
@@ -586,6 +601,9 @@ func (m *model) listKey(id actionID) tea.Cmd {
 		return nil
 	}
 	switch id {
+	case doPreviousPart, doNextPart:
+		m.stepPart(id)
+		return nil
 	case doFilter:
 		m.filtering = true
 	case doAdd:
@@ -600,6 +618,7 @@ func (m *model) listKey(id actionID) tea.Cmd {
 		return nil
 	}
 	a := shown[m.cursor]
+	m.chosen = m.chosen || catalog[id].item
 	switch id {
 	case doEdit:
 		return m.openForm(&a)
@@ -702,19 +721,24 @@ func (m *model) back() {
 // and by the setting for agents as a whole word, since a part of "allow" would
 // keep nearly all.
 func (m *model) visible() []vault.AccountSummary {
-	want := strings.ToLower(m.filter.text)
-	if want == "" {
+	if m.filter.text == "" {
 		return m.accounts
 	}
 	var kept []vault.AccountSummary
 	for _, a := range m.accounts {
-		if want == a.Agents || slices.ContainsFunc(append([]string{a.Alias, username(a)}, a.Origins...), func(text string) bool {
-			return strings.Contains(strings.ToLower(text), want)
-		}) {
+		if m.keeps(a) {
 			kept = append(kept, a)
 		}
 	}
 	return kept
+}
+
+// keeps reports that the filter keeps a.
+func (m *model) keeps(a vault.AccountSummary) bool {
+	want := strings.ToLower(m.filter.text)
+	return want == a.Agents || slices.ContainsFunc(append([]string{a.Alias, username(a)}, a.Origins...), func(text string) bool {
+		return strings.Contains(strings.ToLower(text), want)
+	})
 }
 
 func (m *model) editFilter(key, text string) {
@@ -733,6 +757,9 @@ func (m *model) setFilter(line lineInput) {
 		m.log.filter = line
 		m.moveActivity(0)
 		return
+	}
+	if line.text != m.filter.text {
+		m.moved()
 	}
 	m.filter = line
 	m.reselect()
@@ -757,12 +784,9 @@ func (m *model) move(delta int) {
 		m.moveActivity(delta)
 		return
 	}
-	shown := m.visible()
-	if len(shown) == 0 {
-		return
+	if len(m.visible()) > 0 {
+		m.selectRow(m.stepLines(delta))
 	}
-	m.cursor = clamp(m.cursor+delta, 0, len(shown)-1)
-	m.alias = shown[m.cursor].Alias
 }
 
 // tabsFor is the open tabs a person may fill a on.
@@ -802,7 +826,8 @@ func scrollOffset(offset, selected, total, rows int) int {
 
 func (m *model) clampScroll() {
 	rows := m.listLayout().rows
-	m.offset = scrollOffset(m.offset, m.cursor, len(m.visible()), rows)
+	lines := m.listLines()
+	m.offset = scrollOffset(m.offset, slices.Index(lines, m.cursor), len(lines), rows)
 	m.log.offset = scrollOffset(m.log.offset, m.log.cursor, len(m.visibleActivity()), rows)
 }
 

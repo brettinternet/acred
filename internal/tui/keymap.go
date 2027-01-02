@@ -117,6 +117,8 @@ const (
 	doPageUp
 	doFirst
 	doLast
+	doPreviousPart
+	doNextPart
 
 	doFill
 	doToggle
@@ -190,6 +192,9 @@ var catalog = [...]action{
 	doPageUp:   {name: "Page up", words: "move", keys: []string{"ctrl+b", "pgup"}, on: onRows | onPicker | onActions},
 	doFirst:    {name: "First", words: "move top", keys: []string{"g g", "home"}, on: onRows},
 	doLast:     {name: "Last", words: "move bottom end", keys: []string{"G", "end"}, on: onRows},
+
+	doPreviousPart: {name: "Previous part", words: "move group open", keys: []string{"["}, on: onList},
+	doNextPart:     {name: "Next part", words: "move group other", keys: []string{"]"}, on: onList},
 
 	doFill:        {name: "Fill", keys: []string{"enter"}, on: onPanel},
 	doToggle:      {name: "Change option", words: "toggle choose", keys: []string{"space"}, on: onPanel},

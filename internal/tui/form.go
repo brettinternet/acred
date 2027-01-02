@@ -1001,7 +1001,7 @@ func (m *model) saved(msg savedMsg) tea.Cmd {
 	if old == "" {
 		m.filter = lineInput{}
 	}
-	m.alias = msg.name
+	m.alias, m.chosen = msg.name, true
 	return m.readAgain()
 }
 

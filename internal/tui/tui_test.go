@@ -195,9 +195,9 @@ func TestListCountsTheTabsAnAccountFits(t *testing.T) {
 		return ""
 	}
 	for alias, want := range map[string]string{
-		"github": "▎ github ann https://github.example allow ● 2 tabs",
-		"gitlab": "gitlab ann https://gitlab.example allow ● open",
-		"mail":   "mail ann https://mail.example allow ● open", // on another host of its website
+		"github": "▎●2 github ann https://github.example allow",
+		"gitlab": "● gitlab ann https://gitlab.example allow",
+		"mail":   "● mail ann https://mail.example allow", // on another host of its website
 	} {
 		if got := row(alias); got != want {
 			t.Errorf("row = %q, want %q", got, want)
@@ -220,7 +220,7 @@ func TestListSaysWhatAgentsMayDo(t *testing.T) {
 	m := start(t, &fakeClient{accounts: list, browser: Browser{Name: "Chrome 159", Pages: pages}})
 	for _, width := range []int{80, 100, 160} {
 		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
-		for _, want := range []string{"AGENTS", "confirm", "deny", "allow", "100 tabs"} {
+		for _, want := range []string{"AGENTS", "confirm", "deny", "allow", "●100 "} {
 			if text := screenText(m); !strings.Contains(text, want) {
 				t.Errorf("no %q at %d columns:\n%s", want, width, text)
 			}
