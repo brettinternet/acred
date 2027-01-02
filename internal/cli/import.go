@@ -30,7 +30,8 @@ Run it in a terminal. It lists each login as new, already here, different, or
 skipped, and what it leaves out of the file. It asks once before adding the
 new ones, and for each different one before taking the password and TOTP
 secret of the file; the default keeps what is here. Imported accounts are deny
-for agents unless --agents says otherwise.
+for agents unless --agents says otherwise. An agent with a shell, or one that
+debugs the browser, can get around it.
 
 The file holds every password in the clear. acred only reads it; delete it
 when you are done.
