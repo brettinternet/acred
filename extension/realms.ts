@@ -3,8 +3,8 @@
 // message or keep one: the arguments of a call hold secrets.
 
 import { Refusal, scriptDigest, toldDigest, type Operations } from "./host";
-import { overlaps, pattern } from "./origins";
-import { filling, type Fill } from "./person";
+import { granted, overlaps, pattern } from "./origins";
+import { filling, newTab, type Fill } from "./person";
 
 // The function of passkey.js, to inject into a page.
 importScripts("passkey.js");
@@ -36,13 +36,6 @@ const revoked = () =>
 // Whether an operation is one of the fill the person is waiting for, in its tab.
 // Only the host marks one so: the socket carries no tab.
 const person = (tab: string) => filling !== undefined && filling.tab === tab;
-
-// Whether the person granted the site of a page. Access that only the click on
-// the toolbar button gives does not count.
-async function granted(address: string | undefined): Promise<boolean> {
-  const origin = pattern(address);
-  return origin !== null && chrome.permissions.contains({ origins: [origin] }).catch(() => false);
-}
 
 // Whether any site of an account's origins was granted.
 async function grantedAny(origins: string[]): Promise<boolean> {
@@ -97,11 +90,7 @@ async function create({ url }: Parameters<Operations["create"]>[0]) {
     const message = `acred has no access to ${host}; open it, click the acred button, and allow the site`;
     throw new Refusal("not_permitted", message);
   }
-  // A browser that runs with no window, as on macOS, has nowhere for a tab.
-  const tab = await chrome.tabs
-    .create({ url })
-    .catch(async () => (await chrome.windows.create({ url }))?.tabs?.[0]);
-  return { page: String(tab!.id) };
+  return { page: await newTab(url) };
 }
 
 async function open({ page, realm, frame, tab: asking }: Parameters<Operations["open"]>[0]) {
@@ -122,7 +111,7 @@ async function open({ page, realm, frame, tab: asking }: Parameters<Operations["
     // A tab that was opened has no document, and no address, until its server
     // answers. That is a page on its way, not one of a site that was not granted.
     const unloaded = !tab.url || tab.url === "about:blank";
-    if (!entry.by && unloaded && (await granted(tab.pendingUrl))) throw gone();
+    if (unloaded && (await granted(tab.pendingUrl))) throw gone();
     // A click's access shows the tab's address, and none other does here.
     if (entry.by ? !pattern(tab.url) : !(await granted(tab.url))) {
       throw revoked();

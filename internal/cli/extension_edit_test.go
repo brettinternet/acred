@@ -127,6 +127,38 @@ func TestExtensionEditAsksOnce(t *testing.T) {
 	}
 }
 
+// The popup changes the page to open, which the question says and which is only
+// on a site of the account.
+func TestExtensionEditSetsThePage(t *testing.T) {
+	h := startBrowserHost(t, "", true)
+	h.hold()
+	edit := func(opens string) {
+		t.Helper()
+		change := map[string]any{}
+		if opens != "" {
+			change["opens"] = opens
+		}
+		id := h.send("save", h.edit(change))
+		q := h.question()
+		want := confirm.Change{Operation: confirm.Edit, Alias: "work", Origins: h.account("work").Origins, Page: true, Fixed: true}
+		if !reflect.DeepEqual(q.change, want) {
+			t.Fatalf("asked %+v, want %+v", q.change, want)
+		}
+		q.answer <- true
+		h.wants(id, "")
+	}
+	const page = "https://bank.example/login"
+	edit(page)
+	if got := h.viewed("work"); got.Opens != page || got.Page != page {
+		t.Fatalf("view opens %q and shows %q", got.Opens, got.Page)
+	}
+	h.wants(h.send("save", h.edit(map[string]any{"opens": "https://evil.example/login"})), "usage")
+	edit("") // the path was removed from its site
+	if got := h.viewed("work"); got.Opens != "https://bank.example/" || got.Page != "" {
+		t.Fatalf("view opens %q and shows %q", got.Opens, got.Page)
+	}
+}
+
 // A kept secret reaches a new site, and agents get more, only by asking, under
 // allow too.
 func TestExtensionEditAsksUnderAllow(t *testing.T) {

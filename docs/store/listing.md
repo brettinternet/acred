@@ -28,6 +28,7 @@ THIS EXTENSION NEEDS ACRED. acred is a free, open-source program for macOS and L
 
 Sign in
 • Click the acred button and choose an account, or press Enter for the first one.
+• Or open the sign-in page of any account from the popup. On a site you allowed, acred signs in there too.
 • Or press Alt+Shift+F, or choose "Sign in with acred" in the right-click menu of an input.
 • acred checks the site before it reads a password, so a look-alike site gets nothing.
 
@@ -101,7 +102,7 @@ Stores one setting, the name the person gives this browser, by which acred tells
 Host permissions, `http://*/*` and `https://*/*`, all optional
 
 ```text
-None is granted at installation. When the person checks "Allow agents on this site", the extension asks the browser for that one site, so that acred can find and fill a tab there when a program of theirs, such as a coding agent, asks for it without a click. The patterns cover all sites because the person chooses which, and http because development servers on their own computer use it. Access is taken back with the same checkbox or in the settings.
+None is granted at installation. When the person checks "Allow agents on this site", the extension asks the browser for that one site, so that acred can find and fill a tab there when a program of theirs, such as a coding agent, asks for it without a click, or when the person opens an account's sign-in page from the popup, in a new tab that activeTab does not cover. The patterns cover all sites because the person chooses which, and http because development servers on their own computer use it. Access is taken back with the same checkbox or in the settings.
 ```
 
 ### Remote code
@@ -113,17 +114,17 @@ name and its arguments, never a script.
 
 The store counts data that is only handled on the person's computer, so check what the extension handles:
 
-| Category                            | Answer | Why                                                                                                                                                                   |
-| ----------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Personally identifiable information | Yes    | Usernames, which are often e-mail addresses, and the further fields of an account, such as an account number                                                          |
-| Health information                  | No     |                                                                                                                                                                       |
-| Financial and payment information   | No     | It fills no payment form. What a person puts in a further field is theirs to choose                                                                                   |
-| Authentication information          | Yes    | Passwords, TOTP secrets and codes, secret fields, and passkey requests and answers: filled, shown when asked for, typed into the form, and in a file that is imported |
-| Personal communications             | No     |                                                                                                                                                                       |
-| Location                            | No     |                                                                                                                                                                       |
-| Web history                         | Yes    | The address of the tab acred is opened on, the addresses of the open tabs on sites the person allowed, and the names and sites of their accounts. No history is read  |
-| User activity                       | No     | It logs no clicks, keys, or scrolling                                                                                                                                 |
-| Website content                     | Yes    | The inputs of a sign-in form and the text that labels them, and one picture of the visible tab for "Scan"                                                             |
+| Category                            | Answer | Why                                                                                                                                                                                  |
+| ----------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Personally identifiable information | Yes    | Usernames, which are often e-mail addresses, and the further fields of an account, such as an account number                                                                         |
+| Health information                  | No     |                                                                                                                                                                                      |
+| Financial and payment information   | No     | It fills no payment form. What a person puts in a further field is theirs to choose                                                                                                  |
+| Authentication information          | Yes    | Passwords, TOTP secrets and codes, secret fields, and passkey requests and answers: filled, shown when asked for, typed into the form, and in a file that is imported                |
+| Personal communications             | No     |                                                                                                                                                                                      |
+| Location                            | No     |                                                                                                                                                                                      |
+| Web history                         | Yes    | The address of the tab acred is opened on, the addresses of the open tabs on sites the person allowed, and the names, sites, and sign-in pages of their accounts. No history is read |
+| User activity                       | No     | It logs no clicks, keys, or scrolling                                                                                                                                                |
+| Website content                     | Yes    | The inputs of a sign-in form and the text that labels them, and one picture of the visible tab for "Scan"                                                                            |
 
 What passes through it, each between the page or popup and acred on the same computer:
 

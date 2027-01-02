@@ -79,6 +79,8 @@ type Change struct {
 	// "Only this host" or to "Whole website".
 	ToHost    []string `json:"to_host,omitempty"`
 	ToWebsite []string `json:"to_website,omitempty"`
+	// Page says that an Edit changes the page that is opened to sign in.
+	Page bool `json:"page,omitempty"`
 	// Exposed names the further fields that are no longer secret.
 	Exposed []string `json:"exposed,omitempty"`
 	// Fixed says that a value an Edit keeps cannot be typed again: a passkey or
@@ -338,6 +340,9 @@ func (c Change) edit(alias, newAlias, origins string) string {
 			object = account
 		}
 		clauses = append(clauses, "set "+strings.Join(choice.sites, ", ")+` to "`+choice.name+`" in `+object)
+	}
+	if c.Page {
+		add("change the sign-in page of ", "")
 	}
 	switch len(clauses) {
 	case 0:

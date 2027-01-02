@@ -264,6 +264,10 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 		}
 	}()
 	result, err = f.step(ctx, s, opts, nil)
+	if err != nil && f.formElsewhere(s, opts) {
+		s.close()
+		result, err = f.step(ctx, s, opts, nil)
+	}
 	first = s.page
 	if err != nil || !opts.Follows() || result.Passkey != nil || result.NoForm != "" {
 		return result, err

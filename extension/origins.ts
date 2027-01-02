@@ -13,6 +13,13 @@ export function pattern(address: string | undefined): string | null {
   return url && `${url.protocol}//${url.host}/*`;
 }
 
+// Whether the person granted the site of a page. Access that only the click on
+// the toolbar button gives does not count.
+export async function granted(address: string | undefined): Promise<boolean> {
+  const origin = pattern(address);
+  return origin !== null && chrome.permissions.contains({ origins: [origin] }).catch(() => false);
+}
+
 // Scheme, host, and port of an origin or a match pattern.
 const parts = (origin: string): (string | undefined)[] =>
   origin.match(/^(\*|https?):\/\/(\[[^\]]*\]|[^:/]*)(?::([0-9]+|\*))?/) ?? [];

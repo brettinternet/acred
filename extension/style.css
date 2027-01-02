@@ -611,6 +611,16 @@ search {
   margin: 0 8px 12px 0;
 }
 
+#open {
+  width: calc(100% - 8px);
+  margin: 0 8px 12px 0;
+}
+
+#open:not(.main),
+#away button {
+  border-color: var(--edge);
+}
+
 #unread {
   padding: 4px 16px 8px;
 }

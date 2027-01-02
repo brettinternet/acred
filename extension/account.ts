@@ -4,11 +4,13 @@
 // page alone, until it hides. Nothing here may log a value or keep one.
 
 import type { Reveal, Viewed } from "./messages";
+import { granted, webURL } from "./origins";
 import {
   $,
   askSecret,
   element,
   fail,
+  from,
   isolated,
   openWindow,
   reveal,
@@ -47,6 +49,7 @@ export interface Ways {
 const values = $("values");
 const edit = $<HTMLButtonElement>("edit");
 const close = $<HTMLButtonElement>("close");
+const openPage = $<HTMLButtonElement>("open");
 const addSite = $<HTMLButtonElement>("add-site");
 const apart = $<HTMLButtonElement>("account-window");
 const changePassword = $<HTMLButtonElement>("change");
@@ -64,7 +67,7 @@ addEventListener("pagehide", hideAll);
 function mark(): void {
   for (const button of values.querySelectorAll("button"))
     button.ariaDisabled = waiting && button.textContent !== "Hide" ? "true" : null;
-  edit.disabled = addSite.disabled = apart.disabled = changePassword.disabled = waiting;
+  for (const button of [edit, openPage, addSite, apart, changePassword]) button.disabled = waiting;
 }
 values.addEventListener(
   "click",
@@ -342,7 +345,12 @@ function shown(viewed: Viewed, ways: Ways): HTMLElement[] {
     );
     rows.splice(at + 1, 0, previous(viewed, ways));
   }
-  return [...rows, item("Sites", viewed.origins.map(isolated))];
+  const page = webURL(viewed.opens);
+  return [
+    ...rows,
+    item("Sites", viewed.origins.map(isolated)),
+    ...(page && page.pathname !== "/" ? [item("Page", [isolated(viewed.opens!)])] : []),
+  ];
 }
 
 function leave(): void {
@@ -351,6 +359,25 @@ function leave(): void {
   hiders = [];
   waiting = false;
   $("account").hidden = true;
+}
+
+// Offers to open the account's page, and to sign in there where the site is
+// allowed. A click gives access to the tab it is on alone, so elsewhere the
+// person signs in from the tab that was opened.
+async function offerPage({ alias, opens }: Viewed): Promise<void> {
+  if (!opens) return;
+  openPage.textContent = (await granted(opens)) ? "Open and sign in" : "Open site";
+  openPage.onclick = async (event) => {
+    // The second click of a double click on the row that opened this.
+    if (event.detail > 1) return;
+    say("");
+    openPage.disabled = true;
+    const { error } = await send({ op: "open", alias, url: opens, window: from });
+    if (!error) return window.close();
+    openPage.disabled = false;
+    fail(error.message);
+    reveal();
+  };
 }
 
 // Says that the account is not for the page, and offers to add its site.
@@ -374,7 +401,8 @@ export async function openAccount(alias: string, ways: Ways, done = ""): Promise
   $("account-name").replaceChildren(isolated(alias));
   values.replaceChildren();
   $("away").hidden = true;
-  changePassword.hidden = true;
+  openPage.hidden = changePassword.hidden = true;
+  openPage.disabled = false;
   changePassword.disabled = false;
   $("form").hidden = true;
   $("account").hidden = false;
@@ -389,6 +417,7 @@ export async function openAccount(alias: string, ways: Ways, done = ""): Promise
   const { result, error } = await send({ op: "view", alias });
   const away = await ways.away;
   const fits = await ways.fits;
+  if (result) await offerPage(result);
   if (own !== opened) return;
   if (error) {
     fail(error.message);
@@ -396,6 +425,9 @@ export async function openAccount(alias: string, ways: Ways, done = ""): Promise
     return;
   }
   values.replaceChildren(...shown(result, ways));
+  openPage.hidden = !result.opens;
+  // On the account's own site, its row in the list is the way to sign in.
+  openPage.classList.toggle("main", !fits);
   if (away) offer(result, away, ways.edit);
   // A password that a command prints is changed where the command reads it.
   changePassword.hidden =
@@ -410,6 +442,8 @@ export async function openAccount(alias: string, ways: Ways, done = ""): Promise
   if (ways.now) edit.click();
   else {
     const first = [...values.querySelectorAll("button")].find((b) => b.textContent === "Copy");
-    (first ?? values.querySelector("button") ?? edit).focus();
+    // What can be done with an account of another site comes first.
+    const open = fits || openPage.hidden ? undefined : openPage;
+    (open ?? first ?? values.querySelector("button") ?? edit).focus();
   }
 }

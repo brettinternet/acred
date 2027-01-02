@@ -288,6 +288,7 @@ func editQuestion(old, account vault.Account, change confirm.Change) confirm.Cha
 			change.ToWebsite = append(change.ToWebsite, site)
 		}
 	}
+	change.Page = account.Page != old.Page
 	change.Fixed = old.Passkey != nil || old.HasCommand()
 	return change
 }

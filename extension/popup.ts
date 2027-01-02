@@ -77,7 +77,7 @@ function add(): void {
   const name = site!.hostname;
   const free = !row(name) && !others.has(name) && /^[a-z0-9][a-z0-9._@+-]{0,63}$/i.test(name);
   $("list").hidden = true;
-  openForm({ name: free ? name : "", sites: [site!.origin], opens }, (saved) =>
+  openForm({ name: free ? name : "", sites: [opens ?? site!.origin] }, (saved) =>
     back(saved !== undefined),
   );
 }
@@ -473,8 +473,7 @@ void (async () => {
     $("list").hidden = true;
     const done = () => window.close();
     if (account === null) {
-      const opens = given.get("opens") ?? undefined;
-      openForm({ name: given.get("name") ?? "", sites: given.getAll("site"), opens }, done, true);
+      openForm({ name: given.get("name") ?? "", sites: given.getAll("site") }, done, true);
     } else {
       const [add] = given.getAll("site");
       const edit = (viewed: Viewed) => openForm({ viewed, add }, done, true);

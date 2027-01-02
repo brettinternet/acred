@@ -8,11 +8,13 @@
 import { connect, rename, serve, unavailable, wake } from "./host";
 import { PROGRESS, REVEAL, type Replies, type Request } from "./messages";
 import {
+  BUSY,
   change,
   changePassword,
   fill,
   filling,
   list,
+  open,
   outcome,
   reveal,
   seen,
@@ -49,11 +51,12 @@ async function answer(request: Request): Promise<Replies[Request["op"]]> {
     case "fill":
       // Answered before it ends, which the progress port tells of.
       if (filling) {
-        const message = "another fill is still running";
-        return { error: { code: "not_permitted", message } };
+        return BUSY;
       }
       void fill(String(request.alias), false, request.window, request.page);
       return { result: null };
+    case "open":
+      return open(String(request.alias), String(request.url), request.window);
     case "save":
       return change("save", request.account, request);
     case "remove":

@@ -107,7 +107,7 @@ func (e Edit) Apply(old Account) (Account, error) {
 	if a.Agents == "" {
 		a.Agents = old.Agents
 	}
-	// A form does not say the page, which stays.
+	// An edit that names no page keeps it.
 	if a.Page == "" {
 		a.Page = old.Page
 	}

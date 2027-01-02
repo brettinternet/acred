@@ -79,6 +79,23 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 			eventually(t, "the password", func() bool { return len(accepted(e.app, "/login")) == 1 })
 			eventually(t, "the code", func() bool { return len(accepted(e.app, "/totp")) == 1 })
 		})
+		// The one tab of the account has no sign-in form, and is left as it is.
+		t.Run(transport.Name+" from a tab without a form", func(t *testing.T) {
+			e := newEnv(t)
+			t.Chdir(t.TempDir())
+			saveOpening(t, e, e.approved+"/login", e.approved)
+			browser := transport.Start(t)
+			t.Setenv(browser.Env, browser.Value)
+			tab, _ := browser.Open(t, e.approved+"/")
+			drawn, press, _ := startTUI(t, e)
+			eventually(t, "the tab in the list", func() bool { return strings.Contains(drawn.text(), "open") })
+			press("f")
+			eventually(t, "the password", func() bool { return len(accepted(e.app, "/login")) == 1 })
+			eventually(t, "the code", func() bool { return len(accepted(e.app, "/totp")) == 1 })
+			if at := browser.Eval(t, tab, `function () { return location.pathname }`); at != `"/"` {
+				t.Errorf("the tab went to %s", at)
+			}
+		})
 		t.Run(transport.Name+" another site", func(t *testing.T) {
 			e, drawn, press := start(t, func(e *env) (string, []string) {
 				away := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

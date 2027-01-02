@@ -54,9 +54,13 @@ type Options struct {
 	// asks for more than is filled is not submitted, and after a fill that was
 	// not submitted the cursor goes on what is left.
 	Person bool
-	// Open has a person's sign-in with a named account, where no tab fits it,
-	// open the account's page and sign in there.
+	// Open has a person's sign-in with a named account open the account's page
+	// and sign in there, where no tab fits it, or the one that does has no sign-in
+	// form and the account has a page kept.
 	Open bool
+	// Opened says that TargetID is a tab that the client opened on the account's
+	// page for this fill of a person's.
+	Opened bool
 	// Found, if set, is told, as the fill ends, the account it was about, the
 	// fields of the pages that were sent, or may have been, and the
 	// origin of its page, and that of the frame it took where that is another, each
@@ -486,6 +490,10 @@ type session struct {
 	passkey string
 	// opened is the origin of the page that this fill opened.
 	opened string
+	// tab is the address of the tab that was selected, and formless says that the
+	// first page had no sign-in form.
+	tab      string
+	formless bool
 }
 
 // reset forgets what the page before was sent and did with it.
@@ -890,6 +898,8 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 	if err != nil {
 		if next != nil {
 			err = next.refused(reply, err)
+		} else {
+			s.formless = reply.Empty
 		}
 		return Result{}, err
 	}
@@ -1296,6 +1306,7 @@ func (f *Filler) selectTab(
 	}
 	switch len(matches) {
 	case 1:
+		s.tab = matches[0].URL
 		return matches[0].ID, nil
 	case 0:
 		if err := f.permitted(ctx, s, account.AgentSites()); err != nil {

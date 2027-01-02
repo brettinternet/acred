@@ -109,8 +109,8 @@ acred export accounts.json                    # leave: every account, not encryp
 
 `--help` on any command lists the rest.
 
-In the terminal UI, `f` on an account with no tab open [opens its page](docs/design.md#opening-the-page) and signs
-in. `acred account edit <name> --page <url>` changes which page. `a`, `e`, and `d` add, edit, and remove accounts. An edit keeps what you do not
+In the terminal UI, `f` on an account with no tab open, or none with a sign-in form, [opens its page](docs/design.md#opening-the-page) and signs
+in. The page is the path you give with a site, such as `https://github.com/login`, in the form or with `acred account edit <name> --page <url>`. The account is filled on the whole site, whatever the path. `a`, `e`, and `d` add, edit, and remove accounts. An edit keeps what you do not
 touch, and asks before a kept password may be filled on a new site. `enter` opens an account to show or copy its values. Over SSH and in tmux, a copy goes to
 the clipboard of the computer you sit at. `l` lists [recent activity](docs/design.md#activity), where
 `enter` on a refusal opens what fixes it. A password takes Touch ID, which there is none of over SSH:
@@ -278,7 +278,7 @@ See [passkeys](docs/design.md#passkeys).
 
 A browser with no debugging port takes the [acred extension](docs/design.md#browser-extension). Releases
 do not include it: build it from a checkout and load `bin/extension` unpacked. Its button lists the accounts for the page and
-fills the one you choose; below them are your other accounts, which open and never fill. `Alt+Shift+F`, or "Sign in with acred" in the right-click menu of an input,
+fills the one you choose; below them are your other accounts, which open and never fill the page you are on. An opened account has "Open and sign in", which opens its page in a new tab, and on a site you have not allowed "Open site", which leaves the sign-in to you. `Alt+Shift+F`, or "Sign in with acred" in the right-click menu of an input,
 fills the only one, and opens that list otherwise. On a sign-up or change-password page,
 or a form that asks for more than the account has, it fills what it can and leaves you to submit. For `acred` and agents to fill there
 too, check "Allow agents on this site" in the popup. A sign-in form in a
