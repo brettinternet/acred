@@ -1,14 +1,14 @@
 ---
 id: ACRED-141
 title: Fit the terminal UI's layout and keys to accounts
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [cli]
 refs: [docs/tui.md]
 files: [internal/tui/, docs/tui.md, docs/design.md, README.md]
 created: 2027-01-02T03:54:59Z
-updated: 2027-01-02T03:55:05Z
+updated: 2027-01-02T08:55:13Z
 ---
 
 Change the layout and the keys of the terminal UI so that they suit a list of accounts.
@@ -69,10 +69,14 @@ Boards, trees, saved views, sorting, marks, counts, undo, repeat, go-to, and spl
 
 ## Acceptance criteria
 
-- [ ] Every child is done, and docs/tui.md describes the layout and the keys as they are
+- [x] Every child is done, and docs/tui.md describes the layout and the keys as they are
+  Evidence: ran 40fb1752dd51: sh -c 'for i in 142 143 144 145 146; do mise exec -- bl show ACRED-$i | grep -qE "^status +done" || exit 1; done; python3 -c "import re,sys; d=open(\"docs/tui.md\").read(); n={\"down\":\"↓\",\"up\":\"↑\",\"left\":\"←\",\"right\":\"→\",\"g g\":\"gg\",\"g t\":\"gt\",\"g T\":\"gT\",\"pgdown\":\"pgdn\"}; k={x for g in re.findall(r\"keys: \[\]string\{(.*?)\}\",open(\"internal/tui/keymap.go\").read()) for x in re.findall(r\"\x22([^\x22]+)\x22\",g)}; m=[x for x in k if chr(96)+n.get(x,x)+chr(96) not in d]; print(len(k),\"keys, not in docs:\",m); sys.exit(bool(m))" && mise exec go -- go test -count=1 ./internal/tui' # Also drew the screens at 80, 109, 110 and 120 columns and drove the corrected keys, tabs, parts and pane with a scratch test.
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 40fb1752dd51: mise exec -- task ci # run by the supervisor outside the sandbox
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 40fb1752dd51: sh -c 'd=$(git diff --name-only "$(git merge-base main HEAD)" HEAD) && test -n "$d" && ! echo "$d" | grep -vE "^(docs|backlog)/"' # verifier run; the diff is docs/design.md and docs/tui.md only
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 40fb1752dd51: sh -c 'mise exec -- task check:format && mise exec go -- go test -count=1 ./internal/tui && grep -q "starts, on .R., and after a change" docs/design.md && ! grep -q "read again when the tab is opened and on" docs/tui.md && mise exec go -- go run ./cmd/acred tui --help | tr -s " \n" " " | grep -q "u, p, and t copy its username, password, and TOTP code from the list. f signs in"' # verifier run; each corrected sentence checked against the program
