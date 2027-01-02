@@ -5,7 +5,7 @@ status: done
 type: bug
 priority: low
 created: 2027-01-01T05:04:11Z
-updated: 2027-01-02T04:02:01Z
+updated: 2027-01-02T15:28:04Z
 ---
 
 `acred token rm -x` says that there is no such option, and not that a name that starts with a hyphen goes after `--`. The help of `token rm` says it, and since ACRED-117 `token add -x` says what a name can be.
@@ -15,8 +15,8 @@ updated: 2027-01-02T04:02:01Z
 
 ## Acceptance criteria
 
-- [x] A command on a stored account or token whose name starts with a hyphen, given without --, says to put it after --
-  Evidence: ran c46b8dc04072: mise exec -- go test ./internal/cli -run TestHyphenNameHint -count=1 -v
+- [x] A command on a stored account or token whose name starts with a hyphen and is not an option of that command, given without --, says to put it after --
+  Evidence: ran 07abe157b944: bash -c 'mise exec -- go test -count=1 -v ./internal/cli -run "^TestHyphenNameHint$" | grep -- "^--- PASS: TestHyphenNameHint"'
 
 ## Definition of done
 
