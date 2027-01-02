@@ -47,12 +47,19 @@ func parseNamedFields(cmd *urfave.Command) (values map[string]string, secretName
 }
 
 // promptSecretFields asks for each secret field's value, until it is one that
-// can be saved. An empty answer leaves the field out, as for a password.
-func promptSecretFields(ctx context.Context, prompter Prompter, names []string) (map[string]string, error) {
+// can be saved. An empty answer leaves the field out, as for a password, and the
+// prompt says so where that removes one that the replaced account has.
+func promptSecretFields(
+	ctx context.Context, prompter Prompter, names []string, removes func(field string) bool,
+) (map[string]string, error) {
 	values := map[string]string{}
 	for _, name := range names {
+		empty := "skip"
+		if removes(name) {
+			empty = "remove"
+		}
 		for {
-			value, err := prompter.Secret(ctx, name+" (empty to skip): ")
+			value, err := prompter.Secret(ctx, name+" (empty to "+empty+"): ")
 			if err != nil {
 				return nil, err
 			}

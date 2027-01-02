@@ -613,7 +613,14 @@ func addAccount(ctx context.Context, cmd *urfave.Command, deps Dependencies, out
 			return err
 		}
 	}
-	if err := askValues(ctx, deps.Prompter, &account, secretNames, offerSame); err != nil {
+	removes := func(field string) bool {
+		if replaced == nil {
+			return false
+		}
+		_, ok := replaced.Values[field]
+		return ok || slices.Contains(replaced.SecretFields, field)
+	}
+	if err := askValues(ctx, deps.Prompter, &account, secretNames, offerSame, removes); err != nil {
 		return err
 	}
 
@@ -800,9 +807,11 @@ func askYesNo(ctx context.Context, prompter Prompter, question string) (bool, er
 
 // askValues prompts for the values that have no command, and for the password if
 // it was not generated, until the account has at least one. named is called once
-// the username is typed, before any secret is asked for.
+// the username is typed, before any secret is asked for, and removes then says
+// whether the account being replaced has a field.
 func askValues(
 	ctx context.Context, prompter Prompter, account *vault.Account, secretNames []string, named func() error,
+	removes func(field string) bool,
 ) error {
 	askPassword := account.PasswordCommand == "" && account.Password == ""
 	for {
@@ -848,7 +857,7 @@ func askValues(
 			}
 			prompter.Say(err.Error())
 		}
-		if account.SecretValues, err = promptSecretFields(ctx, prompter, secretNames); err != nil {
+		if account.SecretValues, err = promptSecretFields(ctx, prompter, secretNames, removes); err != nil {
 			return err
 		}
 		if len(account.Values)+len(account.SecretValues) > 0 || account.Username != "" || account.Password != "" || account.TOTP != nil ||

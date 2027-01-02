@@ -257,4 +257,12 @@ func TestAddOffersTheSameUsername(t *testing.T) {
 	if _, err := (&vault.Service{Store: h.store}).Lookup(t.Context(), "second"); err == nil {
 		t.Fatal("a second account was saved")
 	}
+	// The question leaves out a secret field named again, so its prompt says what
+	// an empty answer does.
+	h.prompt.answers = []string{"y", "ann", testPassword, ""}
+	h.run(t, ExitOK, "account", "add", "work", "--site", saved, "--field", "tenant=acme")
+	h.prompt.prompts, h.prompt.answers = nil, []string{"y", "ann", testPassword, "", "", ""}
+	h.run(t, ExitOK, "account", "add", "work", "--site", saved, "--secret-field", "tenant", "--secret-field", "pin")
+	asks("tenant (empty to remove): ")
+	asks("pin (empty to skip): ")
 }
