@@ -153,7 +153,7 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
    account    123456789012
    pin        ••••••••
 
-   Site       https://github.com
+   Site       github.com
    Agents     allow
    Open tab   github.com/login                                               f
 
@@ -168,7 +168,9 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 
 `enter` opens it from the list. `u`, `p`, and `t` copy from the list too, without opening it.
 
-Below the values are its sites, the [page to open](design.md#opening-the-page) if one is kept that is not the root, its [setting for agents](design.md#what-agents-may-do-with-an-account), the first three open tabs it may be filled on and the number of the others, and the last three entries of the [record of activity](#activity) for it. From 40 columns, a key is drawn beside what it acts on. Where the window is too low for all of it, moving to the last value brings the rest into view.
+Below the values are its sites, without `https://`, its [setting for agents](design.md#what-agents-may-do-with-an-account), where `f` signs in, and the last three entries of the [record of activity](#activity) for it. From 40 columns, a key is drawn beside what it acts on. Where the window is too low for all of it, moving to the last value brings the rest into view.
+
+Where `f` signs in is `Open tab`, the first three open tabs it may be filled on and the number of the others. Where there is none, or the browser does not answer, it is `Opens`, the [page to open](design.md#opening-the-page), if one is kept that is not the root.
 
 ### Beside the list
 
@@ -181,7 +183,7 @@ Below the values are its sites, the [page to open](design.md#opening-the-page) i
  ●  localhost-3000   admin      http://localhost:*        allow  │   Password   ••••••••                    p
                                                                  │   TOTP code  ••••••                      t
  Other accounts                                                  │
-    aws              ann        signin.aws.amazon.com     deny   │   Site       https://github.com
+    aws              ann        signin.aws.amazon.com     deny   │   Site       github.com
                                                                  │   Agents     allow
                                                                  │   Open tab   github.com/login            f
                                                                  │

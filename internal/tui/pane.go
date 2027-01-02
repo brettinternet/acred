@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/brettinternet/acred/internal/activity"
+	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -190,28 +191,30 @@ func (m *model) accountBody(a *account, width, height int) []string {
 	}
 	blank()
 	for i, site := range s.Origins {
-		add(false, labelFor("Site", i, len(s.Origins)), site, t.muted, "", doNothing)
-	}
-	if page := s.SavedPage(); page != "" {
-		add(false, "Page", page, t.muted, "", doNothing)
+		add(false, labelFor("Site", i, len(s.Origins)), strings.TrimPrefix(site, "https://"), t.muted, "", doNothing)
 	}
 	if s.Agents != "" {
 		add(false, "Agents", s.Agents, t.text, "", doNothing)
 	}
+	var tabs []fill.Page
 	if m.tabsErr == nil {
-		tabs := m.tabsFor(s)
-		for i, page := range tabs[:min(len(tabs), tabsInView)] {
-			key, note := doNothing, ""
-			if i == 0 {
-				key = doSignIn
-			}
-			if more := len(tabs) - tabsInView; more > 0 && i == tabsInView-1 {
-				note = "+" + strconv.Itoa(more)
-			}
-			// On one row, since a page chooses how long its address is.
-			address := cutMiddle(displayText(strings.TrimPrefix(page.URL, "https://")), max(1, width-3-labels-1-5-len(note)))
-			add(false, labelFor("Open tab", i, len(tabs)), address, t.muted, note, key)
+		tabs = m.tabsFor(s)
+	}
+	// Where a sign-in goes: to an open tab, or else to the page that it opens.
+	if page := s.SavedPage(); len(tabs) == 0 && m.tabsSeen && page != "" {
+		add(false, "Opens", strings.TrimPrefix(page, "https://"), t.muted, "", doSignIn)
+	}
+	for i, page := range tabs[:min(len(tabs), tabsInView)] {
+		key, note := doNothing, ""
+		if i == 0 {
+			key = doSignIn
 		}
+		if more := len(tabs) - tabsInView; more > 0 && i == tabsInView-1 {
+			note = "+" + strconv.Itoa(more)
+		}
+		// On one row, since a page chooses how long its address is.
+		address := cutMiddle(displayText(strings.TrimPrefix(page.URL, "https://")), max(1, width-3-labels-1-5-len(note)))
+		add(false, labelFor("Open tab", i, len(tabs)), address, t.muted, note, key)
 	}
 	if used := m.recentUses(a.alias, width); len(used) > 0 {
 		blank()
