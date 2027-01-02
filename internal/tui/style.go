@@ -147,23 +147,23 @@ func justify(width int, fill style, left, right []span) string {
 	return fitSpans(left, leftWidth, fill) + fill.render(strings.Repeat(" ", width-leftWidth-rightWidth)) + fitSpans(right, rightWidth, fill)
 }
 
-// palette holds the semantic colors for one background brightness. Values
-// come from GitHub Primer's accessible light and dark scales; Bubble Tea
-// downsamples them for 256- and 16-color terminals.
+// palette holds the semantic colors for one background brightness. The accent
+// and grays are the slate of the app icon. Bubble Tea downsamples them for 256-
+// and 16-color terminals.
 type palette struct {
 	background, accent, success, failure, warning, muted, faint color.Color
 }
 
 var (
 	darkPalette = palette{
-		background: hex(0x0d1117), accent: hex(0xe3b341),
-		success: hex(0x3fb950), failure: hex(0xf85149), warning: hex(0xdb6d28),
-		muted: hex(0x8b949e), faint: hex(0x6e7681),
+		background: hex(0x12161f), accent: hex(0xa9b9d6),
+		success: hex(0x57c08f), failure: hex(0xf4737f), warning: hex(0xe5a04f),
+		muted: hex(0x929bab), faint: hex(0x707989),
 	}
 	lightPalette = palette{
-		background: hex(0xffffff), accent: hex(0x9a6700),
-		success: hex(0x1a7f37), failure: hex(0xcf222e), warning: hex(0xbc4c00),
-		muted: hex(0x59636e), faint: hex(0x818b98),
+		background: hex(0xffffff), accent: hex(0x3f5377),
+		success: hex(0x14764f), failure: hex(0xbf2f3f), warning: hex(0x9a5a00),
+		muted: hex(0x565f6e), faint: hex(0x757d8c),
 	}
 )
 
