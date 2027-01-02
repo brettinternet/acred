@@ -635,12 +635,12 @@ func (m *model) moveFocus(delta int) {
 	m.focusOn(next.row, next.onName)
 }
 
-func (m *model) formKey(key, text string) tea.Cmd {
+func (m *model) formKey(id actionID, key, text string) tea.Cmd {
 	f := m.form
 	if f.picker != nil {
-		return m.pickerKey(key, text)
+		return m.pickerKey(id, key, text)
 	}
-	if key == "esc" {
+	if id == doBack {
 		switch {
 		case f.loading:
 			m.stopLoading()
@@ -658,49 +658,35 @@ func (m *model) formKey(key, text string) tea.Cmd {
 		return nil
 	}
 	r := f.focus
-	switch key {
-	case "tab", "down", "ctrl+n":
+	switch id {
+	case doNextField, doDown, doEnterField:
 		m.moveFocus(1)
-	case "shift+tab", "up", "ctrl+p":
+	case doPreviousField, doUp:
 		m.moveFocus(-1)
-	case "ctrl+s":
+	case doSave:
 		return m.save(false)
-	case "enter":
-		if r.from != "" {
-			return m.openPicker(r.from)
-		}
-		switch r.kind {
-		case rowAddSite, rowAddField:
-			m.addRow(r.kind)
-		default:
-			m.moveFocus(1)
-		}
-	case "ctrl+t":
+	case doChoose:
+		return m.openPicker(r.from)
+	case doAddLine:
+		m.addRow(r.kind)
+	case doChange:
 		m.cycle(r)
-	case "ctrl+o":
+	case doShowTyped:
 		if r.masked() {
 			r.show = !r.show
 		}
-	case "ctrl+r":
+	case doRestore:
 		if r.saved || r.kind == rowAgents {
 			if r.saved {
 				r.restore()
 			}
 			r.choice = r.savedChoice
 		}
-	case "ctrl+x":
+	case doRemoveLine:
 		m.removeRow(r)
-	default:
+	case doNothing:
 		switch r.kind {
-		case rowAddSite, rowAddField:
-			if key == "space" {
-				m.addRow(r.kind)
-			}
-		case rowAllowHTTP:
-			if key == "space" {
-				m.cycle(r)
-			}
-		case rowAgents:
+		case rowAddSite, rowAddField, rowAllowHTTP, rowAgents:
 		default:
 			if f.onName {
 				if _, changed := r.name.edit(key, text); changed {
@@ -1386,55 +1372,50 @@ func (m *model) formBody(height int) []string {
 
 // formHelp is the keys that do something on the focused row.
 func (m *model) formHelp() []span {
-	t, f := m.theme, m.form
-	var spans []span
-	key := func(key, does string) {
-		if spans != nil {
-			spans = append(spans, span{"  ", style{}})
-		}
-		spans = append(spans, span{key, t.key}, span{" " + does, t.muted})
-	}
+	f := m.form
+	var pairs []string
+	hint := func(id actionID, does string) { pairs = append(pairs, keyOf(id), does) }
 	if f.loading {
-		key("esc", "back")
-		return spans
+		hint(doBack, "back")
+		return m.keys(pairs...)
 	}
 	if p := f.picker; p != nil {
 		if !p.waiting() {
-			key("enter", "choose")
+			hint(doChoose, "choose")
 		}
-		key("esc", "back")
-		return spans
+		hint(doBack, "back")
+		return m.keys(pairs...)
 	}
 	r := f.focus
 	if r.from != "" {
-		key("enter", "choose")
+		hint(doChoose, "choose")
 	}
-	key("ctrl+s", "save")
+	hint(doSave, "save")
 	switch {
 	case sources(r.kind) != nil:
-		key("ctrl+t", "source")
+		hint(doChange, "source")
 	case r.kind == rowSite && m.matches(r) != nil:
-		key("ctrl+t", "website")
+		hint(doChange, "website")
 	case r.kind == rowAgents || r.kind == rowAllowHTTP:
-		key("ctrl+t", "change")
+		hint(doChange, "change")
 	case r.kind == rowField && !r.saved:
-		key("ctrl+t", "secret")
+		hint(doChange, "secret")
 	case r.kind == rowAddSite || r.kind == rowAddField:
-		key("enter", "add")
+		hint(doAddLine, "add")
 	}
 	if r.masked() && r.input.text != "" {
-		key("ctrl+o", "show")
+		hint(doShowTyped, "show")
 	}
 	if r.saved && !r.asSaved() || (r.saved || r.kind == rowAgents) && r.choice != r.savedChoice {
-		key("ctrl+r", "restore")
+		hint(doRestore, "restore")
 	}
 	if r.kind == rowSite || r.kind == rowField {
-		key("ctrl+x", "remove")
+		hint(doRemoveLine, "remove")
 	}
 	if f.changed() {
-		key("esc", "discard")
+		hint(doBack, "discard")
 	} else {
-		key("esc", "back")
+		hint(doBack, "back")
 	}
-	return spans
+	return m.keys(pairs...)
 }

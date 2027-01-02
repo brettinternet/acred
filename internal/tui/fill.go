@@ -68,13 +68,13 @@ func (m *model) spin() tea.Cmd {
 	return tea.Tick(spinnerInterval, func(time.Time) tea.Msg { return spinnerMsg{} })
 }
 
-// fillKey signs in with a on f, and offers the options of a fill on F. One fill
-// runs at a time.
-func (m *model) fillKey(key string, a vault.AccountSummary) tea.Cmd {
+// fillKey signs in with a, or offers the options of a fill. One fill runs at a
+// time.
+func (m *model) fillKey(id actionID, a vault.AccountSummary) tea.Cmd {
 	if m.filling != nil {
 		return nil
 	}
-	if key == "F" {
+	if id == doFillOptions {
 		m.openOptions(a)
 		return nil
 	}
@@ -127,14 +127,14 @@ func (m *model) filled(msg fillMsg) tea.Cmd {
 		m.message = ran.cancelledText()
 	default:
 		// The menu of tabs is on the list or the open account, and a form, file, or
-		// backup is not left for it. Nor does it come up at another account, whose
-		// enter it would take for a fill of this one.
+		// backup is not left for it. Nor does it come up at another account or over
+		// the list of actions, whose enter it would take for a fill of this one.
 		on, at := listScreen, m.alias
-		if m.screen == accountScreen || m.screen == helpScreen && m.helpFrom == accountScreen {
+		if m.screen == accountScreen {
 			on, at = accountScreen, m.account.alias
 		}
 		if tabs := candidates(msg.err); len(tabs) > 0 && at == ran.options.Alias &&
-			m.form == nil && m.fileView == nil && m.backup == nil {
+			m.actions == nil && m.form == nil && m.fileView == nil && m.backup == nil {
 			m.screen, m.filtering = on, false
 			m.panel = &panel{options: ran.options, tabs: tabs}
 		} else {
@@ -256,18 +256,16 @@ func (p *panel) request() (fill.Options, error) {
 	return options, err
 }
 
-func (m *model) panelKey(key string) tea.Cmd {
+func (m *model) panelKey(id actionID) tea.Cmd {
 	p := m.panel
-	if delta, ok := listMove(key, p.rows()); ok {
+	if delta, ok := moves(id, p.rows()); ok {
 		p.cursor = clamp(p.cursor+delta, 0, p.rows()-1)
 		return nil
 	}
-	switch key {
-	case "q":
-		return m.quit()
-	case "esc":
+	switch id {
+	case doBack:
 		m.panel = nil
-	case "enter":
+	case doFill:
 		options, err := p.request()
 		m.panel = nil
 		if err != nil {
@@ -275,24 +273,26 @@ func (m *model) panelKey(key string) tea.Cmd {
 			return nil
 		}
 		return m.startFill(options)
-	case "space", "l", "right":
-		p.change(key, 1)
-	case "h", "left":
-		p.change(key, -1)
+	case doToggle, doNextTab, doPreviousTab:
+		p.change(id)
 	}
 	return nil
 }
 
 // change sets the option under the cursor. Only the tab has more than two
 // values, so only it takes a direction.
-func (p *panel) change(key string, step int) {
+func (p *panel) change(id actionID) {
 	if !p.form {
 		return
 	}
 	switch row := p.cursor - len(p.fields); {
 	case row == tabRow:
+		step := 1
+		if id == doPreviousTab {
+			step = -1
+		}
 		p.tab = (p.tab + step + len(p.tabs) + 1) % (len(p.tabs) + 1)
-	case key != "space":
+	case id != doToggle:
 	case row == submitRow:
 		options := p.options
 		options.Only = p.chosen
@@ -414,8 +414,8 @@ func (m *model) fillingSpans() []span {
 	}
 	mark := span{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}
 	after := []span{{fmt.Sprintf(" · %ds", int(time.Since(f.started).Seconds())), t.text}}
-	if !f.cancelled {
-		after = append(after, span{"  ", style{}}, span{"esc", t.key}, span{" cancel", t.muted})
+	if !f.cancelled && m.escCancels() {
+		after = append(after, span{"  ", style{}}, span{keyOf(doBack), t.key}, span{" cancel", t.muted})
 	}
 	room := m.width - 1 - spansWidth(after) - spansWidth([]span{mark, {what, t.text}})
 	return append([]span{mark, {what + ansi.Truncate(name, max(1, room), "…"), t.text}}, after...)

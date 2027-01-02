@@ -102,9 +102,9 @@ func (p *picker) shownItems() []managers.Item {
 	return kept
 }
 
-func (m *model) pickerKey(key, text string) tea.Cmd {
+func (m *model) pickerKey(id actionID, key, text string) tea.Cmd {
 	p := m.form.picker
-	if key == "esc" {
+	if id == doBack {
 		m.closePicker()
 		return nil
 	}
@@ -112,12 +112,10 @@ func (m *model) pickerKey(key, text string) tea.Cmd {
 		return nil
 	}
 	shown := p.shownItems()
-	page := max(1, m.pickerRows())
-	move := map[string]int{"up": -1, "ctrl+p": -1, "down": 1, "ctrl+n": 1, "pgup": -page, "pgdown": page}
-	switch delta, moves := move[key]; {
-	case moves:
+	switch delta, ok := moves(id, m.pickerRows()); {
+	case ok:
 		p.cursor = clamp(p.cursor+delta, 0, max(0, len(shown)-1))
-	case key == "enter":
+	case id == doChoose:
 		if len(shown) == 0 {
 			return nil
 		}
@@ -127,7 +125,7 @@ func (m *model) pickerKey(key, text string) tea.Cmd {
 			picked, err := client.Pick(ctx, item)
 			return pickedMsg{run, item, picked, err}
 		}), m.spin())
-	default:
+	case id == doNothing:
 		m.filterItems(key, text)
 	}
 	p.offset = scrollOffset(p.offset, p.cursor, len(p.shownItems()), m.pickerRows())

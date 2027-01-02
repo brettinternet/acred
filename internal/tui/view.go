@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,14 +36,12 @@ func (m *model) View() tea.View {
 		height = max(0, height-len(notice))
 		// The question is cut, and takes no yes.
 		if m.ask != nil && !m.readable() {
-			left = []span{{" ▲ ", m.theme.warning}, {"Window too small · ", m.theme.text}, {"n", m.theme.key}}
+			left = []span{{" ▲ ", m.theme.warning}, {"Window too small · ", m.theme.text}, {keyOf(doNo), m.theme.key}}
 		}
 	}
 	switch m.screen {
 	case statusScreen:
 		body = m.pageBody("status", m.statusLines())
-	case helpScreen:
-		body = m.pageBody("keyboard shortcuts", m.helpLines())
 	case accountScreen:
 		if m.panel == nil {
 			body = m.accountBody(height)
@@ -63,6 +62,9 @@ func (m *model) View() tea.View {
 		if m.panel != nil {
 			body = m.overPanel(body, m.bodyRows())
 		}
+	}
+	if m.actions != nil {
+		body = m.overActions(body, height)
 	}
 	if notice != nil {
 		for len(body) < height {
@@ -395,7 +397,7 @@ func (m *model) listBody() []string {
 	}
 	if len(m.unreadable) > 0 {
 		mark := []span{{" ", style{}}, {"▲ ", t.warning}}
-		why := []span{{" · ", t.faint}, {"s", t.key}, {" says why", t.muted}}
+		why := []span{{" · ", t.faint}, {keyOf(doStatus), t.key}, {" says why", t.muted}}
 		// A long name gives up its room, not the way to what it says.
 		what := ansi.Truncate(unreadableText(m.unreadable), max(1, m.width-spansWidth(mark)-spansWidth(why)), "…")
 		rows = append(rows, fitSpans(append(append(mark, span{what, t.text}), why...), m.width, style{}))
@@ -405,11 +407,11 @@ func (m *model) listBody() []string {
 	case !m.loaded && m.reading:
 		return append(rows, m.emptyRow(span{"Reading accounts…", t.muted}))
 	case !m.loaded:
-		return append(rows, m.emptyRow(span{"Accounts not read · ", t.muted}, span{"r", t.key}, span{" to try again", t.muted}))
+		return append(rows, m.emptyRow(span{"Accounts not read · ", t.muted}, span{keyOf(doRead), t.key}, span{" to try again", t.muted}))
 	case len(m.accounts) == 0 && len(m.unreadable) > 0:
 		return rows
 	case len(m.accounts) == 0:
-		return append(rows, m.emptyRow(span{"No accounts · ", t.muted}, span{"a", t.key}, span{" to add", t.muted}))
+		return append(rows, m.emptyRow(span{"No accounts · ", t.muted}, span{keyOf(doAdd), t.key}, span{" to add", t.muted}))
 	case len(shown) == 0:
 		return append(rows, m.emptyRow(span{"No account matches", t.muted}))
 	}
@@ -474,7 +476,7 @@ func unreadableText(unreadable []vault.Unreadable) string {
 	return "cannot read " + strings.Join(names, ", ")
 }
 
-// pageRows is the lines of the status or help screen that are in view.
+// pageRows is the lines of the status screen that are in view.
 func (m *model) pageRows() int {
 	rows := m.height - 4 // title, status, screen title, and the blank below it
 	if m.gap() {
@@ -483,18 +485,8 @@ func (m *model) pageRows() int {
 	return max(1, rows)
 }
 
-func (m *model) pageLines() []string {
-	switch m.screen {
-	case statusScreen:
-		return m.statusLines()
-	case helpScreen:
-		return m.helpLines()
-	}
-	return nil
-}
-
 func (m *model) maxScroll() int {
-	return max(0, len(m.pageLines())-m.pageRows())
+	return max(0, len(m.statusLines())-m.pageRows())
 }
 
 func (m *model) pageBody(name string, lines []string) []string {
@@ -542,7 +534,7 @@ func (m *model) statusLines() []string {
 	case m.checks == nil && (m.checking || m.reading):
 		return []string{m.emptyRow(span{"Checking…", t.muted})}
 	case m.checks == nil:
-		return []string{m.emptyRow(span{"Not checked · ", t.muted}, span{"r", t.key}, span{" to check", t.muted})}
+		return []string{m.emptyRow(span{"Not checked · ", t.muted}, span{keyOf(doRead), t.key}, span{" to check", t.muted})}
 	}
 	var rows []string
 	for _, c := range m.checks {
@@ -566,105 +558,6 @@ func (m *model) statusLines() []string {
 	return rows
 }
 
-type helpEntry struct{ keys, text string }
-
-type helpSection struct {
-	title   string
-	entries []helpEntry
-}
-
-// helpColumns lists every key; the status line only offers "? help".
-var helpColumns = [2][]helpSection{{
-	{"Move", []helpEntry{
-		{"j k  ↓ ↑", "down / up"},
-		{"g G", "first / last"},
-		{"ctrl+d ctrl+u", "half page down / up"},
-	}},
-	{"Fill", []helpEntry{
-		{"f", "sign in"},
-		{"F", "fill with options"},
-	}},
-	{"Account", []helpEntry{
-		{"enter y", "copy"},
-		{"u p", "copy user, pass"},
-		{"t", "copy TOTP code"},
-		{"v", "show, hide"},
-		{"U", "use previous"},
-	}},
-}, {
-	{"Accounts", []helpEntry{
-		{"enter", "open"},
-		{"a e d", "add, edit, remove"},
-		{"i b", "import, back up"},
-		{"/", "filter"},
-		{"l", "activity"},
-		{"s", "status"},
-		{"r", "read again"},
-		{"?", "help"},
-		{"esc", "cancel, back, clear"},
-		{"q ctrl+c", "quit"},
-	}},
-	{"Import, restore", []helpEntry{
-		{"space", "take, leave"},
-		{"ctrl+t", "agents"},
-		{"ctrl+s", "write"},
-		{"enter", "detail"},
-	}},
-	{"Form", []helpEntry{
-		{"tab enter ↓ ↑", "move"},
-		{"ctrl+s", "save"},
-		{"ctrl+t", "source, choice"},
-		{"ctrl+o", "show, hide"},
-		{"ctrl+r", "restore"},
-		{"ctrl+x", "remove line"},
-		{"esc", "discard"},
-	}},
-}}
-
-const (
-	helpKeyWidth    = 15
-	helpColumnWidth = 34
-)
-
-// helpLines lays out the keys, in two columns when the window fits them.
-func (m *model) helpLines() []string {
-	t := m.theme
-	width := helpColumnWidth
-	twoColumns := m.width >= 2*helpColumnWidth+6
-	if !twoColumns {
-		width = max(1, m.width-3)
-	}
-	var columns [2][]string
-	for i, sections := range helpColumns {
-		for _, section := range sections {
-			columns[i] = append(columns[i], fitSpans([]span{{section.title, t.strong}}, width, style{}))
-			for _, entry := range section.entries {
-				columns[i] = append(columns[i], fitSpans([]span{{entry.keys, t.key}}, min(helpKeyWidth, width), style{})+
-					fitSpans([]span{{entry.text, t.text}}, max(0, width-helpKeyWidth), style{}))
-			}
-		}
-	}
-	var rows []string
-	if !twoColumns {
-		for _, row := range append(append(columns[0], ""), columns[1]...) {
-			rows = append(rows, fitSpans([]span{{"   ", style{}}}, min(3, m.width), style{})+row)
-		}
-		return rows
-	}
-	blank := strings.Repeat(" ", width)
-	for i := range max(len(columns[0]), len(columns[1])) {
-		left, right := blank, ""
-		if i < len(columns[0]) {
-			left = columns[0][i]
-		}
-		if i < len(columns[1]) {
-			right = columns[1][i]
-		}
-		rows = append(rows, "   "+left+"   "+right)
-	}
-	return rows
-}
-
 // failureSpans puts the code first, so that a narrow window keeps it.
 func (m *model) failureSpans(err error) []span {
 	t := m.theme
@@ -680,10 +573,10 @@ func (m *model) statusLeft() []span {
 	t := m.theme
 	switch {
 	case m.ask != nil:
-		return []span{{" ? ", t.accent}, {m.ask.text + " y/n", t.text}}
+		return []span{{" ? ", t.accent}, {m.ask.text + " " + keyOf(doYes) + "/" + keyOf(doNo), t.text}}
 	case m.screen == formScreen && m.form.saving:
 		return []span{{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}, {"Saving…", t.text},
-			{"  ", style{}}, {"esc", t.key}, {" cancel", t.muted}}
+			{"  ", style{}}, {keyOf(doBack), t.key}, {" cancel", t.muted}}
 	case m.screen == formScreen && m.form.picker != nil && m.form.picker.waiting():
 		p := m.form.picker
 		what := "Reading " + p.manager + "…"
@@ -715,7 +608,11 @@ func (m *model) statusLeft() []span {
 		left := fmt.Sprintf(" · clears in %ds", secondsUntil(m.now(), m.copied.until))
 		return []span{{" ✓ ", t.success}, {m.copied.text + left, t.text}}
 	case m.reading:
-		return []span{{" Reading the store… ", t.muted}, {"esc", t.key}, {" cancel", t.muted}}
+		spans := []span{{" Reading the store… ", t.muted}}
+		if m.escCancels() {
+			spans = append(spans, m.keys(keyOf(doBack), "cancel")...)
+		}
+		return spans
 	case m.storeErr != nil:
 		return m.failureSpans(m.storeErr)
 	case m.tabsErr != nil:
@@ -773,16 +670,24 @@ func (m *model) statusRow(left []span) string {
 		right = []span{{fmt.Sprintf("%d/%d", m.cursor+1, len(m.visible())), t.faint}}
 	case m.screen == activityScreen && len(m.visibleActivity()) > m.listLayout().rows:
 		right = []span{{fmt.Sprintf("%d/%d", m.log.cursor+1, len(m.visibleActivity())), t.faint}}
-	case m.screen != listScreen && m.screen != accountScreen && m.maxScroll() > 0:
-		position := fmt.Sprintf("%d%%", (clamp(m.scroll, 0, m.maxScroll())+m.pageRows())*100/len(m.pageLines()))
+	case m.screen == statusScreen && m.maxScroll() > 0:
+		position := fmt.Sprintf("%d%%", (clamp(m.scroll, 0, m.maxScroll())+m.pageRows())*100/len(m.statusLines()))
 		right = []span{{position, t.faint}}
 	}
-	help := []span{{"?", t.key}, {" help", t.muted}}
-	// What esc does. While a fill or a read of the store runs, the line says so
-	// on the left.
+	help := m.keys(keyOf(doActions), "help")
+	// What esc does, which the left may say already.
+	back := []string{keyOf(doBack), "back"}
+	if m.escCancels() {
+		back[1] = "cancel"
+		if slices.ContainsFunc(left, func(s span) bool { return s.text == keyOf(doBack) }) {
+			back = nil
+		}
+	}
 	switch {
 	case m.ask != nil:
 		help, right = nil, nil
+	case m.actions != nil:
+		help, right = m.keys(keyOf(doRunAction), "run", keyOf(doBack), "close"), nil
 	case m.screen == formScreen && m.form.saving:
 		help = nil
 	case m.screen == formScreen:
@@ -792,55 +697,50 @@ func (m *model) statusRow(left []span) string {
 	case m.screen == backupScreen:
 		help = m.backupHelp()
 	case m.panel != nil:
-		help = []span{{"enter", t.key}, {" fill  ", t.muted}, {"esc", t.key}, {" back", t.muted}}
+		pairs := []string{keyOf(doFill), "fill", keyOf(doBack), "back"}
 		if m.panel.form {
-			help = append([]span{{"space", t.key}, {" change  ", t.muted}}, help...)
+			pairs = append([]string{keyOf(doToggle), "change"}, pairs...)
 		}
-		right = nil
+		help, right = m.keys(pairs...), nil
 	case m.screen == accountScreen && (m.revealing != nil || m.filling != nil):
 		help = nil
 	case m.screen == accountScreen:
-		help = []span{{"enter", t.key}, {" copy  ", t.muted}, {"v", t.key}, {" show  ", t.muted},
-			{"esc", t.key}, {" back", t.muted}}
+		pairs := []string{keyOf(doCopy), "copy", keyOf(doShow), "show"}
 		v, ok := m.account.selected()
 		switch {
 		case ok && v.Name == "":
-			does := " open  "
+			does := "open"
 			if m.account.opened {
-				does = " close  "
+				does = "close"
 			}
-			help = []span{{"enter", t.key}, {does, t.muted}, {"esc", t.key}, {" back", t.muted}}
+			pairs = []string{keyOf(doPrevious), does}
 		case ok && m.account.usable(v):
-			help = append([]span{{"U", t.key}, {" use again  ", t.muted}}, help...)
+			pairs = append([]string{keyOf(doUseAgain), "use again"}, pairs...)
 			// Where they do not all fit, esc, which goes back everywhere, is left out.
-			if spansWidth(help)+4 > m.width {
-				help = append(help[:len(help)-3], span{" show", t.muted})
+			if spansWidth(m.keys(append(pairs, back...)...))+4 > m.width {
+				back = nil
 			}
 		}
+		help = m.keys(append(pairs, back...)...)
 	case m.filling != nil:
-		help = nil
-		if m.screen == listScreen {
-			help = []span{{"?", t.key}, {" help", t.muted}}
+		if m.screen != listScreen {
+			help = nil
 		}
 	case m.screen == listScreen:
 		// Where they do not both fit, the help stays.
-		with := append([]span{{"f", t.key}, {" sign in  ", t.muted}}, help...)
+		with := m.keys(keyOf(doSignIn), "sign in", keyOf(doActions), "help")
 		if len(m.visible()) > 0 && spansWidth(left)+spansWidth(right)+spansWidth(with)+7 <= m.width {
 			help = with
 		}
 	case m.screen == activityScreen:
-		help = []span{{"esc", t.key}, {" back", t.muted}}
+		help = m.keys(back...)
 		if shown := m.visibleActivity(); len(shown) > 0 {
 			if account, site := m.fix(shown[m.log.cursor]); account != nil || site != "" {
-				help = append([]span{{"enter", t.key}, {" open  ", t.muted}}, help...)
+				help = m.keys(append([]string{keyOf(doFix), "open"}, back...)...)
 			}
 		}
-	case m.reading:
-		help = nil
-	case m.awaitingChecks():
-		help = []span{{"esc", t.key}, {" cancel", t.muted}}
 	default:
-		help = []span{{"esc", t.key}, {" back", t.muted}}
+		help = m.keys(back...)
 	}
 	if len(right) > 0 && help != nil {
 		help = append([]span{{"   ", style{}}}, help...)

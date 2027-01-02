@@ -256,7 +256,7 @@ func (m *model) leaveFile() {
 		f.cancel()
 	}
 	m.fileView, m.ask = nil, nil
-	if m.screen == fileScreen || m.screen == helpScreen {
+	if m.screen == fileScreen {
 		m.screen, m.scroll = listScreen, 0
 	}
 }
@@ -450,7 +450,7 @@ func (m *model) filterFile(key, text string) {
 	}
 }
 
-func (m *model) fileKey(key, text string) tea.Cmd {
+func (m *model) fileKey(id actionID, key, text string) tea.Cmd {
 	f := m.fileView
 	switch f.phase {
 	case filePath, filePassphrase:
@@ -459,9 +459,9 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 			input = &f.passphrase
 		}
 		switch {
-		case key == "esc":
+		case id == doBack:
 			m.leaveFile()
-		case key != "enter":
+		case id != doReadFile:
 			input.edit(key, text)
 		case f.phase == filePassphrase:
 			return m.openBackupFile()
@@ -470,82 +470,73 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 		}
 		return nil
 	case fileReading, fileOpening:
-		if key == "esc" {
+		if id == doBack {
 			m.leaveFile()
 			m.message = "Cancelled"
 		}
 		return nil
 	case fileWriting:
-		if key == "esc" {
+		if id == doBack {
 			f.stopping = true
 			f.cancel()
 		}
 		return nil
 	}
-	return m.fileListKey(key, text)
+	return m.fileListKey(id, key, text)
 }
 
-func (m *model) fileListKey(key, text string) tea.Cmd {
+func (m *model) fileListKey(id actionID, key, text string) tea.Cmd {
 	f := m.fileView
 	if f.filtering {
-		switch key {
-		case "enter":
+		delta, ok := moves(id, 1)
+		switch {
+		case ok:
+			m.moveFile(delta)
+		case id == doKeepFilter:
 			f.filtering = false
-		case "esc":
+		case id == doBack:
 			f.filtering = false
 			f.filter, f.cursor, f.offset = lineInput{}, 0, 0
 			f.list.filtered("")
-		case "down", "ctrl+n":
-			m.moveFile(1)
-		case "up", "ctrl+p":
-			m.moveFile(-1)
-		default:
+		case id == doNothing:
 			m.filterFile(key, text)
 		}
 		return nil
 	}
 	if f.detail {
-		if delta, ok := listMove(key, m.pageRows()); ok {
+		if delta, ok := moves(id, m.pageRows()); ok {
 			limit := max(0, len(m.detailLines())-m.pageRows())
 			m.scroll = clamp(clamp(m.scroll, 0, limit)+delta, 0, limit)
 			return nil
 		}
-		switch key {
-		case "esc", "enter":
+		if id == doBack || id == doDetail {
 			f.detail, m.scroll = false, 0
-			return nil
-		case "space", "ctrl+t", "ctrl+s", "q", "?":
-		default:
 			return nil
 		}
 	}
 	rows, _, _ := m.fileRows()
-	if delta, ok := listMove(key, rows); ok {
+	if delta, ok := moves(id, rows); ok {
 		m.moveFile(delta)
 		return nil
 	}
-	switch key {
-	case "space":
+	switch id {
+	case doTake:
 		if i := f.selected(); i >= 0 && f.list.entries[i].takeable() {
 			f.list.taken[i] = !f.list.taken[i]
 		}
-	case "ctrl+t":
+	case doAgents:
 		if f.list.agents != "" {
 			f.list.agents = after([]string{"deny", "confirm", "allow"}, f.list.agents)
 		}
-	case "ctrl+s":
+	case doWrite:
 		m.askWrite()
-	case "enter":
+	case doDetail:
 		if f.selected() >= 0 {
 			f.detail, m.scroll = true, 0
 		}
-	case "/":
+	case doFilter:
 		f.filtering = true
-	case "?":
-		m.helpFrom, m.screen, m.scroll = fileScreen, helpScreen, 0
-	case "q":
-		return m.interrupt()
-	case "esc":
+	case doBack:
 		switch {
 		case f.filter.text != "":
 			f.filter, f.cursor, f.offset = lineInput{}, 0, 0
@@ -714,7 +705,7 @@ func (m *model) entryList() []string {
 		notes = append(notes, m.wrapped(1, note, t.muted)...)
 	}
 	if len(notes) > detailNoteLines {
-		notes = append(notes[:detailNoteLines-1], fitSpans([]span{{" … ", t.muted}, {"enter", t.key},
+		notes = append(notes[:detailNoteLines-1], fitSpans([]span{{" … ", t.muted}, {keyOf(doDetail), t.key},
 			{" shows all", t.muted}}, m.width, style{}))
 	}
 	return append(rows, notes...)
@@ -786,21 +777,21 @@ func (m *model) fileHelp() []span {
 	f := m.fileView
 	switch {
 	case f.phase == filePath || f.phase == filePassphrase:
-		return m.keys("enter", "read", "esc", "back")
+		return m.keys(keyOf(doReadFile), "read", keyOf(doBack), "back")
 	case f.phase == fileReading || f.phase == fileOpening:
-		return m.keys("esc", "cancel")
+		return m.keys(keyOf(doBack), "cancel")
 	case f.phase == fileWriting:
-		return m.keys("esc", "stop")
+		return m.keys(keyOf(doBack), "stop")
 	case f.detail:
-		return m.keys("space", "take", "esc", "back")
+		return m.keys(keyOf(doTake), "take", keyOf(doBack), "back")
 	}
-	pairs := []string{"space", "take"}
+	pairs := []string{keyOf(doTake), "take"}
 	if f.list.agents != "" {
-		pairs = append(pairs, "ctrl+t", "agents")
+		pairs = append(pairs, keyOf(doAgents), "agents")
 	}
-	pairs = append(pairs, "ctrl+s", "write", "enter", "detail", "esc", "back")
+	pairs = append(pairs, keyOf(doWrite), "write", keyOf(doDetail), "detail", keyOf(doBack), "back")
 	if spansWidth(m.keys(pairs...)) > m.width-2 {
-		return m.keys("ctrl+s", "write", "?", "help")
+		return m.keys(keyOf(doWrite), "write", keyOf(doActions), "help")
 	}
 	return m.keys(pairs...)
 }
