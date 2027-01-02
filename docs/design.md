@@ -1046,6 +1046,7 @@ On Linux, and elsewhere, `confirm` refuses. A desktop notification with Allow an
 - Of the codes in the picture, those that start with `otpauth://totp/` count, and the same text twice is one. Exactly one goes into the TOTP input as a paste would, masked, and no other input changes. With none, or several, the form says so and is not changed.
 - The picture and what was read stay in the popup. Neither goes to the worker, storage, a log, an error, or an address, and the host gets the text only as the TOTP secret of a save.
 - **A page decides what its QR code holds.** It can be any text: a URI that the host refuses, or the secret of another account or of an attacker's. acred does not compare its name or issuer with the site, and a person who saves it gets codes from what the page gave.
+- No MCP tool or command scans. An agent that debugs the browser can already read the QR code in the page; what it cannot do is save it without what [`extension.save`](#changing-accounts) takes.
 
 ### Showing and copying in the popup
 
@@ -1438,7 +1439,7 @@ Only the settings page can ask for it: the worker refuses it from the popup, no 
 
 ### What was checked
 
-The formats were read in each manager's source or documentation in January 2027. No real export was read; that check is by hand.
+The formats were read in each manager's source or documentation in January 2027. An export of `bw` 2026.11.2, made with [the vault described below](#verified), was imported with its sites, usernames, passwords, and TOTP secrets, one of them an `otpauth://` URI. No other real export was read; that check is by hand.
 
 | From            | Version             | Found                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1495,7 +1496,7 @@ Read back with `acred import`, a site is the same, and an `http` site that is no
 
 ### What was checked
 
-Read in the source in January 2027; no real manager imported a file, which is a check by hand.
+Read in the source in January 2027. `bw import bitwardenjson` 2026.11.2 took a file of `acred export`, in [the vault described below](#verified), with the usernames, passwords, TOTP secrets, and sites as they were. No other manager imported a file, which is a check by hand.
 
 - Bitwarden's clients at `625c544`: [`launchUri`](https://github.com/bitwarden/clients/blob/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/common/src/vault/models/view/login.view.ts) is the first address that is not a regular expression, so one set never to be filled for is the one that is opened; the [export types](https://github.com/bitwarden/clients/tree/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/common/src/models/export), its [JSON importer](https://github.com/bitwarden/clients/blob/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/importer/src/importers/bitwarden/bitwarden-json-importer.ts), which Vaultwarden's web vault uses too, and [how a site matches](https://github.com/bitwarden/clients/blob/625c544e50d43e92ac57b0a162b49cd07e67bed5/libs/common/src/vault/models/view/login-uri.view.ts).
 - KeePassXC at `e349781`: its [Bitwarden reader](https://github.com/keepassxreboot/keepassxc/blob/e34978152a4acb1952a666ea03c28c6f1e996f96/src/format/BitwardenReader.cpp). It takes nothing of a file without `folders`, which acred therefore writes, empty. It keeps the sites and ignores their match types; [how its browser integration fills them](#sites) was read too.
@@ -1694,11 +1695,20 @@ Checked by hand on macOS 27.2 with the signed bundle, a throwaway store, and `go
 
 Checked by hand on 2026-12-31 in Chrome on macOS, with the extension loaded unpacked and the test application of `task extension:dev`: a save from the popup raises the dialog of a host that the browser started and applies once approved with Touch ID, and the popup stays open behind the dialog. The checkbox asks for access to the site, and clearing it takes the site off the list in Settings. The form's window saves after a copy from another application. With the browser fullscreen, that window opens as a fullscreen window of its own and not as a small one, and still saves.
 
-Not verified: an approval with an Apple Watch.
+Checked by hand on 2026-12-31 in Chrome on macOS: the popup stays open behind the Touch ID dialog of a save.
+
+Checked in Chromium, in the form of an account: focus, arrows, and select-all keep a saved secret; typing at its start, middle, or end, and inserting text at once, replace the whole of it; Backspace and Delete clear it. Undo does not bring it back, hence "Restore".
+
+Not verified: an approval with an Apple Watch; by hand, that `Esc` empties the search of a popup without closing it; writing the pasteboard from a host that the browser started; and copying from the popup without the `clipboardWrite` permission.
 
 Checked by hand on the published v0.1.0 for Apple silicon: the signature, the stapled ticket, and `spctl`, which accepts the bundle as notarized with the quarantine attribute set by hand.
 
-Not verified: opening a release that a browser downloaded; the keychain with the screen locked, after a restart, or over SSH with nobody logged in at the desktop; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of real credential managers.
+Not verified: opening a release that a browser downloaded; the keychain with the screen locked, after a restart, or over SSH with nobody logged in at the desktop; KWallet or any Secret Service other than GNOME Keyring; browsers other than Chrome and Chromium, including Edge and Brave; Playwright's bundled Chromium; and the commands of 1Password against a real account.
+
+Checked in January 2027 in a Debian 13 container (linux/arm64) with acred at 29a778c, the file store, and made-up logins:
+
+- `bw` 2026.11.2, signed in to a Vaultwarden 1.38.0 on the same machine. The terminal UI listed its logins and saved an account from each, `account check` gave `ok` for every command, one with quotes, `$`, and a backslash in its password, and `acred fill` signed in to `acred example-site` with the password and then the code. With the vault locked, each command ended with `exit status 1`, the fill was `source_failed`, and the terminal UI named the command that unlocks it. Unlocked again, all gave `ok`. With the session as a [token](#tokens) and in no environment, the commands gave their values.
+- `op` 2.44.0 has no server to run without an account. With a stand-in for a Connect server that answers as its public API does, `op item get --format json` printed the fields that acred reads, and the `op read` commands that acred writes gave their values, with `OP_CONNECT_TOKEN` as a token and not without it. `op` refuses `item list`, and `item get --otp` without JSON, with a Connect server, so listing 1Password's logins and its TOTP command were tried with a stand-in for `op` alone.
 
 Checked with `task test:browser`, in ungoogled Chromium 159.0.8154.107 on macOS 27.2.1 (arm64), headless: acred [registers](#registering) a passkey with the test application at a `localhost` name in ML-DSA-44, -65, and -87, EdDSA, ES256, and RS256, and the application verifies each registration's client data, attestation object, and public key, over CDP and through the extension. No third party's site was tried.
 

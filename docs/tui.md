@@ -2,7 +2,7 @@
 
 Implemented. [design.md](design.md) describes how acred behaves and stays the design of record for its security. [Changes to the contract](#changes-to-the-contract) says where the terminal UI changed it.
 
-The terminal UI (TUI) is for a person who works with acred in a terminal, on this machine or over SSH: to see the accounts, sign in on an open tab, see or copy a value, change accounts, bring accounts in from a file, back them up, and find out what is wrong. Looking at an account and editing it work as they do [in the extension](extension-accounts.md).
+The terminal UI (TUI) is for a person who works with acred in a terminal, on this machine or over SSH: to see the accounts, sign in on an open tab, see or copy a value, change accounts, bring accounts in from a file, back them up, and find out what is wrong. Looking at an account and editing it work as they do [in the extension](extension-ui.md#view-add-edit-and-remove).
 
 ## Principles
 
@@ -277,7 +277,7 @@ The checks of [`acred doctor`](design.md#doctor), with the same messages, codes,
 
 These are in `design.md`:
 
-- **Clients.** Two new operations. `view` returns the username and what the metadata holds. `reveal` returns one value of one account. The TUI has a grant of its own, a person's, which has both. The grant of the other terminal commands has neither, so no command prints a stored secret. A password or secret further field takes what `tui.reveal` says, and is `not_permitted` without it. The extension gets the same two [by its own setting](extension-accounts.md#changes-to-the-contract), and the MCP server neither.
+- **Clients.** Two new operations. `view` returns the username and what the metadata holds. `reveal` returns one value of one account. The TUI has a grant of its own, a person's, which has both. The grant of the other terminal commands has neither, so no command prints a stored secret. A password or secret further field takes what `tui.reveal` says, and is `not_permitted` without it. The extension gets the same two [by its own setting](design.md#showing-and-copying-in-the-popup), and the MCP server neither.
 - **An account changes only as a whole**, apart from [adding a passkey](design.md#registering), its [setting for agents](design.md#what-agents-may-do-with-an-account), and [its name](design.md#renaming-an-account), and a stored secret cannot be pointed at a new site without supplying it again. In the TUI the second part becomes: without supplying it again, or answering the question that names the site. `account add` keeps the rule as it is.
 - **Trust boundaries.** Until now nothing handed a stored secret back except into a page on an allowed site. A process that can run acred at a pseudo-terminal, such as an agent with a shell, can now work the TUI: read usernames, codes, and passwords, and let an account be filled on another site. `confirm` does not hold against it, since it can also set `tui.reveal` for itself. It could already fill into a browser of its own making and read the page, so this makes an existing way shorter rather than opening the first. An agent with the MCP server and no shell cannot work the TUI, but one that can run script in its browser can still read what is filled there ([trust boundaries](design.md#trust-boundaries)).
 - **Interface.** `acred` without arguments at a terminal opens the TUI.
