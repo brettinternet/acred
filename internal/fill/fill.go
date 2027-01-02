@@ -476,6 +476,7 @@ type session struct {
 	cleared     bool     // the page confirmed that it cleared it again
 	submitted   bool     // the form was submitted
 	pressed     bool     // acred may have pressed the submit button, and does not know the outcome
+	unheard     bool     // acred pressed the button, and the page has not told since whether the form was held
 	said        bool     // the failure already says all it is to say of the page
 	filled      []string // the fields of a step that wrote
 	revoked     bool     // the browser gave no access to the page
@@ -500,8 +501,11 @@ type session struct {
 func (s *session) reset() {
 	s.inPage, s.wrote, s.cleared = false, false, false
 	s.submitted, s.pressed, s.filled = false, false, nil
-	s.said = false
+	s.said, s.unheard = false, false
 }
+
+// unsure says that the form may have been submitted, or may not.
+func (s *session) unsure() bool { return s.pressed || s.unheard }
 
 func (s *session) close() {
 	for _, realm := range []Realm{s.realm, s.top} {
@@ -560,7 +564,7 @@ func (s *session) leaves(err error) error {
 	}
 	var became string
 	switch {
-	case s.pressed:
+	case s.unsure():
 		became = mayHaveSubmitted
 	case s.submitted:
 		became = wasSubmitted
@@ -583,7 +587,7 @@ func (s *session) leaves(err error) error {
 	if unseen {
 		said.Message += "; " + s.left()
 	}
-	if !s.pressed {
+	if !s.unsure() {
 		said.Details = maps.Clone(e.Details)
 		if said.Details == nil {
 			said.Details = map[string]any{}
@@ -621,7 +625,7 @@ func (s *session) fail(ctx context.Context, err error) error {
 		}
 	case errors.Is(err, context.DeadlineExceeded):
 		details := map[string]any{}
-		if !s.pressed {
+		if !s.unsure() {
 			details["submitted"] = s.submitted
 		}
 		return &acrederr.Error{Code: acrederr.PageUnresponsive, Message: noAnswer, Details: details, Err: err}
@@ -697,10 +701,10 @@ func (s *session) withheld(err error, why, advice string) error {
 		became = s.passkey
 	case refusal.Code == acrederr.SubmitBlocked:
 		became = "the browser blocked the submit"
+	case s.unsure():
+		became = mayHaveSubmitted
 	case s.submitted:
 		became, refusal.Details["submitted"] = wasSubmitted, true
-	case s.pressed:
-		became = mayHaveSubmitted
 	case s.wrote:
 		became, refusal.Details["submitted"] = "acred did not submit the form", false
 	default:
@@ -1133,6 +1137,8 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 	if reply.Unsent {
 		return left()
 	}
+	// The browser or a dialog may still hold a form that acred submits.
+	s.unheard = !s.submitted
 	s.submitted = true
 	if !hasSecret {
 		s.timeout = min(s.timeout, blockCheckTimeout)
@@ -1142,7 +1148,12 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 	if next != nil {
 		patient = next.end
 	}
-	if reply, err := f.awaitSubmit(ctx, s, patient); err != nil {
+	reply, err = f.awaitSubmit(ctx, s, patient)
+	// The page tells by its answer, or by having gone.
+	if err == nil || reply.Code != "" || errors.Is(err, ErrGone) {
+		s.unheard = false
+	}
+	if err != nil {
 		// A later page whose submit was blocked got nothing, and does not count.
 		if next != nil && acrederr.IsCode(err, acrederr.SubmitBlocked) {
 			if opts.Person && reply.Kept {
@@ -1155,6 +1166,7 @@ func (f *Filler) step(ctx context.Context, s *session, opts Options, next *follo
 		// answer, as with a dialog open, was still submitted. A lost connection
 		// says nothing of the page, so it is not that.
 		if !hasSecret && !acrederr.IsCode(err, acrederr.SubmitBlocked) && !errors.Is(err, ErrLost) {
+			s.unheard = false
 			return result, nil
 		}
 		return submittedOr(result, err)

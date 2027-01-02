@@ -219,7 +219,7 @@ func (f *Filler) Fill(ctx context.Context, opts Options) (result Result, err err
 				page = s.only
 			}
 			// The page that the call ended on.
-			if s.submitted || s.pressed {
+			if s.submitted || s.unsure() {
 				give(s.filled)
 			}
 			opts.Found(s.account.Alias, page, s.got, sent)
@@ -423,7 +423,8 @@ func end(result *Result, s *session, next *follow, err error) {
 				result.Refusal.Details = map[string]any{"submitted": submitted}
 			}
 		}
-		if unsure {
+		if unsure || s.unheard {
+			s.submitted = false // so that the page is not counted
 			result.Refusal.Filled = s.filled
 		}
 	}
