@@ -1,9 +1,9 @@
 ---
 id: ACRED-157
 title: Keep a typed sign-in page and open it from the popup
-status: todo
+status: in-progress
 created: 2027-01-02T05:01:46Z
-updated: 2027-01-02T05:01:46Z
+updated: 2027-01-02T05:08:04Z
 ---
 
 The address of a site does two jobs: its path says where to go to sign in, and its origin where the account may be filled. Editing a site dropped a typed path, the popup could not open a site, and `f` refused on a tab of the site that has no sign-in form.

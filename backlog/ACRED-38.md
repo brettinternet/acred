@@ -7,7 +7,7 @@ priority: medium
 labels: [extension, release]
 blocked_by: [ACRED-40, ACRED-41, ACRED-47, ACRED-66]
 created: 2026-12-31T16:07:54Z
-updated: 2027-01-02T05:03:08Z
+updated: 2027-01-02T05:21:18Z
 ---
 
 Make everything about the extension ready for a store listing, short of uploading it.
@@ -34,11 +34,11 @@ Uploading or submitting, changing the pinned ID, uploads from CI, Firefox, Safar
 ## Acceptance criteria
 
 - [x] An extension and an acred of different releases that do not match are refused with browser_unavailable and a message that names both releases and how to update each
-  Evidence: ran 3aec63ca96aa: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^(TestHostRefusesAnotherProtocol|TestHostAfterARefusedOne|TestDialRefusesAnotherHost|TestFillRefusesAnotherPageScript|TestExtensionOfAnotherRelease|TestExtensionOfAnotherProtocol|TestExtensionConnectsToAnUpdatedAcred)$' ./internal/extension ./internal/e2e # Each way the two can differ: the host refusing the extension's protocol, at a terminal, over MCP, and after the browser closed or acred was updated; acred refusing another host; and other scripts
+  Evidence: ran 3aec63ca96aa: mise exec go bun -- go test -tags browser -count=1 -run '^(TestHostRefusesAnotherProtocol|TestHostAfterARefusedOne|TestDialRefusesAnotherHost|TestFillRefusesAnotherPageScript|TestExtensionOfAnotherRelease|TestExtensionOfAnotherProtocol|TestExtensionConnectsToAnUpdatedAcred)$' ./internal/extension ./internal/e2e
 - [x] One task target builds a store zip with the release version in its manifest, with icons and nothing beyond the files the extension needs
-  Evidence: ran 3aec63ca96aa: mise exec -- task extension:package VERSION=0.2.0
+  Evidence: ran 3aec63ca96aa: sh -c 'set -e; mise exec -- task extension:package VERSION=0.2.0; z=dist/extension/acred-extension-v0.2.0.zip; test "$(unzip -Z1 $z | wc -l | tr -d " ")" = 14; for s in 16 32 48 128; do unzip -Z1 $z | grep -qx icon$s.png; done; unzip -p $z manifest.json | jq -e ".version == \"0.2.0\" and (has(\"key\") | not)"'
 - [x] The contents of the zip load unpacked and pass the browser tests of the extension transport
-  Evidence: ran 3aec63ca96aa: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^(TestTransports|TestExtension.*)$' ./internal/e2e # The tests unpack the zip of extension:package, adding only the key and their sites. All of task test:browser passed at this commit too
+  Evidence: ran 3aec63ca96aa: mise exec go bun -- go test -tags browser -count=1 -run '^(TestTransports|TestExtension.*)$' ./internal/e2e
 - [x] Listing text, a justification for each permission, screenshots, and a privacy policy are committed and match what the extension does
   Evidence: ran 3aec63ca96aa: sh -c 'set -e; for p in $(jq -r ".permissions[], .optional_host_permissions[]" extension/manifest.json); do grep -qF "$p" docs/store/listing.md; done; test -s docs/privacy.md; test "$(file docs/store/*.png | grep -c "1280 x 800")" = 5' # Checked against messages.ts, realms.ts, and person.ts, which did not change since. The command finds each permission of the manifest justified, and five pictures of 1280x800
 
