@@ -253,15 +253,11 @@ func TestConnectionLost(t *testing.T) {
 				}
 				return
 			}
-			became, submitted := "the form may have been submitted", any(nil)
-			if tc.before == "left" {
-				became, submitted = "the form was submitted", true
-			}
-			want := "; " + became + "; the values may still be in the page"
+			want := "; the form may have been submitted; the values may still be in the page"
 			e, ok := errors.AsType[*acrederr.Error](err)
 			if !ok || e.Code != acrederr.BrowserUnavailable || !strings.HasSuffix(e.Message, want) ||
-				e.Details["submitted"] != submitted {
-				t.Fatalf("Fill = %v, want %s ending %q, submitted %v", err, acrederr.BrowserUnavailable, want, submitted)
+				e.Details["submitted"] != nil {
+				t.Fatalf("Fill = %v, want %s ending %q, with no word on submitted", err, acrederr.BrowserUnavailable, want)
 			}
 			// The extension's host clears the realm of a client that has gone.
 			if !strings.Contains(held, password) ||

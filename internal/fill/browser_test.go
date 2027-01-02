@@ -756,7 +756,7 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 		alias     string // empty for "site"
 		code      string // refusal, empty for success
 		filled    []string
-		submitted bool       // for page_unresponsive
+		submitted any        // details.submitted of page_unresponsive
 		post      url.Values // what the server must receive
 		values    []string   // what the inputs must hold afterwards
 	}{
@@ -807,8 +807,8 @@ func testPageScript(t *testing.T, start func(*testing.T) chrometest.Transport) {
 		{page: "identifier-hidden-required", filled: []string{"username"}},
 		{page: "shadowed-names", filled: both, post: form("email", username, "pw", password,
 			"getRootNode", "", "isConnected", "", "addEventListener", "", "elements", "")},
-		{page: "alert-on-submit", code: acrederr.PageUnresponsive, submitted: true},
-		{page: "alert-on-input", code: acrederr.PageUnresponsive},
+		{page: "alert-on-submit", code: acrederr.PageUnresponsive},
+		{page: "alert-on-input", code: acrederr.PageUnresponsive, submitted: false},
 		{page: "keeps-value", filled: both, values: []string{username, ""}},
 		{page: "combined", filled: all, post: combined},
 		{page: "combined", name: "replaced while waiting", replace: true,
