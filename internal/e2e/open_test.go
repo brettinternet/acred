@@ -88,7 +88,7 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 			t.Setenv(browser.Env, browser.Value)
 			tab, _ := browser.Open(t, e.approved+"/")
 			drawn, press, _ := startTUI(t, e)
-			eventually(t, "the tab in the list", func() bool { return strings.Contains(drawn.text(), "open") })
+			eventually(t, "the tab in the list", func() bool { return strings.Contains(drawn.text(), "Open in Chrom") })
 			press("f")
 			eventually(t, "the password", func() bool { return len(accepted(e.app, "/login")) == 1 })
 			eventually(t, "the code", func() bool { return len(accepted(e.app, "/totp")) == 1 })
