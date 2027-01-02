@@ -44,7 +44,12 @@ func (m *model) View() tea.View {
 	case helpScreen:
 		body = m.pageBody("keyboard shortcuts", m.helpLines())
 	case accountScreen:
-		body = m.accountBody(height)
+		if m.panel == nil {
+			body = m.accountBody(height)
+			break
+		}
+		// Above the panel, so that it covers no part of a shown value.
+		body = m.overPanel(m.accountBody(height-len(m.panelLines(height))-1), height)
 	case formScreen:
 		body = m.formBody(height)
 	case activityScreen:
@@ -567,11 +572,10 @@ var helpColumns = [2][]helpSection{{
 		{"ctrl+d ctrl+u", "half page down / up"},
 	}},
 	{"Fill", []helpEntry{
-		{"enter", "sign in"},
+		{"f", "sign in"},
 		{"F", "fill with options"},
 	}},
 	{"Account", []helpEntry{
-		{"o y", "open"},
 		{"enter y", "copy"},
 		{"u p", "copy user, pass"},
 		{"t", "copy TOTP code"},
@@ -580,6 +584,7 @@ var helpColumns = [2][]helpSection{{
 	}},
 }, {
 	{"Accounts", []helpEntry{
+		{"enter", "open"},
 		{"a e d", "add, edit, remove"},
 		{"i b", "import, back up"},
 		{"/", "filter"},
@@ -777,13 +782,13 @@ func (m *model) statusRow(left []span) string {
 		help = m.fileHelp()
 	case m.screen == backupScreen:
 		help = m.backupHelp()
-	case m.panel != nil && m.screen == listScreen:
+	case m.panel != nil:
 		help = []span{{"enter", t.key}, {" fill  ", t.muted}, {"esc", t.key}, {" back", t.muted}}
 		if m.panel.form {
 			help = append([]span{{"space", t.key}, {" change  ", t.muted}}, help...)
 		}
 		right = nil
-	case m.screen == accountScreen && m.revealing != nil:
+	case m.screen == accountScreen && (m.revealing != nil || m.filling != nil):
 		help = nil
 	case m.screen == accountScreen:
 		help = []span{{"enter", t.key}, {" copy  ", t.muted}, {"v", t.key}, {" show  ", t.muted},
@@ -809,6 +814,11 @@ func (m *model) statusRow(left []span) string {
 			help = []span{{"?", t.key}, {" help", t.muted}}
 		}
 	case m.screen == listScreen:
+		// Where they do not both fit, the help stays.
+		with := append([]span{{"f", t.key}, {" sign in  ", t.muted}}, help...)
+		if len(m.visible()) > 0 && spansWidth(left)+spansWidth(right)+spansWidth(with)+7 <= m.width {
+			help = with
+		}
 	case m.screen == activityScreen:
 		help = []span{{"esc", t.key}, {" back", t.muted}}
 		if shown := m.visibleActivity(); len(shown) > 0 {

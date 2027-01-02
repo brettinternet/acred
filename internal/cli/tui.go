@@ -68,9 +68,9 @@ func tuiCommand(deps Dependencies, out io.Writer) *urfave.Command {
 		Name:  tuiName,
 		Usage: "Sign in with saved accounts, see and copy their values, and change them",
 		Description: `acred with no arguments does the same at a terminal. It shows the accounts and
-how many open tabs of the bound browser each may be filled on. Enter signs in
-with the selected one, F chooses what to fill, and o opens it to show or copy
-its values. a adds an account, e edits one, and d removes one. i reads the
+how many open tabs of the bound browser each may be filled on. Enter opens the
+selected one to show or copy its values, f signs in with it, and F chooses what
+to fill. a adds an account, e edits one, and d removes one. i reads the
 export of another password manager, or a backup, and lists what it would add
 and change before anything is written; b makes a backup. Where op or bw
 is installed, a new account can be made from an item of 1Password or

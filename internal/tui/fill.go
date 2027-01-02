@@ -68,6 +68,19 @@ func (m *model) spin() tea.Cmd {
 	return tea.Tick(spinnerInterval, func(time.Time) tea.Msg { return spinnerMsg{} })
 }
 
+// fillKey signs in with a on f, and offers the options of a fill on F. One fill
+// runs at a time.
+func (m *model) fillKey(key string, a vault.AccountSummary) tea.Cmd {
+	if m.filling != nil {
+		return nil
+	}
+	if key == "F" {
+		m.openOptions(a)
+		return nil
+	}
+	return m.startFill(fill.Options{Alias: a.Alias, Open: true})
+}
+
 // startFill runs one fill. acred waits for it to end, since a cancelled fill
 // still clears the page.
 func (m *model) startFill(options fill.Options) tea.Cmd {
@@ -113,11 +126,16 @@ func (m *model) filled(msg fillMsg) tea.Cmd {
 	case ran.cancelled:
 		m.message = ran.cancelledText()
 	default:
-		// The menu of tabs is on the list, and an open account, form, file, or
+		// The menu of tabs is on the list or the open account, and a form, file, or
 		// backup is not left for it.
-		if tabs := candidates(msg.err); len(tabs) > 0 && m.screen != accountScreen && m.form == nil &&
-			m.fileView == nil && m.backup == nil {
-			m.screen, m.filtering = listScreen, false
+		if tabs := candidates(msg.err); len(tabs) > 0 && m.form == nil && m.fileView == nil && m.backup == nil {
+			if m.screen == helpScreen {
+				m.screen = m.helpFrom
+			}
+			if m.screen != accountScreen {
+				m.screen = listScreen
+			}
+			m.filtering = false
 			m.panel = &panel{options: ran.options, tabs: tabs}
 		} else {
 			m.failed = msg.err
@@ -168,7 +186,7 @@ func candidates(err error) []fill.Page {
 	return tabs
 }
 
-// panel is drawn over the bottom of the list: the menu of tabs of a fill that
+// panel is drawn at the bottom of the list or of the open account: the menu of tabs of a fill that
 // could not choose one, or else the options of a fill.
 type panel struct {
 	options fill.Options

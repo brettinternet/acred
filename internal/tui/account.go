@@ -246,6 +246,8 @@ func (m *model) accountKey(key string) tea.Cmd {
 		}
 		m.askRemove(s)
 		return nil
+	case "f", "F":
+		return m.fillKey(key, m.summaryOf(a.alias))
 	case "u":
 		return m.reveal(vault.FieldUsername, time.Time{}, false)
 	case "p":
@@ -534,7 +536,8 @@ func (m *model) revealingSpans() []span {
 		text = "Reading " + what + "…"
 	}
 	spans := []span{{" " + spinnerFrames[m.frame%len(spinnerFrames)] + " ", t.accent}, {text, t.text}}
-	if !r.cancelled {
+	// With the panel open, esc closes that first.
+	if !r.cancelled && m.panel == nil {
 		spans = append(spans, span{"  ", style{}}, span{"esc", t.key}, span{" cancel", t.muted})
 	}
 	return spans

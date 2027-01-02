@@ -249,7 +249,7 @@ func TestQuestionThatDoesNotFit(t *testing.T) {
 func TestFormStays(t *testing.T) {
 	client := formAccount(t)
 	m := start(t, client)
-	press(t, m, "o", "e")
+	press(t, m, "enter", "e")
 	// ctrl+t on every row, those with no source included.
 	for range 12 {
 		press(t, m, "ctrl+t", "tab")

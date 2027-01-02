@@ -6,7 +6,7 @@ The terminal UI (TUI) is for a person who works with acred in a terminal, on thi
 
 ## Principles
 
-1. **Fill first.** Opening it and pressing Enter signs in.
+1. **Fill first.** Signing in takes one key from the list.
 2. **Never wait.** Every store and browser call runs outside the update loop. Moving, going back, and quitting work while one runs.
 3. **The same operations.** It is the terminal client of [design.md](design.md#clients), with the same site check, TOTP queue, results, and errors as the CLI. It is a person's client, as the popup is, with a grant of its own: what an account allows agents does not apply to it, as it does to `acred fill`.
 4. **A secret is drawn only when asked for.** Not as it is typed or copied, and not its length.
@@ -44,7 +44,7 @@ There is no passphrase, and no SSH server in acred.
  github  ann · https://github.com
  password totp · saved at the terminal · Dec 30 14:02
 
- ✓ Filled username, password · submitted                                 ? help
+ ✓ Filled username, password · submitted                      f sign in  ? help
 ```
 
 - The title names the store and the bound browser, so that a fill never goes to one the person cannot see, and `ssh` with the host name in an SSH session. A store or browser that fails is marked there with `✗`.
@@ -59,9 +59,9 @@ There is no passphrase, and no SSH server in acred.
 | Key                                       | Does                                                  |
 | ----------------------------------------- | ----------------------------------------------------- |
 | `j` `k` `↓` `↑` `g` `G` `ctrl+d` `ctrl+u` | Move                                                  |
-| `enter`                                   | [Sign in](#filling)                                   |
+| `enter`                                   | [Open](#an-account), to see and copy its values       |
+| `f`                                       | [Sign in](#filling)                                   |
 | `F`                                       | Fill with options                                     |
-| `o` `y`                                   | [Open](#an-account), to see and copy its values       |
 | `a` `e` `d`                               | [Add, edit, remove](#changing-accounts)               |
 | `i`                                       | [Import or restore](#import-and-restore) a file       |
 | `b`                                       | [Back up](#backup) every account                      |
@@ -77,10 +77,10 @@ There is no passphrase, and no SSH server in acred.
 
 ## Filling
 
-`enter` signs in with the selected account, [through all its pages](design.md#following-a-sign-in), as `acred fill <name>` does. Where no open tab fits the account, it [opens the account's page](design.md#opening-the-page) and signs in there, which `F` does not. One fill runs at a time, and `enter` meanwhile does nothing; its line shows a spinner, what is waited for, and the seconds that have passed, since a wait for a TOTP code can take 40. How it ended is read whole. [What is said for each way of opening a page](design.md#opening-the-page).
+`f` signs in with the selected or open account, [through all its pages](design.md#following-a-sign-in), as `acred fill <name>` does. Where no open tab fits the account, it [opens the account's page](design.md#opening-the-page) and signs in there, which `F` does not. One fill runs at a time, and `f` and `F` meanwhile do nothing; the status line shows a spinner, what is waited for, and the seconds that have passed, since a wait for a TOTP code can take 40. How it ended is read whole. [What is said for each way of opening a page](design.md#opening-the-page).
 
-- When the error is `ambiguous_tab`, the tabs it lists open as a menu, and choosing one fills there. A tab is shown by its address without query, fragment, and user info, [as a person is shown it](design.md#tab-and-account-selection). A screen too narrow for it cuts the middle, and where two rows would then read the same, shows each from near where they differ.
-- Where acred cannot safely submit, `enter` fills what is clear and leaves the rest to the person, as [the extension does](design.md#filling-as-a-person). The line then says that the form was not submitted.
+- When the error is `ambiguous_tab`, the tabs it lists open as a menu, over the list or below the open account, and choosing one fills there. A tab is shown by its address without query, fragment, and user info, [as a person is shown it](design.md#tab-and-account-selection). A screen too narrow for it cuts the middle, and where two rows would then read the same, shows each from near where they differ.
+- Where acred cannot safely submit, `f` fills what is clear and leaves the rest to the person, as [the extension does](design.md#filling-as-a-person). The line then says that the form was not submitted.
 - Any other failure stays in the status line, message and code, until the next key.
 - `F` offers the fields of the account that an input takes, so not `passkey`, and `new-password`, whether to submit, and the tab. The defaults are those of the CLI: none chosen is a sign-in, which submits, and a chosen field turns submit off until it is turned on. `space` changes an option, and `h` and `l` also change the tab. `password` and `new-password` are one value, so choosing one drops the other. `enter` fills.
 - A fill that succeeds says what was filled, whether it was submitted, over how many pages, and why a sign-in stopped short and what to do, until the next key.
@@ -106,7 +106,7 @@ There is no passphrase, and no SSH server in acred.
  ✓ Copied the TOTP code · clears in 45s             enter copy  v show  esc back
 ```
 
-`o` or `y` opens it from the list, so `y` `p` copies a password.
+`enter` opens it from the list, so `enter` `p` copies a password.
 
 | Key             | Does                                              |
 | --------------- | ------------------------------------------------- |
@@ -114,6 +114,7 @@ There is no passphrase, and no SSH server in acred.
 | `enter` `y`     | Copy the value                                    |
 | `u` `p` `t`     | Copy the username, password, or TOTP code at once |
 | `v`             | Show the value, or hide it                        |
+| `f` `F`         | [Sign in, fill with options](#filling)            |
 | `e` `d`         | [Edit, remove](#changing-accounts)                |
 | `U`             | Use the selected previous password again          |
 | `esc`           | Cancel what runs, else go back                    |

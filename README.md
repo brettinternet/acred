@@ -96,7 +96,7 @@ acred fill github                             # the same, naming the account
 acred fill github --only password --submit    # confirm the password
 acred doctor                                  # what is wrong with the store or browser, and the fix
 acred activity                                # recent sign-ins, refusals, and changes
-acred                                         # terminal UI: enter signs in, o shows values, e edits
+acred                                         # terminal UI: f signs in, enter shows values, e edits
 acred account list                            # saved accounts and usernames, without their secrets
 acred account edit github --name work         # rename it, without entering its secrets again
 acred account edit github --agents confirm    # ask you before an agent signs in with it
@@ -109,9 +109,9 @@ acred export accounts.json                    # leave: every account, not encryp
 
 `--help` on any command lists the rest.
 
-In the terminal UI, `enter` on an account with no tab open [opens its page](docs/design.md#opening-the-page) and signs
+In the terminal UI, `f` on an account with no tab open [opens its page](docs/design.md#opening-the-page) and signs
 in. `acred account edit <name> --page <url>` changes which page. `a`, `e`, and `d` add, edit, and remove accounts. An edit keeps what you do not
-touch, and asks before a kept password may be filled on a new site. `o` opens an account to show or copy its values. Over SSH and in tmux, a copy goes to
+touch, and asks before a kept password may be filled on a new site. `enter` opens an account to show or copy its values. Over SSH and in tmux, a copy goes to
 the clipboard of the computer you sit at. `l` lists [recent activity](docs/design.md#activity), where
 `enter` on a refusal opens what fixes it. A password takes Touch ID, which there is none of over SSH:
 start `acred tui --reveal allow` there ([showing and copying](docs/design.md#showing-and-copying)).

@@ -603,21 +603,14 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			m.askRemove(shown[m.cursor])
 		}
-	case "o", "y":
+	case "enter":
 		if shown := m.visible(); len(shown) > 0 {
 			return m.openAccount(shown[m.cursor])
 		}
-	case "enter", "F":
-		shown := m.visible()
-		// One fill at a time.
-		if len(shown) == 0 || m.filling != nil {
-			return nil
+	case "f", "F":
+		if shown := m.visible(); len(shown) > 0 {
+			return m.fillKey(key, shown[m.cursor])
 		}
-		if key == "F" {
-			m.openOptions(shown[m.cursor])
-			return nil
-		}
-		return m.startFill(fill.Options{Alias: shown[m.cursor].Alias, Open: key == "enter"})
 	}
 	return nil
 }

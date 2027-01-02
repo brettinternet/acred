@@ -174,7 +174,7 @@ func TestTUIClearsAFillBeforeItEnds(t *testing.T) {
 				}
 			}
 			await("account", func() bool { return drawn.contains("example") })
-			send("\r")
+			send("f")
 			select {
 			case <-page.waiting:
 			case <-time.After(10 * time.Second):
