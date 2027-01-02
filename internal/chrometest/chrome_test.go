@@ -63,11 +63,12 @@ func child(t *testing.T, what, script string, env ...string) *exec.Cmd {
 }
 
 // A browser that hangs is ended and another started, once, and the log says so.
+// The real browser has one try here, and so the time of the two it has elsewhere.
 func TestStartAgain(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "hung")
 	script := `mkdir '` + marker + `' 2>/dev/null && { echo "the first hangs" >&2; exec sleep 600; }
 exec '` + Binary(t) + `' "$@"`
-	out, err := child(t, "start", script, "CHROMETEST_START_TIME=8s").CombinedOutput()
+	out, err := child(t, "start", script, "CHROMETEST_START_TIME="+(2*startTime).String()).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "started once more") || !strings.Contains(string(out), "the first hangs") {
 		t.Errorf("%v\n%s", err, out)
 	}

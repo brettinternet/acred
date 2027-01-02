@@ -77,7 +77,7 @@ func Start(t *testing.T) Chrome {
 }
 
 // startTime is how long a browser has to open its debugging port. Twice this is
-// what a start may take, so a test of it may shorten it.
+// what a start may take, so a test of it may change it.
 var startTime = 15 * time.Second
 
 // start is Start with more of a command line, and with the files to write into
