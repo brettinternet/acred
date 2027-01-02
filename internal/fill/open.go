@@ -142,7 +142,7 @@ func refuseOpened(account vault.AccountSummary, site string) error {
 	message := "the page led to " + host + ", which is not a site of the account, so nothing was filled"
 	if account.Fit(site, true).Allowed() {
 		message = "the page led to another host of the website, " + host +
-			", so nothing was filled; enter again fills it there"
+			", so nothing was filled; f again fills it there"
 	}
 	return &acrederr.Error{
 		Code: acrederr.OriginNotAllowed, Message: message,

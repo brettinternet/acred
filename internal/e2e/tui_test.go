@@ -129,7 +129,7 @@ func startTUI(t *testing.T, e *env) (drawn *drawing, press func(...string), stop
 	return drawn, press, stop
 }
 
-// Enter signs in, in both steps. With two tabs that fit, one is offered and
+// f signs in, in both steps. With two tabs that fit, one is offered and
 // filled. F fills a new password.
 func TestTUIFills(t *testing.T) {
 	for _, transport := range chrometest.Transports {
@@ -149,19 +149,19 @@ func TestTUIFills(t *testing.T) {
 		}
 		t.Run(transport.Name+" two steps", func(t *testing.T) {
 			e, _, press := start(t, "open", "/login")
-			press("\r")
+			press("f")
 			eventually(t, "the password", func() bool { return len(accepted(e.app, "/login")) == 1 })
-			// Enter does nothing until the first fill has ended, so press it
+			// f does nothing until the first fill has ended, so press it
 			// until the code arrives.
 			eventually(t, "the code", func() bool {
-				press("\r")
+				press("f")
 				time.Sleep(200 * time.Millisecond)
 				return len(accepted(e.app, "/totp")) == 1
 			})
 		})
 		t.Run(transport.Name+" two tabs", func(t *testing.T) {
 			e, drawn, press := start(t, "2 tabs", "/login?password=left-in-url", "/login")
-			press("\r")
+			press("f")
 			eventually(t, "the menu", func() bool { return strings.Contains(drawn.text(), "which tab?") })
 			if len(e.app.Posts()) != 0 || strings.Contains(drawn.text(), "left-in-url") {
 				t.Fatalf("posts %v, screen:\n%s", e.app.Posts(), drawn.text())

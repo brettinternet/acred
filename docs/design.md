@@ -626,7 +626,7 @@ On success, `--json` prints `{"alias", "origins", "fields", "values", "created_v
 
 ### Terminal UI
 
-`acred` with no arguments, when stdin and stdout are both terminals, shows the terminal UI, and prints help otherwise. `acred tui` shows it too and takes `--store`, `--reveal`, and the browser binding flags; without a terminal, or with `--json`, it is a usage error. It lists each account with its username, sites, fields, and the number of open tabs of the bound browser it may be filled on, and shows the checks of [`doctor`](#doctor). `enter` signs in with the selected account, [opening its page](#opening-the-page) where no tab fits, and `F` chooses the fields, whether to submit, and the tab. Each is the [`fill`](#interface) of the CLI [started by a person](#filling-as-a-person), with the same result and failure codes, and where several tabs fit, one is chosen from a menu. acred does not exit before a fill that it cancels, on `esc`, quitting, or a signal, has ended, its [cleanup](#cleanup) included. An account's [setting for agents](#what-agents-may-do-with-an-account) does not apply to it. [tui.md](tui.md) describes its screens and keys.
+`acred` with no arguments, when stdin and stdout are both terminals, shows the terminal UI, and prints help otherwise. `acred tui` shows it too and takes `--store`, `--reveal`, and the browser binding flags; without a terminal, or with `--json`, it is a usage error. It lists each account with its username, sites, fields, and the number of open tabs of the bound browser it may be filled on, and shows the checks of [`doctor`](#doctor). `enter` opens the selected account. `f` signs in with it, [opening its page](#opening-the-page) where no tab fits, and `F` chooses the fields, whether to submit, and the tab; both work on the list and in an open account. Each is the [`fill`](#interface) of the CLI [started by a person](#filling-as-a-person), with the same result and failure codes, and where several tabs fit, one is chosen from a menu. acred does not exit before a fill that it cancels, on `esc`, quitting, or a signal, has ended, its [cleanup](#cleanup) included. An account's [setting for agents](#what-agents-may-do-with-an-account) does not apply to it. [tui.md](tui.md) describes its screens and keys.
 
 `i` [imports or restores](tui.md#import-and-restore) a file, whose accounts are listed and chosen before one question, and `b` [makes a backup](tui.md#backup). Both are the operations of [`import`](#import) and [`backup` and `restore`](#backup).
 
@@ -634,7 +634,7 @@ On success, `--json` prints `{"alias", "origins", "fields", "values", "created_v
 
 #### Opening the page
 
-Where `enter` finds no open tab that the account fits, acred opens a new tab of the bound browser on the account's page and signs in there. `F`, `acred fill`, MCP, and the popup open nothing.
+Where `f` finds no open tab that the account fits, acred opens a new tab of the bound browser on the account's page and signs in there. `F`, `acred fill`, MCP, and the popup open nothing.
 
 The page is the one kept with the account, without query, fragment, or user info, any of which may hold a secret. Where there is none, or it is no longer on a site of the account, it is the root of the first site that is not a pattern, and an account with no such site opens nothing.
 
@@ -647,7 +647,7 @@ A page typed for signing up or resetting is opened like any other: a form that a
 
 The page says only where to go. A person sees it, where it is not the root, in the terminal UI's view of the account and in the `OPENS` column of `account list` at a terminal. No agent is given it: a path can say which tenant or workspace an account is of, so it is in no `--json` output, neither that of `account list` nor of `account edit`, and a list to a pipe has no such column. It is what a username is to those.
 
-acred gives the page 30 seconds to load, and then looks for a sign-in form on it for 10 seconds. A form in a [frame](#frames) that a fill may fill counts, found as a fill finds it, on a page of the account's very site; one in a frame whose site the extension was not allowed does not. On the root of a site, which the person neither saw nor saved, a form that asks for a username alone counts only where the input is marked `autocomplete="username"`, since it may as well take an address for a newsletter; `enter` again fills the tab as any other. On a page that was kept, such a form is taken for the first step of a sign-in, as on an open tab, though it may be a newsletter's. Where there is none, the tab stays, and acred says `Opened github.com · no sign-in form there`. What may be filled is decided by the sites, as ever. Since the person has not seen the page, [another host of the website](#one-account-across-a-website) than the one opened is filled only where an agent could be, and otherwise nothing is, as on any site that is not the account's. `enter` again then fills the tab as any other.
+acred gives the page 30 seconds to load, and then looks for a sign-in form on it for 10 seconds. A form in a [frame](#frames) that a fill may fill counts, found as a fill finds it, on a page of the account's very site; one in a frame whose site the extension was not allowed does not. On the root of a site, which the person neither saw nor saved, a form that asks for a username alone counts only where the input is marked `autocomplete="username"`, since it may as well take an address for a newsletter; `f` again fills the tab as any other. On a page that was kept, such a form is taken for the first step of a sign-in, as on an open tab, though it may be a newsletter's. Where there is none, the tab stays, and acred says `Opened github.com · no sign-in form there`. What may be filled is decided by the sites, as ever. Since the person has not seen the page, [another host of the website](#one-account-across-a-website) than the one opened is filled only where an agent could be, and otherwise nothing is, as on any site that is not the account's. `f` again then fills the tab as any other.
 
 The status line says what is waited for and for how long, with `esc` to cancel: `Starting the browser`, `Opening github.com` while the tab loads, `Looking for a form`, and then `Filling github`. How it ended is read whole, over more lines where the window is narrow:
 
@@ -657,7 +657,7 @@ The status line says what is waited for and for how long, with `esc` to cancel: 
 | no sign-in form                             | `Opened github.com · no sign-in form there`                                                        |
 | the site is down, or not loaded in 30 s     | `page_unresponsive`, `the page did not load`                                                       |
 | the page led to another site                | `origin_not_allowed`, naming the host, and that nothing was filled                                 |
-| … to another host of the website            | `origin_not_allowed`, naming the host, and that `enter` again fills it there                       |
+| … to another host of the website            | `origin_not_allowed`, naming the host, and that `f` again fills it there                           |
 | the site was not granted to the extension   | `not_permitted`, and to open the site, click the acred button, and allow it                        |
 | nothing answers over CDP                    | `browser_unavailable`, with what `doctor` says and its fix                                         |
 | `xdg-open` is missing, or the command fails | `browser_unavailable`, `xdg-open was not found, …` or `the browser could not be started`, at once  |
@@ -666,7 +666,7 @@ The status line says what is waited for and for how long, with `esc` to cancel: 
 | `esc` while the browser starts              | `Cancelled · browser still opening`: it was told the page                                          |
 | `esc` once the tab is opened                | `Cancelled · the tab stays open`                                                                   |
 
-The extension does not connect where the default browser lacks it, and where several browsers have it and the default one has another [instance name](#browser-extension) than the bound one. `enter` while this runs does nothing, and quitting leaves the tab.
+The extension does not connect where the default browser lacks it, and where several browsers have it and the default one has another [instance name](#browser-extension) than the bound one. `f` while this runs does nothing, and quitting leaves the tab.
 
 - Over CDP, acred creates the tab with `Target.createTarget`. Where nothing answers, the failure says what [`doctor`](#doctor) does, and acred starts no browser with a debugging port.
 - Over the [extension](#browser-extension), the worker opens the tab only on a granted site.
@@ -674,7 +674,7 @@ The extension does not connect where the default browser lacks it, and where sev
 
 #### Showing and copying
 
-`o` or `y` opens an account: its username, its further fields that are not secret, and its sites, and of each secret only that it is there or comes from a command, which is not run. A value can be copied, or shown, where it stays until 45 seconds have passed, its code ends, or the person leaves the account. The TOTP secret can be neither, only the current code, and a [passkey](#passkeys) is only marked `off`.
+`enter` opens an account: its username, its further fields that are not secret, and its sites, and of each secret only that it is there or comes from a command, which is not run. A value can be copied, or shown, where it stays until 45 seconds have passed, its code ends, or the person leaves the account. The TOTP secret can be neither, only the current code, and a [passkey](#passkeys) is only marked `off`.
 
 A password or secret further field takes what [`tui.reveal`](#configuration) says: `confirm`, the default, asks each time with the [system's dialog](#the-confirmation), `allow` does not ask, and `deny` refuses. It resolves as `--reveal`, else `ACRED_TUI_REVEAL` if not empty, else the file. Over SSH, known by `SSH_CONNECTION` or `SSH_TTY`, the dialog would open on the other computer's screen, so `confirm` refuses there before anything is asked, as it does off macOS and wherever the system says it cannot ask. These values are then marked `off`, and choosing one says why and names the setting. The refusal is `not_permitted` and is decided from the metadata: it comes before the value is read, a command runs, or anything is asked. A username and a TOTP code are never asked about. A [backup](#backup), from the command or the terminal UI, or an [export](#export) of every account takes the same setting, once. Whether the dialog opens for a program inside tmux has not been checked.
 

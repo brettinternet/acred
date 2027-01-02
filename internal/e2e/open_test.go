@@ -75,7 +75,7 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 			e, _, press := start(t, func(e *env) (string, []string) {
 				return e.approved + "/login?next=dropped#too", []string{e.approved}
 			})
-			press("\r")
+			press("f")
 			eventually(t, "the password", func() bool { return len(accepted(e.app, "/login")) == 1 })
 			eventually(t, "the code", func() bool { return len(accepted(e.app, "/totp")) == 1 })
 		})
@@ -87,7 +87,7 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 				t.Cleanup(away.Close)
 				return away.URL + "/gone", []string{away.URL}
 			})
-			press("\r")
+			press("f")
 			said(t, drawn, acrederr.OriginNotAllowed)
 			if posts := e.app.Posts(); len(posts) != 0 {
 				t.Errorf("the application received %d posts", len(posts))
@@ -108,7 +108,7 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 				around, e.deps.Activity = site.URL, record
 				return around + "/login", []string{around, f.cross}
 			})
-			press("\r")
+			press("f")
 			eventually(t, "both steps", func() bool {
 				return slices.Equal(f.received(), []string{"/code", "/done"})
 			})
@@ -125,7 +125,7 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 					closed.Close()
 					return "", []string{closed.URL}
 				})
-				press("\r")
+				press("f")
 				said(t, drawn, "the page did not load")
 			})
 		}
@@ -134,7 +134,7 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 		if transport.Name != "cdp" {
 			continue
 		}
-		// Enter again while the page is looked at opens no second tab, and quitting
+		// f again while the page is looked at opens no second tab, and quitting
 		// leaves the one.
 		t.Run(transport.Name+" again, then quit", func(t *testing.T) {
 			var browser chrometest.Chrome
@@ -158,10 +158,10 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 				}
 				return n
 			}
-			press("\r")
-			press("\r")
+			press("f")
+			press("f")
 			said(t, drawn, "Looking for a form")
-			press("\r")
+			press("f")
 			press("q")
 			exit()
 			if n := tabs(); n != 1 {
@@ -184,7 +184,7 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 				address = strings.TrimPrefix(site.URL, "http://")
 				return "", []string{site.URL}
 			})
-			press("\r")
+			press("f")
 			said(t, drawn, "Opened "+address+" · no sign-in form there")
 			if len(posted) != 0 {
 				t.Error("the newsletter form was sent")
@@ -194,7 +194,7 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 			e, drawn, press := start(t, func(e *env) (string, []string) {
 				return e.approved + "/", []string{e.approved}
 			})
-			press("\r")
+			press("f")
 			host, err := url.Parse(e.approved)
 			if err != nil {
 				t.Fatal(err)
@@ -207,7 +207,7 @@ func TestTUIOpensAndSignsIn(t *testing.T) {
 	}
 }
 
-// With the extension's browser not running, enter starts it on the page and
+// With the extension's browser not running, f starts it on the page and
 // signs in once the extension has connected.
 func TestTUIStartsTheBrowser(t *testing.T) {
 	e := newEnv(t)
@@ -242,7 +242,7 @@ func TestTUIStartsTheBrowser(t *testing.T) {
 		_ = keys.Close()
 	})
 	eventually(t, "the account", func() bool { return strings.Contains(drawn.text(), alias) })
-	if _, err := keys.Write([]byte("\r")); err != nil {
+	if _, err := keys.Write([]byte("f")); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {

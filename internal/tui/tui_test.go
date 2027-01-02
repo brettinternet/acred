@@ -318,7 +318,7 @@ func TestHiddenCharactersAreEscaped(t *testing.T) {
 	})
 	m.client.(*fakeClient).values = []Value{{Name: hostile, Value: hostile}}
 	m.client.(*fakeClient).secrets = map[string]Revealed{hostile: {Value: hostile, Secret: true}}
-	for _, keys := range [][]string{nil, {"o"}, {"v"}, {"esc", "/", "a", "enter"}, {"s"}} {
+	for _, keys := range [][]string{nil, {"enter"}, {"v"}, {"esc", "/", "a", "enter"}, {"s"}} {
 		press(t, m, keys...)
 		view := m.View().Content
 		for _, raw := range []string{"\x1b]", "\x1b[2J", "\x07", "\u202e", "\u200b"} {
@@ -349,7 +349,7 @@ func TestEveryRowFits(t *testing.T) {
 			for name, keys := range map[string][]string{
 				"list": nil, "second": {"j"}, "filter": {"/", "a"}, "status": {"s"},
 				"status end": {"s", "G"}, "help": {"?"}, "help end": {"?", "G"},
-				"account": {"o"}, "account shown": {"o", "j", "v"}, "account copied": {"o", "j", "y"},
+				"account": {"enter"}, "account shown": {"enter", "j", "v"}, "account copied": {"enter", "j", "y"},
 			} {
 				for _, failed := range []bool{false, true} {
 					client.err, client.tabsErr = nil, nil
@@ -393,7 +393,7 @@ func TestFillAsksForWhatWasChosen(t *testing.T) {
 	}
 	client.accounts[0].Fields = append(client.accounts[0].Fields, vault.FieldPasskey)
 	m := start(t, client)
-	press(t, m, "enter")
+	press(t, m, "f")
 	if text := screenText(m); !strings.Contains(text, "which tab?") || !strings.Contains(text, "github.example/two") {
 		t.Fatalf("no menu:\n%s", text)
 	}
@@ -419,7 +419,7 @@ func TestFillAsksForWhatWasChosen(t *testing.T) {
 	}
 	// A failure is drawn with its code.
 	client.refusals = []error{&acrederr.Error{Code: acrederr.NoMatchingTab, Message: "no tab"}}
-	press(t, m, "enter")
+	press(t, m, "f")
 	if text := screenText(m); !strings.Contains(text, "no_matching_tab · no tab") {
 		t.Fatalf("no failure:\n%s", text)
 	}
@@ -445,7 +445,7 @@ func TestTabRowsStayApart(t *testing.T) {
 			}},
 		})
 		m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-		press(t, m, "enter")
+		press(t, m, "f")
 		var rows []string
 		_, menu, _ := strings.Cut(screenText(m), "which tab?")
 		for line := range strings.SplitSeq(menu, "\n") {
@@ -492,7 +492,7 @@ func TestSecretsDoNotStay(t *testing.T) {
 	}
 	sentToTerminal = nil
 
-	press(t, m, "y", "p")
+	press(t, m, "enter", "p")
 	if drawn(password) || !strings.Contains(screenText(m), "terminal's clipboard · clears in 45s") {
 		t.Fatalf("after a copy:\n%s", screenText(m))
 	}
@@ -526,7 +526,7 @@ func TestSecretsDoNotStay(t *testing.T) {
 			t.Fatalf("%s is still shown:\n%s", tc.field, screenText(m))
 		}
 	}
-	for _, leave := range [][]string{{"?", "esc"}, {"s", "esc", "y"}, {"esc", "y"}} {
+	for _, leave := range [][]string{{"?", "esc"}, {"s", "esc", "enter"}, {"esc", "enter"}} {
 		m.account.cursor = 1
 		press(t, m, "v")
 		if !drawn(password) {
@@ -617,7 +617,7 @@ func TestPreviousPasswordsAreClosedUntilOpened(t *testing.T) {
 		},
 		secrets: map[string]Revealed{"password": {Value: "made-up-old", Secret: true}},
 	})
-	press(t, m, "o")
+	press(t, m, "enter")
 	if got := screenText(m); !strings.Contains(got, "Previous") || strings.Contains(got, replacedOn(replaced, time.Now())) {
 		t.Fatalf("closed = %s", got)
 	}
@@ -636,5 +636,88 @@ func TestPreviousPasswordsAreClosedUntilOpened(t *testing.T) {
 	press(t, m, "d")
 	if m.ask != nil {
 		t.Fatalf("asked %q while putting back", m.ask.text)
+	}
+}
+
+// enter opens and never sends a password, and f in the open account offers the
+// tabs there, with a shown value still whole above them.
+func TestEnterOpensAndFSignsInThere(t *testing.T) {
+	tabs := []fill.Page{{ID: "T1", URL: "https://github.example/one"}, {ID: "T2", URL: "https://github.example/two"}}
+	client := &fakeClient{
+		accounts: accounts(t, "github"),
+		browser:  Browser{Name: "Chrome 159", Pages: tabs},
+		values:   []Value{{Name: "username", Value: "ann"}, {Name: "password", Secret: true}},
+		secrets:  map[string]Revealed{"password": {Value: strings.Repeat("made-up ", 60) + "end", Secret: true}},
+		refusals: []error{&acrederr.Error{
+			Code: acrederr.AmbiguousTab, Message: "2 tabs", Details: map[string]any{"candidates": tabs},
+		}},
+	}
+	m := start(t, client)
+	if text := screenText(m); !strings.Contains(text, "f sign in  ? help") {
+		t.Fatalf("no keys on the list:\n%s", text)
+	}
+	press(t, m, "enter")
+	if m.screen != accountScreen || len(client.fills) != 0 {
+		t.Fatalf("screen %d, fills %+v", m.screen, client.fills)
+	}
+	press(t, m, "j", "v", "f")
+	text := screenText(m)
+	if m.screen != accountScreen || !strings.Contains(text, "which tab?") || !strings.Contains(text, "github.example/two") {
+		t.Fatalf("no menu in the account:\n%s", text)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	if text := screenText(m); strings.Contains(text, "made-up") && !strings.Contains(text, "end") && !strings.Contains(text, "cut off") {
+		t.Fatalf("a part of the password passes for all of it:\n%s", text)
+	}
+	press(t, m, "j", "enter")
+	want := []fill.Options{{Alias: "github", Open: true}, {Alias: "github", TargetID: "T2", Open: true}}
+	if text := screenText(m); !reflect.DeepEqual(client.fills, want) || m.screen != accountScreen ||
+		!strings.Contains(text, "Filled username, password · submitted") {
+		t.Fatalf("fills %+v:\n%s", client.fills, text)
+	}
+	press(t, m, "F")
+	if m.panel == nil || !m.panel.form || len(m.panel.fields) == 0 {
+		t.Fatalf("no options in the account:\n%s", screenText(m))
+	}
+}
+
+// The menu of tabs comes when the fill ends. The enter that a person presses on
+// another account by then must not fill the one that the menu is of.
+func TestLateTabMenuIsNotAnsweredFromAnotherAccount(t *testing.T) {
+	tabs := []fill.Page{{ID: "T1", URL: "https://github.example/one"}, {ID: "T2", URL: "https://github.example/two"}}
+	for name, tc := range map[string]struct {
+		meanwhile []string
+		screen    screen
+		menu      bool
+	}{
+		"another open":          {[]string{"j", "enter"}, accountScreen, false},
+		"help of another":       {[]string{"j", "enter", "?"}, helpScreen, false},
+		"another selected":      {[]string{"j"}, listScreen, false},
+		"the same open":         {[]string{"enter"}, accountScreen, true},
+		"help of the same open": {[]string{"enter", "?"}, accountScreen, true},
+		"the same selected":     {nil, listScreen, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := &fakeClient{
+				accounts: accounts(t, "github", "gitlab"),
+				values:   []Value{{Name: "username", Value: "ann"}},
+				refusals: []error{&acrederr.Error{
+					Code: acrederr.AmbiguousTab, Message: "2 tabs", Details: map[string]any{"candidates": tabs},
+				}},
+			}
+			m := start(t, client)
+			_, ends := m.Update(tea.KeyPressMsg{Text: "f", Code: 'f'})
+			press(t, m, tc.meanwhile...)
+			drive(t, m, ends)
+			text := screenText(m)
+			if m.screen != tc.screen || strings.Contains(text, "which tab?") != tc.menu ||
+				strings.Contains(text, "ambiguous_tab · 2 tabs") == tc.menu {
+				t.Fatalf("screen %d:\n%s", m.screen, text)
+			}
+			press(t, m, "enter")
+			if filled := len(client.fills) == 2; filled != tc.menu {
+				t.Fatalf("fills = %+v", client.fills)
+			}
+		})
 	}
 }
