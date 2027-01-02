@@ -383,20 +383,16 @@ func TestCompiledProgram(t *testing.T) {
 	}
 	const none = `"accounts":[]`
 	saved := []string{`"site"`, e.approved, `"username"`, `"password"`, `"totp"`}
-	signIn := func(fill func(want ...string)) {
+	// One fill signs in, through the page that asks for the code.
+	signIn := func(fill func() outcome) {
 		t.Helper()
 		browser.open(t, e.approved+"/login")
 		browser.await(t, e, "Sign in")
-		fill("username", "password")
-		browser.await(t, e, "Verification")
-		fill("totp")
-		browser.await(t, e, "Signed in as "+username)
-	}
-	filled := func(o outcome, fields []string) {
-		t.Helper()
-		if o.Alias != alias || strings.Join(o.Filled, ",") != strings.Join(fields, ",") || !o.Submitted {
-			t.Fatalf("fill = %s, want %v of %s submitted", o.raw, fields, alias)
+		o := fill()
+		if o.Alias != alias || strings.Join(o.Filled, ",") != "username,password,totp" || !o.Submitted || o.Steps != 2 || o.Ended != "done" {
+			t.Fatalf("fill = %s, want the username, password, and code of %s submitted in 2 steps, and done", o.raw, alias)
 		}
+		browser.await(t, e, "Signed in as "+username)
 	}
 
 	// The CLI. An empty list also shows that nothing else is in this keyring.
@@ -405,15 +401,15 @@ func TestCompiledProgram(t *testing.T) {
 		{"Username", username}, {"Password", password}, {"TOTP secret", seedURI},
 	}, "account", "add", alias, "--site", e.approved))
 	answered(saved, c.run(t, "account", "list"))
-	signIn(func(want ...string) {
+	signIn(func() outcome {
 		t.Helper()
 		o, err := decode(c.run(t, "fill", alias))
-		filled(e.check(t, "", "fill", o, err), want)
+		return e.check(t, "", "fill", o, err)
 	})
 	answered([]string{`"removed"`}, c.run(t, "account", "rm", alias, "--yes"))
 	answered([]string{none}, c.run(t, "account", "list"))
 
-	// The MCP server, with the same alias, so that its code fill takes a period
+	// The MCP server, with the same alias, so that its code takes a period
 	// the CLI's did not.
 	session, stop := c.server(t, "--allow-save", e.approved)
 	server := acredMCP{env: e, session: session}
@@ -427,9 +423,9 @@ func TestCompiledProgram(t *testing.T) {
 			t.Fatalf("list_accounts = %s, want %s", listed, s)
 		}
 	}
-	signIn(func(want ...string) {
+	signIn(func() outcome {
 		t.Helper()
-		filled(server.call(t, "", "fill", map[string]any{"alias": alias}), want)
+		return server.call(t, "", "fill", map[string]any{"alias": alias})
 	})
 	stop()
 
@@ -507,9 +503,8 @@ func TestCompiledProgramFileStore(t *testing.T) {
 
 	browser.open(t, e.approved+"/login")
 	browser.await(t, e, "Sign in")
-	answered(c.run(t, "fill", alias), `"filled":["username","password"]`, `"submitted":true`)
-	browser.await(t, e, "Verification")
-	answered(c.run(t, "fill", alias), `"filled":["totp"]`, `"submitted":true`)
+	answered(c.run(t, "fill", alias),
+		`"filled":["username","password","totp"]`, `"submitted":true`, `"steps":2`, `"ended":"done"`)
 	browser.await(t, e, "Signed in as "+username)
 
 	answered(c.run(t, "account", "rm", alias, "--yes"), `"removed"`)

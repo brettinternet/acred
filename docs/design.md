@@ -1629,8 +1629,8 @@ Checked once by hand in the same container:
 
 Checked with `task test:compiled` in a Debian 13 container (linux/arm64) with Debian's Chromium, against the compiled program:
 
-- With gnome-keyring under `dbus-run-session`: `account add` at a pseudo-terminal, `account list`, a two-step sign-in, and `account rm`; then `save_account`, `list_accounts`, and a two-step sign-in through `acred mcp` on stdio, which exits when its stdin closes. None of them shows the password, the TOTP secret, or a filled code.
-- With no D-Bus session bus and the default store, `doctor` reports `store_unavailable` and names the file store. With `ACRED_STORE=file`, the program adds an account at a pseudo-terminal, replaces it, lists it, signs in to the test application with it in two steps, and removes it.
+- With gnome-keyring under `dbus-run-session`: `account add` at a pseudo-terminal, `account list`, a sign-in, and `account rm`; then `save_account`, `list_accounts`, and a sign-in through `acred mcp` on stdio, which exits when its stdin closes. Each sign-in is one `fill`, [followed](#following-a-sign-in) from the password page to the code page, and the test application accepts both. None of them shows the password, the TOTP secret, or a filled code.
+- With no D-Bus session bus and the default store, `doctor` reports `store_unavailable` and names the file store. With `ACRED_STORE=file`, the program adds an account at a pseudo-terminal, replaces it, lists it, signs in to the test application with it in one `fill`, code included, and removes it.
 
 Checked against the live Data Protection keychain on macOS 27.2.1 (arm64), with `task cli:build` signing `acred.app` with the Developer ID identity and the committed profile, and a temporary account with made-up credentials:
 
