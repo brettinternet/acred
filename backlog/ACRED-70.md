@@ -1,7 +1,7 @@
 ---
 id: ACRED-70
 title: Keep another manager's token where agents cannot read it
-status: todo
+status: done
 type: feature
 priority: high
 labels: [security, cli, keychain]
@@ -9,7 +9,7 @@ blocked_by: [ACRED-53]
 related: [ACRED-63]
 files: [internal/vault/, internal/cli/, internal/confirm/, docs/]
 created: 2026-12-31T18:37:39Z
-updated: 2027-01-02T04:14:16Z
+updated: 2027-01-02T04:15:03Z
 ---
 
 Let a field's command take the other manager's token from acred's store, so that the token is not in the environment of an agent.
@@ -76,7 +76,7 @@ When everything else is done, add this as an acceptance criterion and park the i
 - [x] No test was deleted, skipped, or weakened
   Evidence: ran ecdfe520865c: sh -c 'base="$(git merge-base main HEAD)"; test -z "$(git diff --diff-filter=D --name-only "$base" HEAD -- "*_test.go")" && ! git diff "$base" HEAD -- "*_test.go" | grep -qE "^\+.*\.Skip|^-func (Test|Fuzz)"' # Only existing test edited is the rename test, which now gives its account a token
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 9cc183e72f65: Verifier read the README, design, extension-ui and example diffs and the token help against the built behavior: nothing proposed is stated as implemented
+  Evidence: ran 85d3f226c90e: sh -c 'mise exec -- go test -count=1 ./internal/cli -run '\''Token'\'' && mise exec -- task check:format' # Tokens and Trust boundaries in docs/design.md, the README, and acred token --help read against each other at 85d3f22: they agree, also that a token does not contain an agent with a shell
 
 ## Notes
 
