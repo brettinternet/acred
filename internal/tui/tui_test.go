@@ -39,6 +39,8 @@ type fakeClient struct {
 	saves      []Form
 	values     []Value // of any account
 	tokens     []string
+	views      int // of any account
+	revealed   []string
 	secrets    map[string]Revealed
 	managers   []string
 	items      []managers.Item // listed one at a time, with picks
@@ -53,15 +55,17 @@ func (c *fakeClient) Activity(context.Context) ([]activity.Entry, error) { retur
 func (c *fakeClient) OpenFile(context.Context, string) (File, error) { return c.file, nil }
 
 func (c *fakeClient) NewBackup(context.Context, string) (Backup, error) { return c.backup, nil }
-func (c *fakeClient) BackupAsks() bool                                  { return false }
+func (c *fakeClient) Asks() bool                                        { return false }
 
 func (c *fakeClient) View(context.Context, string) ([]Value, []string, error) {
+	c.views++
 	return c.values, c.tokens, nil
 }
 
 func (c *fakeClient) UseAgain(context.Context, string, time.Time, time.Time, Ask) error { return nil }
 
-func (c *fakeClient) Reveal(_ context.Context, _, field string, _ time.Time, _ bool) (Revealed, error) {
+func (c *fakeClient) Reveal(_ context.Context, alias, field string, _ time.Time, _ bool) (Revealed, error) {
+	c.revealed = append(c.revealed, alias+" "+field)
 	return c.secrets[field], nil
 }
 
@@ -372,7 +376,7 @@ func TestEveryRowFits(t *testing.T) {
 		checks:   []Check{{Name: "store", Status: StatusFail, Code: acrederr.StoreUnavailable, Message: long, Fix: "run " + long}},
 	}
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ASCII} {
-		for _, size := range [][2]int{{80, 24}, {40, 12}, {24, 8}} {
+		for _, size := range [][2]int{{110, 12}, {80, 24}, {40, 12}, {24, 8}} {
 			for name, keys := range map[string][]string{
 				"list": nil, "second": {"j"}, "filter": {"/", "a"}, "status": {"3"}, "activity": {"2"}, "filtered": {"/", "a", "enter"},
 				"status end": {"3", "G"}, "actions": {"?"}, "actions end": {"?", "ctrl+p", "ctrl+n", "ctrl+n"},

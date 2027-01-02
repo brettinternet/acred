@@ -646,9 +646,9 @@ func (m *model) entryList() []string {
 	}
 	switch {
 	case len(l.entries) == 0:
-		return append(rows, m.emptyRow(span{"No logins", t.muted}))
+		return append(rows, emptyRow(m.width, span{"No logins", t.muted}))
 	case len(l.shown) == 0:
-		return append(rows, m.emptyRow(span{"No account matches", t.muted}))
+		return append(rows, emptyRow(m.width, span{"No account matches", t.muted}))
 	}
 
 	// Sized for every row, without going through them again.

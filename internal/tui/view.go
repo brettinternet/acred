@@ -41,13 +41,6 @@ func (m *model) View() tea.View {
 	switch m.screen {
 	case statusScreen:
 		body = m.scrolled(m.statusLines(), m.bodyRows())
-	case accountScreen:
-		if m.panel == nil {
-			body = m.accountBody(height)
-			break
-		}
-		// Above the panel, so that it covers no part of a shown value.
-		body = m.overPanel(m.accountBody(height-len(m.panelLines(height))-1), height)
 	case formScreen:
 		body = m.formBody(height)
 	case activityScreen:
@@ -57,9 +50,14 @@ func (m *model) View() tea.View {
 	case backupScreen:
 		body = m.backupBody()
 	default:
-		body = m.listBody()
+		rows := height
+		if m.panel != nil && m.screen == accountScreen {
+			// Above the panel, so that it covers no part of a shown value.
+			rows -= len(m.panelLines(height)) + 1
+		}
+		body = m.accountsBody(rows)
 		if m.panel != nil {
-			body = m.overPanel(body, m.bodyRows())
+			body = m.overPanel(body, height)
 		}
 	}
 	if m.actions != nil {
@@ -142,7 +140,12 @@ type listLayout struct {
 	detail bool // a blank row and two detail rows follow the table
 }
 
-func (m *model) listLayout() listLayout {
+// listLayout is that of the accounts, whose detail is the pane where there is one.
+func (m *model) listLayout() listLayout { return m.tableLayout(m.width < paneFrom) }
+
+func (m *model) activityLayout() listLayout { return m.tableLayout(true) }
+
+func (m *model) tableLayout(detail bool) listLayout {
 	available := m.height - 3 // title, status, and table header
 	if m.gap() {
 		available--
@@ -151,7 +154,7 @@ func (m *model) listLayout() listLayout {
 	if len(m.unreadable) > 0 {
 		available--
 	}
-	if available >= 11 {
+	if detail && available >= 11 {
 		layout.detail = true
 		available -= 3
 	}
@@ -288,8 +291,8 @@ func (tb table) rowAfter(lead []span, cells [][]span, fill style, width int) str
 	return out.String()
 }
 
-func (m *model) emptyRow(spans ...span) string {
-	return fitSpans(append([]span{{"   ", style{}}}, spans...), m.width, style{})
+func emptyRow(width int, spans ...span) string {
+	return fitSpans(append([]span{{"   ", style{}}}, spans...), width, style{})
 }
 
 var accountColumns = []column{
@@ -340,7 +343,8 @@ func savedText(a vault.AccountSummary) string {
 	return saved
 }
 
-func (m *model) listBody() []string {
+// listBody draws the list in width cells.
+func (m *model) listBody(width int) []string {
 	t := m.theme
 	layout := m.listLayout()
 	shown := m.visible()
@@ -350,21 +354,21 @@ func (m *model) listBody() []string {
 		mark := []span{{" ", style{}}, {"▲ ", t.warning}}
 		why := []span{{" · ", t.faint}, {keyOf(doStatus), t.key}, {" says why", t.muted}}
 		// A long name gives up its room, not the way to what it says.
-		what := ansi.Truncate(unreadableText(m.unreadable), max(1, m.width-spansWidth(mark)-spansWidth(why)), "…")
-		rows = append(rows, fitSpans(append(append(mark, span{what, t.text}), why...), m.width, style{}))
+		what := ansi.Truncate(unreadableText(m.unreadable), max(1, width-spansWidth(mark)-spansWidth(why)), "…")
+		rows = append(rows, fitSpans(append(append(mark, span{what, t.text}), why...), width, style{}))
 	}
 
 	switch {
 	case !m.loaded && m.reading:
-		return append(rows, m.emptyRow(span{"Reading accounts…", t.muted}))
+		return append(rows, emptyRow(width, span{"Reading accounts…", t.muted}))
 	case !m.loaded:
-		return append(rows, m.emptyRow(span{"Accounts not read · ", t.muted}, span{keyOf(doRead), t.key}, span{" to try again", t.muted}))
+		return append(rows, emptyRow(width, span{"Accounts not read · ", t.muted}, span{keyOf(doRead), t.key}, span{" to try again", t.muted}))
 	case len(m.accounts) == 0 && len(m.unreadable) > 0:
 		return rows
 	case len(m.accounts) == 0:
-		return append(rows, m.emptyRow(span{"No accounts · ", t.muted}, span{keyOf(doAdd), t.key}, span{" to add", t.muted}))
+		return append(rows, emptyRow(width, span{"No accounts · ", t.muted}, span{keyOf(doAdd), t.key}, span{" to add", t.muted}))
 	case len(shown) == 0:
-		return append(rows, m.emptyRow(span{"No account matches", t.muted}))
+		return append(rows, emptyRow(width, span{"No account matches", t.muted}))
 	}
 
 	cells := make([][][]span, len(shown))
@@ -380,21 +384,26 @@ func (m *model) listBody() []string {
 		digits = max(digits, len(counts[i]))
 	}
 	// Sized for every row, so that columns do not move while scrolling.
-	tb := newTable(accountColumns, cells, m.width-digits)
+	tb := newTable(accountColumns, cells, width-digits)
 	tb.shortenSites(cells, siteColumn)
-	rows = append(rows, tb.rowAfter([]span{{strings.Repeat(" ", 3+digits), style{}}}, tb.titles(t), style{}, m.width))
+	rows = append(rows, tb.rowAfter([]span{{strings.Repeat(" ", 3+digits), style{}}}, tb.titles(t), style{}, width))
 	lines := m.listLines()
 	for _, i := range lines[m.offset:min(len(lines), m.offset+layout.rows)] {
 		if i < 0 {
-			rows = append(rows, fitSpans([]span{{" ", style{}}, {m.headingText(i), t.muted}}, m.width, style{}))
+			rows = append(rows, fitSpans([]span{{" ", style{}}, {m.headingText(i), t.muted}}, width, style{}))
 			continue
 		}
 		fill, marker := style{}, span{" ", style{}}
-		if i == m.cursor {
+		switch {
+		case i == m.cursor && m.screen == accountScreen:
+			// The keys are in the pane, which has the other mark.
+			marker = span{"›", t.muted}
+			cells[i][0][0].style = t.strong
+		case i == m.cursor:
 			fill, marker = t.selected, span{"▎", t.marker}
 		}
 		count := span{fmt.Sprintf("%-*s ", digits, counts[i]), t.muted}
-		rows = append(rows, tb.rowAfter([]span{marker, marks[i], count}, cells[i], fill, m.width))
+		rows = append(rows, tb.rowAfter([]span{marker, marks[i], count}, cells[i], fill, width))
 	}
 	if !layout.detail {
 		return rows
@@ -413,8 +422,8 @@ func (m *model) listBody() []string {
 	if fields := fieldNames(a); fields != "" {
 		about = append(about, span{fields, t.muted}, span{" · ", t.faint})
 	}
-	return append(rows, "", fitSpans(who, m.width, style{}),
-		fitSpans(append(about, span{saved, t.faint}), m.width, style{}))
+	return append(rows, "", fitSpans(who, width, style{}),
+		fitSpans(append(about, span{saved, t.faint}), width, style{}))
 }
 
 // unreadableText names what the list leaves out.
@@ -496,9 +505,9 @@ func (m *model) statusLines() []string {
 	t := m.theme
 	switch {
 	case m.checks == nil && (m.checking || m.reading):
-		return []string{m.emptyRow(span{"Checking…", t.muted})}
+		return []string{emptyRow(m.width, span{"Checking…", t.muted})}
 	case m.checks == nil:
-		return []string{m.emptyRow(span{"Not checked · ", t.muted}, span{keyOf(doRead), t.key}, span{" to check", t.muted})}
+		return []string{emptyRow(m.width, span{"Not checked · ", t.muted}, span{keyOf(doRead), t.key}, span{" to check", t.muted})}
 	}
 	var rows []string
 	for _, c := range m.checks {
@@ -557,7 +566,7 @@ func (m *model) statusLeft() []span {
 	case (m.screen == fileScreen || m.screen == backupScreen) &&
 		m.failed == nil && m.done == "" && m.message == "" && m.copied == nil:
 		return nil
-	case m.revealing != nil && m.screen == accountScreen:
+	case m.revealing != nil && (m.screen == accountScreen || m.screen == listScreen):
 		return m.revealingSpans()
 	// What has ended since the last key comes before a fill that still runs.
 	case m.failed != nil:
@@ -646,7 +655,7 @@ func (m *model) statusRow(left []span) string {
 		}
 	case m.screen == listScreen && len(m.listLines()) > m.listLayout().rows:
 		right = []span{{fmt.Sprintf("%d/%d", m.cursor+1, len(m.visible())), t.faint}}
-	case m.screen == activityScreen && len(m.visibleActivity()) > m.listLayout().rows:
+	case m.screen == activityScreen && len(m.visibleActivity()) > m.activityLayout().rows:
 		right = []span{{fmt.Sprintf("%d/%d", m.log.cursor+1, len(m.visibleActivity())), t.faint}}
 	case m.screen == statusScreen && m.maxScroll() > 0:
 		position := fmt.Sprintf("%d%%", (clamp(m.scroll, 0, m.maxScroll())+m.bodyRows())*100/len(m.statusLines()))

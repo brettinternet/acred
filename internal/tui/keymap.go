@@ -3,6 +3,8 @@ package tui
 import (
 	"slices"
 	"strings"
+
+	"github.com/brettinternet/acred/internal/vault"
 )
 
 // place is where the keys go: a screen, or a state of one that has keys of its
@@ -119,6 +121,9 @@ const (
 	doLast
 	doPreviousPart
 	doNextPart
+	doNextAccount
+	doPreviousAccount
+	doLeave
 
 	doFill
 	doToggle
@@ -147,11 +152,11 @@ const (
 )
 
 var catalog = [...]action{
-	doOpen:         {name: "Open", words: "view detail", keys: []string{"enter"}, on: onList, item: true},
+	doOpen:         {name: "Open", words: "view detail", keys: []string{"enter", "l", "right"}, on: onList, item: true},
 	doCopy:         {name: "Copy value", words: "yank", keys: []string{"enter", "y"}, on: onAccount, item: true},
-	doCopyUsername: {name: "Copy username", words: "user email", keys: []string{"u"}, on: inAccount, item: true, opens: true},
-	doCopyPassword: {name: "Copy password", keys: []string{"p"}, on: inAccount, item: true, opens: true},
-	doCopyCode:     {name: "Copy TOTP code", words: "2fa otp mfa", keys: []string{"t"}, on: inAccount, item: true, opens: true},
+	doCopyUsername: {name: "Copy username", words: "user email", keys: []string{"u"}, on: onList | inAccount, item: true},
+	doCopyPassword: {name: "Copy password", keys: []string{"p"}, on: onList | inAccount, item: true},
+	doCopyCode:     {name: "Copy TOTP code", words: "2fa otp mfa", keys: []string{"t"}, on: onList | inAccount, item: true},
 	// Not found by "hide": the list hides what is shown, so it only ever shows.
 	doShow:         {name: "Show value", words: "reveal", keys: []string{"v"}, on: onAccount, item: true},
 	doShowPassword: {name: "Show password", words: "reveal", as: doShow, on: inAccount, item: true, opens: true},
@@ -196,6 +201,10 @@ var catalog = [...]action{
 	doPreviousPart: {name: "Previous part", words: "move group open", keys: []string{"["}, on: onList},
 	doNextPart:     {name: "Next part", words: "move group other", keys: []string{"]"}, on: onList},
 
+	doNextAccount:     {name: "Next account", words: "move open", keys: []string{"J"}, on: inAccount},
+	doPreviousAccount: {name: "Previous account", words: "move open", keys: []string{"K"}, on: inAccount},
+	doLeave:           {name: "Leave account", words: "back list", keys: []string{"h", "left"}, on: inAccount},
+
 	doFill:        {name: "Fill", keys: []string{"enter"}, on: onPanel},
 	doToggle:      {name: "Change option", words: "toggle choose", keys: []string{"space"}, on: onPanel},
 	doNextTab:     {name: "Next tab", keys: []string{"l", "right"}, on: onPanel},
@@ -238,6 +247,11 @@ func (a action) where() string {
 		}
 	}
 	return ""
+}
+
+// copies is the value that an action copies.
+var copies = map[actionID]string{
+	doCopyUsername: vault.FieldUsername, doCopyPassword: vault.FieldPassword, doCopyCode: vault.FieldTOTP,
 }
 
 // keyOf is the key of an action as it is drawn.
