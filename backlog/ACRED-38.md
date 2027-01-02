@@ -1,13 +1,13 @@
 ---
 id: ACRED-38
 title: Prepare the extension for the Chrome Web Store
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [extension, release]
 blocked_by: [ACRED-40, ACRED-41, ACRED-47, ACRED-66]
 created: 2026-12-31T16:07:54Z
-updated: 2027-01-02T05:21:18Z
+updated: 2027-01-02T05:23:32Z
 ---
 
 Make everything about the extension ready for a store listing, short of uploading it.
@@ -34,19 +34,19 @@ Uploading or submitting, changing the pinned ID, uploads from CI, Firefox, Safar
 ## Acceptance criteria
 
 - [x] An extension and an acred of different releases that do not match are refused with browser_unavailable and a message that names both releases and how to update each
-  Evidence: ran 3aec63ca96aa: mise exec go bun -- go test -tags browser -count=1 -run '^(TestHostRefusesAnotherProtocol|TestHostAfterARefusedOne|TestDialRefusesAnotherHost|TestFillRefusesAnotherPageScript|TestExtensionOfAnotherRelease|TestExtensionOfAnotherProtocol|TestExtensionConnectsToAnUpdatedAcred)$' ./internal/extension ./internal/e2e
+  Evidence: ran d7cbd6ef9dca: mise exec go bun -- go test -tags browser -count=1 -run '^(TestHostRefusesAnotherProtocol|TestHostAfterARefusedOne|TestDialRefusesAnotherHost|TestFillRefusesAnotherPageScript|TestExtensionOfAnotherRelease|TestExtensionOfAnotherProtocol|TestExtensionConnectsToAnUpdatedAcred)$' ./internal/extension ./internal/e2e
 - [x] One task target builds a store zip with the release version in its manifest, with icons and nothing beyond the files the extension needs
-  Evidence: ran 3aec63ca96aa: sh -c 'set -e; mise exec -- task extension:package VERSION=0.2.0; z=dist/extension/acred-extension-v0.2.0.zip; test "$(unzip -Z1 $z | wc -l | tr -d " ")" = 14; for s in 16 32 48 128; do unzip -Z1 $z | grep -qx icon$s.png; done; unzip -p $z manifest.json | jq -e ".version == \"0.2.0\" and (has(\"key\") | not)"'
+  Evidence: ran d7cbd6ef9dca: sh -c 'set -e; mise exec -- task extension:package VERSION=0.2.0; z=dist/extension/acred-extension-v0.2.0.zip; test "$(unzip -Z1 $z | wc -l | tr -d " ")" = 14; for s in 16 32 48 128; do unzip -Z1 $z | grep -qx icon$s.png; done; unzip -p $z manifest.json | jq -e ".version == \"0.2.0\" and (has(\"key\") | not)"'
 - [x] The contents of the zip load unpacked and pass the browser tests of the extension transport
-  Evidence: ran 3aec63ca96aa: mise exec go bun -- go test -tags browser -count=1 -run '^(TestTransports|TestExtension.*)$' ./internal/e2e
+  Evidence: ran d7cbd6ef9dca: mise exec go bun -- go test -tags browser -count=1 -run '^(TestTransports|TestExtension.*)$' ./internal/e2e
 - [x] Listing text, a justification for each permission, screenshots, and a privacy policy are committed and match what the extension does
-  Evidence: ran 3aec63ca96aa: sh -c 'set -e; for p in $(jq -r ".permissions[], .optional_host_permissions[]" extension/manifest.json); do grep -qF "$p" docs/store/listing.md; done; test -s docs/privacy.md; test "$(file docs/store/*.png | grep -c "1280 x 800")" = 5' # Checked against messages.ts, realms.ts, and person.ts, which did not change since. The command finds each permission of the manifest justified, and five pictures of 1280x800
+  Evidence: ran d7cbd6ef9dca: sh -c 'set -e; for p in $(jq -r ".permissions[], .optional_host_permissions[]" extension/manifest.json); do grep -qF "$p" docs/store/listing.md; done; test -s docs/privacy.md; test "$(file docs/store/*.png | grep -c "1280 x 800")" = 5' # Checked against messages.ts, realms.ts, and person.ts, which did not change since. The command finds each permission of the manifest justified, and five pictures of 1280x800
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 3aec63ca96aa: mise exec -- task ci
+  Evidence: ran d7cbd6ef9dca: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 3aec63ca96aa: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -U0 -- "*_test.go" | grep -E "^\+.*\.Skip(f|Now)?\(|^-func Test"'
+  Evidence: ran d7cbd6ef9dca: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -U0 -- "*_test.go" | grep -E "^\+.*\.Skip(f|Now)?\(|^-func Test"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 3aec63ca96aa: sh -c 'set -e; grep -q "load .bin/extension. unpacked" README.md; grep -q "Load .bin/extension. unpacked" docs/development.md; grep -q "load bin/extension unpacked" internal/cli/extension.go; grep -q "answers each connection to its socket with the refusal and both releases" docs/design.md' # The three still say to load unpacked, and design.md says what a host that refuses the extension does and that acred writes the message. Read against the code
+  Evidence: ran d7cbd6ef9dca: sh -c 'set -e; grep -q "load .bin/extension. unpacked" README.md; grep -q "Load .bin/extension. unpacked" docs/development.md; grep -q "load bin/extension unpacked" internal/cli/extension.go; grep -q "answers each connection to its socket with the refusal and both releases" docs/design.md' # The three still say to load unpacked, and design.md says what a host that refuses the extension does and that acred writes the message. Read against the code
