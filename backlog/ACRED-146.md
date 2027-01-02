@@ -1,7 +1,7 @@
 ---
 id: ACRED-146
 title: List the accounts with an open tab first in the terminal UI
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [cli]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-143]
 refs: [docs/tui.md]
 files: [internal/tui/, docs/tui.md]
 created: 2027-01-02T03:55:07Z
-updated: 2027-01-02T03:55:07Z
+updated: 2027-01-02T08:20:24Z
 ---
 
 Split the list in two: the accounts that an open tab fits, then the others.
@@ -36,12 +36,25 @@ The account wanted is nearly always one whose page is open. The popup lists thos
 
 ## Acceptance criteria
 
-- [ ] Accounts that an open tab fits are listed first, under a heading, and the cursor starts on the first of them
-- [ ] A tab that opens or closes changes the marks and moves no row until R or a fill
-- [ ] Scrolling, the filter, and [ ] work across both parts, and no row is wider or lower than the window
+- [x] Accounts that an open tab fits are listed first, under a heading, and the cursor starts on the first of them
+  Evidence: ran 97e8cc42afb7: mise exec go -- go test ./internal/tui -count=1 -run 'TestTabsMoveNoRowUntilAsked|TestFirstTabsLeaveAListThatWasMovedIn|TestListCountsTheTabsAnAccountFits'
+- [x] A tab that opens or closes changes the marks and moves no row until R or a fill
+  Evidence: ran 97e8cc42afb7: mise exec go -- go test ./internal/tui -count=1 -run 'TestTabsMoveNoRowUntilAsked|TestRWaitsForItsOwnReadOfTheTabs'
+- [x] Scrolling, the filter, and [ ] work across both parts, and no row is wider or lower than the window
+  Evidence: ran 97e8cc42afb7: mise exec go -- go test ./internal/tui -count=1 -run 'TestPartsAreMovedInAndFiltered|TestEveryRowFits'
 
 ## Definition of done
 
 - [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 97e8cc42afb7: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"' # Assertions of the removed TAB column now expect the mark: "● 2 tabs" is "●2", "100 tabs" is "●100", and the e2e waits for "open" in tui_test.go and open_test.go wait for the heading
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 97e8cc42afb7: sh -c 'mise exec -- task check:format && grep -q "No row moves as tabs open and close" docs/tui.md && ! grep -q "TAB says" docs/tui.md && grep -q "those with one first" docs/design.md'
+
+## Notes
+
+Implemented on acred-146-open-tab-first; the parts are in internal/tui/parts.go. Self-reviewed, no open finding.
+Not verified: DoD 1 is left unchecked. task ci cannot pass in this pane, whose sandbox blocks it: govulncheck cannot verify TLS, TestClearSparesALaterCopy gets no pasteboard, and smoke cannot decode the provisioning profile (security: Operation not permitted). task check passes (with STATICCHECK_CACHE in a writable directory), and every other package passes under task race. Chrome does not start here either, so the changed internal/e2e/tui_test.go was only vetted, not run. Next, outside the sandbox: task ci, then mise exec go -- go test -tags browser -run TUI -count=1 ./internal/e2e, which waits for the new "Open in Chrom" and "●2 " text.
+Decisions: (1) The mark is before the name and the number right after it, as ●2; the table header stays above both parts. (2) Moving or filtering before a wanted read of the tabs ends drops that ordering, after R and a fill too. (3) If the browser stops answering later, the headings stay until R or a fill, since dropping them would move rows. (4) If it did not answer when asked, the list is put in order at its first answer, if the person has not moved. (5) [ goes to the start of the part and then to the previous one, as in bl. (6) After a store read, an account keeps its part, and a new one joins the part it fits if there are two.
+
+Ready at 97e8cc4, which replaces 5360c25: internal/e2e/open_test.go:91 still waited for the removed TAB text and now waits for the heading. It was the only one left in the tagged tests, scripts, demo, and docs. Vetted with -tags browser,compiled,handcheck,pictures, also for Linux; not run here, where Chrome does not start. The supervisor reports task ci passing outside the sandbox at 5360c25, and runs it and the browser tests again; DoD 1 is left to them.
