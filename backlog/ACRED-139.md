@@ -1,9 +1,9 @@
 ---
 id: ACRED-139
 title: Have the payment cases of the passkey options test pass on the CI runners
-status: todo
+status: done
 created: 2027-01-01T21:23:50Z
-updated: 2027-01-01T23:36:00Z
+updated: 2027-01-02T00:00:47Z
 ---
 
 The last CI run on GitHub, 53162479424 on 6582bc6, failed on ubuntu-latest and macos-latest in `task test:browser`, each only in `TestPasskeyOptionsAsTheBrowserReadsThem/cdp` (internal/fill/passkey_browser_test.go). That commit has ACRED-132. In each failed case the browser's own call, without acred in the page, was still waiting after 10 seconds where the test wants an error:
