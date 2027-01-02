@@ -7,7 +7,7 @@ priority: medium
 labels: [extension, release]
 blocked_by: [ACRED-40, ACRED-41, ACRED-47, ACRED-66]
 created: 2026-12-31T16:07:54Z
-updated: 2027-01-02T05:03:00Z
+updated: 2027-01-02T05:03:08Z
 ---
 
 Make everything about the extension ready for a store listing, short of uploading it.
@@ -45,8 +45,8 @@ Uploading or submitting, changing the pinned ID, uploads from CI, Firefox, Safar
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 8f51d1219122: mise exec -- task ci
+  Evidence: ran 3aec63ca96aa: mise exec -- task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 8f51d1219122: sh -c '! git diff main...HEAD -U0 -- "*_test.go" | grep -E "^\+.*\.Skip(f|Now)?\(|^-func Test"'
+  Evidence: ran 3aec63ca96aa: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -U0 -- "*_test.go" | grep -E "^\+.*\.Skip(f|Now)?\(|^-func Test"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: claimed 8f51d1219122: README, development.md, and acred extension help still say to load unpacked; design.md has a section on releases that do not match, and the doctor details and Browser interface as they now are
+  Evidence: ran 3aec63ca96aa: sh -c 'set -e; grep -q "load .bin/extension. unpacked" README.md; grep -q "Load .bin/extension. unpacked" docs/development.md; grep -q "load bin/extension unpacked" internal/cli/extension.go; grep -q "answers each connection to its socket with the refusal and both releases" docs/design.md' # The three still say to load unpacked, and design.md says what a host that refuses the extension does and that acred writes the message. Read against the code

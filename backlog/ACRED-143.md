@@ -1,7 +1,7 @@
 ---
 id: ACRED-143
 title: Find and run the terminal UI's actions with ?
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [cli]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-142]
 refs: [docs/tui.md]
 files: [internal/tui/, docs/tui.md, docs/design.md]
 created: 2027-01-02T03:55:06Z
-updated: 2027-01-02T04:58:59Z
+updated: 2027-01-02T05:04:05Z
 ---
 
 Replace the help screen with a list of actions that is searched by typing and runs the chosen one.
@@ -39,22 +39,22 @@ The keys are written twice, in the `switch` of each screen and in `helpColumns` 
 ## Acceptance criteria
 
 - [x] Typing 2fa after ? leaves the actions of the TOTP code, and enter runs the chosen one
-  Evidence: ran 85d9eff0b10f: mise exec go -- go test ./internal/tui -count=1 -run TestActionsAreFoundAndRun
+  Evidence: ran d80d897cb262: mise exec go -- go test ./internal/tui -count=1 -run TestActionsAreFoundAndRun
 - [x] An action that cannot run on the selected account says why and does not run
-  Evidence: ran 85d9eff0b10f: mise exec go -- go test ./internal/tui -count=1 -run 'TestActionsAreFoundAndRun|TestActionsDoNotRunOnAnotherAccount|TestActionsKeepAMadePassphrase|TestHideShowsNoSecret'
+  Evidence: ran d80d897cb262: mise exec go -- go test ./internal/tui -count=1 -run 'TestActionsAreFoundAndRun|TestActionsDoNotRunOnAnotherAccount|TestActionsKeepAMadePassphrase|TestHideShowsNoSecret'
 - [x] Each key is defined once: dispatch, the list, and the status line read one catalog, and helpColumns is gone
-  Evidence: ran 85d9eff0b10f: sh -c '! grep -rnE "helpColumns|helpScreen|listMove|case \"(enter|esc|ctrl|[a-zA-Z/?])" internal/tui --include=*.go --exclude=*_test.go --exclude=line.go && mise exec go -- go test ./internal/tui -count=1 -run "TestKeysOfAPlaceAreApart|TestEscIsNamedOnceForWhatItDoes"'
+  Evidence: ran d80d897cb262: sh -c '! grep -rnE "helpColumns|helpScreen|listMove|case \"(enter|esc|ctrl|[a-zA-Z/?])" internal/tui --include=*.go --exclude=*_test.go --exclude=line.go && mise exec go -- go test ./internal/tui -count=1 -run "TestKeysOfAPlaceAreApart|TestEscIsNamedOnceForWhatItDoes"'
 - [x] gg, ctrl+g, and R work as in bl, and docs/tui.md lists them
-  Evidence: ran 85d9eff0b10f: sh -c 'grep -qF "ctrl+g" docs/tui.md && grep -qE "^\| .R. +\| Read the store" docs/tui.md && grep -qE "\| .j. .k. .* .gg. .G. " docs/tui.md && mise exec go -- go test ./internal/tui -count=1 -run "TestSequencesAndTheKeysOfBl|TestStoreIsReadOnlyAtTheStartAndOnR"'
+  Evidence: ran d80d897cb262: sh -c 'grep -qF "ctrl+g" docs/tui.md && grep -qE "^\| .R. +\| Read the store" docs/tui.md && grep -qE "\| .j. .k. .* .gg. .G. " docs/tui.md && mise exec go -- go test ./internal/tui -count=1 -run "TestSequencesAndTheKeysOfBl|TestStoreIsReadOnlyAtTheStartAndOnR"'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 85d9eff0b10f: task ci
+  Evidence: ran d80d897cb262: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 85d9eff0b10f: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"'
+  Evidence: ran d80d897cb262: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 85d9eff0b10f: sh -c 'mise exec -- task check:format && grep -q "Finding an action" docs/tui.md && grep -q "tui.md#finding-an-action" docs/design.md && grep -q "site, and AGENTS" docs/tui.md && mise exec -- go run ./cmd/acred tui --help | grep "to find a key"'
+  Evidence: ran d80d897cb262: sh -c 'mise exec -- task check:format && grep -q "Finding an action" docs/tui.md && grep -q "tui.md#finding-an-action" docs/design.md && grep -q "site, and AGENTS" docs/tui.md && mise exec -- go run ./cmd/acred tui --help | grep "to find a key"'
 
 ## Notes
 
