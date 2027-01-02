@@ -1046,6 +1046,7 @@ On Linux, and elsewhere, `confirm` refuses. A desktop notification with Allow an
 - Of the codes in the picture, those that start with `otpauth://totp/` count, and the same text twice is one. Exactly one goes into the TOTP input as a paste would, masked, and no other input changes. With none, or several, the form says so and is not changed.
 - The picture and what was read stay in the popup. Neither goes to the worker, storage, a log, an error, or an address, and the host gets the text only as the TOTP secret of a save.
 - **A page decides what its QR code holds.** It can be any text: a URI that the host refuses, or the secret of another account or of an attacker's. acred does not compare its name or issuer with the site, and a person who saves it gets codes from what the page gave.
+- No MCP tool or command scans. An agent that debugs the browser can already read the QR code in the page; what it cannot do is save it without what [`extension.save`](#changing-accounts) takes.
 
 ### Showing and copying in the popup
 
