@@ -40,12 +40,15 @@ password           %s
 TOTP secret        %s
 account ID         %s (/login/account)
 
+To save that account, run this and type the values above:
+bin/acred account add demo --site %s
+
 The approved origin lists its pages. Those under /trap leave, or with ?to=reload
 reload, when /trap/spring is requested.
 
 To try the extension, load bin/extension unpacked and point your browsers at this
 build with: bin/acred extension install
-`, approvedURL, unapprovedURL, e2e.FakeUsername, e2e.FakePassword, e2e.FakeSeed, e2e.AccountID)
+`, approvedURL, unapprovedURL, e2e.FakeUsername, e2e.FakePassword, e2e.FakeSeed, e2e.AccountID, approvedURL)
 
 	failed := make(chan error)
 	go func() { failed <- http.Serve(approved, app.Approved()) }()
