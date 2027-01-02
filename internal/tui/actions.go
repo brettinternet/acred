@@ -125,6 +125,10 @@ func (m *model) cannot(id actionID) string {
 		return "no account"
 	}
 	switch id {
+	case doAccounts, doActivity, doStatus:
+		if tabScreens[id] == m.screen {
+			return "in view"
+		}
 	case doCopyUsername:
 		return m.lacks(vault.FieldUsername, "no username")
 	case doCopyPassword, doShowPassword:

@@ -141,7 +141,7 @@ func (m *model) filled(msg fillMsg) tea.Cmd {
 			m.failed = msg.err
 		}
 	}
-	return m.reloadTabs()
+	return tea.Batch(m.reloadTabs(), m.loadActivity())
 }
 
 // summary says what a fill did, in the words of acred fill.

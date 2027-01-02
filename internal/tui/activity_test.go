@@ -18,7 +18,7 @@ func TestEnterOnARefusalOpensWhatFixesIt(t *testing.T) {
 		{Time: at, Client: "mcp", Operation: "fill", Alias: "github", Origin: "https://other.example", Result: "origin_not_allowed"},
 	}
 	m := start(t, client)
-	press(t, m, "l", "enter")
+	press(t, m, "2", "enter")
 	if form := m.form; form == nil || form.alias != "" || form.build().Sites[0].Text != "https://new.example" {
 		t.Fatalf("no form for a new account with the site:\n%s", screenText(m))
 	}
@@ -50,7 +50,7 @@ func TestEnterOnARefusalOpensWhatFixesIt(t *testing.T) {
 	if account, site := m.fix(unread); account != nil || site != "" {
 		t.Errorf("a listed account's site opens %v with site %q", account, site)
 	}
-	press(t, m, "l", "/", "o", "t", "h", "e", "r")
+	press(t, m, "2", "/", "o", "t", "h", "e", "r")
 	if shown := m.visibleActivity(); len(shown) != 1 || !strings.Contains(shown[0].Origin, "other") {
 		t.Fatalf("filtered = %+v", shown)
 	}

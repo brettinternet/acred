@@ -31,6 +31,10 @@ const (
 	Limit = 1000
 	// OK is the result of an operation that succeeded; any other is its code.
 	OK = "ok"
+	// Cancelled is the result of one that the person or the client stopped.
+	Cancelled = "cancelled"
+	// recentRefusal is how long a refusal of an agent is pointed out.
+	recentRefusal = 10 * time.Minute
 	// lockWait bounds how long a record waits for another process's, which holds
 	// the lock for moments. An operation is not kept waiting for longer.
 	lockWait = 100 * time.Millisecond
@@ -65,9 +69,35 @@ func (e Entry) NeedsSite() bool { return e.Result == acrederr.OriginNotAllowed }
 // NeedsAccount reports that an agent, by MCP or the terminal's commands, had no
 // account for the site, or was not permitted to save one.
 func (e Entry) NeedsAccount() bool {
-	agent := e.Client == "mcp" || e.Client == "cli"
-	return agent && (e.Result == acrederr.NoMatchingAccount ||
+	return e.byAgent() && (e.Result == acrederr.NoMatchingAccount ||
 		e.Operation == "save" && e.Result == acrederr.NotPermitted)
+}
+
+func (e Entry) byAgent() bool { return e.Client == "mcp" || e.Client == "cli" }
+
+// AgentRefused reports that e is a sign-in or a save that an agent was refused.
+func (e Entry) AgentRefused() bool {
+	return e.byAgent() && (e.Operation == "fill" || e.Operation == "save") &&
+		e.Result != OK && e.Result != Cancelled && e.Result != "usage" && !e.Submitted
+}
+
+// Refusals is the recent refusals of agents that no sign-in on their site has
+// followed. Both lists are newest first.
+func Refusals(entries []Entry, now time.Time) []Entry {
+	var standing []Entry
+	signedIn := map[string]bool{}
+	for _, e := range entries {
+		if now.Sub(e.Time) > recentRefusal {
+			break
+		}
+		switch {
+		case e.Operation == "fill" && e.Result == OK:
+			signedIn[e.Origin] = true
+		case e.AgentRefused() && !signedIn[e.Origin]:
+			standing = append(standing, e)
+		}
+	}
+	return standing
 }
 
 // Log is the record in the file at Path. A nil Log records nothing and has no

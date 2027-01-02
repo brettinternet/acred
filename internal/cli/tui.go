@@ -74,8 +74,8 @@ to fill. a adds an account, e edits one, and d removes one. i reads the
 export of another password manager, or a backup, and lists what it would add
 and change before anything is written; b makes a backup. Where op or bw
 is installed, a new account can be made from an item of 1Password or
-Bitwarden. s shows what doctor finds. Press ? in it to find a key
-or an action, and run it.
+Bitwarden. 1, 2, and 3 show the accounts, what was done with them, and what
+doctor finds. Press ? in it to find a key or an action, and run it.
 
 A password or secret field is shown or copied as tui.reveal says: confirm, the
 default, asks with Touch ID each time, and refuses over SSH and wherever it

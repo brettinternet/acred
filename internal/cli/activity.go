@@ -42,15 +42,13 @@ func (o operations) recordBulk(ctx context.Context, operation string, accounts i
 	o.record(ctx, activity.Entry{Operation: operation, Accounts: accounts, Result: resultOf(err)})
 }
 
-const resultCancelled = "cancelled"
-
 // resultOf is the code of err. Its message may hold text of a page or a store.
 func resultOf(err error) string {
 	switch {
 	case err == nil:
 		return activity.OK
 	case errors.Is(err, context.Canceled), errors.Is(err, errCancelledAtTerminal):
-		return resultCancelled
+		return activity.Cancelled
 	}
 	return payloadOf(err).Code
 }
@@ -147,7 +145,7 @@ func (o recorded) fill(
 	case err == nil:
 		endedAs(&e, result)
 	// A cancelled sign-in has given what its pages were sent.
-	case e.Result == resultCancelled && len(sent) > 0:
+	case e.Result == activity.Cancelled && len(sent) > 0:
 		e.Fields, e.Submitted = sent, true
 	}
 	o.record(ctx, e)
@@ -247,31 +245,11 @@ func (o recorded) reveal(
 	return got, err
 }
 
-// agentRefusal reports that e is a sign-in or a save that an agent was refused.
-func agentRefusal(e activity.Entry) bool {
-	return (e.Client == clientMCP || e.Client == clientCLI) && (e.Operation == "fill" || e.Operation == "save") &&
-		e.Result != activity.OK && e.Result != resultCancelled && e.Result != "usage" && !e.Submitted
-}
-
-// recentRefusal is how long the popup says that an agent was refused.
-const recentRefusal = 10 * time.Minute
-
-// refusedOn is the latest refusal of an agent on site that no sign-in there has
-// followed.
+// refusedOn is the latest refusal of an agent on site that still stands.
 func refusedOn(entries []activity.Entry, site string, now time.Time) (activity.Entry, bool) {
-	for _, e := range entries { // newest first
-		if now.Sub(e.Time) > recentRefusal {
-			break
-		}
-		if e.Origin != site {
-			continue
-		}
-		if e.Operation == "fill" && e.Result == activity.OK {
-			break
-		}
-		if agentRefusal(e) {
-			return e, true
-		}
+	refusals := activity.Refusals(entries, now)
+	if i := slices.IndexFunc(refusals, func(e activity.Entry) bool { return e.Origin == site }); i >= 0 {
+		return refusals[i], true
 	}
 	return activity.Entry{}, false
 }

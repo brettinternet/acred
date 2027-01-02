@@ -30,11 +30,30 @@ The SSH login is the authentication. The TUI has the access that the shell alrea
 
 There is no passphrase, and no SSH server in acred.
 
+## The title row
+
+```text
+ acred  [Accounts] 9  Activity ▲ 1  Status ✗         keychain  Chrome 159  ssh box
+```
+
+The three screens are tabs. The chosen one is in brackets, with the number of its rows, and with a filter how many of all it keeps and the filter itself, such as `[Accounts] 1/9 /git`.
+
+| Key         | Does                                                            |
+| ----------- | --------------------------------------------------------------- |
+| `1` `2` `3` | [Accounts](#accounts), [Activity](#activity), [Status](#status) |
+| `gt` `gT`   | The next and the previous one, around the ends                  |
+
+- Each keeps its selection and its filter. Activity selects its newest entry until you move, and then stays on the entry you chose while newer ones come in above it.
+- **Activity** has `▲` and the number of times an agent was refused in the last 10 minutes, each until a sign-in on its site succeeds or you open the tab. It goes by [the rule of the popup](design.md#activity). The record is read at the start, on `R`, after a fill, and when the tab is opened, and no store is read for it.
+- **Status** has `▲` where a check warns and `✗` where one fails.
+- An open account, a form, a file, and a backup have no tabs. A number there is typed or does nothing, and `esc` is the way back.
+- **The store and the bound browser** are named on every screen, so that a fill never goes to one the person cannot see, and `ssh` with the host name in an SSH session. A store or browser that fails is marked there with `✗`.
+- As the window narrows, the tabs give up their room to those: first the ones that are not chosen, of which only those with a mark stay, by their key, as `2 ▲ 1`; then the name of acred; then those marks; and then the count and the filter, which go to the status line. Where not even the store and the browser fit, a host name longer than half of the row goes, and then the browser is cut.
+
 ## Accounts
 
 ```text
- acred  keychain   Chrome 159                                          ssh box
- accounts  3
+ acred  [Accounts] 3  Activity  Status            keychain  Chrome 159  ssh box
 
    NAME             USERNAME     SITE                       AGENTS    TAB
  ▎ github           ann          https://github.com         allow     ● open
@@ -47,7 +66,6 @@ There is no passphrase, and no SSH server in acred.
  ✓ Filled username, password · submitted                      f sign in  ? help
 ```
 
-- The title names the store and the bound browser, so that a fill never goes to one the person cannot see, and `ssh` with the host name in an SSH session. A store or browser that fails is marked there with `✗`.
 - AGENTS is what [agents may do with the account](design.md#what-agents-may-do-with-an-account): `allow`, the default, which is faint, `confirm`, or `deny`. `/` finds accounts by the whole word, as `deny` those that agents may not use.
 - TAB says how many open tabs of the bound browser the account may be filled on [by you](design.md#one-account-across-a-website), which includes other hosts of a website. It is blank when there are none, `…` until the browser has answered once, and `—` when it does not answer.
 - As the window narrows, a long SITE is cut first, then USERNAME goes, and then AGENTS, which is still there at 80 columns. NAME and TAB stay. A site that is cut loses its `https://`. The two lines of detail, which name the fields of the selected account, appear only when there is room, as at 80×24.
@@ -66,15 +84,14 @@ There is no passphrase, and no SSH server in acred.
 | `a` `e` `d`                                | [Add, edit, remove](#changing-accounts)                   |
 | `i`                                        | [Import or restore](#import-and-restore) a file           |
 | `b`                                        | [Back up](#backup) every account                          |
-| `s`                                        | [Status](#status)                                         |
-| `l`                                        | [Activity](#activity)                                     |
+| `1` `2` `3` `gt` `gT`                      | [Change tabs](#the-title-row)                             |
 | `/`                                        | Filter by name, username, site, and AGENTS                |
 | `R`                                        | Read the store and the tabs again                         |
 | `?` `:`                                    | [Find a key or an action](#finding-an-action), and run it |
 | `esc` `ctrl+g`                             | Cancel what runs, else go back, else clear the filter     |
 | `q` `ctrl+c`                               | Quit. While typing in a field, only `ctrl+c`              |
 
-`q` quits from the lists and views. It does nothing while typing in a field or in the list of actions, while a file is read or a backup approved, while accounts or a backup are written, and on the screen of a made passphrase, which one key must not lose. `ctrl+c` quits everywhere, and asks first where a form or the choices of a file would be discarded. `ctrl+g` does what `esc` does everywhere. `gg` is `g` twice; another key after the first `g` does nothing.
+`q` quits from the lists and views. It does nothing while typing in a field or in the list of actions, while a file is read or a backup approved, while accounts or a backup are written, and on the screen of a made passphrase, which one key must not lose. `ctrl+c` quits everywhere, and asks first where a form or the choices of a file would be discarded. `ctrl+g` does what `esc` does everywhere. `gg` is `g` twice, and `gt` is `g`, then `t`; any other key after a first `g` does nothing.
 
 ## Finding an action
 
@@ -118,7 +135,7 @@ There is no passphrase, and no SSH server in acred.
 ## An account
 
 ```text
- acred  keychain   Chrome 159
+ acred                                                     keychain  Chrome 159
 
  github
 
@@ -197,7 +214,7 @@ So over SSH the value lands on the clipboard of the computer the person sits at,
 ## Changing accounts
 
 ```text
- acred  keychain   Chrome 159
+ acred                                                     keychain  Chrome 159
 
  edit github
 
@@ -241,14 +258,14 @@ When adding an account, `ctrl+t` on Username, Password, or TOTP secret also offe
 
 ## Activity
 
-The [record of activity](design.md#activity), newest first, with the time, client, operation, account name, site, fields, and result. `/` filters by what they say, and `R` reads it again. As the window narrows, columns are left out, and the selected entry is shown whole below the list. A site is shown without its `https://`.
+The [record of activity](design.md#activity), newest first, with the time, client, operation, account name, site, fields, and result. `/` filters by what they say, and it is read again when the tab is opened and on `R`. As the window narrows, columns are left out, and the selected entry is shown whole below the list. A site is shown without its `https://`.
 
 `enter` on a failed entry opens its account as it is, which has its setting for agents. Where the site was not one of the account's (`origin_not_allowed`), it opens the account's form with the site added, and where an agent had no account for the site, or was not permitted to save one, and no listed account is for the site, the form of a new account with the site.
 
 ## Import and restore
 
 ```text
- acred  keychain   Chrome 159
+ acred                                                     keychain  Chrome 159
 
  import  2/5 taken · agents deny  ~/Downloads/passwords.csv
 
