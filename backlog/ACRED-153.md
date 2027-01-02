@@ -6,7 +6,7 @@ type: chore
 priority: medium
 labels: [human]
 created: 2027-01-02T04:12:12Z
-updated: 2027-01-02T04:33:58Z
+updated: 2027-01-02T08:00:53Z
 ---
 
 What only a person can check: Touch ID, real sites, a real agent, another computer. The work itself is done and its tickets are closed. Each entry names the ticket it came from.
@@ -37,6 +37,7 @@ The real `bw` against a local Vaultwarden: picking items, commands locked and un
 - [ ] Human: ACRED-70. On a Mac with the signed bundle and the keychain, save a token with acred token add, save an account whose command gets it, and have an agent sign in. The token is not in the agent's environment, and the security command finds no item that gives it. An agent with a shell can still make acred run a command with the token, as docs/design.md says under Trust boundaries
 - [ ] Human: on a Mac at its own screen, with and without tmux, run acred tui, show a password and copy one, and approve each with Touch ID. Press esc during a question and see the dialog go away. In a checkout of main, run: task cli:build; d=$(mktemp -d); head -c 32 /dev/urandom | base64 > "$d/key"; chmod 600 "$d/key"; export ACRED_STORE=file ACRED_STORE_PATH="$d/vault" ACRED_STORE_KEY_FILE="$d/key"; bin/acred account add check --site https://example.com (a made-up username and password, no TOTP secret); then bin/acred tui. enter, j, y copies: the dialog names the password of the account "check", and the pasted password is gone 45 seconds later. v shows it. v, then y, then esc while the dialog is open says Cancelled. For tmux, from the same shell: tmux -L acred-check new-session bin/acred tui, and afterwards tmux -L acred-check kill-server. If the dialog does not open inside tmux, confirm has to refuse there as over SSH: file that as a bug
 - [ ] Human: over SSH from Ghostty, with and without tmux, run acred tui --reveal allow, copy a password and paste it locally, then see that it is gone after 45 seconds
+- [ ] Human: ACRED-81. In Chrome on macOS, make the browser fullscreen (ctrl+cmd+F), open the popup, and press "Open in window" on the list and then on an account. Each opens as a fullscreen window of its own, as docs/extension-ui.md says
 
 ## Definition of done
 
