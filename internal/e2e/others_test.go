@@ -14,6 +14,7 @@ import (
 	"github.com/brettinternet/acred/internal/chrometest"
 	"github.com/brettinternet/acred/internal/confirm"
 	"github.com/brettinternet/acred/internal/extension"
+	"github.com/brettinternet/acred/internal/fill"
 	"github.com/brettinternet/acred/internal/vault"
 )
 
@@ -191,6 +192,60 @@ func TestPopupOtherSites(t *testing.T) {
 		posts := p.app.Posts()
 		return len(posts) == 1 && posts[0].Form.Get("username") == mover && posts[0].Form.Get("password") == password
 	})
+}
+
+// TestPopupOpensThePage opens the page of another site's account in a new tab,
+// and signs in there only where the site was allowed.
+func TestPopupOpensThePage(t *testing.T) {
+	for _, tc := range []struct {
+		button  string
+		granted []string
+	}{
+		{"Open and sign in", []string{"127.0.0.1"}},
+		{"Open site", nil},
+	} {
+		t.Run(tc.button, func(t *testing.T) {
+			p := newPerson(t, tc.granted...)
+			page := p.approved + "/login"
+			p.save(t, vault.Account{
+				Alias: "paged", Origins: []string{p.approved}, Username: username, Password: password, TOTP: &p.totp,
+				Page: page,
+			})
+			away := p.unapproved + "/login"
+			id := p.x.OpenTab(t, away)
+			p.x.Click(t, away)
+			p.listed(t)
+			p.eval(t, fmt.Sprintf(otherRow, "paged")+`.click()`)
+			p.shows(t, tc.button, page)
+			p.is(t, `document.activeElement.id === "open"`)
+			p.press(t, p.x.Popup(t), "Enter")
+			p.closes(t)
+			if tc.granted == nil {
+				// The tab is there, and the click on it gives access as on any other.
+				eventually(t, "the new tab", func() bool {
+					tabs, err := p.x.Chrome.Client.Pages(t.Context())
+					i := slices.IndexFunc(tabs, func(tab fill.Page) bool { return tab.URL == page })
+					if err != nil || i < 0 {
+						return false
+					}
+					p.at(t, tabs[i].ID, page)
+					return true
+				})
+				p.x.Click(t, page)
+				p.listed(t)
+				if posts := p.app.Posts(); len(posts) != 0 || !p.quiet(t) {
+					t.Fatalf("a site that was not allowed was filled: %v", posts)
+				}
+				p.choose(t, "paged")
+			}
+			eventually(t, "the sign-in", func() bool {
+				return len(accepted(p.app, "/login")) == 1 && len(accepted(p.app, "/totp")) == 1
+			})
+			if got := p.x.Eval(t, id, chrometest.Values); strings.Trim(got, `[]",`) != "" {
+				t.Fatalf("the tab the popup was on holds %s", got)
+			}
+		})
+	}
 }
 
 func (p person) account(t *testing.T, name string) vault.Account {

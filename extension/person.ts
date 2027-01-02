@@ -16,7 +16,7 @@ import type {
   Unfilled,
   WireError,
 } from "./messages";
-import { pattern, webURL } from "./origins";
+import { granted, pattern, webURL } from "./origins";
 
 export interface Fill {
   alias: string;
@@ -24,6 +24,9 @@ export interface Fill {
 }
 
 export let filling: Fill | undefined; // while a fill the person started runs
+export const BUSY = {
+  error: { code: "not_permitted", message: "another fill is still running" },
+};
 // While a save, removal, import, use of a previous password, or change of one
 // does, which may wait for the person.
 type Changes = "save" | "remove" | "import" | "use" | "change" | "refill";
@@ -311,6 +314,95 @@ async function passwordGone(tabId: number): Promise<boolean> {
   }
 }
 
+// Opens a tab and returns its ID. A browser that runs with no window, as on
+// macOS, has nowhere for a tab.
+export async function newTab(url: string, windowId?: number): Promise<string> {
+  const tab = await chrome.tabs
+    .create(windowId ? { url, windowId } : { url })
+    .catch(async () => (await chrome.windows.create({ url }))?.tabs?.[0]);
+  // The view that asked may be in a window of its own.
+  if (windowId) await chrome.windows.update(tab!.windowId, { focused: true }).catch(() => {});
+  return String(tab!.id);
+}
+
+// How a fill ended: done is a sign-in that the site took, and note what to say of
+// one that did not fail.
+interface Outcome {
+  error?: WireError;
+  done?: boolean;
+  note?: string;
+}
+
+// Has acred fill the tab of the fill that runs, which opened says was opened for
+// it.
+async function signIn(running: Fill, opened = false): Promise<Outcome> {
+  const tab = running.tab!;
+  try {
+    const { alias } = running;
+    const answered = await ask("fill", { tab, alias, ...(opened && { opened }) });
+    let { error } = answered;
+    // A sign-in that got past its first page says how it ended. One that did
+    // not end well says so, and what to do. A first page that was left to the
+    // person is theirs to finish, with the cursor in it.
+    const { ended: how, steps, advice = "", refusal, submitted } = answered.result ?? {};
+    const toThem = how === "not_submitted" && steps === 1;
+    if (how === "failed") {
+      error = refusal;
+    } else if (advice && !toThem) {
+      error = { code: how!, message: advice };
+    }
+    // A refusal that says "this account" also says which, for the shortcut and
+    // the menu, which named none.
+    running.alias = answered.result?.alias ?? (alias || String(error?.details?.alias ?? ""));
+    const done = !!submitted && (how ?? "done") === "done";
+    // A password that was saved and not filled is the site's once it signed in,
+    // and "Change password" then makes another. A frame of another origin, which
+    // may not be read, keeps it.
+    const { filled = [], frame, no_form: noForm } = answered.result ?? {};
+    const signedIn = done && !frame && filled.includes("password");
+    if (signedIn && unfilled.has(running.alias) && (await passwordGone(Number(tab)))) {
+      unfilled.delete(running.alias);
+    }
+    return { error, done, note: noForm && `Opened ${noForm} · no sign-in form there` };
+  } catch {
+    return unavailable("the extension failed; values may still be in the page");
+  }
+}
+
+// Opens the account's page in a new tab, and signs in there if the person
+// allowed the site: a click gives no access to a tab that it opens. It goes on
+// if the popup closes, as it does once the tab has the focus.
+export async function open(
+  alias: string,
+  url: string,
+  windowId?: number,
+): Promise<Replies["open"]> {
+  if (!webURL(url)) return unavailable("the account has no page to open");
+  const signsIn = await granted(url);
+  if (!signsIn) {
+    await newTab(url, windowId);
+    return { result: null };
+  }
+  if (filling) return BUSY;
+  const running: Fill = { alias };
+  filling = running;
+  failure = undefined;
+  try {
+    changed();
+    await badge("");
+    running.tab = await newTab(url, windowId);
+  } catch {
+    filling = undefined;
+    changed();
+    return unavailable("the browser opened no tab");
+  }
+  void signIn(running, true).then(({ error, done, note }) => {
+    filling = undefined;
+    return ended(running.alias, error, done, undefined, note);
+  });
+  return { result: null };
+}
+
 // Fills in the active tab: the account named, or else the one that fits. It goes
 // on if the popup closes. At once is the shortcut or the menu, which open the
 // list if no one account fits.
@@ -326,9 +418,8 @@ export async function fill(
   filling = running;
   failure = undefined;
   let error: WireError | undefined;
-  let done = false;
+  let done: boolean | undefined = false;
   let choose = false;
-  let left = "nothing was filled"; // what an unexpected failure leaves behind
   try {
     changed();
     const tab = await activeTab(windowId);
@@ -344,36 +435,12 @@ export async function fill(
     } else {
       running.tab = String(tab!.id);
       await badge("");
-      left = "values may still be in the page";
-      const answered = await ask("fill", { tab: running.tab, alias });
-      error = answered.error;
+      ({ error, done } = await signIn(running));
       choose =
         atOnce && ["ambiguous_account", "no_matching_account"].includes(error?.code as string);
-      // A sign-in that got past its first page says how it ended. One that did
-      // not end well says so, and what to do. A first page that was left to the
-      // person is theirs to finish, with the cursor in it.
-      const { ended: how, steps, advice = "", refusal, submitted } = answered.result ?? {};
-      const toThem = how === "not_submitted" && steps === 1;
-      if (how === "failed") {
-        error = refusal;
-      } else if (advice && !toThem) {
-        error = { code: how!, message: advice };
-      }
-      // A refusal that says "this account" also says which, for the shortcut and
-      // the menu, which named none.
-      running.alias = answered.result?.alias ?? (alias || String(error?.details?.alias ?? ""));
-      done = !!submitted && (how ?? "done") === "done";
-      // A password that was saved and not filled is the site's once it signed in,
-      // and "Change password" then makes another. A frame of another origin, which
-      // may not be read, keeps it.
-      const { filled = [], frame } = answered.result ?? {};
-      const signedIn = done && !frame && filled.includes("password");
-      if (signedIn && unfilled.has(running.alias) && (await passwordGone(tab!.id!))) {
-        unfilled.delete(running.alias);
-      }
     }
   } catch {
-    error = unavailable(`the extension failed; ${left}`).error;
+    error = unavailable("the extension failed; nothing was filled").error;
   }
   filling = undefined;
   if (choose) {

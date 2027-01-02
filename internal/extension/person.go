@@ -26,6 +26,8 @@ type Request struct {
 	URL   string `json:"url,omitempty"`   // list: its origin, or none for no website
 	Path  string `json:"path,omitempty"`  // list: the tab's path, without its query
 	Alias string `json:"alias,omitempty"` // fill: empty takes the one that fits
+	// Opened says that the tab of a fill was opened for it on the account's page.
+	Opened bool `json:"opened,omitempty"`
 	// Args is the whole of what was sent, which a save and a removal decode for
 	// themselves so as to refuse what they do not take. It may hold secrets.
 	Args json.RawMessage `json:"-"`

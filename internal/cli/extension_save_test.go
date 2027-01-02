@@ -142,7 +142,7 @@ func startBrowserHost(t *testing.T, setting string, confirmer bool) *browserHost
 		}
 	}()
 	t.Cleanup(h.close)
-	h.send("hello", map[string]any{"protocol": 13, "script": "x", "name": "test", "product": "Chromium/1.0"})
+	h.send("hello", map[string]any{"protocol": 14, "script": "x", "name": "test", "product": "Chromium/1.0"})
 	if r := h.reply(); r.Error != nil {
 		t.Fatalf("hello = %s", r.raw)
 	}

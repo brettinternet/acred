@@ -420,10 +420,14 @@ func TestPersonChangesAccounts(t *testing.T) {
 			}
 			change := confirm.Change{Operation: confirm.Save, Alias: name, Origins: []string{p.approved}}
 
-			// The tab's site is offered, and its host as a name. The site is typed as a
-			// page's address, and saved as its origin.
+			// The tab's sign-in page is offered, and its host as a name. The site is typed
+			// as a page's address, and saved as its origin, with the page to open.
 			f := p.change(t, "")
-			if got := f.offers(t); got != fmt.Sprintf("%q", "127.0.0.1 "+p.approved) {
+			offered := login
+			if setting == "deny" {
+				offered = p.approved // nothing can be added, so no page is offered
+			}
+			if got := f.offers(t); got != fmt.Sprintf("%q", "127.0.0.1 "+offered) {
 				t.Fatalf("offered %s", got)
 			}
 			f.typed(t, "alias", name)
@@ -457,10 +461,14 @@ func TestPersonChangesAccounts(t *testing.T) {
 				Operation: confirm.Edit, Alias: name, Origins: []string{p.approved}, Changed: []string{"password"},
 			}
 			f = p.change(t, name)
-			if got := f.offers(t); got != fmt.Sprintf("%q", name+" "+p.approved) {
+			page := first.Page
+			if setting == "deny" {
+				page = p.approved // put there without one
+			}
+			if got := f.offers(t); got != fmt.Sprintf("%q", name+" "+page) || setting != "deny" && page != login {
 				t.Fatalf("offered %s", got)
 			}
-			f.save(t, p.approved, username, password)
+			f.save(t, page, username, password)
 			switch setting {
 			case "confirm":
 				decided(f, edit, false, kept, password, seed)
@@ -802,8 +810,8 @@ func TestFormInAWindow(t *testing.T) {
 	eventually(t, "the popup to give way", func() bool { return p.x.Popup(t) != f.page })
 
 	f.page = p.x.Popup(t)
-	eventually(t, "the name and the site", func() bool {
-		return f.offers(t) == fmt.Sprintf("%q", "made "+p.approved)
+	eventually(t, "the name and the page", func() bool {
+		return f.offers(t) == fmt.Sprintf("%q", "made "+login)
 	})
 	f.emptied(t, username, firstPassword, seed, e2e.PIN)
 	f.save(t, p.approved, username, password)
@@ -842,7 +850,7 @@ func TestWorkerChangesNothingUnconfirmed(t *testing.T) {
 				port.disconnect();
 				resolve({ result, error });
 			});
-			port.postMessage({ id: 1, op: "hello", args: { protocol: 13, script: "", name: "direct", product: "" } });
+			port.postMessage({ id: 1, op: "hello", args: { protocol: 14, script: "", name: "direct", product: "" } });
 			port.postMessage({ id: 2, op: "save", args: %s });
 		})`, extension.HostName, account))
 	}

@@ -132,6 +132,73 @@ func TestTUISavesAsAccountAddDoes(t *testing.T) {
 	}
 }
 
+// A path typed for a site is the page to open, one that is removed opens the
+// root, and one that the form could not show stays.
+func TestTUIFormSetsThePage(t *testing.T) {
+	h := newHarness(t)
+	var asked []string
+	client, ask := h.client(&asked)
+	keep := tui.Input{Keep: true}
+	save := func(alias string, sites ...string) error {
+		t.Helper()
+		form := tui.Form{Name: "work", Username: tui.Input{Text: "ann"}, Password: tui.Input{Text: "typed-password"}}
+		if alias != "" {
+			form.Alias, form.SavedAt = alias, whole(t, h.store, alias).SavedAt
+			form.Username, form.Password = keep, keep
+		}
+		for _, site := range sites {
+			form.Sites = append(form.Sites, tui.SiteInput{Text: site})
+		}
+		_, err := client.Save(t.Context(), form, ask)
+		return err
+	}
+	opens := func(want string) {
+		t.Helper()
+		got := whole(t, h.store, "work")
+		if got.Page != want || !reflect.DeepEqual(got.Origins, []string{"https://example.com"}) {
+			t.Fatalf("opens %q on %v, want %q", got.Page, got.Origins, want)
+		}
+	}
+	for _, step := range []struct{ alias, site, want string }{
+		{"", "example.com/login?next=x", "https://example.com/login"},
+		{"work", "https://example.com/login", "https://example.com/login"},
+		{"work", "https://example.com/signin#top", "https://example.com/signin"},
+		{"work", "https://example.com", "https://example.com/"},
+	} {
+		if err := save(step.alias, step.site); err != nil {
+			t.Fatalf("%s: %v", step.site, err)
+		}
+		opens(step.want)
+	}
+	if len(asked) != 0 {
+		t.Errorf("a page of a saved site asked %q", asked)
+	}
+	var refusal *tui.FieldError
+	err := save("work", "https://example.com/a", "https://other.example/b")
+	if !errors.As(err, &refusal) || refusal.Place != tui.PlaceSite || refusal.Index != 1 {
+		t.Errorf("two pages: %#v", err)
+	}
+
+	// The form shows no page of a pattern.
+	err = (&vault.Service{Store: h.store}).Save(t.Context(), vault.Account{
+		Alias: "wild", Origins: []string{"https://*.example.com"}, Username: "ann", Password: "kept",
+		Page: "https://id.example.com/login", CreatedVia: vault.CreatedViaCLI,
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := tui.Form{
+		Alias: "wild", Name: "wild", SavedAt: whole(t, h.store, "wild").SavedAt,
+		Sites: []tui.SiteInput{{Text: "https://*.example.com"}}, Username: tui.Input{Text: "bob"}, Password: keep,
+	}
+	if _, err := client.Save(t.Context(), form, ask); err != nil {
+		t.Fatal(err)
+	}
+	if got := whole(t, h.store, "wild"); got.Username != "bob" || got.Page != "https://id.example.com/login" {
+		t.Errorf("wild = %q opens %q", got.Username, got.Page)
+	}
+}
+
 // An edit that keeps what reading permits and saving refuses still saves: an
 // old name, a wildcard at what is now a public suffix, and values with control
 // characters.

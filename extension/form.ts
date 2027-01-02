@@ -242,11 +242,12 @@ function savedField({ name, value = "", secret }: Viewed["fields"][number], comm
   fill(row, value, command);
 }
 
-// A web address as the origin that is saved of it. What is not one, such as a
-// wildcard, is left for the host to judge.
-function exact(site: string): string {
+// A web address as the origin that is saved of it, with its path where that is to
+// stay. What is not one, such as a wildcard, is left for the host to judge.
+function exact(site: string, paged = false): string {
   const url = site.includes("*") ? null : webURL(site);
-  return url && !url.username && !url.password ? url.origin : site;
+  if (!url || url.username || url.password) return site;
+  return paged && url.pathname !== "/" ? url.origin + url.pathname : url.origin;
 }
 
 // Whether a site stands for a website, of which the choice says how much it
@@ -287,18 +288,24 @@ function addSite(site: string, match: Match = "website"): HTMLElement {
 }
 another.onclick = () => siteOf(addSite("")).focus();
 
-const sites = () =>
-  siteRows().flatMap((row) => siteOf(row).value.split(/\s+/).filter(Boolean).map(exact));
-
 // A site is shown as it will be saved, and several pasted at once get a row each.
-sitesList.addEventListener("change", ({ target }) => {
-  const input = target as HTMLInputElement;
-  if (!input.matches("input")) return;
-  const [first = "", ...others] = input.value.split(/\s+/).filter(Boolean).map(exact);
-  input.value = first;
-  for (const site of others) addSite(site);
+// The first path is the page to open, which an account has one of.
+function tidy(): string[] {
+  for (const row of siteRows()) {
+    const [first = "", ...others] = siteOf(row).value.split(/\s+/).filter(Boolean);
+    siteOf(row).value = first;
+    for (const site of others) addSite(site);
+  }
+  let page = "";
+  for (const input of siteRows().map(siteOf)) {
+    const site = exact(input.value, !page);
+    if (site !== exact(site)) page = site;
+    if (site !== input.value) input.value = site;
+  }
   drawSites();
-});
+  return siteRows().flatMap((row) => siteOf(row).value || []);
+}
+sitesList.addEventListener("change", () => tidy());
 sitesList.addEventListener("input", () => drawSites());
 
 // What the host takes for the further fields and what stays, or nothing once the
@@ -374,11 +381,9 @@ function offer(found?: typeof same): void {
 // What the form is on: an account to edit, as it was viewed, or a new one with a
 // name and sites to offer. add is a site to add to the account, unsaved.
 export type Given =
-  | { viewed: Viewed; add?: string }
-  | { viewed?: undefined; name: string; sites: string[]; opens?: string };
+  { viewed: Viewed; add?: string } | { viewed?: undefined; name: string; sites: string[] };
 
 let viewed: Viewed | undefined;
-let opens: string | undefined; // the page that a new account is to open later
 let adding: string | undefined; // the site that was added as the form opened
 // What to do once the person is done: with the name of the account that was
 // edited, "" after another change, and nothing where none was made.
@@ -386,7 +391,6 @@ let left: (saved?: string) => void;
 
 function show(given: Given): void {
   viewed = given.viewed;
-  opens = given.viewed ? undefined : given.opens;
   adding = undefined;
   form.reset();
   generating = false;
@@ -401,8 +405,11 @@ function show(given: Given): void {
   remove.hidden = !viewed;
   offer();
   alias.value = given.viewed ? given.viewed.alias : given.name;
+  const { page } = given.viewed ?? {};
   for (const site of given.viewed ? given.viewed.origins : given.sites)
-    addSite(site, given.viewed?.match?.[site]);
+    addSite(page && exact(page) === site ? page : site, given.viewed?.match?.[site]);
+  // What was offered, and not typed.
+  for (const input of siteRows().map(siteOf)) input.defaultValue = input.value;
   if (!sitesList.children.length) addSite("");
   if (!given.viewed) return;
   adding = given.add;
@@ -454,10 +461,9 @@ apart.onclick = () => {
       : // Not a site with a password in it, which the host would refuse.
         [
           ["name", alias.value],
-          ...sites()
-            .filter((each) => !each.includes("@"))
+          ...tidy()
+            .filter((each) => !exact(each).includes("@"))
             .map(site),
-          ...(opens ? [["opens", opens] as [string, string]] : []),
           ...(page ? [["page", page] as [string, string]] : []),
         ],
   );
@@ -560,9 +566,12 @@ other.onclick = async () => {
   }
   const typed = [username, password, totp].map((input) => [input, input.value] as const);
   const added = [...rows.children];
-  const wanted = siteRows().flatMap((row) =>
-    siteOf(row).value ? [[exact(siteOf(row).value), matchOf(row).value as Match] as const] : [],
-  );
+  const wanted = siteRows().flatMap((row) => {
+    const { value, defaultValue } = siteOf(row);
+    return value
+      ? [{ site: value, typed: value !== defaultValue, match: matchOf(row).value as Match }]
+      : [];
+  });
   rows.replaceChildren(); // out of the form, whose reset would empty them
   const setting = agents.value as Agents;
   show({ viewed: result });
@@ -581,20 +590,27 @@ other.onclick = async () => {
     if (name) saved.querySelector(`[data-field="${CSS.escape(name)}"]`)?.remove();
     rows.append(row);
   }
-  for (const [site, match] of wanted) {
-    const row = siteRows().find((each) => siteOf(each).value === site);
-    if (!row) addSite(site, match);
+  for (const { site, typed, match } of wanted) {
+    const row = siteRows().find((each) => exact(siteOf(each).value) === exact(site));
+    if (!row) {
+      addSite(site, match);
+      continue;
+    }
+    // A path that was only offered does not replace the page that is kept.
+    const kept = siteOf(row).value !== exact(site);
+    if (site !== exact(site) && (typed || !kept)) siteOf(row).value = site;
     // A choice that was made stays, and "website" is what a new form offers.
-    else if (match !== "website") matchOf(row).value = match;
+    if (match !== "website") matchOf(row).value = match;
   }
+  tidy();
   say("");
   submit.focus();
 };
 
 form.onsubmit = (event) => {
   event.preventDefault();
-  for (const row of siteRows())
-    siteOf(row).value = siteOf(row).value.split(/\s+/).filter(Boolean).map(exact).join(" ");
+  const addresses = tidy();
+  const opens = addresses.find((site) => site !== exact(site));
   const typed = values();
   if (!typed) return;
   const match: [string, Match][] = siteRows()
@@ -611,7 +627,7 @@ form.onsubmit = (event) => {
   }
   const account: Account = {
     alias: alias.value,
-    origins: sites(),
+    origins: addresses.map((site) => exact(site)),
     agents: agents.value as Agents,
     match: Object.fromEntries(match),
     ...typed,

@@ -132,6 +132,25 @@ func TestFormClearsAndRestores(t *testing.T) {
 	}
 }
 
+// The page that is kept is in the row of its site, which a path does not make new.
+func TestFormShowsThePage(t *testing.T) {
+	client := formAccount(t)
+	client.accounts[0].Page = "https://github.example/login"
+	m := start(t, client)
+	press(t, m, "e")
+	if text := screenText(m); !strings.Contains(text, "https://github.example/login") {
+		t.Fatalf("no page:\n%s", text)
+	}
+	press(t, m, "tab", "2")
+	if text := screenText(m); strings.Contains(text, " new") {
+		t.Fatalf("another path is a new site:\n%s", text)
+	}
+	press(t, m, "ctrl+s")
+	if len(client.saves) != 1 || client.saves[0].Sites[0].Text != "https://github.example/login2" {
+		t.Fatalf("saved %+v", client.saves)
+	}
+}
+
 // The tokens of an account are said to go only where the save leaves it no
 // command.
 func TestFormSaysRemovedTokens(t *testing.T) {

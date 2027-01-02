@@ -222,7 +222,8 @@ your yes at the terminal. An agent with a shell, or one that debugs the browser,
 can get around both settings.
 
 --page sets the page that f in acred tui opens to sign in, where no open tab
-fits the account. It must be on one of the account's sites, and its query and
+fits the account or the one that does has no sign-in form, and that the popup
+opens. It says where to go, not where the account may be filled. It must be on one of the account's sites, and its query and
 fragment are not kept. Without one, it is the page named when the account was
 saved, or else the root of its first exact site. From a browser tab or an
 imported login, a page is kept only where its path says it is for signing in.
@@ -235,7 +236,7 @@ account list at a terminal shows it.
 				Flags: []urfave.Flag{
 					storeFlag(), agentsFlag(), matchFlag(),
 					&urfave.StringFlag{Name: "name", Usage: "the account's new name"},
-					&urfave.StringFlag{Name: "page", Usage: "the page that acred tui opens to sign in"},
+					&urfave.StringFlag{Name: "page", Usage: "the page that acred tui and the popup open to sign in"},
 					&urfave.StringFlag{Name: "site", Usage: "with --match, the site of the account to set"},
 				},
 				DisableSliceFlagSeparator: true,

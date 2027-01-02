@@ -51,6 +51,13 @@ func OnSites(sites []string, page string) bool {
 	})
 }
 
+// NamesSite reports whether an address as typed is that of site, which an
+// account has, or of a page on it.
+func NamesSite(address, site string) bool {
+	rest, ok := strings.CutPrefix(address, site)
+	return ok && (rest == "" || strings.ContainsAny(rest[:1], "/?#"))
+}
+
 // TakenPage is the page to keep of an address that the person did not type as
 // one, such as that of a tab or of an imported login, or "". It is kept only
 // where its path says that it is for signing in, and only where no part of the path
@@ -139,6 +146,28 @@ func (s AccountSummary) OpenURL() string {
 		return s.Page
 	}
 	return s.rootPage()
+}
+
+// FormPage is the page that a form shows in the row of its site, in place of
+// that site, or "": one below the root of a site that is not a pattern.
+func (s AccountSummary) FormPage() string {
+	page := s.OpenURL()
+	for _, site := range s.Origins {
+		if path, ok := strings.CutPrefix(page, site); ok && len(path) > 1 && path[0] == '/' {
+			return page
+		}
+	}
+	return ""
+}
+
+// EditedPage is the page to keep after a form that showed FormPage was left
+// with sites and page, which is "" where no site has one. A page that was shown
+// is then gone, and the root is opened, and one that was not shown stays.
+func (s AccountSummary) EditedPage(sites []string, page string) string {
+	if page != "" || s.FormPage() == "" {
+		return page
+	}
+	return AccountSummary{Origins: sites}.rootPage()
 }
 
 // SavedPage is the page that OpenURL takes from the account, or "" where that is

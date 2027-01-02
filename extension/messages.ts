@@ -25,7 +25,7 @@ export interface Account {
   secret_fields: Record<string, string>;
   agents: Agents;
   match: Record<string, Match>; // by site
-  opens?: string; // the page that a new account is to open, as the list gave it
+  opens?: string; // the page to open, which the form had in the row of its site
   replaces?: { alias: string; saved_at: string };
   keep?: string[]; // username, password, totp, and further fields that stay
   anyway?: boolean; // save it although the website has the username already
@@ -79,6 +79,8 @@ export interface Viewed {
   match?: Record<string, Match>; // of each site that is not "website"
   // The value is the username, or a further field that is not secret.
   fields: { name: string; value?: string; secret?: boolean; command?: boolean }[];
+  opens?: string; // the page that is opened to sign in, if a site names one host
+  page?: string; // that page, where the form shows it in the row of its site
   previous?: string[]; // when each previous password was replaced, newest first
   may: Reveal["op"][]; // what can be done with a secret
   asks?: boolean; // the person is asked first
@@ -142,6 +144,8 @@ export type Request =
   | { op: "view"; alias: string }
   // page is the origin the account was listed for, which the tab must still be at.
   | { op: "fill"; alias: string; window?: number; page?: string }
+  // url is the page of the account, which a new tab opens.
+  | { op: "open"; alias: string; url: string; window?: number }
   // window and page are a fill's, which follows a save of a generated password.
   | { op: "save"; account: Account; window?: number; page?: string }
   | { op: "remove"; account: { alias: string } }
@@ -197,7 +201,8 @@ export interface Replies {
   seen: Answer<null>;
   list: Answer<Listing>;
   view: Answer<Viewed>;
-  fill: Answer<null>; // answered when it starts
+  fill: Answer<null>; // answered when it starts, as open is
+  open: Answer<null>;
   save: Answer<Saved>;
   remove: Answer<Removed>;
   use: Answer<Saved>;
@@ -237,7 +242,8 @@ export type ExtensionRequest =
   | { op: "hello"; args: Hello }
   | { op: "list"; args: { url: string; path?: string } } // "" where the tab shows no website
   | { op: "view"; args: { alias: string } }
-  | { op: "fill"; args: { tab: string; alias: string } }
+  // opened says that the tab was opened for the fill, on the account's page.
+  | { op: "fill"; args: { tab: string; alias: string; opened?: boolean } }
   | { op: "save"; args: Account }
   | { op: "remove"; args: { alias: string } }
   | { op: "use"; args: Use }
@@ -260,6 +266,7 @@ export interface PersonResults {
     advice?: string; // how it ended, and what to do
     steps?: number;
     refusal?: WireError; // what refused a later page
+    no_form?: string; // the host of an opened page that showed no sign-in form
   };
   save: Saved;
   remove: Removed;

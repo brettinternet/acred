@@ -153,12 +153,11 @@ func (c tuiClient) edit(ctx context.Context, form tui.Form) (vault.Edit, error) 
 
 	for i, typed := range form.Sites {
 		site := typed.Text
-		// A saved site stays as it is, http included.
-		saved := false
-		for _, o := range old.Origins {
-			saved = saved || o == site
-		}
+		// A saved site stays as it is, http included, whatever page of it is named.
+		at := slices.IndexFunc(old.Origins, func(o string) bool { return vault.NamesSite(typed.Text, o) })
+		saved := at >= 0
 		if saved {
+			site = old.Origins[at]
 			if _, _, err := parseAccountOrigins([]string{site}, true); err != nil {
 				return refuse(tui.PlaceSite, i, errSite.Error())
 			}
@@ -176,14 +175,17 @@ func (c tuiClient) edit(ctx context.Context, form tui.Form) (vault.Edit, error) 
 			account.Match[site] = typed.Match
 		}
 		account.Origins = append(account.Origins, site)
-		// An account that is saved over keeps the page that it has.
-		if form.Alias == "" {
-			page, err := sitePage(typed.Text, site)
-			if err != nil {
-				return refuse(tui.PlaceSite, i, err.Error())
-			}
-			account.Page = cmp.Or(account.Page, page)
+		page, err := sitePage(typed.Text, site)
+		if err != nil {
+			return refuse(tui.PlaceSite, i, err.Error())
 		}
+		if page != "" && account.Page != "" && page != account.Page {
+			return refuse(tui.PlaceSite, i, "an account opens one page, and another site has it")
+		}
+		account.Page = cmp.Or(account.Page, page)
+	}
+	if form.Alias != "" {
+		account.Page = old.EditedPage(account.Origins, account.Page)
 	}
 	if len(account.Origins) == 0 {
 		return refuse(tui.PlaceSite, 0, "an account needs a site")

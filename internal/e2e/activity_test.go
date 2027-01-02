@@ -37,9 +37,9 @@ func TestPopupSaysThatAnAgentWasRefused(t *testing.T) {
 	p.screenshot(t, "popup-add")
 	popup := p.x.Popup(t)
 	p.x.Eval(t, popup, `function () { document.querySelector("#refused button").click() }`)
-	eventually(t, "the form with the site", func() bool {
+	eventually(t, "the form with the page of the site", func() bool {
 		return p.x.Eval(t, popup, `function () { return document.querySelector("[name=origins]").value }`) ==
-			fmt.Sprintf("%q", p.unapproved)
+			fmt.Sprintf("%q", unknown)
 	})
 
 	// Refused an account that is for another site: Open gives it this one, with

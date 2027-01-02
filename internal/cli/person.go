@@ -172,7 +172,9 @@ func (d Dependencies) answer(
 		// The file alone says whether the person is asked: nothing that the
 		// extension sends does.
 		asks, _ := fillSetting(file)
-		opts := fill.Options{Alias: request.Alias, TargetID: request.Tab, AskPerson: asks == fillConfirm}
+		opts := fill.Options{
+			Alias: request.Alias, TargetID: request.Tab, Opened: request.Opened, AskPerson: asks == fillConfirm,
+		}
 		return ops.fill(ctx, open, opts)
 	case opRefill:
 		if setting == saveDeny {
@@ -605,7 +607,7 @@ func decodeArgs(args json.RawMessage, v any) error {
 	// The end is the only thing that may follow the arguments.
 	if err != io.EOF || !uniqueKeys(args) {
 		return &usageError{msg: "the extension saves alias, origins, username, password, totp, fields, " +
-			"secret_fields, agents, match, replaces, keep, anyway, generate_password, and tab, " +
+			"secret_fields, agents, match, opens, replaces, keep, anyway, generate_password, and tab, " +
 			"views and removes by alias, changes a password by alias, saved_at, and tab, " +
 			"shows and copies by alias, field, saved_at, and replaced_at, uses a previous password " +
 			"again by alias, saved_at, and replaced_at, and imports data; it takes nothing else"}
@@ -621,8 +623,12 @@ type viewedAccount struct {
 	SavedAt time.Time `json:"saved_at"`
 	Agents  string    `json:"agents"`
 	// Match is the choice of each site that is not website, by site.
-	Match  map[string]string `json:"match,omitempty"`
-	Fields []viewedValue     `json:"fields"`
+	Match map[string]string `json:"match,omitempty"`
+	// Opens is the page that is opened to sign in, and none where no site names
+	// one host. Page is that page where a form shows it in the row of its site.
+	Opens  string        `json:"opens,omitempty"`
+	Page   string        `json:"page,omitempty"`
+	Fields []viewedValue `json:"fields"`
 	// Previous are when the previous passwords were replaced, newest first.
 	Previous []time.Time `json:"previous,omitempty"`
 	// May are those of show and copy that are possible for a secret, and Asks
@@ -656,7 +662,7 @@ func viewForExtension(ctx context.Context, ops operations, args json.RawMessage)
 	viewed := viewedAccount{
 		Alias: detail.Alias, Origins: detail.Origins, SavedAt: detail.SavedAt, Agents: detail.Agents,
 		Match: detail.Match, Fields: make([]viewedValue, len(detail.Values)), May: []string{},
-		Previous: detail.Previous,
+		Previous: detail.Previous, Opens: detail.OpenURL(), Page: detail.FormPage(),
 	}
 	if ops.withheld() == nil {
 		viewed.May = append(viewed.May, confirm.Show)
@@ -699,7 +705,7 @@ func saveFromExtension(
 		Keep     []string `json:"keep"`
 		// Anyway saves a second account for a username of the same website.
 		Anyway bool `json:"anyway"`
-		// Opens is the page that a new account is to open, as the list gave it.
+		// Opens is the page to open that the form had in the row of its site.
 		Opens string `json:"opens"`
 		// GeneratePassword has acred make the password of a new account, and fill
 		// it into the form of Tab that sets one, if there is one.
@@ -748,11 +754,18 @@ func saveFromExtension(
 	if err := addFields(&account, in.Fields, in.SecretFields); err != nil {
 		return nil, &usageError{msg: err.Error()}
 	}
-	// One of a site that the person changed in the form is not kept.
-	if page := vault.TakenPage(in.Opens); in.Replaces == nil && vault.OnSites(account.Origins, page) {
-		account.Page = page
-	}
 	var err error
+	if in.Opens != "" {
+		if account.Page, err = vault.PageURL(in.Opens); err != nil {
+			return nil, &usageError{msg: err.Error()}
+		}
+		if !vault.OnSites(account.Origins, account.Page) {
+			return nil, &usageError{msg: "the page to open is not on a site of the account"}
+		}
+	}
+	if in.Replaces != nil {
+		account.Page = old.EditedPage(account.Origins, account.Page)
+	}
 	if account.TOTP, err = parseSeed(in.TOTP); err != nil {
 		return nil, err
 	}

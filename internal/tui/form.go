@@ -130,6 +130,7 @@ type formRow struct {
 	// What was saved. A secret and a command are not in savedText.
 	saved       bool
 	savedText   string
+	site        string // the saved site of the row, whose text may be a page of it
 	savedSource Source
 	savedChoice string
 
@@ -337,8 +338,11 @@ func (m *model) opened(msg openedMsg) tea.Cmd {
 	}
 	saved(f.name, f.alias, Typed)
 	for _, o := range s.Origins {
-		site := &formRow{kind: rowSite, choice: s.Choice(o)}
-		saved(site, o, Typed)
+		site, text := &formRow{kind: rowSite, choice: s.Choice(o), site: o}, o
+		if page := s.FormPage(); vault.NamesSite(page, o) {
+			text = page
+		}
+		saved(site, text, Typed)
 		f.sites = append(f.sites, site)
 	}
 	f.agents.savedChoice, f.agents.choice = s.Agents, s.Agents
@@ -396,19 +400,24 @@ func (m *model) addTyped(typed *form) {
 	f.allowHTTP, f.focus = typed.allowHTTP, f.password
 	sites, _ := typed.filledSites()
 	for _, r := range sites {
-		site, err := m.client.Site(r.input.text, typed.allowHTTP)
+		site, err := m.siteOf(r)
 		if err != nil {
 			site = r.input.text
 		}
-		i := slices.IndexFunc(f.sites, func(s *formRow) bool { return s.saved && s.savedText == site })
+		s := m.savedSite(site)
 		switch {
-		case i < 0:
+		case s == nil:
 			f.sites = append(f.sites, r)
 			if f.focus == f.password {
 				f.focus = r
 			}
-		case r.choice != "":
-			f.sites[i].choice = r.choice
+		default:
+			if namesPage(r.input.text) && r.input.text != s.savedText {
+				s.input, s.edited = r.input, true
+			}
+			if r.choice != "" {
+				s.choice = r.choice
+			}
 		}
 	}
 	take := func(to, from *formRow) {
@@ -579,7 +588,7 @@ type stop struct {
 func (m *model) showAllow() bool {
 	f := m.form
 	return f.allowHTTP || slices.ContainsFunc(f.sites, func(r *formRow) bool {
-		if r.input.text == "" || r.saved && !r.edited {
+		if r.input.text == "" || m.savedSite(r.input.text) != nil {
 			return false
 		}
 		_, err := m.client.Site(r.input.text, false)
@@ -781,13 +790,36 @@ func sources(kind rowKind) []Source {
 	return nil
 }
 
+// savedSite is the row of the saved site that an address is on, or nil.
+func (m *model) savedSite(address string) *formRow {
+	i := slices.IndexFunc(m.form.sites, func(s *formRow) bool { return s.saved && vault.NamesSite(address, s.site) })
+	if i < 0 {
+		return nil
+	}
+	return m.form.sites[i]
+}
+
+// siteOf is the site that a row names. One that is saved stays as it is.
+func (m *model) siteOf(r *formRow) (string, error) {
+	if s := m.savedSite(r.input.text); s != nil {
+		return s.site, nil
+	}
+	return m.client.Site(r.input.text, m.form.allowHTTP)
+}
+
+// namesPage reports whether a site as typed has a path, the page to open.
+func namesPage(address string) bool {
+	if _, rest, ok := strings.Cut(address, "://"); ok {
+		address = rest
+	}
+	_, path, _ := strings.Cut(address, "/")
+	return path != ""
+}
+
 // matches are the choices for the site of a row, none where it stands for no
 // website.
 func (m *model) matches(r *formRow) []string {
-	site, err := m.client.Site(r.input.text, m.form.allowHTTP)
-	if r.saved && !r.edited {
-		site, err = r.savedText, nil
-	}
+	site, err := m.siteOf(r)
 	if err != nil {
 		return nil
 	}
@@ -1152,8 +1184,7 @@ func (m *model) noteOf(r *formRow) string {
 		if editing {
 			notes = []string{"new"}
 			// Typed in another way, it may still be one that is saved.
-			if site, err := m.client.Site(r.input.text, f.allowHTTP); err == nil &&
-				slices.ContainsFunc(f.sites, func(s *formRow) bool { return s.saved && s.savedText == site }) {
+			if site, err := m.siteOf(r); err == nil && m.savedSite(site) != nil {
 				notes = nil
 			}
 		}
@@ -1177,11 +1208,9 @@ func (m *model) choiceOf(r *formRow) string {
 	if r.choice != "" {
 		return r.choice
 	}
-	if site, err := m.client.Site(r.input.text, m.form.allowHTTP); err == nil {
-		for _, s := range m.form.sites {
-			if s.saved && s.savedText == site {
-				return s.savedChoice
-			}
+	if site, err := m.siteOf(r); err == nil {
+		if s := m.savedSite(site); s != nil {
+			return s.savedChoice
 		}
 	}
 	return vault.MatchWebsite
