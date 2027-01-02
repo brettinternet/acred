@@ -348,9 +348,10 @@ func (c Chrome) attach(t *testing.T, id string, limit time.Duration) (call calle
 }
 
 // Eval runs function in the tab and returns its JSON, or "" while it cannot run.
+// On a busy macOS a tab in the background may take many seconds to answer.
 func (c Chrome) Eval(t *testing.T, id, function string) string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	realm, err := c.Client.Open(ctx, id)
 	if err != nil {
