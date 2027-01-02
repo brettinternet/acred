@@ -19,12 +19,8 @@ function waiting(running: boolean): void {
   importButton.disabled = name.disabled = running;
   importButton.textContent = running ? "Importing…" : label;
   // Said to a screen reader, which is not told of the button.
-  say("");
-  if (running) {
-    const said = element("p", "Importing…", { className: "unseen" });
-    document.querySelector("[role=status]")!.append(said);
-    $("left").hidden = true;
-  }
+  say(running ? "Importing…" : "", running);
+  if (running) $("left").hidden = true;
 }
 
 async function finished(imported?: Imported, failure?: Pick<Failure, "message">): Promise<void> {

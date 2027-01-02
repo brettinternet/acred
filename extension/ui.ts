@@ -158,19 +158,54 @@ function apart(parts: (string | HTMLElement)[]): HTMLElement {
   return own;
 }
 
+// One of the icons of popup.html.
+export function icon(name: string): SVGSVGElement {
+  const space = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(space, "svg");
+  const use = document.createElementNS(space, "use");
+  svg.ariaHidden = "true";
+  use.setAttribute("href", `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+// Makes a button the icon of what it does now, which its tooltip says, and its
+// name to a screen reader, with what it does that to.
+export type Does = "Show" | "Hide" | "Copy" | "Copied";
+export function becomes(button: HTMLButtonElement, does: Does, name: string = does): void {
+  button.ariaLabel = name;
+  if (button.dataset.does === does) return;
+  button.dataset.does = button.title = does;
+  button.replaceChildren(icon(does.toLowerCase()));
+}
+
 const result = () => document.querySelector<HTMLElement>("[role=status]:not([hidden] *)")!;
 
-// Brings the focused control back into sight once a message has taken its room,
-// since focusing what already has the focus does not scroll. What is also given
-// comes into sight too, where there is room for both.
+// A view keeps its size while it has something to say. The message lies over the
+// end of what scrolls there, so nothing moves. A window has a size of its own.
+function hold(place: HTMLElement, says: boolean): void {
+  const view = place.closest<HTMLElement>("#list, #account, #form");
+  if (!view || windowed) return;
+  if (says) view.style.height ||= `${view.offsetHeight}px`;
+  else view.style.height = "";
+}
+
+// Brings the focused control out from under a message, since focusing what
+// already has the focus does not scroll, and has the next ones stop above it. What
+// is also given comes into sight too, where there is room for both.
 export function reveal(also?: HTMLElement): void {
+  const place = result();
+  place.parentElement!.style.scrollPaddingBottom = `${place.offsetHeight + 16}px`;
   for (const shown of [also, document.activeElement]) shown?.scrollIntoView({ block: "nearest" });
 }
 
-// Says something in the place kept for it, or nothing.
-export function say(text: string): void {
-  result().className = "";
-  result().textContent = text;
+// Says something in the place for it, or nothing. What is seen elsewhere, as on a
+// button, is said unseen, to a screen reader alone.
+export function say(text: string, unseen = false): void {
+  const place = result();
+  hold(place, !!text && !unseen);
+  place.className = unseen ? "unseen" : "";
+  place.textContent = text;
 }
 
 // Says what went wrong, as a sentence, after the account's name where nothing else
@@ -181,6 +216,7 @@ export function fail(message: string, place = result(), name = ""): void {
   let text = message.replace(/[\t\n\r]+/g, " ");
   if (!name && !text.startsWith("acred ")) text = text.charAt(0).toUpperCase() + text.slice(1);
   const end = /[.?!]$|\/\S*$/.test(text) ? "" : ".";
+  if (place.role === "status") hold(place, true);
   place.className = "bad";
   const named = name ? [isolated(name), ": "] : [];
   // A message may repeat a name.

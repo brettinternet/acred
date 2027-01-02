@@ -309,9 +309,9 @@ func TestPopupUsernames(t *testing.T) {
 	popup := p.x.Popup(t)
 	got := p.x.Eval(t, popup, `function () {
 		return [...document.querySelectorAll("#accounts li > button:first-child")]
-			.map((row) => [row.firstChild.innerText, row.offsetHeight])
+			.map((row) => [[...row.querySelectorAll("b, .under")].map((e) => e.innerText).filter(Boolean).join("\n"), row.offsetHeight])
 	}`)
-	want := fmt.Sprintf(`[["bare",40],["bob",40],["cmd\nfrom a command",40],["long\n%s",40],["markup\n<img src=x>",40],["oldU+202Ename\n%s",40],["rtl\nمستخدم",40],["site\n%s",40],["spoof\naU+202EbU+200Bc",40]]`, long, username, username)
+	want := fmt.Sprintf(`[["bare",48],["bob",48],["cmd\nfrom a command",48],["long\n%s",48],["markup\n<img src=x>",48],["oldU+202Ename\n%s",48],["rtl\nمستخدم",48],["site\n%s",48],["spoof\naU+202EbU+200Bc",48]]`, long, username, username)
 	var rows, wanted any
 	if json.Unmarshal([]byte(got), &rows) != nil || json.Unmarshal([]byte(want), &wanted) != nil ||
 		fmt.Sprint(rows) != fmt.Sprint(wanted) {
@@ -526,9 +526,10 @@ func TestPopupWithoutAHost(t *testing.T) {
 
 	names(extension.HostManifest("/usr/bin/true"))
 	p.x.Click(t, login)
-	if shown := p.shows(t, "Not connected: ", "Retry", "Settings"); strings.Contains(shown, "Set up acred") {
+	if shown := p.shows(t, "Not connected: ", "Retry"); strings.Contains(shown, "Set up acred") {
 		t.Fatalf("shown = %s", shown)
 	}
+	p.is(t, `document.getElementById("settings").checkVisibility()`)
 	names(installed)
 	p.x.Eval(t, p.x.Popup(t), `function () { document.getElementById("retry").click() }`)
 	p.focused(t, alias)

@@ -12,6 +12,7 @@ import {
   fail,
   from,
   given,
+  icon,
   isolated,
   openWindow,
   pageIs,
@@ -187,10 +188,12 @@ function filter(): void {
 function otherRow({ alias, origins }: Other): HTMLElement {
   const name = element("b", "");
   name.append(isolated(alias));
-  const where = element("small", "", { className: "quiet" });
+  const where = element("small", "");
   where.append(isolated(short(origins[0] ?? "")));
+  const named = element("span", "", { className: "named" });
+  named.append(name, where);
   const button = element("button", "");
-  button.append(name, where);
+  button.append(named, icon("next"));
   button.onclick = () => open(alias);
   const item = element("li", "");
   item.dataset.words = words(alias, origins);
@@ -214,23 +217,26 @@ async function list(): Promise<void> {
   $("accounts").replaceChildren(
     ...result.accounts.map((account) => {
       const { alias, username, origins, totp, site: savedFor } = account;
-      const named = element("span", "");
       const name = element("b", "");
       name.append(isolated(alias));
-      named.append(name);
+      const line = element("span", "");
+      line.append(name);
+      if (totp) line.append(element("small", "TOTP", { className: "chip" }));
+      const under = element("span", "", { className: "under" });
       if (username && username !== alias) {
-        const under = element("span", "", { className: "quiet", title: spelled(username) });
-        under.append(isolated(username));
-        named.append(under);
+        const user = element("span", "", { className: "quiet", title: spelled(username) });
+        user.append(isolated(username));
+        under.append(user);
       }
+      // Another host than this page's, where a person sees it before clicking.
+      if (savedFor) under.append(element("span", savedFor));
+      const named = element("span", "", { className: "named" });
+      named.append(line, under);
       const fill = element("button", "");
       fill.dataset.alias = alias;
-      // Another host than this page's, where a person sees it before clicking.
-      // Without TOTP, "Filling…" takes the host's place, so that the row keeps its height.
-      const side = element("span", "", { className: totp ? "side" : "side alone" });
-      if (savedFor) side.append(element("small", savedFor));
-      side.append(element("small", totp ? "TOTP" : "", { className: "mark" }));
-      fill.append(named, side);
+      const enter = icon("enter");
+      enter.classList.add("enter");
+      fill.append(named, enter, element("small", "", { className: "mark" }));
       fill.onclick = async () => {
         say("");
         const { error } = await send({ op: "fill", alias, ...where() });
@@ -238,7 +244,8 @@ async function list(): Promise<void> {
         if (error) await showFailure({ alias, message: error.message });
         else await follow({ op: "fill", alias });
       };
-      const more = element("button", "⋯", { ariaLabel: `Open ${spelled(alias)}`, title: "Open" });
+      const more = element("button", "", { ariaLabel: `Open ${spelled(alias)}`, title: "Open" });
+      more.append(icon("more"));
       more.onclick = () => open(alias);
       const item = element("li", "");
       item.dataset.words = words(alias, origins);
@@ -296,11 +303,12 @@ const disable = (running: boolean) => {
 
 // What can be done where a new password was saved and not filled.
 function offers({ alias, saved_at, replaced_at }: Unfilled): void {
-  const status = $("list").querySelector("[role=status]")!;
+  const buttons = element("div", "");
+  $("list").querySelector("[role=status]")!.append(buttons);
   const offer = (text: string, does: () => void) => {
     const button = element("button", text);
     button.onclick = does;
-    status.append(button);
+    buttons.append(button);
   };
   const ended = async (error: WireError | undefined, done: () => void) => {
     if (!error) return done();
@@ -348,7 +356,6 @@ async function showFailure(failure: Failure): Promise<void> {
 async function follow({ op, alias }: Running): Promise<void> {
   const filled = op === "fill" ? row(alias) : undefined;
   const mark = filled?.querySelector(".mark");
-  const note = mark?.textContent ?? "";
   disable(true);
   if (filled && mark) {
     filled.ariaBusy = "true";
@@ -362,7 +369,7 @@ async function follow({ op, alias }: Running): Promise<void> {
   disable(false);
   if (filled && mark) {
     filled.ariaBusy = null;
-    mark.textContent = note;
+    mark.textContent = "";
   }
   say("");
   if (op !== "fill") await list();
@@ -466,7 +473,7 @@ void (async () => {
     const tallest = `${Math.floor(600 / defaultZoomFactor)}px`;
     document.documentElement.style.setProperty("--tallest", tallest);
   });
-  if (windowed) document.body.className = "page";
+  if (windowed) document.body.className = "windowed";
   const account = given.get("account");
   // A window opened on the form closes once that is done with.
   if (windowed && (account === null ? !given.has("list") : given.has("edit"))) {

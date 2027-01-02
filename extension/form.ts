@@ -11,15 +11,15 @@ import { webURL } from "./origins";
 import { codes, reads } from "./scan";
 import {
   $,
-  element,
+  becomes,
   fail,
   from,
+  icon,
   isolated,
   openWindow,
   reveal,
   say,
   send,
-  spelled,
   where,
   windowed,
 } from "./ui";
@@ -69,7 +69,10 @@ let generating = false;
 // Draws what belongs to a value: a secret is masked until it is shown, and "Show"
 // is there only while there is something typed to show. A saved value that was
 // emptied says so, and can be restored.
-function draw(box: Element, shown = box.querySelector(".show")?.textContent === "Hide"): void {
+function draw(
+  box: Element,
+  shown = box.querySelector<HTMLElement>(".show")?.dataset.does === "Hide",
+): void {
   const input = valueOf(box);
   const secret = isSecret(box);
   const typed = !!input.value && input.dataset.kept === undefined && !input.disabled;
@@ -78,7 +81,7 @@ function draw(box: Element, shown = box.querySelector(".show")?.textContent === 
   input.type = secret && !shown && !input.disabled ? "password" : "text";
   const show = box.querySelector<HTMLButtonElement>(".show");
   if (show) {
-    show.textContent = shown ? "Hide" : "Show";
+    becomes(show, shown ? "Hide" : "Show");
     show.hidden = !secret || !typed;
   }
   const removed = input.dataset.was !== undefined && !input.value;
@@ -181,7 +184,7 @@ form.addEventListener("click", ({ target }) => {
   const button = (target as Element).closest("button");
   if (!button) return;
   const box = button.closest(".shows");
-  if (button.matches(".show")) draw(box!, button.textContent === "Show");
+  if (button.matches(".show")) draw(box!, button.dataset.does === "Show");
   if (button.matches(".restore")) {
     const input = valueOf(box!);
     input.value = input.dataset.was!;
@@ -200,6 +203,15 @@ form.addEventListener("click", ({ target }) => {
   }
 });
 
+// Each button of a field is called by what it does and the field's name, which
+// for one being added is as typed.
+function nameButtons(row: Element, name: Element): void {
+  for (const button of row.querySelectorAll("button")) {
+    button.id = `${button.classList[0]}-${added}`;
+    button.setAttribute("aria-labelledby", `${button.id} ${name.id}`);
+  }
+}
+
 let added = 0; // for the IDs that tie a row's labels to its inputs
 function addField(): Element {
   const row = clone("field");
@@ -208,11 +220,7 @@ function addField(): Element {
   added += 1;
   named!.htmlFor = name!.id = `name-${added}`;
   valued!.htmlFor = value!.id = `value-${added}`;
-  // Each button is called by what it does and the field's name, as typed.
-  for (const button of row.querySelectorAll("button")) {
-    button.id = `${button.classList[0]}-${added}`;
-    button.setAttribute("aria-labelledby", `${button.id} ${name!.id}`);
-  }
+  nameButtons(row, name!);
   rows.append(row);
   return row;
 }
@@ -232,12 +240,10 @@ function savedField({ name, value = "", secret }: Viewed["fields"][number], comm
   if (!secret) row.setAttribute("data-plain", "");
   const label = row.querySelector("label")!;
   added += 1;
+  label.id = `name-${added}`;
   label.htmlFor = valueOf(row).id = `value-${added}`;
   label.replaceChildren(isolated(name));
-  for (const button of row.querySelectorAll("button")) {
-    const does = button.matches(".drop") ? "Remove field" : button.textContent;
-    button.setAttribute("aria-label", `${does} ${spelled(name)}`);
-  }
+  nameButtons(row, label);
   saved.append(row);
   fill(row, value, command);
 }
@@ -401,7 +407,7 @@ function show(given: Given): void {
   for (const box of form.querySelectorAll("fieldset > .shows")) clear(box);
   if (viewed) $("title").replaceChildren("Edit ", isolated(viewed.alias));
   else $("title").textContent = "Add account";
-  remove.textContent = "Remove account";
+  ask(false);
   remove.hidden = !viewed;
   offer();
   alias.value = given.viewed ? given.viewed.alias : given.name;
@@ -470,7 +476,7 @@ apart.onclick = () => {
 };
 
 const busy = (running: boolean) => {
-  fieldset.disabled = back.disabled = apart.disabled = running;
+  for (const each of [fieldset, back, apart, remove, other, submit]) each.disabled = running;
 };
 
 // Puts the one TOTP QR code in view into the secret, as pasting it over the
@@ -512,23 +518,21 @@ function toList(): void {
   location.reload();
 }
 
-// Sends one change, whose button says that the host may be waiting for the person,
-// and leaves once it is made. One that is not leaves the form as it was. The
-// worker goes on with it if this page closes.
+// Sends one change, which the host may ask the person about, and leaves once it is
+// made. One that is not leaves the form as it was. The worker goes on with it if
+// this page closes.
 async function change(
   button: HTMLButtonElement,
   request: Extract<Request, { op: "save" | "remove" }>,
 ): Promise<void> {
-  const label = button.textContent;
   const edited = request.op === "save" && request.account.replaces;
   const at = where();
   const sent: Promise<Replies["save" | "remove"]> = send({ ...request, ...at });
   maskAll();
-  say("");
   busy(true);
-  button.textContent = "Waiting for approval…";
+  say("Waiting for approval…");
   const { result, error } = await sent;
-  button.textContent = label;
+  say("");
   busy(false);
   if (!error) {
     // A fill leaves the keyboard to the page, as a fill of the list does.
@@ -544,7 +548,7 @@ async function change(
   fail(error.message);
   if (error.code === "duplicate_account") offer(error.details as typeof same);
   button.focus(); // what was typed is still there, so from where it was sent
-  reveal(other.hidden ? undefined : other);
+  reveal();
   await send({ op: "seen" });
 }
 
@@ -644,9 +648,14 @@ let asked = false;
 function ask(asking: boolean): void {
   asked = asking;
   if (asking) remove.replaceChildren("Remove ", isolated(viewed!.alias), "?");
-  else remove.textContent = "Remove account";
+  else remove.replaceChildren(icon("remove"));
+  // The question is its own name.
+  remove.title = asking ? "" : "Remove account";
+  remove.ariaLabel = asking ? null : remove.title;
 }
-remove.onclick = () => {
+remove.onclick = (event) => {
+  // Not the second click of a double click, which would be the answer.
+  if (event.detail > 1) return;
   if (!asked) {
     ask(true);
     return;

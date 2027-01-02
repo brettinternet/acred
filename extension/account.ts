@@ -8,6 +8,7 @@ import { granted, webURL } from "./origins";
 import {
   $,
   askSecret,
+  becomes,
   element,
   fail,
   from,
@@ -19,6 +20,7 @@ import {
   spelled,
   where,
   whole,
+  type Does,
 } from "./ui";
 
 const LABELS: Record<string, string> = {
@@ -66,7 +68,7 @@ addEventListener("pagehide", hideAll);
 // among the values keep the focus, so they are not disabled.
 function mark(): void {
   for (const button of values.querySelectorAll("button"))
-    button.ariaDisabled = waiting && button.textContent !== "Hide" ? "true" : null;
+    button.ariaDisabled = waiting && button.dataset.does !== "Hide" ? "true" : null;
   for (const button of [edit, openPage, addSite, apart, changePassword]) button.disabled = waiting;
 }
 values.addEventListener(
@@ -77,23 +79,26 @@ values.addEventListener(
   true,
 );
 
-// Says "Copied" on the button for a moment, and in the status, which is read out.
+// Checks the button off for a moment, and says so to a screen reader.
 function copied(button: HTMLButtonElement): () => void {
   let timer: number | undefined;
   return () => {
-    button.textContent = "Copied";
-    say("Copied");
+    becomes(button, "Copied", button.ariaLabel!);
+    say("Copied", true);
     clearTimeout(timer);
     timer = setTimeout(() => {
-      button.textContent = "Copy";
+      becomes(button, "Copy", button.ariaLabel!);
       const status = $("account").querySelector("[role=status]")!;
       if (status.textContent === "Copied") say("");
     }, 2000);
   };
 }
 
-const action = (does: string, what: string) =>
-  element("button", does, { ariaLabel: `${does} ${what}` });
+function action(does: Does, what: string): HTMLButtonElement {
+  const button = element("button", "");
+  becomes(button, does, `${does} ${what}`);
+  return button;
+}
 
 function copy(what: string, value: string): HTMLButtonElement {
   const button = action("Copy", what);
@@ -207,8 +212,7 @@ function secret(
     place.className = "";
     place.replaceChildren(masked);
     left.textContent = "";
-    show.textContent = "Show";
-    show.ariaLabel = `Show ${what}`;
+    becomes(show, "Show", `Show ${what}`);
     mark();
   };
   hiders.push(hide);
@@ -229,8 +233,7 @@ function secret(
         element("span", result.value.slice(half)),
       );
     }
-    show.textContent = "Hide";
-    show.ariaLabel = `Hide ${what}`;
+    becomes(show, "Hide", `Hide ${what}`);
     mark();
     // By the clock, which a computer that slept does not lose.
     const tick = () => {
@@ -309,7 +312,9 @@ function previous(viewed: Viewed, ways: Ways): HTMLDivElement {
   // One used again would drop the command that prints the password, for good.
   const command = viewed.fields.some((field) => field.name === "password" && field.command);
   for (const replaced of viewed.previous!) {
-    const again = action("Use again", `password replaced ${when(replaced)}`);
+    const again = element("button", "Use again", {
+      ariaLabel: `Use again password replaced ${when(replaced)}`,
+    });
     again.onclick = () => void use(viewed, replaced, ways);
     const more = command ? [] : [again];
     list.append(secret(viewed, "password", when(replaced), false, replaced, more));
@@ -319,9 +324,7 @@ function previous(viewed: Viewed, ways: Ways): HTMLDivElement {
   // What is shown does not stay behind a closed line.
   closed.ontoggle = () => {
     if (closed.open) return;
-    for (const button of list.querySelectorAll("button")) {
-      if (button.textContent === "Hide") button.click();
-    }
+    list.querySelectorAll<HTMLElement>("[data-does=Hide]").forEach((button) => button.click());
   };
   const under = element("dd", "");
   under.append(closed);
@@ -441,7 +444,7 @@ export async function openAccount(alias: string, ways: Ways, done = ""): Promise
   };
   if (ways.now) edit.click();
   else {
-    const first = [...values.querySelectorAll("button")].find((b) => b.textContent === "Copy");
+    const first = values.querySelector<HTMLElement>("[data-does=Copy]");
     // What can be done with an account of another site comes first.
     const open = fits || openPage.hidden ? undefined : openPage;
     (open ?? first ?? values.querySelector("button") ?? edit).focus();

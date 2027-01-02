@@ -71,7 +71,7 @@ func TestOpenInWindow(t *testing.T) {
 	p.shows(t, "Username", username, "Sites")
 	// It is the popup still: "Back" has the list of the tab it was opened on.
 	click(window, "#close")
-	p.shows(t, "Settings", alias, username)
+	p.shows(t, "Allow agents", alias, username)
 }
 
 // A window that outlives the browser window it was opened from says so, rather

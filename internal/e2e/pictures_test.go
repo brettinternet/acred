@@ -256,7 +256,7 @@ func TestPictures(t *testing.T) {
 	opening := work
 	opening.Password, opening.TOTP = shownPassword, &slow
 	keep(opening)
-	popup(pictureSite+"/login", "work", "Add")
+	popup(pictureSite+"/login", "work")
 	press(open, "TOTP code", "Sites", "Change password")
 	view := light("Account, from ⋯")
 	page := p.x.Popup(t)
@@ -309,7 +309,7 @@ func TestPictures(t *testing.T) {
 	_, changedDark := both("Scrolled to the end")
 	changedDark.label = "Dark, scrolled to the end"
 
-	popup(pictureSite+"/login", "work", "Add")
+	popup(pictureSite+"/login", "work")
 	press("#add", "Add account", "Add field")
 	p.eval(t, noCaret)
 	page = p.x.Popup(t)

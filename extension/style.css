@@ -1,14 +1,22 @@
 /* The one stylesheet of the extension's pages. docs/extension-ui.md says why. */
 :root {
   color-scheme: light dark;
-  --paper: light-dark(#fff, #1e1e1e);
-  --ink: light-dark(#1a1a1a, #ececec);
-  --quiet: light-dark(#666, #a3a3a3);
-  --line: light-dark(#dcdcdc, #3d3d3d);
-  --edge: light-dark(#8a8a8a, #7a7a7a);
-  --wash: light-dark(#f2f2f2, #2c2c2c);
+  --paper: light-dark(#fff, #1b1d21);
+  --ink: light-dark(#1a1c20, #ececec);
+  --quiet: light-dark(#5c6370, #a5abb6);
+  --line: light-dark(#e3e5e9, #33363d);
+  --rim: light-dark(#c9cdd5, #4a4e58);
+  --edge: light-dark(#868c98, #7a808c);
+  /* See-through, to lie on a row that has a color. */
+  --wash: light-dark(rgb(26 28 32 / 6%), rgb(255 255 255 / 8%));
+  --accent: light-dark(#2456d6, #8fb0ff);
+  --tint: light-dark(#e9effd, #26314d);
   --bad: light-dark(#b3261e, #f2a29b);
-  --focus: light-dark(#1a73e8, #8ab4f8);
+  --bad-tint: light-dark(#fcebea, #45211f);
+  --good: light-dark(#1a7f4b, #6fd39b);
+  /* 13px and 12px beside the 15px of the text. */
+  --small: calc(13em / 15);
+  --tiny: calc(12em / 15);
   background: var(--paper);
   color: var(--ink);
   /* 15px on a 20px line at the browser's medium font size, and in step with the
@@ -36,7 +44,7 @@ body {
 
 /* The popup is as large as its content, up to what the browser allows, which
    popup.ts gives as --tallest. Past that, what is between the heading and the
-   message scrolls, so nothing lies under them. */
+   footer scrolls, so nothing lies under them. */
 #list,
 #account,
 #form {
@@ -45,69 +53,95 @@ body {
   max-height: var(--tallest, 600px);
 }
 
+/* Its two parts are the form view's own. */
+#save {
+  display: contents;
+}
+
 #list > *,
 #account > *,
-#form > * {
+#form > header,
+#save > footer {
   flex: none;
 }
 
 #list > .middle,
 #account > main,
-#form > main {
+#save > main {
+  position: relative;
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
   min-height: 0;
   overflow-y: auto;
+  padding: 8px 16px 0;
 }
 
-/* At least the room for three accounts, so that no state of the list resizes it,
-   nor does opening one of them. */
+#list > .middle {
+  padding: 8px 8px 0;
+}
+
+:is(.middle, #account > main, #save > main) > * {
+  flex: none;
+}
+
+/* At least the room for three accounts and a message of a line, so that few
+   states of the list resize it, and opening a small account does not. */
 #list,
 #account {
-  min-height: min(var(--tallest, 600px), max(288px, 19.2rem));
+  min-height: min(var(--tallest, 600px), max(304px, calc(304rem / 15)));
 }
 
-/* A window or a tab is not. */
+/* A window has the size it has. */
+.windowed {
+  width: auto;
+}
+
+.windowed > :is(#list, #account, #form) {
+  height: 100vh;
+  max-height: none;
+}
+
+/* "Open in window", which a window has no use for. */
+.windowed .window {
+  display: none;
+}
+
+/* The settings. */
 body.page {
   width: auto;
   max-width: 380px;
   margin: 0 auto;
 }
 
-/* A window has the height it has. */
-.page > :is(#list, #account, #form) {
-  max-height: 100vh;
+.page > main {
+  padding: 16px;
+}
+
+.page main > :is(section, button) {
+  margin-top: 24px;
+}
+
+.page [role="status"]:not(:empty) {
+  margin: 8px 0;
+}
+
+.page h2 {
+  margin-bottom: 8px;
 }
 
 header,
 footer {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 8px 8px 8px 16px;
+  gap: 4px;
+  min-height: 49px;
+  padding: 8px 12px 8px 16px;
 }
 
-/* "Open in window", which a window has no use for. */
-button.window {
-  display: grid;
-  flex: none;
-  place-content: center;
-  min-width: 32px;
-  padding: 0;
-  color: var(--quiet);
-}
-
-/* 16px at the browser's medium font size, and in step with the text. */
-.window svg {
-  width: 1.0667em;
-  height: 1.0667em;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.5;
-}
-
-.page .window {
-  display: none;
+header {
+  border-bottom: 1px solid var(--line);
 }
 
 header:has(> button:first-child:not([hidden])) {
@@ -115,76 +149,29 @@ header:has(> button:first-child:not([hidden])) {
 }
 
 footer {
+  gap: 8px;
   justify-content: end;
   border-top: 1px solid var(--line);
 }
 
-footer label {
+#list > footer label {
   display: flex;
   flex: 1;
   align-items: center;
   gap: 8px;
 }
 
-h1,
-h2 {
-  font: inherit;
-}
-
 h1 {
   flex: 1;
   min-width: 0;
+  font-size: calc(17em / 15);
   font-weight: 600;
 }
 
-h2,
-small,
-main label,
-.quiet {
+h2 {
   color: var(--quiet);
-  font-size: inherit;
-}
-
-main {
-  padding: 4px 16px 16px;
-}
-
-main:not(:has(form, dl)),
-dl,
-fieldset {
-  display: grid;
-  gap: 12px;
-}
-
-fieldset {
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-  padding: 0;
-  border: 0;
-}
-
-main > p:not([hidden]) + form {
-  margin-top: 12px;
-}
-
-/* Two lines are kept for a message, so that nothing moves when there is one. */
-[role="status"] {
-  min-height: calc(2lh + 16px);
-  padding: 8px 16px;
-}
-
-#list [role="status"],
-#account [role="status"] {
-  align-content: end;
-}
-
-#account > main {
-  flex: 1 1 auto;
-}
-
-/* Room for the focus ring of a button at its end, which would be cut. */
-#form main {
-  padding-bottom: 3px;
+  font-size: var(--tiny);
+  font-weight: 600;
 }
 
 /* A very long name scrolls in the heading, and leaves the form its room. */
@@ -194,54 +181,40 @@ main > p:not([hidden]) + form {
   overflow-y: auto;
 }
 
-#file + [role="status"] {
-  padding: 4px 0;
-}
-
-#import {
-  margin-top: 8px;
-}
-
-/* What an import did not take, which may be much. */
-#left {
-  margin-top: 8px;
-}
-
-#left-list {
-  display: grid;
-  gap: 4px;
-  max-height: 12lh;
-  overflow-y: auto;
-}
-
-#left-list li {
-  display: block;
-}
-
-.bad {
-  color: var(--bad);
-}
-
-button,
-a.main {
-  min-height: 32px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  white-space: nowrap;
-}
-
-button.quiet {
+small,
+.quiet {
   color: var(--quiet);
 }
 
-button.bad {
-  overflow: hidden;
-  color: var(--bad);
-  text-overflow: ellipsis;
+small {
+  font-size: var(--small);
+}
+
+svg {
+  display: block;
+  /* 16px at the browser's medium font size, and in step with the text. */
+  width: calc(16em / 15);
+  height: calc(16em / 15);
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A button says what it does in words and has a border, or is a square with an
+   icon and has none. One in a view is filled. */
+button,
+a.main {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--rim);
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 button:hover {
@@ -250,8 +223,28 @@ button:hover {
 
 button:disabled,
 button[aria-disabled="true"] {
+  border-color: var(--line);
   background: none;
   color: var(--quiet);
+}
+
+button:has(> svg:only-child) {
+  display: grid;
+  flex: none;
+  place-content: center;
+  min-width: 32px;
+  padding: 0;
+  border-color: transparent;
+  color: var(--quiet);
+}
+
+button:has(> svg:only-child):hover {
+  color: var(--ink);
+}
+
+button:has(> svg:only-child):is(:disabled, [aria-disabled="true"]) {
+  color: var(--quiet);
+  opacity: 0.5;
 }
 
 button.main,
@@ -259,10 +252,15 @@ a.main {
   display: grid;
   place-content: center;
   min-height: 36px;
-  background: var(--ink);
+  border-color: transparent;
+  background: var(--accent);
   color: var(--paper);
   font-weight: 600;
   text-decoration: none;
+}
+
+:is(button, a).main:hover {
+  background: color-mix(in srgb, var(--accent), var(--ink) 15%);
 }
 
 button.main:disabled {
@@ -271,120 +269,311 @@ button.main:disabled {
 }
 
 :focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: -1px;
 }
 
 .main:focus-visible {
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
-/* Its ring is outside it, and comes into sight with it. */
-.main {
-  scroll-margin-block: 3px;
+/* The browser also rings what the popup itself focuses as it opens. */
+:root:not(.keys)
+  :is(#accounts button, #others button, #values button, #refused button, .main):focus-visible {
+  outline: none;
 }
 
-main label {
-  display: grid;
-  gap: 4px;
-}
-
-main input,
-search input,
-select {
-  width: 100%;
-  min-height: 32px;
-  padding: 5px 8px;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  background: var(--paper);
-  color: var(--ink);
-  font: inherit;
-}
-
-main input:disabled {
+/* What the popup has to say, in a box of its own. */
+.note,
+[role="alert"],
+[role="status"] {
+  padding: 10px 12px;
+  border-radius: 8px;
   background: var(--wash);
-  color: var(--quiet);
 }
 
-input[type="checkbox"] {
-  accent-color: var(--ink);
+/* A message takes no room until there is one. It then lies over the end of what
+   scrolls, in a view that keeps its size: see hold in ui.ts. */
+[role="status"] {
+  position: sticky;
+  z-index: 2;
+  bottom: 8px;
+  margin: auto 0 8px;
+  background: var(--tint);
+  /* Not a shadow: nothing is seen between it and the footer. */
+  box-shadow: 0 0 0 8px var(--paper);
 }
 
-/* A label with "Show" beside it, which makes the line no taller. */
-.shows,
-.sites {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
+.bad {
+  background: var(--bad-tint);
+  color: var(--bad);
 }
 
-.shows > span:first-child {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+main > [role="status"] {
+  margin-inline: -8px;
 }
 
-.shows label {
-  min-width: 0;
+[role="status"]:is(:empty, .unseen) {
+  margin-bottom: 0;
+  padding: 0;
+  box-shadow: none;
 }
 
-.shows > span > .tools {
-  display: flex;
-  margin: -6px -8px -6px 0;
+/* One that is said unseen keeps its place, or the view would be less tall. */
+[role="status"].unseen {
+  position: sticky;
+  margin-bottom: -1px;
 }
 
-.added > .show {
-  margin: -6px -8px -6px 0;
+[role="status"] > :is(div, p + p) {
+  margin-top: 8px;
 }
 
-#sites-label,
-dt {
-  color: var(--quiet);
-}
-
-/* A site, with how much of its website it covers under it. */
-#sites {
-  display: grid;
-  gap: 8px;
-}
-
-.site {
+/* What can be done about a failure is not part of it. */
+[role="status"] > div {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: 8px;
 }
 
-.site input {
+[role="status"] button:not(:hover) {
+  background: var(--paper);
+}
+
+/* Said to a screen reader, and not seen. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: flex;
+  align-items: center;
+}
+
+/* The list. */
+#refused {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 8px 0;
+  padding: 8px 8px 8px 12px;
+}
+
+#refused span {
   flex: 1;
   min-width: 0;
 }
 
-.site .new {
-  align-self: center;
+search {
+  position: relative;
+  padding: 12px 16px 0;
 }
 
-.site .drop {
-  width: 32px;
+search svg {
+  position: absolute;
+  z-index: 2;
+  /* In the middle of the input, which is under the padding. */
+  top: calc(50% + 6px);
+  left: 25px;
+  color: var(--quiet);
+  pointer-events: none;
+  translate: 0 -50%;
 }
 
-.site select {
-  flex-basis: 100%;
+#list main {
+  display: grid;
+  gap: 12px;
+  padding: 8px;
 }
 
-/* What an account holds: each label and value, with "Copy" beside them. */
-#account main {
-  padding-right: 8px;
+#list h2 {
+  padding: 8px 8px 0;
 }
 
-dl > div {
+#omitted,
+#found.quiet {
+  padding: 4px 8px;
+}
+
+#found:empty {
+  display: none;
+}
+
+/* Out of date, but its size is still the best guess. */
+#accounts[aria-busy="true"],
+#others[aria-busy="true"] {
+  visibility: hidden;
+}
+
+#list li {
+  padding-right: 4px;
+  border-radius: 8px;
+}
+
+#list li:has(> button:enabled):hover {
+  background: var(--wash);
+}
+
+/* What Enter uses, with all that is in its row. */
+#list li:has(> button:first-child:is(:focus, [aria-busy="true"])),
+search:focus-within ~ .middle li:has(> .next) {
+  background: var(--tint);
+}
+
+/* Where the system's colors replace these, the tint is not seen. */
+@media (forced-colors: active) {
+  search:focus-within ~ .middle li:has(> .next) {
+    outline: 2px solid;
+    outline-offset: -2px;
+  }
+}
+
+/* A name with what is under it, in 38px, and 5px above and below. */
+#list li > button:first-child {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  font-weight: 400;
+  text-align: start;
+  white-space: normal;
+}
+
+/* Whole inside the row, whose neighbors may cover its edge. */
+#list li > button:focus-visible {
+  border-radius: 8px;
+  outline-offset: -2px;
+}
+
+/* A name of another site is read whole, as is where it is for: a lookalike may
+   differ anywhere in it. */
+.named {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.named > :first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+b {
+  min-width: 0;
+  font-weight: 600;
+}
+
+[aria-busy="true"] b {
+  color: var(--ink);
+}
+
+.chip {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--rim);
+  border-radius: 4px;
+  font-size: calc(11em / 15);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* The username, which is cut, and the host that the account was saved for, which
+   is not, and goes on a line of its own where both do not fit. */
+.under {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  font-size: var(--small);
+}
+
+.under > .quiet {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#others svg {
+  flex: none;
+  color: var(--quiet);
+}
+
+#others button:disabled svg {
+  opacity: 0.5;
+}
+
+.enter {
+  flex: none;
+  color: var(--accent);
+  visibility: hidden;
+}
+
+#accounts button:enabled:focus > .enter,
+search:focus-within ~ .middle #accounts .next:enabled > .enter {
+  visibility: visible;
+}
+
+/* "Filling…", over the end of the row, so that nothing in it moves. */
+.mark {
+  position: absolute;
+  right: 0;
+  padding: 4px 8px;
+  background: var(--tint);
+}
+
+.mark:empty {
+  display: none;
+}
+
+/* What an account holds: each label and value, with its buttons beside them. */
+#account > main {
+  gap: 12px;
+  padding-top: 12px;
+}
+
+#change {
+  align-self: start;
+}
+
+#away {
+  display: grid;
+  gap: 8px;
+}
+
+/* Its icons are under those of the heading. */
+#values {
+  margin-right: -4px;
+}
+
+#values > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 0;
-  min-height: 40px;
-  padding-right: 0;
+  min-height: 48px;
+  padding: 5px 0;
+}
+
+#values > div + div {
+  border-top: 1px solid var(--line);
 }
 
 dt,
@@ -393,28 +582,22 @@ dd {
   margin: 0;
 }
 
+dt {
+  color: var(--quiet);
+  font-size: var(--small);
+}
+
 /* At the first line of a value of many, and in the middle of a row of one. */
-:is(dl, .apart) .tools {
+dl .tools {
   display: flex;
   grid-area: 1 / 2 / span 2;
-  align-self: start;
-  margin-top: 4px;
-}
-
-/* As wide as the longest word it may say, at any font size, so that nothing
-   moves. */
-:is(dl, .apart) .tools button {
-  display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  align-self: start;
+  margin-top: 3px;
 }
 
-:is(dl, .apart) .tools button::after {
-  height: 0;
-  overflow: hidden;
-  content: "Copied" / "";
-  visibility: hidden;
+[data-does="Copied"] > svg {
+  color: var(--good);
 }
 
 /* The previous passwords, under one line across the row. */
@@ -425,7 +608,7 @@ dd {
 /* As high as a row, so that it stays where it is when opened. */
 .previous summary {
   color: var(--quiet);
-  line-height: 40px;
+  line-height: 38px;
 }
 
 /* A previous password: its buttons go under it where both do not fit side by
@@ -475,10 +658,16 @@ dd.shown > span + span {
   margin-left: 0.5em;
 }
 
+/* The form, and the settings' one input. */
+fieldset,
 #saved,
 #fields {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
 }
 
 #saved:empty,
@@ -486,305 +675,196 @@ dd.shown > span + span {
   display: none;
 }
 
-/* A further field: its name, its value, and whether that is secret. */
-.added {
-  grid-template-columns: 116px 1fr auto 32px;
+fieldset > .more {
+  justify-self: start;
+}
+
+main label,
+.shows,
+.sites {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 0;
+}
+
+main label > *,
+.sites > * {
+  grid-column: 1 / -1;
+}
+
+/* A label, and the buttons for what is under it, which make the line no taller. */
+.head {
+  display: flex;
+  grid-column: 1 / -1;
   align-items: center;
-  gap: 4px 8px;
+  gap: 8px;
+  min-height: max(24px, calc(1lh + 2px));
+  color: var(--quiet);
+  font-size: var(--small);
 }
 
-.added > :is(label, .show) {
-  grid-row: 1;
+.head > :first-child {
+  flex: 1;
+  min-width: 0;
 }
 
-.added > :is(input, .drop) {
-  grid-row: 2;
+.head button {
+  min-height: 24px;
+  padding: 0 8px;
 }
 
-.added > :is(label:first-of-type, .name) {
-  grid-column: 1;
+main input,
+search input,
+select {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
 }
 
-.added > :is(label:nth-of-type(2), .show) {
-  grid-column: 2;
+search input {
+  padding-left: calc(16em / 15 + 16px);
 }
 
-.added > .show {
+main input:disabled {
+  background: var(--wash);
+  color: var(--quiet);
+}
+
+/* The ring is over what is beside it. */
+:is(input, select):focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+/* A value, with "Show" in its end, and what removes it beside it. */
+.shows > .value {
+  grid-area: 2 / 1;
+}
+
+.shows > .show {
+  z-index: 1;
+  grid-area: 2 / 1;
   justify-self: end;
 }
 
-.added > .value {
-  grid-column: 2 / 4;
+.shows > .show:hover {
+  background: none;
+}
+
+.shows:has(> .show:not([hidden])) > .value {
+  padding-right: max(34px, 2.4em);
+}
+
+.shows > .drop {
+  grid-area: 2 / 2;
+  margin-left: 4px;
+}
+
+/* A site, and joined to it how much of its website it covers. */
+#sites {
+  display: grid;
+  gap: 8px;
+}
+
+.site {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+
+.site > :is(.new, .drop) {
+  margin-left: 4px;
+}
+
+.site > select {
+  grid-area: 2 / 1;
+  min-height: 28px;
+  margin-top: -1px;
+  padding-block: 3px;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  color: var(--quiet);
+  font-size: var(--small);
+}
+
+.site:has(> select:not([hidden])) > input {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* A further field: its name, its value, and whether that is secret. */
+.added {
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  column-gap: 8px;
+}
+
+.added > .head {
+  grid-area: 1 / 1;
+}
+
+.added > .head + .head {
+  grid-column: 2;
+}
+
+.added > .name {
+  grid-area: 2 / 1;
+}
+
+.added > :is(.value, .show) {
+  grid-area: 2 / 2;
 }
 
 .added > .drop {
-  grid-column: 4;
+  grid-area: 2 / 3;
+  margin-left: -4px;
 }
 
 .added > .check {
-  display: flex;
-  grid-column: 3 / 5;
-  align-items: center;
-  gap: 6px;
+  grid-column: 2 / -1;
+  justify-self: end;
 }
 
-.added .check input {
+.head.check > input {
+  flex: none;
   width: auto;
   min-height: 0;
 }
 
-.more {
-  justify-self: start;
-  margin-left: -8px;
+/* The trash can, and the question that takes its place. */
+#save > footer {
+  padding-right: 16px;
 }
 
-ul {
-  padding: 0;
-  list-style: none;
+#remove {
+  margin: 0 auto 0 -8px;
+  color: var(--bad);
 }
 
-li {
-  display: flex;
-  align-items: center;
-}
-
-li span {
-  flex: 1;
-  min-width: 0;
-}
-
-/* Its text, and not its edge, is in line with what is above it. */
-#sites button {
-  margin-right: -8px;
-}
-
-#refused {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px 8px 16px;
-}
-
-#refused span {
-  flex: 1;
-  min-width: 0;
-}
-
-#accounts,
-#others {
-  padding: 0 8px;
-}
-
-search {
-  padding: 0 16px 8px;
-}
-
-/* What is hidden from sight in it stays in what scrolls, and makes the page no
-   taller. */
-#list > .middle {
-  position: relative;
-}
-
-#omitted {
-  padding: 4px 16px 8px;
-}
-
-#list h2 {
-  padding: 12px 16px 4px;
-}
-
-#found.quiet:not(:empty) {
-  padding: 4px 16px 8px;
-}
-
-.unseen {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-#away {
-  display: grid;
-  gap: 8px;
-  margin: 0 8px 12px 0;
-}
-
-#open {
-  width: calc(100% - 8px);
-  margin: 0 8px 12px 0;
-}
-
-#open:not(.main),
-#away button {
-  border-color: var(--edge);
-}
-
-#unread {
-  padding: 4px 16px 8px;
-}
-
-/* Out of date, but its size is still the best guess. */
-#accounts[aria-busy="true"],
-#others[aria-busy="true"] {
-  visibility: hidden;
-}
-
-/* As wide as "Filling…", so that a long name does not wrap anew. The host an
-   account was saved for is above it, and wraps rather than being cut. */
-#accounts .side {
-  display: grid;
-  flex: none;
-  max-width: 50%;
-  line-height: 1.2;
-  text-align: end;
-}
-
-#accounts .side small {
-  min-width: max(56px, 3.75em);
-}
-
-#accounts .side.alone {
-  align-content: center;
-}
-
-#accounts .alone > small {
-  align-self: center;
-  grid-area: 1 / 1;
-}
-
-#accounts [aria-busy="true"] .alone > :not(.mark) {
-  visibility: hidden;
-}
-
+#remove,
 #other {
   overflow: hidden;
+  min-width: 32px;
   text-overflow: ellipsis;
 }
 
-#accounts button,
-#others button {
-  min-height: 40px;
-}
-
-/* What Enter fills. The mark has its place in every row, so that nothing moves. */
-#accounts button:first-child:focus,
-#accounts [aria-busy="true"],
-#others button:focus,
-search:focus-within ~ .middle button.next {
-  background: var(--wash);
-}
-
-#accounts button:first-child::after {
-  color: var(--quiet);
-  content: "↵" / "";
-  visibility: hidden;
-}
-
-#accounts button:first-child:enabled:focus::after,
-search:focus-within ~ .middle #accounts button.next:enabled::after {
-  visibility: visible;
-}
-
-/* Where the system's colors replace these, the gray is not seen. */
-@media (forced-colors: active) {
-  search:focus-within ~ .middle button.next {
-    outline: 2px solid;
-    outline-offset: -2px;
-  }
-}
-
-/* The browser also rings what the popup itself focuses as it opens. */
-:root:not(.keys)
-  :is(#accounts button, #others button, #values button, #refused button, .main):focus-visible {
-  outline: none;
-}
-
-/* Whole inside the row, whose neighbors may cover its edge. */
-#accounts button:focus-visible,
-#others button:focus-visible {
-  outline-offset: -2px;
-}
-
-#accounts button:first-child {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  white-space: normal;
-  text-align: start;
-}
-
-/* The username under the name. Two lines fit the row's height. */
-#accounts button:first-child > span {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  line-height: 1.2;
-}
-
-#accounts button .quiet {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* A row of another site opens the account, and says where it is for, which wraps
-   rather than being cut: a lookalike may differ anywhere in it. */
-#others button {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding-right: 4px;
-  white-space: normal;
-  text-align: start;
-}
-
-#others b {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-#others small {
-  flex: 1;
-  min-width: 35%;
-  line-height: 1.2;
-  text-align: end;
-}
-
-#others button::after {
+#submit {
   flex: none;
-  width: 32px;
-  color: var(--quiet);
-  content: "›" / "";
-  text-align: center;
-}
-
-#accounts button + button {
-  width: 40px;
-  color: var(--quiet);
-}
-
-b {
-  flex: 1;
-  min-width: 0;
-  font-weight: 600;
-}
-
-[aria-busy="true"] b {
-  color: var(--ink);
-}
-
-#back {
-  font-size: 1.2em;
+  min-height: 32px;
+  padding: 0 20px;
 }
 
 code {
-  padding: 8px;
-  border-radius: 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
   background: var(--wash);
   font:
     calc(14em / 15) / calc(10 / 7) ui-monospace,
@@ -792,15 +872,24 @@ code {
   user-select: all;
 }
 
-/* What can be done to an account, or about a failure, lines up with the text
-   above it. */
-#change,
-[role="status"] button {
-  display: block;
-  margin: 8px 0 0 -8px;
+/* The settings: what an import did not take, which may be much. */
+#left-list {
+  display: grid;
+  gap: 4px;
+  max-height: 12lh;
+  overflow-y: auto;
 }
 
-/* A button under a failure is not part of it. */
-[role="status"] button {
-  color: var(--ink);
+#left-list li {
+  display: block;
+}
+
+#sites li {
+  gap: 8px;
+  min-height: 40px;
+}
+
+#sites li > span {
+  flex: 1;
+  min-width: 0;
 }

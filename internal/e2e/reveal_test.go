@@ -33,6 +33,13 @@ func (p person) opens(t *testing.T, login, name string) string {
 	return popup
 }
 
+// views waits for the popup to show the account of that name, and its values.
+func (p person) views(t *testing.T, name string) {
+	t.Helper()
+	p.is(t, fmt.Sprintf(`document.getElementById("values").checkVisibility() && `+
+		`!!document.querySelector("#values div") && document.getElementById("account-name").textContent === %q`, name))
+}
+
 // pushes presses the button of a name in the account's view.
 func (p person) pushes(t *testing.T, popup, button string) {
 	t.Helper()
@@ -94,11 +101,24 @@ func TestPersonShowsAndCopies(t *testing.T) {
 		if p.x.Eval(t, popup, `function () {
 			const usable = [...document.querySelectorAll("#account button")]
 				.filter((b) => !b.disabled && b.ariaDisabled !== "true")
-				.map((b) => b.textContent);
-			return usable.every((t) => t === "‹" || t === "Hide") && usable.includes("‹") &&
+				.map((b) => b.dataset.does ?? b.id);
+			return usable.every((does) => does === "close" || does === "Hide") && usable.includes("close") &&
 				document.activeElement !== document.body;
 		}`) != "true" {
 			t.Fatal("another button can be pressed while the person is asked, or the focus was lost")
+		}
+	}
+
+	// What the popup says, seen or not, changes nothing of its size.
+	height := func() string {
+		t.Helper()
+		return p.eval(t, `document.body.offsetHeight`)
+	}
+	before := height()
+	still := func(when string) {
+		t.Helper()
+		if got := height(); got != before {
+			t.Fatalf("%s the popup is %spx tall, and was %s", when, got, before)
 		}
 	}
 
@@ -107,6 +127,7 @@ func TestPersonShowsAndCopies(t *testing.T) {
 	asked(confirm.Show, "password")
 	answer(t, false)
 	p.says(t, "Not approved, so nothing was shown or copied.")
+	still("with a failure")
 	if p.holds(t, popup, password) {
 		t.Fatal("shown without approval")
 	}
@@ -146,6 +167,7 @@ func TestPersonShowsAndCopies(t *testing.T) {
 	asked(confirm.Copy, "badgecode")
 	answer(t, true)
 	p.shows(t, "Copied")
+	still("after a copy")
 	if got := pasted(t); got != field || p.holds(t, popup, field) {
 		t.Fatalf("copied %q, or the popup holds it", got)
 	}

@@ -250,7 +250,7 @@ func TestPersonEditsAccount(t *testing.T) {
 	// The username's input is disabled, so the name has the focus.
 	f := form{p, popup}
 	p.x.Eval(t, popup, `function () { document.getElementById("edit").click() }`)
-	p.shows(t, "Edit work", "Remove account")
+	p.shows(t, "Edit work", "Add field")
 	kept := func(when string) {
 		t.Helper()
 		left := f.x.Eval(t, f.page, `function () { return [document.body.innerHTML, ...[...document.querySelectorAll("input")].map((i) => i.value)] }`) + f.keeps(t)
@@ -293,7 +293,8 @@ func TestPersonEditsAccount(t *testing.T) {
 		t.Fatalf("asked %+v, want %+v", got, want)
 	}
 	answer(t, true)
-	p.shows(t, "Edit", "company", "Copy")
+	p.views(t, "work")
+	p.shows(t, "company")
 	got := p.stored(t, "work")
 	if got.Password != password || got.UsernameCommand != "echo ann" || got.Values["company"] != "initech" ||
 		got.SecretValues["pin"] != "2468" || len(got.SecretValues) != 1 || got.CreatedVia != vault.CreatedViaCLI {
@@ -322,7 +323,8 @@ func TestPersonEditsAccount(t *testing.T) {
 		t.Fatalf("asked %+v, want %+v", got, want)
 	}
 	answer(t, true)
-	p.shows(t, "job", "company", "Copy")
+	p.views(t, "job")
+	p.shows(t, "company")
 	got = p.stored(t, "job")
 	if p.stored(t, "work") != nil || got == nil || got.Agents != "deny" || got.Password != password ||
 		got.SecretValues["pin"] != "2468" {
@@ -441,7 +443,7 @@ func TestPersonChangesAccounts(t *testing.T) {
 				p.x.Eval(t, f.page, `function () { document.getElementById("back").click() }`)
 			}
 			// It is listed, in the same popup.
-			p.shows(t, name, "Settings")
+			p.shows(t, name, "Allow agents")
 			first := p.stored(t, name)
 			if first == nil || first.Password != firstPassword {
 				t.Fatalf("stored = %v", first)
@@ -479,7 +481,8 @@ func TestPersonChangesAccounts(t *testing.T) {
 				decided(f, edit, true, kept, password, seed)
 				fallthrough
 			case "allow":
-				p.shows(t, name, "TOTP code", "Copy") // the account
+				p.views(t, name)
+				p.shows(t, "TOTP code")
 				f.emptied(t, password, seed)
 				if got := p.stored(t, name); got.Password != password {
 					t.Fatal("not replaced")
@@ -510,7 +513,7 @@ func TestPersonChangesAccounts(t *testing.T) {
 				present()
 				return
 			}
-			if shown := p.shows(t, alias, "Settings"); strings.Contains(shown, name) {
+			if shown := p.shows(t, alias, "Allow agents"); strings.Contains(shown, name) {
 				t.Fatalf("still listed: %s", shown)
 			}
 			if p.stored(t, name) != nil {
@@ -640,7 +643,7 @@ func TestPersonAddsFields(t *testing.T) {
 	f.press(t, f.page, "Enter")
 	question(t)
 	answer(t, true)
-	p.shows(t, "made", "Settings")
+	p.shows(t, "made", "Allow agents")
 	got := p.stored(t, "made")
 	if got == nil || got.Values["account"] != e2e.AccountID || got.SecretValues["pin"] != e2e.PIN ||
 		len(got.Values) != 1 || len(got.SecretValues) != 1 {
@@ -715,7 +718,7 @@ func TestUnexpectedFailure(t *testing.T) {
 		t.Fatal("saved")
 	}
 	f.save(t, p.approved, "made-user", password)
-	p.shows(t, "made", "Settings")
+	p.shows(t, "made", "Allow agents")
 
 	f = p.change(t, "made")
 	remove := func() {
@@ -739,7 +742,7 @@ func TestUnexpectedFailure(t *testing.T) {
 	stopDuring("chrome.action", "setBadgeText", func() { f.save(t, p.approved, "made-user", password) })
 	p.says(t, "The extension stopped before it answered; the change may not have been made.")
 	f.save(t, p.approved, "made-user", password)
-	p.shows(t, "made", "Settings")
+	p.shows(t, "made", "Allow agents")
 }
 
 // TestChangeOutlivesItsPopup: the system's dialog takes the focus, which closes
