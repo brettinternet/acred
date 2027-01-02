@@ -143,7 +143,7 @@ func TestTUIMakesAnAccountFromAnItem(t *testing.T) {
 			send("choose", "\r")
 			send("USERNAME")
 			send("/"+tt.filter[:1], strings.Split(tt.filter, "")...)
-			send("command", "\r")
+			send(tt.commands[1], "\r")
 			send("Saved", "\x13")
 			send("", "q")
 			select {
