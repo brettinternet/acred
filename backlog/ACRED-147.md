@@ -1,7 +1,7 @@
 ---
 id: ACRED-147
 title: Show what agents may do in the terminal UI's account list
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [cli]
@@ -9,7 +9,7 @@ parent: ACRED-141
 refs: [docs/tui.md]
 files: [internal/tui/view.go, internal/tui/tui.go, docs/tui.md, docs/design.md]
 created: 2027-01-02T03:55:07Z
-updated: 2027-01-02T04:41:06Z
+updated: 2027-01-02T04:42:17Z
 ---
 
 Replace the FIELDS column with AGENTS: `allow`, `confirm`, or `deny`.
@@ -26,20 +26,20 @@ Which accounts an agent may use is what sets acred apart from another password m
 ## Acceptance criteria
 
 - [x] The list shows allow, confirm, or deny for each account at 80 columns and wider
-  Evidence: ran e07b63416eec: mise exec go -- go test ./internal/tui -count=1 -run 'TestListSaysWhatAgentsMayDo|TestEveryRowFits'
+  Evidence: ran 317d8dcbc314: mise exec go -- go test ./internal/tui -count=1 -run 'TestListSaysWhatAgentsMayDo|TestEveryRowFits'
 - [x] Filtering by deny leaves the accounts that agents may not use
-  Evidence: ran e07b63416eec: mise exec go -- go test ./internal/tui -count=1 -run TestListSaysWhatAgentsMayDo
+  Evidence: ran 317d8dcbc314: mise exec go -- go test ./internal/tui -count=1 -run TestListSaysWhatAgentsMayDo
 - [x] docs/tui.md and docs/design.md describe the columns
-  Evidence: ran e07b63416eec: sh -c 'grep -q '\''^- AGENTS is what'\'' docs/tui.md && grep -q '\''then USERNAME goes, and then AGENTS'\'' docs/tui.md && grep -q '\''username, sites, \[setting for agents\]'\'' docs/design.md'
+  Evidence: ran 317d8dcbc314: sh -c 'grep -q '\''^- AGENTS is what'\'' docs/tui.md && grep -q '\''then USERNAME goes, and then AGENTS'\'' docs/tui.md && grep -q '\''username, sites, \[setting for agents\]'\'' docs/design.md'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran e07b63416eec: task ci
+  Evidence: ran 317d8dcbc314: task ci
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran e07b63416eec: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"' # verifier read the test diff
+  Evidence: ran 317d8dcbc314: sh -c '! git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"' # verifier read the test diff
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran e07b63416eec: sh -c 'mise exec -- task check:format && grep -q "^- AGENTS is what" docs/tui.md' # verifier read the docs diff against the code and the drawn list
+  Evidence: ran 317d8dcbc314: sh -c 'mise exec -- task check:format && grep -q "^- AGENTS is what" docs/tui.md' # verifier read the docs diff against the code and the drawn list
 
 ## Notes
 

@@ -7,7 +7,7 @@ priority: medium
 labels: [extension, release]
 blocked_by: [ACRED-40, ACRED-41, ACRED-47, ACRED-66]
 created: 2026-12-31T16:07:54Z
-updated: 2027-01-02T04:39:28Z
+updated: 2027-01-02T04:42:01Z
 ---
 
 Make everything about the extension ready for a store listing, short of uploading it.
@@ -38,7 +38,7 @@ Uploading or submitting, changing the pinned ID, uploads from CI, Firefox, Safar
 - [x] One task target builds a store zip with the release version in its manifest, with icons and nothing beyond the files the extension needs
   Evidence: ran 8f51d1219122: mise exec -- task extension:package VERSION=0.2.0
 - [x] The contents of the zip load unpacked and pass the browser tests of the extension transport
-  Evidence: ran 8f51d1219122: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^(TestTransports|TestExtension.*)$' ./internal/e2e # The tests unpack the zip of extension:package, adding only the key and their sites. The whole of task test:browser passed in Chromium too, in 16 minutes
+  Evidence: ran 8f51d1219122: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -run '^(TestTransports|TestExtension.*)$' ./internal/e2e
 - [x] Listing text, a justification for each permission, screenshots, and a privacy policy are committed and match what the extension does
   Evidence: ran 8f51d1219122: sh -c 'set -e; for p in $(jq -r ".permissions[], .optional_host_permissions[]" extension/manifest.json); do grep -qF "$p" docs/store/listing.md; done; test -s docs/privacy.md; test "$(file docs/store/*.png | grep -c "1280 x 800")" = 5' # docs/store/listing.md, docs/store/*.png recorded from the extension by docs:popup, and docs/privacy.md, checked against messages.ts, realms.ts, and person.ts. The command finds each permission of the manifest justified, and five pictures of 1280x800
 
