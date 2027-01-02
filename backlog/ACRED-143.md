@@ -1,7 +1,7 @@
 ---
 id: ACRED-143
 title: Find and run the terminal UI's actions with ?
-status: todo
+status: in-progress
 type: feature
 priority: medium
 labels: [cli]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-142]
 refs: [docs/tui.md]
 files: [internal/tui/, docs/tui.md, docs/design.md]
 created: 2027-01-02T03:55:06Z
-updated: 2027-01-02T03:55:06Z
+updated: 2027-01-02T04:35:07Z
 ---
 
 Replace the help screen with a list of actions that is searched by typing and runs the chosen one.
