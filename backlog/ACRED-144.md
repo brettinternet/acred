@@ -1,7 +1,7 @@
 ---
 id: ACRED-144
 title: Show Accounts, Activity, and Status as tabs in the terminal UI
-status: in-progress
+status: done
 type: feature
 priority: medium
 labels: [cli]
@@ -14,7 +14,7 @@ files:
   - internal/cli/tui.go
   - docs/tui.md
 created: 2027-01-02T03:55:06Z
-updated: 2027-01-02T08:20:50Z
+updated: 2027-01-02T08:22:51Z
 ---
 
 Put the three screens in the title row as tabs, with a mark on those that need a look.
@@ -38,20 +38,20 @@ Activity and Status are behind `l` and `s`, and nothing says that an agent was j
 ## Acceptance criteria
 
 - [x] 1 2 3 and gt gT change between Accounts, Activity, and Status, and each keeps its selection and filter
-  Evidence: ran 3ec715c30118: mise exec go -- go test -count=1 ./internal/tui -run 'TestTabsKeepTheirSelectionAndFilter|TestKeysOfAPlaceAreApart|TestSequencesAndTheKeysOfBl'
+  Evidence: ran e9a55cc33a2b: mise exec go -- go test -count=1 ./internal/tui -run 'TestTabsKeepTheirSelectionAndFilter|TestKeysOfAPlaceAreApart|TestSequencesAndTheKeysOfBl'
 - [x] An agent's refusal in the last 10 minutes marks Activity, and a check that fails or warns marks Status, without color too
-  Evidence: ran 3ec715c30118: mise exec go -- go test -count=1 ./internal/tui ./internal/cli -run 'TestTabsAreMarkedWithoutColor|TestRefusedOn'
+  Evidence: ran e9a55cc33a2b: mise exec go -- go test -count=1 ./internal/tui ./internal/cli -run 'TestTabsAreMarkedWithoutColor|TestRefusedOn'
 - [x] The store, the browser, their failures, and the SSH host stay in the title row at every width where they are now
-  Evidence: ran 3ec715c30118: mise exec go -- go test -count=1 ./internal/tui -run 'TestTabsLeaveTheStoreAndTheBrowserInView|TestEveryRowFits'
+  Evidence: ran e9a55cc33a2b: mise exec go -- go test -count=1 ./internal/tui -run 'TestTabsLeaveTheStoreAndTheBrowserInView|TestEveryRowFits'
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 3ec715c30118: mise exec -- task ci # run by the supervisor outside the sandbox
+  Evidence: ran e9a55cc33a2b: mise exec -- task ci # run by the supervisor outside the sandbox
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 3ec715c30118: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"'
+  Evidence: ran e9a55cc33a2b: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 3ec715c30118: sh -c 'mise exec -- task check:format && grep -q "^## The title row" docs/tui.md && grep -q "tui.md#the-title-row" docs/design.md && grep -q "1, 2, and 3 show the accounts" internal/cli/tui.go && ! grep -q "shows it under .l." docs/design.md'
+  Evidence: ran e9a55cc33a2b: sh -c 'mise exec -- task check:format && grep -q "^## The title row" docs/tui.md && grep -q "tui.md#the-title-row" docs/design.md && grep -q "1, 2, and 3 show the accounts" internal/cli/tui.go && ! grep -q "shows it under .l." docs/design.md'
 
 ## Notes
 
