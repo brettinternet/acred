@@ -10,7 +10,7 @@ blocked_by: [ACRED-143]
 refs: [docs/tui.md]
 files: [internal/tui/, docs/tui.md]
 created: 2027-01-02T03:55:07Z
-updated: 2027-01-02T08:20:24Z
+updated: 2027-01-02T08:28:06Z
 ---
 
 Split the list in two: the accounts that an open tab fits, then the others.
@@ -37,19 +37,20 @@ The account wanted is nearly always one whose page is open. The popup lists thos
 ## Acceptance criteria
 
 - [x] Accounts that an open tab fits are listed first, under a heading, and the cursor starts on the first of them
-  Evidence: ran 97e8cc42afb7: mise exec go -- go test ./internal/tui -count=1 -run 'TestTabsMoveNoRowUntilAsked|TestFirstTabsLeaveAListThatWasMovedIn|TestListCountsTheTabsAnAccountFits'
+  Evidence: ran 2aad20d3a127: mise exec go -- go test ./internal/tui -count=1 -run 'TestTabsMoveNoRowUntilAsked|TestFirstTabsLeaveAListThatWasMovedIn|TestListCountsTheTabsAnAccountFits' # run by the verifier, round 2
 - [x] A tab that opens or closes changes the marks and moves no row until R or a fill
-  Evidence: ran 97e8cc42afb7: mise exec go -- go test ./internal/tui -count=1 -run 'TestTabsMoveNoRowUntilAsked|TestRWaitsForItsOwnReadOfTheTabs'
+  Evidence: ran 2aad20d3a127: mise exec go -- go test ./internal/tui -count=1 -run 'TestTabsMoveNoRowUntilAsked|TestRWaitsForItsOwnReadOfTheTabs' # run by the verifier, round 2
 - [x] Scrolling, the filter, and [ ] work across both parts, and no row is wider or lower than the window
-  Evidence: ran 97e8cc42afb7: mise exec go -- go test ./internal/tui -count=1 -run 'TestPartsAreMovedInAndFiltered|TestEveryRowFits'
+  Evidence: ran 2aad20d3a127: mise exec go -- go test ./internal/tui -count=1 -run 'TestPartsAreMovedInAndFiltered|TestEveryRowFits' # run by the verifier, round 2
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
+- [x] task ci passes on the final commit
+  Evidence: ran 2aad20d3a127: mise exec -- task ci # run by the supervisor outside the sandbox
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 97e8cc42afb7: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"' # Assertions of the removed TAB column now expect the mark: "● 2 tabs" is "●2", "100 tabs" is "●100", and the e2e waits for "open" in tui_test.go and open_test.go wait for the heading
+  Evidence: ran 2aad20d3a127: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"'
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 97e8cc42afb7: sh -c 'mise exec -- task check:format && grep -q "No row moves as tabs open and close" docs/tui.md && ! grep -q "TAB says" docs/tui.md && grep -q "those with one first" docs/design.md'
+  Evidence: ran 2aad20d3a127: sh -c 'mise exec -- task check:format && grep -q "No row moves as tabs open and close" docs/tui.md && ! grep -q "TAB says" docs/tui.md && grep -q "those with one first" docs/design.md' # run by the verifier, round 2
 
 ## Notes
 
@@ -58,3 +59,5 @@ Not verified: DoD 1 is left unchecked. task ci cannot pass in this pane, whose s
 Decisions: (1) The mark is before the name and the number right after it, as ●2; the table header stays above both parts. (2) Moving or filtering before a wanted read of the tabs ends drops that ordering, after R and a fill too. (3) If the browser stops answering later, the headings stay until R or a fill, since dropping them would move rows. (4) If it did not answer when asked, the list is put in order at its first answer, if the person has not moved. (5) [ goes to the start of the part and then to the previous one, as in bl. (6) After a store read, an account keeps its part, and a new one joins the part it fits if there are two.
 
 Ready at 97e8cc4, which replaces 5360c25: internal/e2e/open_test.go:91 still waited for the removed TAB text and now waits for the heading. It was the only one left in the tagged tests, scripts, demo, and docs. Vetted with -tags browser,compiled,handcheck,pictures, also for Linux; not run here, where Chrome does not start. The supervisor reports task ci passing outside the sandbox at 5360c25, and runs it and the browser tests again; DoD 1 is left to them.
+
+Rebased onto main at 57e330b, with ACRED-144; ready at 2aad20d, which replaces 97e8cc4. Conflicts: docs/design.md, internal/tui/fill.go, internal/tui/tui.go; both sides kept. R and the end of a fill read the record of activity and put the list in order. The title's count and filter are of the accounts of both parts, without headings (now asserted in TestPartsAreMovedInAndFiltered). tabMark of parts.go is renamed openMark, since title.go has a tabMark. Unit tests pass but for TestClearSparesALaterCopy, which the sandbox gives no pasteboard; task check and vet with all tags pass. Browser tests and task ci were not run on this tip: they are the supervisor's, and DoD 1 stays unchecked.
