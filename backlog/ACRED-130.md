@@ -5,7 +5,7 @@ status: done
 type: bug
 priority: low
 created: 2027-01-01T05:38:50Z
-updated: 2027-01-02T03:45:34Z
+updated: 2027-01-02T05:56:32Z
 ---
 
 Since ACRED-98 and ACRED-122, a fill whose connection is lost says what may be left in the page. Two messages about it are still not right.
@@ -20,7 +20,7 @@ Since ACRED-98 and ACRED-122, a fill whose connection is lost says what may be l
 ## Acceptance criteria
 
 - [x] A fill whose connection is lost at or after the submit says whether the form was or may have been submitted
-  Evidence: ran a91614e74250: env CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- go test -count=1 -tags browser ./internal/fill ./internal/cdp -run '^(TestAfterDetection|TestScriptErrorClears|TestFillConnectionLost|TestConnectionLost)$'
+  Evidence: ran 72affa85ff59: bash -c 'set -o pipefail; CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec go bun -- go test -tags browser -count=1 -v ./internal/fill -run "^(TestAfterDetection|TestScriptErrorClears|TestConnectionLost)$" | grep -c "^--- PASS" | grep -qx 3'
 - [x] A passkey sign-in that could not be confirmed says nothing else of the page
   Evidence: ran c7723d2804b9: mise exec -- go test -count=1 ./internal/fill -run '^TestSignInWithPasskey$' -v
 

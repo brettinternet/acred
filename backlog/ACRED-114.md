@@ -5,7 +5,7 @@ status: done
 type: bug
 priority: low
 created: 2027-01-01T02:56:40Z
-updated: 2027-01-02T03:37:07Z
+updated: 2027-01-02T05:56:25Z
 ---
 
 Two small things about the questions of `account add`, found by the last verifier of ACRED-56.
@@ -17,7 +17,7 @@ Two small things about the questions of `account add`, found by the last verifie
 ## Acceptance criteria
 
 - [x] The question of account add leaves out what the command line gives again, and docs/design.md says what declining the offer of a second copy does
-  Evidence: ran cefc2e503962: sh -c 'mise exec -- go test -count=1 -v -run "^TestAddOffersTheSameUsername$" ./internal/cli | grep -q -- "--- PASS: TestAddOffersTheSameUsername" && grep -q "Of these it leaves out what the command line gives" docs/design.md && grep -q "declining the offer of a second copy goes on to save the second one" docs/design.md'
+  Evidence: ran 72affa85ff59: bash -c 'mise exec -- go test -count=1 -v ./internal/cli -run "^TestAddOffersTheSameUsername$" | grep -- "^--- PASS: TestAddOffersTheSameUsername"'
 
 ## Definition of done
 

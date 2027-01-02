@@ -6,7 +6,7 @@ type: bug
 priority: low
 labels: [tests]
 created: 2027-01-01T12:03:06Z
-updated: 2027-01-02T03:34:13Z
+updated: 2027-01-02T05:40:28Z
 ---
 
 `task test:browser` fails on a Mac with the installed Google Chrome 159.0.8154.113 and passes with Chromium 159.0.8154.107.
@@ -22,7 +22,7 @@ updated: 2027-01-02T03:34:13Z
 ## Acceptance criteria
 
 - [x] task test:browser passes on a Mac with CHROME_PATH unset and Google Chrome installed, and with Chromium
-  Evidence: ran 06194aa2e4ab: sh -c 'env -u CHROME_PATH mise exec -- task test:browser && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task test:browser'
+  Evidence: ran c7723d2804b9: sh -c 'env -u CHROME_PATH mise exec -- task test:browser && CHROME_PATH=/Applications/Chromium.app/Contents/MacOS/Chromium mise exec -- task test:browser'
 - [x] docs/design.md says how the browsers differ on a payment passkey, if they do
   Evidence: ran 06194aa2e4ab: rg -n 'Browsers differ on a payment passkey' docs/design.md
 

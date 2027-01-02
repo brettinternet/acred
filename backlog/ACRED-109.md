@@ -7,7 +7,7 @@ priority: low
 labels: [security]
 blocked_by: [ACRED-71]
 created: 2027-01-01T01:33:05Z
-updated: 2027-01-02T03:37:39Z
+updated: 2027-01-02T05:56:23Z
 ---
 
 The help of `acred account edit` says of `--agents` that none of it stops an agent with a shell. It leaves out an agent that debugs a browser with the acred extension, which can work the popup as a person, as `docs/design.md` says and as the verification of ACRED-71 reproduced for `acred mcp --account`.
@@ -18,7 +18,7 @@ The help of `acred account edit` says of `--agents` that none of it stops an age
 ## Acceptance criteria
 
 - [x] The help of every command that takes --agents names both kinds of agent that get around it
-  Evidence: ran 40e3c397d388: bash -c 'set -o pipefail; test "$(rg -c "agentsFlag\(\)," internal/cli/account.go)" = 2 || exit 1; for c in add edit; do mise exec -- go run ./cmd/acred account $c --help | tr "\n" " " | tr -s " " | grep -q "An agent with a shell, or one that debugs the browser, can get around" || exit 1; echo "ok account $c"; done'
+  Evidence: ran 72affa85ff59: bash -c 'for c in import "account add" "account edit"; do mise exec -- go run ./cmd/acred $c --help | tr "\n" " " | tr -s " " | grep -q "An agent with a shell, or one that debugs the browser, can get around" || exit 1; done'
 
 ## Definition of done
 
