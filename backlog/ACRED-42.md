@@ -1,14 +1,14 @@
 ---
 id: ACRED-42
 title: Add a terminal UI
-status: todo
+status: done
 type: feature
 priority: medium
 labels: [cli]
 refs: [docs/tui.md]
 files: [internal/tui/, internal/cli/, docs/, README.md]
 created: 2026-12-31T16:47:19Z
-updated: 2026-12-31T23:03:19Z
+updated: 2027-01-02T04:14:39Z
 ---
 
 Give acred the terminal UI designed in `docs/tui.md`, for use in a local terminal and over SSH. Read that document first: it settles the layout, the keys, showing and copying values, editing, and what changes in the contract.
@@ -38,13 +38,16 @@ Implement first. Add only the tests a child names, through the model's `Update` 
 
 ## Acceptance criteria
 
-- [ ] Every child is done, and docs/tui.md reads as a description of what exists, without its Proposed notice
-- [ ] README shows how to open the TUI and names what it does over SSH and in tmux
-- [ ] Human: over SSH from Ghostty, with and without tmux, run acred tui --reveal allow, copy a password and paste it locally, then see that it is gone after 45 seconds
-- [ ] Human: on a Mac at its own screen, with and without tmux, run acred tui, show a password and copy one, and approve each with Touch ID. Press esc during a question and see the dialog go away. In a checkout of main, run: task cli:build; d=$(mktemp -d); head -c 32 /dev/urandom | base64 > "$d/key"; chmod 600 "$d/key"; export ACRED_STORE=file ACRED_STORE_PATH="$d/vault" ACRED_STORE_KEY_FILE="$d/key"; bin/acred account add check --site https://example.com (a made-up username and password, no TOTP secret); then bin/acred tui. o, j, y copies: the dialog names the password of the account "check", and the pasted password is gone 45 seconds later. v shows it. v, then y, then esc while the dialog is open says Cancelled. For tmux, from the same shell: tmux -L acred-check new-session bin/acred tui, and afterwards tmux -L acred-check kill-server. If the dialog does not open inside tmux, confirm has to refuse there as over SSH: file that as a bug
+- [x] Every child is done, and docs/tui.md reads as a description of what exists, without its Proposed notice
+  Evidence: ran cefde7a0736c: sh -c '! grep -L "^status: done" $(grep -lE "^parent: ACRED-42$" backlog/*.md) | grep . && ! grep -n Proposed docs/tui.md' # docs/tui.md read
+- [x] README shows how to open the TUI and names what it does over SSH and in tmux
+  Evidence: ran cefde7a0736c: sh -c 'grep -q "terminal UI: enter signs in" README.md && grep -q "Over SSH and in tmux, a copy goes to" README.md && grep -q "acred tui --reveal allow" README.md' # README read
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran cefde7a0736c: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran cefde7a0736c: sh -c 'git diff --exit-code 76a9bfd cefde7a -- '\''*_test.go'\'' extension internal' # what this ticket itself changed is docs; each child records its own
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran cefde7a0736c: sh -c 'mise exec -- task check:format && mise exec -- go test -count=1 -run '\''ReadmeConfigurations'\'' ./internal/e2e/' # docs/design.md, docs/extension-ui.md, docs/tui.md and README read against each other

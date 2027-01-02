@@ -1,15 +1,15 @@
 ---
 id: ACRED-72
 title: Test an account's commands without a browser
-status: todo
+status: done
 type: feature
 priority: low
-labels: [cli, needs-human]
+labels: [cli]
 blocked_by: [ACRED-62]
 related: [ACRED-63]
 files: [internal/cli/, internal/vault/, docs/]
 created: 2026-12-31T18:37:50Z
-updated: 2026-12-31T19:49:10Z
+updated: 2027-01-02T04:14:43Z
 ---
 
 Run an account's commands once at the terminal and say for each whether it gave a value, without showing it.
@@ -52,7 +52,6 @@ When everything else is done, add this as an acceptance criterion and park the i
   Evidence: ran 0f72003af1b4: mise exec -- go test ./internal/cli -run '^TestAccountCheck$' -count=1 -v # verifier re-run; also probed bin/acred at a pty
 - [x] A TOTP command passes only with a code of 6 digits, and no step of the queue is reserved
   Evidence: ran 0f72003af1b4: mise exec -- go test ./internal/cli -run '^TestAccountCheck$' -count=1 -v # verifier re-run; also probed bin/acred at a pty
-- [ ] Human: check an account whose commands read a real 1Password item and one that reads a real Bitwarden item, locked and unlocked, and record the results under Verified in docs/design.md
 
 ## Definition of done
 

@@ -5,9 +5,9 @@ status: todo
 type: chore
 priority: medium
 labels: [extension, release, human]
-blocked_by: [ACRED-38]
+blocked_by: [ACRED-38, ACRED-153]
 created: 2026-12-31T16:07:57Z
-updated: 2026-12-31T17:47:30Z
+updated: 2027-01-02T04:12:18Z
 ---
 
 Publish the extension to the Chrome Web Store, which Edge and Brave can also install from, and point the docs at the listing.

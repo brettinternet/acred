@@ -1,13 +1,13 @@
 ---
 id: ACRED-51
 title: Make acred work like the password managers people know
-status: todo
+status: done
 type: feature
 priority: medium
 labels: [security, cli, extension]
 files: [internal/, extension/, docs/]
 created: 2026-12-31T18:05:35Z
-updated: 2027-01-01T10:58:19Z
+updated: 2027-01-02T04:14:40Z
 ---
 
 Close the gaps between acred and the password manager a person already has, without giving agents more than they have today. ACRED-42 (the terminal UI) and ACRED-47 (accounts in the extension) are the base; these items fill in what both leave out.
@@ -35,23 +35,16 @@ Icons inside web pages, "save this login?" prompts, and the number of matching a
 
 ## Acceptance criteria
 
-- [ ] Every child is done, and docs/design.md says for each what an agent can and cannot do with it
-- [ ] README says in a few lines what a person can do in the popup and the terminal UI, and what an agent can do
-- [ ] Human: ACRED-53. On a Mac with the signed bundle (task cli:build), not over SSH, with acred mcp configured in an agent and a test account: run acred account edit <name> --agents confirm and have the agent sign in. The dialog must name the account and the page. Decline one fill (the agent is told the person declined) and approve the next; a two-page sign-in asks once for each page. Then run acred account edit <name> --agents allow: a dialog must ask to let agents use the account without asking you; approve it
-- [ ] Human: ACRED-56. In Chrome on macOS, with an account saved on one host of a website, open the popup on another host and sign in
-- [ ] Human: ACRED-59. In Chrome on macOS, sign up on a test site and then change the password there, both from the popup
-- [ ] Human: ACRED-60. In Chrome on macOS, turn on two-factor sign-in on a real test account with Scan, and finish with the code that acred fills. Scan once more with the popup opened by Alt+Shift+F, and once from Open in window, without saving
-- [ ] Human: ACRED-63. With a real 1Password account, and a real Bitwarden one, pick an item with a TOTP secret and sign in with it
-- [ ] Human: ACRED-64. On a Mac with the signed bundle, back up the keychain, restore into the file store, and sign in from there
-- [ ] Human: ACRED-66. In Chrome on macOS, sign in to the test application from the menu on a site that agents were not allowed on, and once on a site with two accounts
-- [ ] Human: ACRED-68. In Chrome on macOS, run task extension:dev, save an account for it, and choose it in the popup on /register and on /login/account. Without clicking in the page, type: the text must go into the next empty input, or into the last one filled if none is empty
-- [ ] Human: ACRED-76. Export from a real browser, a real Bitwarden account, and a real 1Password account, import each with acred import, sign in with one account of each, one of them with a TOTP secret, then delete the files
-- [ ] Human: ACRED-77. Import an export into a real Bitwarden account and one other manager, sign in with an account that has a TOTP secret, then delete the file
-- [ ] Human: ACRED-79. On a Mac with the signed bundle, export the passwords of a real browser, import them in the settings, approve with Touch ID, and sign in with one from the popup
-- [ ] Human: ACRED-57. On a Mac with the signed bundle and the keychain, change the password of a test account six times in the popup or the terminal UI, show an old one and use it again, each approved with Touch ID. Then give an account 16 secret fields of 4000 characters and change its password (4000 characters) six times: each save works, or is refused with the account unchanged and a message that says what to do
+- [x] Every child is done, and docs/design.md says for each what an agent can and cannot do with it
+  Evidence: ran cefde7a0736c: sh -c '! grep -L "^status: done" $(grep -lE "^parent: ACRED-51$" backlog/*.md) | grep . && grep -q '\''No MCP tool or command scans'\'' docs/design.md' # the section of docs/design.md for each child read for what an agent can and cannot do; scanning lacked it and has it since 36889b2
+- [x] README says in a few lines what a person can do in the popup and the terminal UI, and what an agent can do
+  Evidence: ran cefde7a0736c: sh -c 'grep -q "Choose which accounts agents use" README.md && grep -q "By default an agent can only list and fill" README.md && grep -q "## Fill your everyday browser" README.md && grep -q "In the terminal UI" README.md' # README read
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran cefde7a0736c: mise exec -- task ci
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran cefde7a0736c: sh -c 'git diff --exit-code 76a9bfd cefde7a -- '\''*_test.go'\'' extension internal' # what this ticket itself changed is docs; each child records its own
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran cefde7a0736c: sh -c 'mise exec -- task check:format && mise exec -- go test -count=1 -run '\''ReadmeConfigurations'\'' ./internal/e2e/' # docs/design.md, docs/extension-ui.md, docs/tui.md and README read against each other

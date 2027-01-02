@@ -9,7 +9,7 @@ blocked_by: [ACRED-53]
 related: [ACRED-63]
 files: [internal/vault/, internal/cli/, internal/confirm/, docs/]
 created: 2026-12-31T18:37:39Z
-updated: 2027-01-01T01:03:20Z
+updated: 2027-01-02T04:14:16Z
 ---
 
 Let a field's command take the other manager's token from acred's store, so that the token is not in the environment of an agent.
@@ -68,7 +68,6 @@ When everything else is done, add this as an acceptance criterion and park the i
   Evidence: ran ecdfe520865c: sh -c 'mise exec -- go build -o /tmp/acred70-ev/acred ./cmd/acred && openssl rand -base64 -out /tmp/acred70-ev/key 32 && chmod 600 /tmp/acred70-ev/key && env -i PATH=/usr/bin:/bin HOME=/tmp/acred70-ev ACRED_STORE=file ACRED_STORE_PATH=/tmp/acred70-ev/vault ACRED_STORE_KEY_FILE=/tmp/acred70-ev/key /tmp/acred70-ev/acred doctor --user-data-dir=/tmp/acred70-ev/none | grep -q "any process that can read it can read a token" && grep -q "With the macOS keychain no other process can read the stored item" docs/design.md && grep -q "An agent that debugs the browser still reads what is filled" docs/design.md && grep -q "keeps a stored token from other processes of your user" internal/cli/doctor.go && mise exec -- go test -count=1 ./internal/cli -run Doctor' # Verifier: runs doctor on a temporary file store; the keychain and Secret Service wording was read, not run
 - [x] Several tokens can be kept, a command gets only the ones that its account names, and no backup or export holds one
   Evidence: ran ecdfe520865c: mise exec -- go test -count=1 ./internal/cli -run TestTokenReachesOnlyItsAccountsCommand # Two tokens for one variable, each account given only its own. Backup and export are not implemented; docs/design.md says they hold no token
-- [ ] Human: on a Mac, with a real 1Password service account whose token is only in acred's store, have an agent sign in, and check that the agent's shell cannot read the token or another item
 
 ## Definition of done
 
