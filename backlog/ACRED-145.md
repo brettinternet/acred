@@ -1,7 +1,7 @@
 ---
 id: ACRED-145
 title: Show the selected account beside the list in a wide terminal
-status: in-progress
+status: done
 type: feature
 priority: high
 labels: [cli]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-142, ACRED-144]
 refs: [docs/tui.md]
 files: [internal/tui/, internal/cli/tui.go, docs/tui.md, docs/design.md]
 created: 2027-01-02T03:55:07Z
-updated: 2027-01-02T08:43:59Z
+updated: 2027-01-02T08:45:20Z
 ---
 
 At 110 columns and wider, show the selected account in a pane at the right of the list.
@@ -53,24 +53,24 @@ An opened account covers the list, and a wide window is mostly empty. With the t
 ## Acceptance criteria
 
 - [x] At 110 columns the selected account is drawn beside the list, and moving the cursor makes no call to the store
-  Evidence: ran 9b0bd49bfdce: mise exec -- go test ./internal/tui -race -count=1 -run TestPaneFollowsTheCursorWithoutTheStore
+  Evidence: ran 7e2305e58393: mise exec -- go test ./internal/tui -race -count=1 -run TestPaneFollowsTheCursorWithoutTheStore
 - [x] u, p, and t on the list copy the selected account's values, under tui.reveal as in an open account
-  Evidence: ran 9b0bd49bfdce: mise exec -- go test ./internal/tui ./internal/cli -count=1 -run 'TestCopyFromTheListIsOfTheSelectedAccount|TestRevealTakesAnApproval'
+  Evidence: ran 7e2305e58393: mise exec -- go test ./internal/tui ./internal/cli -count=1 -run 'TestCopyFromTheListIsOfTheSelectedAccount|TestRevealTakesAnApproval'
 - [x] Moving to another account, or back to the list, hides a shown value and cancels one that is waited for
-  Evidence: ran 9b0bd49bfdce: mise exec -- go test ./internal/tui -race -count=1 -run 'TestLeavingTheAccountHidesItsValue|TestCopyFromTheListIsOfTheSelectedAccount|TestSecretsDoNotStay'
+  Evidence: ran 7e2305e58393: mise exec -- go test ./internal/tui -race -count=1 -run 'TestLeavingTheAccountHidesItsValue|TestCopyFromTheListIsOfTheSelectedAccount|TestSecretsDoNotStay'
 - [x] Below 110 columns an opened account takes the whole window, and resizing across 110 loses neither it nor its selected value
-  Evidence: ran 9b0bd49bfdce: mise exec -- go test ./internal/tui -race -count=1 -run 'TestResizingKeepsTheOpenAccount|TestEveryRowFits'
+  Evidence: ran 7e2305e58393: mise exec -- go test ./internal/tui -race -count=1 -run 'TestResizingKeepsTheOpenAccount|TestEveryRowFits'
 - [x] The pane names the last three uses of the account
-  Evidence: ran 9b0bd49bfdce: mise exec -- go test ./internal/tui -race -count=1 -run TestPaneFollowsTheCursorWithoutTheStore
+  Evidence: ran 7e2305e58393: mise exec -- go test ./internal/tui -race -count=1 -run TestPaneFollowsTheCursorWithoutTheStore
 
 ## Definition of done
 
 - [x] task ci passes on the final commit
-  Evidence: ran 9b0bd49bfdce: mise exec -- task ci # run by the supervisor outside the sandbox
+  Evidence: ran 7e2305e58393: mise exec -- task ci # run by the supervisor outside the sandbox
 - [x] No test was deleted, skipped, or weakened
-  Evidence: ran 9b0bd49bfdce: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"' # the verifier also read the test diff (PASS @ 9b0bd49): no test removed, skipped, or weakened
+  Evidence: ran 7e2305e58393: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"' # the verifier also read the test diff (PASS @ 9b0bd49): no test removed, skipped, or weakened
 - [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
-  Evidence: ran 9b0bd49bfdce: mise exec -- task check:format
+  Evidence: ran 7e2305e58393: mise exec -- task check:format
 
 ## Notes
 
