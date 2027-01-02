@@ -41,7 +41,7 @@ One form for both, with a "Save" button.
 - **Name** can be changed, which renames the account. **Agents** is whether agents may use it: "Can use it", "Ask me", or "Never", which are stored as `allow`, `confirm`, and `deny`. Each site has a choice: "Only this host", "Whole website", or "Whole website, agents too".
 - A value from a command is a disabled input that says "From a command". It stays, and is changed at the terminal.
 - **Remove account** is at the end of the edit form, pressed twice as today.
-- **Open in window** takes only the account's name, or for a new one its name and sites. The window asks acred for the rest.
+- **Open in window** takes only [what the window is given](extension-ui.md#open-in-window). The window asks acred for the rest.
 - A save of an edit that succeeds returns to the account.
 
 ### Another site
