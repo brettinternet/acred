@@ -292,7 +292,7 @@ func (m *model) backupBusy() string {
 	b := m.backup
 	switch {
 	case m.screen != backupScreen:
-	case b.phase == backupApproving && m.client.BackupAsks():
+	case b.phase == backupApproving && m.client.Asks():
 		return "Waiting for approval…"
 	case b.phase == backupApproving:
 		return "Reading the accounts…"

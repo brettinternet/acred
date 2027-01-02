@@ -6,12 +6,9 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/brettinternet/acred/internal/clipboard"
 	"github.com/brettinternet/acred/internal/vault"
@@ -46,7 +43,7 @@ type account struct {
 	alias   string
 	from    screen    // that it was opened from
 	savedAt time.Time // of the account that values is of
-	values  []Value
+	values  []Value   // of the listing, until they are read
 	loaded  bool
 	err     error // why values were not read
 	cursor  int
@@ -54,8 +51,6 @@ type account struct {
 	cancel  context.CancelFunc
 	opened  bool // the previous passwords are in view
 	using   bool // one of them is being made the password
-	// seek is the value that the cursor goes to once they are read.
-	seek string
 	// declined says that the person answered no to that.
 	declined bool
 }
@@ -93,6 +88,7 @@ type revealing struct {
 	alias, field string
 	previous     time.Time
 	show         bool
+	opened       bool // the keys were in the account
 	started      time.Time
 	cancel       context.CancelFunc
 	cancelled    bool
@@ -145,13 +141,61 @@ func (m *model) awaited(f func() tea.Msg) tea.Cmd {
 	}
 }
 
-// openAccount shows the account of a.
+// openAccount shows the account of a, and selects it in the list.
 func (m *model) openAccount(a vault.AccountSummary) tea.Cmd {
 	from := m.screen
-	m.screen, m.scroll = accountScreen, 0
+	if m.screen == accountScreen {
+		from = m.account.from
+	}
 	m.dropAccount()
-	m.account = &account{alias: a.Alias, from: from, savedAt: a.SavedAt}
-	return m.loadAccount()
+	m.screen, m.scroll = accountScreen, 0
+	m.account = &account{alias: a.Alias, from: from, savedAt: a.SavedAt, values: m.listedValues(a)}
+	m.alias, m.chosen = a.Alias, true
+	m.reselect()
+	// Who used it may have changed since the record was read.
+	return tea.Batch(m.loadAccount(), m.loadActivity())
+}
+
+// stepAccount opens the account delta rows from the open one in the list.
+func (m *model) stepAccount(delta int) tea.Cmd {
+	shown := m.visible()
+	at := slices.IndexFunc(shown, func(a vault.AccountSummary) bool { return a.Alias == m.account.alias })
+	to := at + delta
+	// One that was just renamed is not listed until the store is read.
+	if at < 0 || to < 0 || to >= len(shown) {
+		return nil
+	}
+	m.moved()
+	return m.openAccount(shown[to])
+}
+
+// leaveAccount goes back to where the account was opened from.
+func (m *model) leaveAccount() {
+	m.screen = m.account.from
+	m.dropAccount()
+}
+
+// listedValues are the values of a as far as the list knows them, for which the
+// store is not read.
+func (m *model) listedValues(a vault.AccountSummary) []Value {
+	values := make([]Value, len(a.Fields))
+	for i, name := range a.Fields {
+		v := Value{Name: name}
+		switch {
+		case name == vault.FieldUsername:
+			v.Value, v.Command = a.Username, a.UsernameFromCommand
+		case name == vault.FieldTOTP:
+			v.Secret = true
+		case name == vault.FieldPasskey:
+			v.Secret, v.Off = true, true
+		case name == vault.FieldPassword || slices.Contains(a.SecretFields, name):
+			v.Secret, v.Asks = true, m.client.Asks()
+		default:
+			v.Value = a.Values[name]
+		}
+		values[i] = v
+	}
+	return values
 }
 
 // dropAccount forgets the open account.
@@ -160,6 +204,8 @@ func (m *model) dropAccount() {
 		m.account.cancel()
 	}
 	m.account, m.shown = nil, nil
+	// The filter may have kept it only while it was open.
+	m.reselect()
 }
 
 // loadAccount reads what the open account holds.
@@ -189,22 +235,18 @@ func (m *model) viewed(msg viewMsg) {
 		m.failed = msg.err
 		return
 	}
+	// The cursor stays on its value.
+	on, ok := a.selected()
 	a.values, a.loaded = msg.values, true
 	a.cursor = clamp(a.cursor, 0, max(0, len(a.rows())-1))
-	if a.seek != "" {
-		a.goTo(a.seek)
-		a.seek = ""
+	if ok {
+		a.goTo(on.Name, on.Previous)
 	}
 }
 
-// goTo puts the cursor on a value that is not a previous one, now or once it is
-// read.
-func (a *account) goTo(field string) {
-	if !a.loaded {
-		a.seek = field
-		return
-	}
-	i := slices.IndexFunc(a.rows(), func(v Value) bool { return v.Name == field && v.Previous.IsZero() })
+// goTo puts the cursor on a value, if the account has it.
+func (a *account) goTo(field string, previous time.Time) {
+	i := slices.IndexFunc(a.rows(), func(v Value) bool { return v.Name == field && v.Previous.Equal(previous) })
 	if i >= 0 {
 		a.cursor = i
 	}
@@ -233,6 +275,9 @@ func (m *model) accountsRead() tea.Cmd {
 		return nil
 	}
 	a.savedAt, m.shown = m.accounts[i].SavedAt, nil
+	if !a.loaded {
+		a.values = m.listedValues(m.accounts[i])
+	}
 	return m.loadAccount()
 }
 
@@ -269,18 +314,21 @@ func (m *model) accountKey(id actionID) tea.Cmd {
 		return nil
 	case doSignIn, doFillOptions:
 		return m.fillKey(id, m.summaryOf(a.alias))
-	case doCopyUsername:
-		return m.reveal(vault.FieldUsername, time.Time{}, false)
-	case doCopyPassword:
-		return m.reveal(vault.FieldPassword, time.Time{}, false)
-	case doCopyCode:
-		return m.reveal(vault.FieldTOTP, time.Time{}, false)
+	case doNextAccount:
+		return m.stepAccount(1)
+	case doPreviousAccount:
+		return m.stepAccount(-1)
+	case doLeave:
+		m.leaveAccount()
+		return nil
+	case doCopyUsername, doCopyPassword, doCopyCode:
+		return m.reveal(a.alias, copies[id], time.Time{}, false)
 	case doShowPassword:
-		a.goTo(vault.FieldPassword)
-		return m.reveal(vault.FieldPassword, time.Time{}, true)
+		a.goTo(vault.FieldPassword, time.Time{})
+		return m.reveal(a.alias, vault.FieldPassword, time.Time{}, true)
 	case doShowCode:
-		a.goTo(vault.FieldTOTP)
-		return m.reveal(vault.FieldTOTP, time.Time{}, true)
+		a.goTo(vault.FieldTOTP, time.Time{})
+		return m.reveal(a.alias, vault.FieldTOTP, time.Time{}, true)
 	case doPrevious:
 		if i := a.previousLine(); i >= 0 {
 			a.cursor, a.opened = i, !a.opened
@@ -296,13 +344,13 @@ func (m *model) accountKey(id actionID) tea.Cmd {
 	}
 	switch id {
 	case doCopy:
-		return m.reveal(v.Name, v.Previous, false)
+		return m.reveal(a.alias, v.Name, v.Previous, false)
 	case doShow:
 		if m.shown.is(v) {
 			m.shown = nil
 			return nil
 		}
-		return m.reveal(v.Name, v.Previous, true)
+		return m.reveal(a.alias, v.Name, v.Previous, true)
 	case doUseAgain:
 		if a.usable(v) {
 			return m.useAgain(v.Previous)
@@ -354,14 +402,13 @@ func (m *model) used(msg usedMsg) tea.Cmd {
 	return m.readAgain()
 }
 
-// reveal shows or copies one value of the open account. Both may wait for an
-// approval or for a TOTP period.
-func (m *model) reveal(field string, previous time.Time, show bool) tea.Cmd {
+// reveal shows or copies one value of the account alias, which is open or
+// selected. Both may wait for an approval or for a TOTP period.
+func (m *model) reveal(alias, field string, previous time.Time, show bool) tea.Cmd {
 	if m.revealing != nil {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
-	alias := m.account.alias
 	m.revealing = &revealing{
 		alias: alias, field: field, previous: previous, show: show, started: m.now(), cancel: cancel,
 	}
@@ -402,6 +449,11 @@ func (m *model) revealed(msg revealedMsg) tea.Cmd {
 	ran.cancel()
 	// How a fill ended meanwhile stays.
 	m.revealing, m.message = nil, ""
+	return tea.Batch(m.ended(ran, msg), m.loadActivity())
+}
+
+// ended shows how showing or copying a value ended.
+func (m *model) ended(ran *revealing, msg revealedMsg) tea.Cmd {
 	// What is already on the clipboard is reported, however late a cancel came.
 	held := !ran.show && msg.err == nil && !msg.copy.Send
 	switch {
@@ -409,7 +461,8 @@ func (m *model) revealed(msg revealedMsg) tea.Cmd {
 		m.message = "Cancelled"
 		return nil
 	case msg.err != nil:
-		m.failed = msg.err
+		// Why not is read whole, on the list too.
+		m.failed, m.whole = msg.err, true
 		return nil
 	}
 	got := msg.revealed
@@ -449,13 +502,30 @@ func (m *model) copiedAs(what string, got Revealed, to clipboard.Copy) tea.Cmd {
 	return cmd
 }
 
-// conceal drops what only the open account may draw or wait for.
+// conceal hides a shown value, and cancels one that is waited for, once the
+// person has left the account, of which the list of actions is a way.
 func (m *model) conceal() {
-	m.shown = nil
-	if r := m.revealing; r != nil && !r.cancelled {
+	at := ""
+	opened := m.screen == accountScreen && m.actions == nil
+	switch shown := m.visible(); {
+	case opened:
+		at = m.account.alias
+	case m.screen == listScreen && m.actions == nil && len(shown) > 0:
+		at = shown[m.cursor].Alias
+	}
+	if !opened {
+		m.shown = nil
+	}
+	r := m.revealing
+	if r == nil || r.cancelled {
+		return
+	}
+	if at != r.alias || r.opened && !opened {
 		r.cancelled = true
 		r.cancel()
 	}
+	// One that the list began is the account's once that is opened.
+	r.opened = opened
 }
 
 // tick asks for the next second while something is timed.
@@ -546,7 +616,11 @@ func whatOf(field string, previous time.Time) string {
 
 func (m *model) revealingSpans() []span {
 	t, r := m.theme, m.revealing
-	asks := m.account != nil && slices.ContainsFunc(m.account.values, func(v Value) bool {
+	values := m.listedValues(m.summaryOf(r.alias))
+	if m.account != nil && m.account.alias == r.alias {
+		values = m.account.values
+	}
+	asks := slices.ContainsFunc(values, func(v Value) bool {
 		return v.Name == r.field && v.Previous.Equal(r.previous) && v.Asks
 	})
 	what := whatOf(r.field, r.previous)
@@ -566,146 +640,6 @@ func (m *model) revealingSpans() []span {
 		spans = append(spans, span{"  ", style{}}, span{keyOf(doBack), t.key}, span{" cancel", t.muted})
 	}
 	return spans
-}
-
-// accountBody draws the open account in at most height rows, its cursor in view.
-func (m *model) accountBody(height int) []string {
-	t, a := m.theme, m.account
-	s := m.summaryOf(a.alias)
-	rows := []string{fitSpans([]span{{" ", style{}}, {a.alias, t.strong}}, m.width, style{})}
-	if m.gap() {
-		rows = append(rows, "")
-	}
-	switch {
-	case !a.loaded && a.err != nil:
-		return append(rows, m.emptyRow(span{"Account not read · ", t.muted}, span{keyOf(doRead), t.key}, span{" to try again", t.muted}))
-	case !a.loaded:
-		return append(rows, m.emptyRow(span{"Reading the account…", t.muted}))
-	}
-
-	labels := ansi.StringWidth("Sites")
-	rowLabel := func(v Value) string {
-		switch {
-		case v.Name == "":
-			return "Previous"
-		case !v.Previous.IsZero():
-			return " " + replacedOn(v.Previous, m.now())
-		}
-		return labelOf(v.Name)
-	}
-	values := a.rows()
-	// The column holds the closed ones too, so that opening them moves nothing.
-	for _, v := range slices.Concat(a.values, values) {
-		labels = max(labels, ansi.StringWidth(displayText(rowLabel(v))))
-	}
-	labels = min(labels, max(9, m.width/3)) + 2
-
-	var lines []string
-	first, last := 0, 0 // of the selected value
-	top, end := 0, 0    // of the shown value
-	// add draws one value, wrapped, with its note at the right.
-	add := func(selected bool, label, value string, valueStyle style, note string) {
-		fill, marker := style{}, span{" ", style{}}
-		if selected {
-			fill, marker, first = t.selected, span{"▎", t.marker}, len(lines)
-		}
-		noted := ansi.StringWidth(note)
-		room := m.width - 3 - labels - 1
-		if noted > 0 {
-			room -= noted + 2
-		}
-		room = max(1, room)
-		// Cut anywhere, and keeping every space of a value.
-		for i, part := range strings.Split(ansi.Hardwrap(displayText(value), room, true), "\n") {
-			head := []span{{" ", style{}}, marker, {" ", style{}}}
-			name, right := label, note
-			if i > 0 {
-				head[1], name, right = span{" ", style{}}, "", ""
-			}
-			line, used := clipSpans(head, m.width, fill)
-			w := min(labels, max(0, m.width-used))
-			line += fitSpans([]span{{name, t.muted}}, max(0, w-1), fill) + fill.render(strings.Repeat(" ", min(1, w)))
-			used += w
-			w = max(0, m.width-used)
-			if right != "" {
-				w = max(0, w-noted-1)
-			}
-			line += fitSpans([]span{{part, valueStyle}}, w, fill)
-			used += w
-			if right != "" {
-				line += fitSpans([]span{{right, t.faint}, {" ", style{}}}, max(0, m.width-used), fill)
-			}
-			lines = append(lines, line)
-		}
-		if selected {
-			last = len(lines) - 1
-		}
-	}
-	for i, v := range values {
-		value, valueStyle, note := v.Value, t.text, ""
-		switch {
-		case v.Off:
-			note = "off"
-		case v.Command:
-			note = "from a command"
-		}
-		if v.Secret {
-			value, valueStyle = "••••••••", t.muted
-			if v.Name == vault.FieldTOTP {
-				value = "••••••"
-			}
-		}
-		if v.Name == "" {
-			value, valueStyle = "▸", t.muted
-			if a.opened {
-				value = "▾"
-			}
-		}
-		sh := m.shown
-		if sh.is(v) {
-			value, valueStyle = sh.value, t.text
-			if !sh.codeEnds.IsZero() {
-				value, note = grouped(value), strconv.Itoa(secondsUntil(m.now(), sh.codeEnds))+"s"
-			}
-		}
-		from := len(lines)
-		add(i == a.cursor, rowLabel(v), value, valueStyle, note)
-		if sh.is(v) {
-			top, end = from, len(lines)
-		}
-	}
-	for i, site := range s.Origins {
-		label := ""
-		if i == 0 {
-			label = "Sites"
-		}
-		add(false, label, site, t.muted, "")
-	}
-	if page := s.SavedPage(); page != "" {
-		add(false, "Page", page, t.muted, "")
-	}
-	saved := savedText(s)
-	lines = append(lines, "", fitSpans([]span{{" ", style{}}, {saved, t.faint}}, m.width, style{}))
-
-	room := max(1, height-len(rows))
-	start := 0
-	if len(lines) > room {
-		// The selected value whole, or else its start.
-		start = clamp(last-room+1, 0, first)
-	}
-	stop := min(len(lines), start+room)
-	visible := slices.Clone(lines[start:stop])
-	// A part of a value must not pass for all of it.
-	if top < stop && end > start {
-		cut := fitSpans([]span{{"   … cut off", t.warning}}, m.width, style{})
-		if top < start {
-			visible[0] = cut
-		}
-		if end > stop {
-			visible[len(visible)-1] = cut
-		}
-	}
-	return append(rows, visible...)
 }
 
 // grouped splits a code in two, as it is read.

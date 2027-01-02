@@ -69,9 +69,11 @@ type Client interface {
 	// OpenFile reads the export of another manager, or a backup, at path.
 	OpenFile(ctx context.Context, path string) (File, error)
 	// NewBackup refuses a path that takes no backup, and has the person approve
-	// one where BackupAsks. It may wait.
+	// one where Asks. It may wait.
 	NewBackup(ctx context.Context, path string) (Backup, error)
-	BackupAsks() bool
+	// Asks reports that the person is asked before a password or secret field is
+	// revealed, or a backup made. It reads nothing.
+	Asks() bool
 }
 
 // Browser is the bound browser and its open tabs.
@@ -481,10 +483,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.quitting {
 		return m, cmd
 	}
-	// Leaving the account hides what it showed, and so does the list of actions.
-	if m.screen != accountScreen || m.actions != nil {
-		m.conceal()
-	}
+	m.conceal()
 	// However the person came to it, they see the entries there.
 	if m.screen == activityScreen {
 		m.log.unseen = 0
@@ -628,6 +627,8 @@ func (m *model) listKey(id actionID) tea.Cmd {
 		return m.openAccount(a)
 	case doSignIn, doFillOptions:
 		return m.fillKey(id, a)
+	case doCopyUsername, doCopyPassword, doCopyCode:
+		return m.reveal(a.Alias, copies[id], time.Time{}, false)
 	}
 	return nil
 }
@@ -685,7 +686,7 @@ func (m *model) awaitingChecks() bool { return m.checking && m.screen == statusS
 // escCancels reports that esc cancels what runs, as back does, and neither goes
 // back nor closes what is over the screen.
 func (m *model) escCancels() bool {
-	return m.place()&onScreens != 0 && (m.screen == accountScreen && m.revealing != nil && !m.revealing.cancelled ||
+	return m.place()&onScreens != 0 && (m.revealing != nil && !m.revealing.cancelled ||
 		m.filling != nil && !m.filling.cancelled || m.reading || m.awaitingChecks())
 }
 
@@ -693,7 +694,7 @@ func (m *model) escCancels() bool {
 // filter.
 func (m *model) back() {
 	switch {
-	case m.screen == accountScreen && m.revealing != nil && !m.revealing.cancelled:
+	case m.revealing != nil && !m.revealing.cancelled:
 		m.revealing.cancelled = true
 		m.revealing.cancel()
 	case m.filling != nil && !m.filling.cancelled:
@@ -708,8 +709,7 @@ func (m *model) back() {
 	case m.screen == statusScreen:
 		m.screen, m.scroll = listScreen, 0
 	case m.screen == accountScreen:
-		m.screen = m.account.from
-		m.dropAccount()
+		m.leaveAccount()
 	case m.screen == activityScreen && m.log.filter.text == "":
 		m.screen = listScreen
 	default:
@@ -733,8 +733,12 @@ func (m *model) visible() []vault.AccountSummary {
 	return kept
 }
 
-// keeps reports that the filter keeps a.
+// keeps reports that the filter keeps a. It keeps the open account, whose row
+// the list must have beside it.
 func (m *model) keeps(a vault.AccountSummary) bool {
+	if m.account != nil && m.account.alias == a.Alias {
+		return true
+	}
 	want := strings.ToLower(m.filter.text)
 	return want == a.Agents || slices.ContainsFunc(append([]string{a.Alias, username(a)}, a.Origins...), func(text string) bool {
 		return strings.Contains(strings.ToLower(text), want)
@@ -828,7 +832,7 @@ func (m *model) clampScroll() {
 	rows := m.listLayout().rows
 	lines := m.listLines()
 	m.offset = scrollOffset(m.offset, slices.Index(lines, m.cursor), len(lines), rows)
-	m.log.offset = scrollOffset(m.log.offset, m.log.cursor, len(m.visibleActivity()), rows)
+	m.log.offset = scrollOffset(m.log.offset, m.log.cursor, len(m.visibleActivity()), m.activityLayout().rows)
 }
 
 func clamp(value, low, high int) int {

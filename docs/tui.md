@@ -44,7 +44,7 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 | `gt` `gT`   | The next and the previous one, around the ends                  |
 
 - Each keeps its selection and its filter. Activity selects its newest entry until you move, and then stays on the entry you chose while newer ones come in above it.
-- **Activity** has `▲` and the number of times an agent was refused in the last 10 minutes, each until a sign-in on its site succeeds or you open the tab. It goes by [the rule of the popup](design.md#activity). The record is read at the start, on `R`, after a fill, and when the tab is opened, and no store is read for it.
+- **Activity** has `▲` and the number of times an agent was refused in the last 10 minutes, each until a sign-in on its site succeeds or you open the tab. It goes by [the rule of the popup](design.md#activity). The record is read at the start, on `R`, after a fill, a change, and a value that was shown or copied, and when the tab or an account is opened, and no store is read for it.
 - **Status** has `▲` where a check warns and `✗` where one fails.
 - An open account, a form, a file, and a backup have no tabs. A number there is typed or does nothing, and `esc` is the way back.
 - **The store and the bound browser** are named on every screen, so that a fill never goes to one the person cannot see, and `ssh` with the host name in an SSH session. A store or browser that fails is marked there with `✗`.
@@ -73,7 +73,7 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 - `●` marks an account that may be filled [by you](design.md#one-account-across-a-website) on an open tab of the bound browser, which includes other hosts of a website. A number after it says on how many, if more than one. The mark is `…` until the browser has answered once, and `—` when it does not answer.
 - **The accounts that an open tab fits come first**, under "Open in" and the browser, and the rest under "Other accounts", each part in the order of the names. The cursor starts on the first of them. Where no tab fits, or the browser does not answer, as the list is put in order, there is one list without headings. The filter looks in both parts, and a part with nothing in it goes, with its heading.
 - **No row moves as tabs open and close**, since `f` sends a password: only the marks change. The list is put in order when the browser first answers, on `R`, and after a fill, and not if you move or filter before the tabs are read. After `R` and a fill the same account stays selected. When the store is read after a change, each account stays in its part, and a new one joins the part it fits if there are two.
-- As the window narrows, a long SITE is cut first, then USERNAME goes, and then AGENTS, which is still there at 80 columns. NAME and the mark stay. A site that is cut loses its `https://`. The two lines of detail, which name the fields of the selected account, appear only when there is room, as at 80×24.
+- As the window narrows, a long SITE is cut first, then USERNAME goes, and then AGENTS, which is still there at 80 columns. NAME and the mark stay. A site that is cut loses its `https://`. The two lines of detail, which name the fields of the selected account, appear only when there is room, as at 80×24, and not where [the account is beside the list](#beside-the-list).
 - Tabs are read again every 5 seconds, and after a fill. The store is read at the start, on `R`, and after a change, and never on a timer, since listing a locked Linux keyring asks for it to be unlocked.
 - Reading tabs writes nothing. Like `doctor`, it does not create `.acred/.gitignore`; a fill does.
 - With no accounts, the list says so and offers `a`.
@@ -84,7 +84,8 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 | ------------------------------------------ | --------------------------------------------------------- |
 | `j` `k` `↓` `↑` `gg` `G` `ctrl+d` `ctrl+u` | Move                                                      |
 | `[` `]`                                    | Previous or next part of the list                         |
-| `enter`                                    | [Open](#an-account), to see and copy its values           |
+| `enter` `l` `→`                            | [Open](#an-account), to see and copy its values           |
+| `u` `p` `t`                                | [Copy](#an-account) the username, password, or TOTP code  |
 | `f`                                        | [Sign in](#filling)                                       |
 | `F`                                        | Fill with options                                         |
 | `a` `e` `d`                                | [Add, edit, remove](#changing-accounts)                   |
@@ -121,7 +122,7 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 
 - Each typed word is looked for on its own, in any order: `2fa` and `otp` find the TOTP code, `login` signing in, and `delete` removing. An action whose whole key was typed comes first.
 - The actions of the selected account come first, then the others of the screen, and then those of other screens, among them the keys of the form, the import, and the passphrase of a backup. Those name where they work beside the key, and `enter` does nothing on them.
-- From the accounts, copying the username, password, or TOTP code, and showing the password or TOTP code, run as well, in the account, which opens.
+- From the accounts, showing the password or TOTP code runs as well, in the account, which opens.
 - An action that cannot run says why in place of its key, such as `no TOTP`, and `enter` does nothing.
 - If the account or the screen under the list changes meanwhile, nothing runs there, and the actions say `changed`.
 - Opening the list hides a shown value and cancels one that is waited for, as leaving the account does. While a previous password is put back, it does not open.
@@ -145,25 +146,64 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 
  github
 
-   Username   ann
- ▎ Password   ••••••••
-   TOTP code  492 817                                                       18s
+   Username   ann                                                            u
+ ▎ Password   ••••••••                                                       p
+   Previous   ▸
+   TOTP code  492 817                                                   18s  t
    account    123456789012
    pin        ••••••••
-   Sites      https://github.com
 
- saved at the terminal · Dec 30 14:02
+   Site       https://github.com
+   Agents     allow
+   Open tab   github.com/login                                               f
+
+   Recent
+   20:47  claude-code  fill  ok
+   Jan 1  codex        fill  not_permitted
+
+   saved at the terminal · Dec 30 14:02
 
  ✓ Copied the TOTP code · clears in 45s             enter copy  v show  esc back
 ```
 
-`enter` opens it from the list, so `enter` `p` copies a password.
+`enter` opens it from the list. `u`, `p`, and `t` copy from the list too, without opening it.
+
+Below the values are its sites, its [setting for agents](design.md#what-agents-may-do-with-an-account), the first three open tabs it may be filled on and the number of the others, and the last three entries of the [record of activity](#activity) for it. From 40 columns, a key is drawn beside what it acts on. Where the window is too low for all of it, moving to the last value brings the rest into view.
+
+### Beside the list
+
+```text
+ acred  [Accounts] 3  Activity ▲ 1  Status                                                keychain  Chrome 159
+
+    NAME             USERNAME   SITE               AGENTS        │ github
+ Open in Chrome                                                  │
+▎●  github           ann        github.com         allow         │   Username   ann                         u
+ ●  localhost-3000   admin      http://localhos…   allow         │   Password   ••••••••                    p
+                                                                 │   TOTP code  ••••••                      t
+ Other accounts                                                  │
+    aws              ann        signin.aws.amaz…   deny          │   Site       https://github.com
+                                                                 │   Agents     allow
+                                                                 │   Open tab   github.com/login            f
+                                                                 │
+                                                                 │   Recent
+                                                                 │   20:47  claude-code  fill  ok
+                                                                 │
+                                                                 │   saved at the terminal · Dec 30 14:02
+```
+
+In a window of 110 columns or more, the selected account is in a pane at the right of the list, and follows the cursor. In a narrower one, an opened account takes the whole window, with the same rows and keys. A window that is made wider or narrower keeps the account, the selected value, and a shown one.
+
+- **Moving in the list reads nothing from the store.** The pane has what the list knows. Opening the account reads its secret, and only then are there the previous passwords, and `off` and `from a command` beside a password or TOTP code. Until it is read, the account says `Reading…`.
+- `▎` is where the keys go: in the list, or on a value of the account. The list then marks the open account with `›`.
+- An account opened from [Activity](#activity) is selected in the list too. The list keeps the row of the open account, whatever the filter.
 
 | Key             | Does                                              |
 | --------------- | ------------------------------------------------- |
 | `j` `k` `↓` `↑` | Move between the values                           |
 | `enter` `y`     | Copy the value                                    |
 | `u` `p` `t`     | Copy the username, password, or TOTP code at once |
+| `J` `K`         | Open the next or the previous account of the list |
+| `h` `←`         | Go back                                           |
 | `v`             | Show the value, or hide it                        |
 | `f` `F`         | [Sign in, fill with options](#filling)            |
 | `e` `d`         | [Edit, remove](#changing-accounts)                |
@@ -176,10 +216,10 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 - "Previous", under the password, opens and closes the [previous passwords](design.md#previous-passwords), each by when it was replaced. They are shown and copied as the password is.
 - What is shown or copied is what a fill would enter. A value that comes from a [command](design.md#other-credential-managers) runs it, and opening the account does not.
 - A TOTP code is the current one, and the TOTP secret is never shown or copied. It takes a period from the [TOTP queue](design.md#totp-queue), so that an agent signing in at the same moment gets another code, and so may wait for the next one. It has at least 10 seconds left when it is first given. Showing or copying again while it is valid gives the same code.
-- A shown value hides after 45 seconds, when its code ends, when the person leaves the account, and when the TUI quits.
+- A shown value hides after 45 seconds, when its code ends, when the person leaves the account, by `J` and `K` too, and when the TUI quits.
 - A copied password, secret further field, TOTP code, or passphrase of a backup is cleared after 45 seconds, and when the TUI quits. The status line counts down. A username, and a further field that is not secret, stays.
 - A copied value is not drawn, and no error or log holds a value.
-- One value is shown, and one is waited for, at a time. Leaving the account cancels what is waited for.
+- One value is shown, and one is waited for, at a time. Leaving the account cancels what is waited for, and so does moving to another in the list. A value copied from the list is of the account that was selected when the key was pressed.
 
 ### Passwords and secret fields
 

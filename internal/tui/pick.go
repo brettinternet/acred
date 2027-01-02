@@ -222,9 +222,9 @@ func (m *model) pickerBody() []string {
 	case !p.loaded:
 		return rows
 	case len(p.items) == 0:
-		return append(rows, m.emptyRow(span{"No logins", t.muted}))
+		return append(rows, emptyRow(m.width, span{"No logins", t.muted}))
 	case len(shown) == 0:
-		return append(rows, m.emptyRow(span{"No item matches", t.muted}))
+		return append(rows, emptyRow(m.width, span{"No item matches", t.muted}))
 	}
 	cells := make([][][]span, len(shown))
 	for i, item := range shown {

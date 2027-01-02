@@ -284,8 +284,9 @@ type tuiBackup struct {
 	approved []string
 }
 
-// BackupAsks reports that a backup takes the person's approval.
-func (c tuiClient) BackupAsks() bool { return c.reveals == revealConfirm }
+// Asks reports that a password or secret field, and a backup, take the person's
+// approval.
+func (c tuiClient) Asks() bool { return c.reveals == revealConfirm }
 
 func (b *tuiBackup) Check(passphrase string) error {
 	if !backup.LongEnough(passphrase) {

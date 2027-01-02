@@ -111,7 +111,7 @@ acred export accounts.json                    # leave: every account, not encryp
 
 In the terminal UI, `f` on an account with no tab open, or none with a sign-in form, [opens its page](docs/design.md#opening-the-page) and signs
 in. The page is the path you give with a site, such as `https://github.com/login`, in the form or with `acred account edit <name> --page <url>`. The account is filled on the whole site, whatever the path. `a`, `e`, and `d` add, edit, and remove accounts. An edit keeps what you do not
-touch, and asks before a kept password may be filled on a new site. `enter` opens an account to show or copy its values. Over SSH and in tmux, a copy goes to
+touch, and asks before a kept password may be filled on a new site. `enter` opens an account to show or copy its values, and `u`, `p`, and `t` copy its username, password, and TOTP code from the list. Over SSH and in tmux, a copy goes to
 the clipboard of the computer you sit at. `2` lists [recent activity](docs/design.md#activity), where
 `enter` on a refusal opens what fixes it. A password takes Touch ID, which there is none of over SSH:
 start `acred tui --reveal allow` there ([showing and copying](docs/design.md#showing-and-copying)).

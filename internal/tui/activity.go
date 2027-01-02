@@ -105,7 +105,7 @@ func (m *model) moveActivity(delta int) {
 }
 
 func (m *model) activityKey(id actionID) tea.Cmd {
-	if delta, ok := moves(id, m.listLayout().rows); ok {
+	if delta, ok := moves(id, m.activityLayout().rows); ok {
 		m.moveActivity(delta)
 		return nil
 	}
@@ -207,19 +207,19 @@ func accountsText(e activity.Entry) string {
 
 func (m *model) activityBody() []string {
 	t := m.theme
-	layout := m.listLayout()
+	layout := m.activityLayout()
 	shown := m.visibleActivity()
 
 	var rows []string
 	switch {
 	case !m.log.loaded:
-		return append(rows, m.emptyRow(span{"Reading activity…", t.muted}))
+		return append(rows, emptyRow(m.width, span{"Reading activity…", t.muted}))
 	case len(m.log.entries) == 0 && m.log.err != nil:
-		return append(rows, m.emptyRow(span{"Activity not read · ", t.muted}, span{keyOf(doRead), t.key}, span{" to try again", t.muted}))
+		return append(rows, emptyRow(m.width, span{"Activity not read · ", t.muted}, span{keyOf(doRead), t.key}, span{" to try again", t.muted}))
 	case len(m.log.entries) == 0:
-		return append(rows, m.emptyRow(span{"No activity", t.muted}))
+		return append(rows, emptyRow(m.width, span{"No activity", t.muted}))
 	case len(shown) == 0:
-		return append(rows, m.emptyRow(span{"No entry matches", t.muted}))
+		return append(rows, emptyRow(m.width, span{"No entry matches", t.muted}))
 	}
 
 	now := m.now()

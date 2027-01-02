@@ -1064,7 +1064,7 @@ func (m *model) readAgain() tea.Cmd {
 	if m.reading {
 		m.stopRead()
 	}
-	return tea.Batch(m.loadAccounts(), m.loadTabs())
+	return tea.Batch(m.loadAccounts(), m.loadTabs(), m.loadActivity())
 }
 
 // askRemove asks before an account is removed.
@@ -1275,7 +1275,7 @@ func (m *model) formBody(height int) []string {
 		rows = append(rows, "")
 	}
 	if f.loading {
-		return append(rows, m.emptyRow(span{"Reading the account…", t.muted}))
+		return append(rows, emptyRow(m.width, span{"Reading the account…", t.muted}))
 	}
 
 	formRows := m.rows()
