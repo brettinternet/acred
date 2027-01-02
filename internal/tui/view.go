@@ -311,9 +311,10 @@ func (m *model) emptyRow(spans ...span) string {
 
 var accountColumns = []column{
 	{title: "NAME", max: 32},
-	{title: "USERNAME", min: 10, max: 24, rank: 1},
-	{title: "SITE", min: 8, max: 40, soft: 22, rank: 2, stays: true},
-	{title: "FIELDS", min: 8, max: 24, rank: 3},
+	{title: "USERNAME", min: 10, max: 24, rank: 3},
+	// At 18, the widest NAME and TAB leave room for AGENTS in 80 columns.
+	{title: "SITE", min: 8, max: 40, soft: 18, rank: 1, stays: true},
+	{title: "AGENTS", min: 7, max: 7, rank: 2},
 	{title: "TAB", max: 10},
 }
 
@@ -338,7 +339,16 @@ func (m *model) tabCell(a vault.AccountSummary) []span {
 	}
 }
 
-// fieldNames is the fields of a, without the username, which has a column.
+// agentsCell is what agents may do with a. The default is faint, so that the
+// others stand out.
+func (m *model) agentsCell(a vault.AccountSummary) []span {
+	if a.Agents == vault.AgentsAllow {
+		return []span{{a.Agents, m.theme.faint}}
+	}
+	return []span{{a.Agents, m.theme.text}}
+}
+
+// fieldNames is the fields of a, without the username, which is shown beside them.
 func fieldNames(a vault.AccountSummary) string {
 	var names []string
 	for _, name := range a.Fields {
@@ -410,7 +420,7 @@ func (m *model) listBody() []string {
 			{{a.Alias, t.text}},
 			{{username(a), t.text}},
 			{{strings.Join(a.Origins, ", "), t.muted}},
-			{{fieldNames(a), t.muted}},
+			m.agentsCell(a),
 			m.tabCell(a),
 		}
 	}
@@ -438,7 +448,6 @@ func (m *model) listBody() []string {
 	}
 	who = append(who, span{strings.Join(a.Origins, ", "), t.muted})
 	saved := savedText(a)
-	// The fields are named here as well, as their column goes in a narrow window.
 	about := []span{{" ", style{}}}
 	if fields := fieldNames(a); fields != "" {
 		about = append(about, span{fields, t.muted}, span{" · ", t.faint})

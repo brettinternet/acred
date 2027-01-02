@@ -725,7 +725,9 @@ func listMove(key string, page int) (int, bool) {
 	return 0, false
 }
 
-// visible is the accounts that the filter keeps, by name, username, and site.
+// visible is the accounts that the filter keeps, by name, username, and site,
+// and by the setting for agents as a whole word, since a part of "allow" would
+// keep nearly all.
 func (m *model) visible() []vault.AccountSummary {
 	want := strings.ToLower(m.filter.text)
 	if want == "" {
@@ -733,7 +735,7 @@ func (m *model) visible() []vault.AccountSummary {
 	}
 	var kept []vault.AccountSummary
 	for _, a := range m.accounts {
-		if slices.ContainsFunc(append([]string{a.Alias, username(a)}, a.Origins...), func(text string) bool {
+		if want == a.Agents || slices.ContainsFunc(append([]string{a.Alias, username(a)}, a.Origins...), func(text string) bool {
 			return strings.Contains(strings.ToLower(text), want)
 		}) {
 			kept = append(kept, a)

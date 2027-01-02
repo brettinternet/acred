@@ -187,7 +187,7 @@ func TestListCountsTheTabsAnAccountFits(t *testing.T) {
 	lines := strings.Split(screenText(m), "\n")
 	row := func(alias string) string {
 		for _, line := range lines {
-			if strings.Contains(line, alias+" ") && strings.Contains(line, "password") {
+			if strings.Contains(line, alias+" ") && strings.Contains(line, "allow") {
 				return strings.Join(strings.Fields(line), " ")
 			}
 		}
@@ -195,13 +195,40 @@ func TestListCountsTheTabsAnAccountFits(t *testing.T) {
 		return ""
 	}
 	for alias, want := range map[string]string{
-		"github": "▎ github ann https://github.example password ● 2 tabs",
-		"gitlab": "gitlab ann https://gitlab.example password ● open",
-		"mail":   "mail ann https://mail.example password ● open", // on another host of its website
+		"github": "▎ github ann https://github.example allow ● 2 tabs",
+		"gitlab": "gitlab ann https://gitlab.example allow ● open",
+		"mail":   "mail ann https://mail.example allow ● open", // on another host of its website
 	} {
 		if got := row(alias); got != want {
 			t.Errorf("row = %q, want %q", got, want)
 		}
+	}
+}
+
+// What agents may do is in view at 80 columns, whatever else the list holds,
+// and finds the accounts.
+func TestListSaysWhatAgentsMayDo(t *testing.T) {
+	list := accounts(t, "ask", "never", "open")
+	list[0].Agents, list[1].Agents = vault.AgentsConfirm, vault.AgentsDeny
+	long := strings.Repeat("n", 40)
+	list[2].Alias, list[2].Username = long, long
+	list[2].Origins = append(list[2].Origins, "https://"+long+".example")
+	pages := make([]fill.Page, 100)
+	for i := range pages {
+		pages[i].URL = list[2].Origins[0]
+	}
+	m := start(t, &fakeClient{accounts: list, browser: Browser{Name: "Chrome 159", Pages: pages}})
+	for _, width := range []int{80, 100, 160} {
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		for _, want := range []string{"AGENTS", "confirm", "deny", "allow", "100 tabs"} {
+			if text := screenText(m); !strings.Contains(text, want) {
+				t.Errorf("no %q at %d columns:\n%s", want, width, text)
+			}
+		}
+	}
+	press(t, m, "/", "d", "e", "n", "y", "enter")
+	if shown := m.visible(); len(shown) != 1 || shown[0].Alias != "never" {
+		t.Errorf("deny leaves %+v", shown)
 	}
 }
 
