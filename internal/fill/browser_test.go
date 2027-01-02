@@ -253,12 +253,13 @@ var pages = map[string]string{
 		}));
 	</script>`,
 
-	// The confirmation arrives while the submit button is still disabled.
+	// The confirmation arrives while the submit button is still disabled, and
+	// none does when the refused fill empties the input.
 	"register-added-late": register + newPassword + `<button disabled>Sign up</button></form><script>
 		document.querySelector("[name=pw]").addEventListener("input", (e) => setTimeout(() => {
 			e.target.insertAdjacentHTML("afterend", '<input type="password" name="again">');
 			document.querySelector("button").disabled = false;
-		}, 200));
+		}, 200), { once: true });
 	</script>`,
 
 	"register-turns-shown": register + newPassword + `<button>Sign up</button></form><script>
