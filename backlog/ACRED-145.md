@@ -1,7 +1,7 @@
 ---
 id: ACRED-145
 title: Show the selected account beside the list in a wide terminal
-status: todo
+status: in-progress
 type: feature
 priority: high
 labels: [cli]
@@ -10,7 +10,7 @@ blocked_by: [ACRED-142, ACRED-144]
 refs: [docs/tui.md]
 files: [internal/tui/, internal/cli/tui.go, docs/tui.md, docs/design.md]
 created: 2027-01-02T03:55:07Z
-updated: 2027-01-02T03:55:07Z
+updated: 2027-01-02T08:43:59Z
 ---
 
 At 110 columns and wider, show the selected account in a pane at the right of the list.
@@ -52,14 +52,28 @@ An opened account covers the list, and a wide window is mostly empty. With the t
 
 ## Acceptance criteria
 
-- [ ] At 110 columns the selected account is drawn beside the list, and moving the cursor makes no call to the store
-- [ ] u, p, and t on the list copy the selected account's values, under tui.reveal as in an open account
-- [ ] Moving to another account, or back to the list, hides a shown value and cancels one that is waited for
-- [ ] Below 110 columns an opened account takes the whole window, and resizing across 110 loses neither it nor its selected value
-- [ ] The pane names the last three uses of the account
+- [x] At 110 columns the selected account is drawn beside the list, and moving the cursor makes no call to the store
+  Evidence: ran 9b0bd49bfdce: mise exec -- go test ./internal/tui -race -count=1 -run TestPaneFollowsTheCursorWithoutTheStore
+- [x] u, p, and t on the list copy the selected account's values, under tui.reveal as in an open account
+  Evidence: ran 9b0bd49bfdce: mise exec -- go test ./internal/tui ./internal/cli -count=1 -run 'TestCopyFromTheListIsOfTheSelectedAccount|TestRevealTakesAnApproval'
+- [x] Moving to another account, or back to the list, hides a shown value and cancels one that is waited for
+  Evidence: ran 9b0bd49bfdce: mise exec -- go test ./internal/tui -race -count=1 -run 'TestLeavingTheAccountHidesItsValue|TestCopyFromTheListIsOfTheSelectedAccount|TestSecretsDoNotStay'
+- [x] Below 110 columns an opened account takes the whole window, and resizing across 110 loses neither it nor its selected value
+  Evidence: ran 9b0bd49bfdce: mise exec -- go test ./internal/tui -race -count=1 -run 'TestResizingKeepsTheOpenAccount|TestEveryRowFits'
+- [x] The pane names the last three uses of the account
+  Evidence: ran 9b0bd49bfdce: mise exec -- go test ./internal/tui -race -count=1 -run TestPaneFollowsTheCursorWithoutTheStore
 
 ## Definition of done
 
-- [ ] task ci passes on the final commit
-- [ ] No test was deleted, skipped, or weakened
-- [ ] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+- [x] task ci passes on the final commit
+  Evidence: ran 9b0bd49bfdce: mise exec -- task ci # run by the supervisor outside the sandbox
+- [x] No test was deleted, skipped, or weakened
+  Evidence: ran 9b0bd49bfdce: sh -c 'd=$(git diff "$(git merge-base main HEAD)" HEAD -- "*_test.go") && ! echo "$d" | grep -E "^-func (Test|Fuzz)|^\+.*\.Skip"' # the verifier also read the test diff (PASS @ 9b0bd49): no test removed, skipped, or weakened
+- [x] README, docs, and command help describe only implemented behavior; docs/design.md matches any contract the task settled
+  Evidence: ran 9b0bd49bfdce: mise exec -- task check:format
+
+## Notes
+
+Commit 9b0bd49 on acred-145-account-pane. internal/tui/pane.go draws the account at both widths. Decisions: the pane draws listed values until the View read ends (the heading says Reading…), so opening moves no rows but Previous; an account opened from Activity is selected in the list, which keeps its row while it is open whatever the filter; number keys stay dead in an open account, so the title has no tabs while the keys are in the pane; the record of activity is read again when an account is opened and after a change, show, or copy; Client.BackupAsks is now Asks, which the list uses to say Waiting for approval. Checked: task cli:check, check:format, go test ./... (only TestClearSparesALaterCopy fails, as the sandbox blocks the pasteboard), go test -race ./internal/tui. The internal/e2e TUI tests run at 80x24 and neither the text they wait for nor the keys they press changed; they were vetted under all tags and not run. Self-reviewed, no open findings. Left for the supervisor: DoD 1 (task ci) and the browser tests.
+
+Supervisor, outside the sandbox at 9b0bd49: `go test -tags browser -run TUI -count=1 ./internal/e2e` passed against real Chrome (39.0s).
