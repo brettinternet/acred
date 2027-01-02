@@ -27,8 +27,7 @@ func (m *model) openTab(to screen) tea.Cmd {
 	return nil
 }
 
-// onTab reports that the screen is one of the tabs. From the others a number
-// leads nowhere, and they show no tabs.
+// onTab reports that the screen is one of the tabs. The others show no tabs.
 func (m *model) onTab() bool {
 	return m.screen == listScreen || m.screen == activityScreen || m.screen == statusScreen
 }

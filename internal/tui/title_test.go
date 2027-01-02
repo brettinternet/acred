@@ -50,9 +50,21 @@ func TestTabsKeepTheirSelectionAndFilter(t *testing.T) {
 	if m.screen != formScreen || m.form.build().Sites[0].Text != "123" {
 		t.Fatalf("a number is not typed in the form:\n%s", screenText(m))
 	}
-	press(t, m, "esc", "y", "enter", "1", "2", "3", "g", "t")
-	if got := titleText(m); m.screen != accountScreen || strings.Contains(got, "Accounts") {
-		t.Fatalf("a number left the account, or tabs are offered: %q", got)
+	press(t, m, "esc", "y")
+
+	// From an account they go by the tab it was opened from.
+	for _, tc := range []struct {
+		keys string
+		to   screen
+	}{{"1", listScreen}, {"2", activityScreen}, {"3", statusScreen}, {"g t", activityScreen}, {"g T", statusScreen}} {
+		press(t, m, "1", "enter")
+		if got := titleText(m); m.screen != accountScreen || strings.Contains(got, "Accounts") {
+			t.Fatalf("no account is open, or tabs are offered: %q", got)
+		}
+		press(t, m, strings.Fields(tc.keys)...)
+		if m.screen != tc.to || m.account != nil {
+			t.Fatalf("%s goes from the account to screen %d, want %d", tc.keys, m.screen, tc.to)
+		}
 	}
 }
 

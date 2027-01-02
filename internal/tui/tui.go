@@ -547,6 +547,20 @@ func (m *model) run(id actionID, key, text string) tea.Cmd {
 		m.filterKey(id, key, text)
 		return nil
 	}
+	if m.screen == accountScreen {
+		switch id {
+		case doFilter, doAccounts, doActivity, doStatus, doNextScreen, doPreviousScreen:
+			// While a password is put back, which may ask, nothing else starts.
+			if m.account.using {
+				return nil
+			}
+			m.leaveAccount()
+			if id == doFilter {
+				// That of the accounts, also from an entry of the activity.
+				m.openTab(listScreen)
+			}
+		}
+	}
 	switch id {
 	case doRead:
 		// An open account that was not read is read again after the store.

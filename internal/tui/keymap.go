@@ -36,7 +36,6 @@ const (
 	inAccount = onAccount | onPrevious
 	inForm    = onForm | onFormAdd | onFormFrom
 	inFile    = onFileList | onFileDetail
-	onTabs    = onList | onActivity | onStatus
 	onScreens = onList | inAccount | onActivity | onStatus
 	onRows    = onScreens | onPanel | inFile
 	onTyping  = onFilter | inForm | onPicker | onFilePrompt | onFileFilter | onBackup | onActions
@@ -152,7 +151,7 @@ const (
 )
 
 var catalog = [...]action{
-	doOpen:         {name: "Open", words: "view detail", keys: []string{"enter", "l", "right"}, on: onList, item: true},
+	doOpen:         {name: "Open", words: "view detail", keys: []string{"enter", "l", "right", "tab", "shift+tab"}, on: onList, item: true},
 	doCopy:         {name: "Copy value", words: "yank", keys: []string{"enter", "y"}, on: onAccount, item: true},
 	doCopyUsername: {name: "Copy username", words: "user email", keys: []string{"u"}, on: onList | inAccount, item: true},
 	doCopyPassword: {name: "Copy password", keys: []string{"p"}, on: onList | inAccount, item: true},
@@ -178,12 +177,12 @@ var catalog = [...]action{
 	doAdd:            {name: "Add account", words: "new create", keys: []string{"a"}, on: onList},
 	doImport:         {name: "Import or restore", words: "file csv", keys: []string{"i"}, on: onList},
 	doBackup:         {name: "Back up", words: "backup file", keys: []string{"b"}, on: onList},
-	doFilter:         {name: "Filter", words: "search find", keys: []string{"/"}, on: onList | onActivity | onFileList},
-	doAccounts:       {name: "Accounts", words: "list tab", keys: []string{"1"}, on: onTabs},
-	doActivity:       {name: "Activity", words: "log history tab", keys: []string{"2"}, on: onTabs},
-	doStatus:         {name: "Status", words: "doctor checks tab", keys: []string{"3"}, on: onTabs},
-	doNextScreen:     {name: "Next screen", words: "tab", keys: []string{"g t"}, on: onTabs},
-	doPreviousScreen: {name: "Previous screen", words: "tab", keys: []string{"g T"}, on: onTabs},
+	doFilter:         {name: "Filter", words: "search find", keys: []string{"/"}, on: onList | inAccount | onActivity | onFileList},
+	doAccounts:       {name: "Accounts", words: "list tab", keys: []string{"1"}, on: onScreens},
+	doActivity:       {name: "Activity", words: "log history tab", keys: []string{"2"}, on: onScreens},
+	doStatus:         {name: "Status", words: "doctor checks tab", keys: []string{"3"}, on: onScreens},
+	doNextScreen:     {name: "Next screen", words: "tab", keys: []string{"g t"}, on: onScreens},
+	doPreviousScreen: {name: "Previous screen", words: "tab", keys: []string{"g T"}, on: onScreens},
 	doRead:           {name: "Read again", words: "refresh reload", keys: []string{"R"}, on: onScreens},
 	doBack:           {name: "Back", words: "cancel clear close discard", keys: []string{"esc", "ctrl+g"}, on: anywhere},
 	doQuit:           {name: "Quit", words: "exit", keys: []string{"q"}, on: onRows},
@@ -203,7 +202,7 @@ var catalog = [...]action{
 
 	doNextAccount:     {name: "Next account", words: "move open", keys: []string{"J"}, on: inAccount},
 	doPreviousAccount: {name: "Previous account", words: "move open", keys: []string{"K"}, on: inAccount},
-	doLeave:           {name: "Leave account", words: "back list", keys: []string{"h", "left"}, on: inAccount},
+	doLeave:           {name: "Leave account", words: "back list", keys: []string{"h", "left", "backspace", "tab", "shift+tab"}, on: inAccount},
 
 	doFill:        {name: "Fill", keys: []string{"enter"}, on: onPanel},
 	doToggle:      {name: "Change option", words: "toggle choose", keys: []string{"space"}, on: onPanel},

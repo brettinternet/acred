@@ -121,7 +121,7 @@ func TestCopyFromTheListIsOfTheSelectedAccount(t *testing.T) {
 // the cursor are elsewhere.
 func TestLeavingTheAccountHidesItsValue(t *testing.T) {
 	for _, width := range []int{80, 120} {
-		for key, now := range map[string]string{"J": "mail", "K": "aws", "h": "github", "left": "github", "esc": "github"} {
+		for key, now := range map[string]string{"J": "mail", "K": "aws", "h": "github", "left": "github", "esc": "github", "backspace": "github", "tab": "github", "/": "github", "2": "github"} {
 			m := start(t, paneClient(t))
 			m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
 			press(t, m, "j", "enter", "j", "v")
@@ -180,7 +180,12 @@ func TestAccountOfAnEntryIsSelectedBesideThePane(t *testing.T) {
 		!strings.HasPrefix(paneText(t, m), "mail\n") {
 		t.Fatalf("selected %s:\n%s", m.alias, text)
 	}
-	press(t, m, "esc", "1")
+	// "/" filters the accounts, and not the activity it was opened from.
+	press(t, m, "/")
+	if m.screen != listScreen || !m.filtering {
+		t.Fatalf("/ goes to screen %d", m.screen)
+	}
+	press(t, m, "enter")
 	if shown := m.visible(); len(shown) != 1 || shown[m.cursor].Alias != "aws" || m.alias != "aws" {
 		t.Fatalf("the filter leaves %+v with %s", shown, m.alias)
 	}

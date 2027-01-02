@@ -46,7 +46,7 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 - Each keeps its selection and its filter. Activity selects its newest entry until you move, and then stays on the entry you chose while newer ones come in above it.
 - **Activity** has `▲` and the number of times an agent was refused in the last 10 minutes, each until a sign-in on its site succeeds or you open the tab. It goes by [the rule of the popup](design.md#activity). The record is read at the start, on `R`, after a fill, a change, and a value that was shown or copied, and when the tab or an account is opened, and no store is read for it.
 - **Status** has `▲` where a check warns and `✗` where one fails.
-- An open account, a form, a file, and a backup have no tabs. A number there is typed or does nothing, and `esc` is the way back.
+- An open account, a form, a file, and a backup show no tabs. From an open account the keys still change them, `gt` and `gT` going from the tab it was opened from. In the others a number is typed or does nothing, and `esc` is the way back.
 - **The store and the bound browser** are named on every screen, so that a fill never goes to one the person cannot see, and `ssh` with the host name in an SSH session. A store or browser that fails is marked there with `✗`.
 - As the window narrows, the tabs give up their room to those: first the ones that are not chosen, of which only those with a mark stay, by their key, as `2 ▲ 1`; then the name of acred; then those marks; and then the count and the filter, which go to the status line. Where not even the store and the browser fit, a host name longer than half of the row goes, and then the browser is cut.
 
@@ -84,7 +84,7 @@ The three screens are tabs. The chosen one is in brackets, with the number of it
 | ------------------------------------------ | --------------------------------------------------------- |
 | `j` `k` `↓` `↑` `gg` `G` `ctrl+d` `ctrl+u` | Move                                                      |
 | `[` `]`                                    | Previous or next part of the list                         |
-| `enter` `l` `→`                            | [Open](#an-account), to see and copy its values           |
+| `enter` `l` `→` `tab`                      | [Open](#an-account), to see and copy its values           |
 | `u` `p` `t`                                | [Copy](#an-account) the username, password, or TOTP code  |
 | `f`                                        | [Sign in](#filling)                                       |
 | `F`                                        | Fill with options                                         |
@@ -194,23 +194,25 @@ Below the values are its sites, the [page to open](design.md#opening-the-page) i
 In a window of 110 columns or more, the selected account is in a pane at the right of the list, and follows the cursor. In a narrower one, an opened account takes the whole window, with the same rows and keys. A window that is made wider or narrower keeps the account, the selected value, and a shown one.
 
 - **Moving in the list reads nothing from the store.** The pane has what the list knows. Opening the account reads its secret, and only then are there the previous passwords, and `off` and `from a command` beside a password or TOTP code. Until it is read, the account says `Reading…`.
-- `▎` is where the keys go: in the list, or on a value of the account. The list then marks the open account with `›`.
+- `▎` is where the keys go: in the list, or on a value of the account. `tab` and `shift+tab` both go from one to the other. The list then marks the open account with `›`.
 - An account opened from [Activity](#activity) is selected in the list too. The list keeps the row of the open account, whatever the filter.
 
-| Key             | Does                                              |
-| --------------- | ------------------------------------------------- |
-| `j` `k` `↓` `↑` | Move between the values                           |
-| `enter` `y`     | Copy the value                                    |
-| `u` `p` `t`     | Copy the username, password, or TOTP code at once |
-| `J` `K`         | Open the next or the previous account of the list |
-| `h` `←`         | Go back                                           |
-| `v`             | Show the value, or hide it                        |
-| `f` `F`         | [Sign in, fill with options](#filling)            |
-| `e` `d`         | [Edit, remove](#changing-accounts)                |
-| `U`             | Use the selected previous password again          |
-| `R`             | Read again, as on the list                        |
-| `?` `:`         | [Find an action](#finding-an-action)              |
-| `esc`           | Cancel what runs, else go back                    |
+| Key                       | Does                                              |
+| ------------------------- | ------------------------------------------------- |
+| `j` `k` `↓` `↑`           | Move between the values                           |
+| `enter` `y`               | Copy the value                                    |
+| `u` `p` `t`               | Copy the username, password, or TOTP code at once |
+| `J` `K`                   | Open the next or the previous account of the list |
+| `h` `←` `tab` `backspace` | Go back                                           |
+| `/`                       | Go to the accounts and filter them                |
+| `1` `2` `3` `gt` `gT`     | [Change tabs](#the-title-row)                     |
+| `v`                       | Show the value, or hide it                        |
+| `f` `F`                   | [Sign in, fill with options](#filling)            |
+| `e` `d`                   | [Edit, remove](#changing-accounts)                |
+| `U`                       | Use the selected previous password again          |
+| `R`                       | Read again, as on the list                        |
+| `?` `:`                   | [Find an action](#finding-an-action)              |
+| `esc`                     | Cancel what runs, else go back                    |
 
 - The username and the further fields that are not secret are in view. A secret is eight bullets whatever its length, and a TOTP code six.
 - Passwords and secret further fields are shown and copied as [`tui.reveal`](#passwords-and-secret-fields) says. The rest always can be.
